@@ -8,7 +8,8 @@ declare(strict_types=1);
  *											what the cap of the client and the places of the visitors say afterwards - and ends in the deliverer,
  *											which lets it go without a transport. The suite holds that equality; what is not equal is told by
  *											the checks that say so. The address of a mail to nobody is kept nowhere, the limits are those of a mail,
- *											and a file a person edited gives the kind no way a mail has not.
+ *											a file a person edited gives the kind no way a mail has not, and taking a mail out of the outbox is
+ *											the same operations for both.
  *
  *	Usage: php tests/mail-void-smoke.php
  */
@@ -216,6 +217,23 @@ foreach( [ \Nino\Mail::CLIENT, \Nino\Mail::VOID ] as $kind ) {
 }
 
 check( 'the file of the states grows with every delivered mail that has a key, and for both kinds alike: a second mail after the first, with no reset between them, adds the same bytes to it and does the same operations', $growth['client'][0] > 0 && $growth['client'] === $growth['void'] );
+
+// A mail is taken out of the outbox the same way for both kinds: the answer, the operations on the disk in their order and the bytes that are written
+$withdrawn = [];
+
+foreach( [ \Nino\Mail::CLIENT, \Nino\Mail::VOID ] as $kind ) {
+
+	$reset();
+	\Nino\Mail::queue( $appData, $mail( 1 ), $kind, 'login/withdraw' );
+	FaultFs::on();
+	$answered = \Nino\Mail::withdraw( $appData, 'login/withdraw' );
+	$log = $normal( FaultFs::$log );
+	FaultFs::off();
+	clearstatcache();
+	$withdrawn[$kind] = [ $answered, $log, $waiting() === [], is_file( $path( \Nino\MailQueue::WAITING ) ), \Nino\Mail::state( $appData, 'login/withdraw' ) ];
+}
+
+check( 'withdraw() answers true and does the same operations on the disk, in the same order with the same bytes, for a mail to nobody as for a mail: the outbox is as empty, and state() says the same', $withdrawn['client'][0] === true && count( $withdrawn['client'][1] ) > 0 && $withdrawn['client'] === $withdrawn['void'] );
 
 // Time is told and never bound: the machines the suite runs on differ
 $times = [ 'client' => [], 'void' => [] ];

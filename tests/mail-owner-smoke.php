@@ -8,7 +8,8 @@ declare(strict_types=1);
  *												no place of the visitors or of the system and is not kept out by them, keeps its text in a file of its own
  *												for each mail, and is delivered after the mails of the others at a pace that no run exceeds; state() and
  *												states() tell whether the mail of a key waits, was delivered, or was given up on, with no address and no
- *												text kept for it. The mails go to a transport of the test, and mail() is switched off.
+ *												text kept for it; a mail that waits is taken out with the file of its text. The mails go to a
+ *												transport of the test, and mail() is switched off.
  *
  *	Usage: php tests/mail-owner-smoke.php
  */
@@ -608,6 +609,88 @@ $before = \Nino\Mail::state( $appData, 'invite/damaged' );
 $run( 0 );
 $notice = \Nino\MailQueue::decode( (string) @file_get_contents( $path( \Nino\MailQueue::DAMAGED_STATES ) ) );
 check( 'a file of the states that is no file of the outbox is put aside as a notice of its size and its hash, and the next mail that went out starts the list again', $before === \Nino\Mail::STATE_UNKNOWN && is_array( $notice ) === true && isset( $notice['damaged']['sha256'] ) === true && str_contains( (string) file_get_contents( $path( \Nino\MailQueue::DAMAGED_STATES ) ), 'person' ) === false && \Nino\Mail::state( $appData, 'invite/damaged' ) === \Nino\Mail::STATE_SENT );
+
+echo "\n";
+echo "Withdrawing a mail of the owner\n";
+
+// A wave of three mails, each with a text of its own that is found in the file of that mail and nowhere else
+$sign = static fn( int $i ): string => 'Round text 6613'. $i. 'END';
+$wave = static function() use ( &$appData, $mail, $sign ): array {
+	$ids = [];
+
+	foreach( [ 1, 2, 3 ] as $i )
+		$ids[$i] = \Nino\Mail::queue( $appData, $mail( $i, '<p>'. $sign( $i ). '</p>' ), \Nino\Mail::OWNER, 'workshops/w-'. $i. '-9' );
+
+	return $ids;
+};
+
+$reset();
+$signIn();
+$ids = $wave();
+$answered = \Nino\Mail::withdraw( $appData, 'workshops/w-2-9' );
+check( 'withdraw() takes a mail of the owner out of a wave and answers true: the file of its text is gone, the other mails of the wave and their texts are there, and nothing of the text is left anywhere', $answered === true && is_file( $bodyFile( $ids[2] ) ) === false && is_file( $bodyFile( $ids[1] ) ) === true && is_file( $bodyFile( $ids[3] ) ) === true && array_keys( $waiting() ) === [ $ids[1], $ids[3] ] && $holders( $sign( 2 ) ) === [] && $holders( 'person2@' ) === [] );
+check( '...state() knows no mail of the key, and no key, state or record is kept of it', \Nino\Mail::state( $appData, 'workshops/w-2-9' ) === \Nino\Mail::STATE_UNKNOWN && is_file( $path( \Nino\MailQueue::STATES ) ) === false && is_file( $path( \Nino\MailQueue::KEYS ) ) === false && is_file( $path( \Nino\MailQueue::FAILED ) ) === false );
+[ $result, $took ] = $run( 0 );
+$tookText = array_column( $took, 'body', 'to' );
+ksort( $tookText );
+check( '...the run that follows delivers the others with their texts, and the mail that was withdrawn is not among them', $result['delivered'] === 2 && array_keys( $tookText ) === [ 'person1@example.com', 'person3@example.com' ] && str_contains( (string) $tookText['person1@example.com'], $sign( 1 ) ) === true && str_contains( (string) $tookText['person3@example.com'], $sign( 3 ) ) === true && $bodies() === [] );
+$renewed = \Nino\Mail::queue( $appData, $mail( 2, '<p>'. $sign( 2 ). '</p>' ), \Nino\Mail::OWNER, 'workshops/w-2-9' );
+check( '...a queue() under its key is a new mail, which the second click of the owner on a wave that was withdrawn is: it is not taken for the mail that went out', $renewed !== '' && $renewed !== $ids[2] && is_file( $bodyFile( $renewed ) ) === true && \Nino\Mail::state( $appData, 'workshops/w-2-9' ) === \Nino\Mail::STATE_WAITING );
+
+// An outbox that cannot be written keeps the mail and its text: the text is removed after the outbox says the mail is gone, never before
+$reset();
+$ownerId = \Nino\Mail::queue( $appData, $mail( 1, '<p>'. $sign( 1 ). '</p>' ), \Nino\Mail::OWNER, 'workshops/u-1-9' );
+FaultFs::on( [ 'rename' => static fn( string $to ): bool => basename( $to ) === 'mail-queue.php' ] );
+$answered = \Nino\Mail::withdraw( $appData, 'workshops/u-1-9' );
+FaultFs::off();
+check( 'a mail of the owner that cannot be taken out because the outbox cannot be written keeps its text: the answer is false, the mail waits and the file of its text is there', $answered === false && is_file( $bodyFile( $ownerId ) ) === true && isset( $waiting()[$ownerId] ) === true && \Nino\Mail::state( $appData, 'workshops/u-1-9' ) === \Nino\Mail::STATE_WAITING && str_contains( (string) file_get_contents( $bodyFile( $ownerId ) ), $sign( 1 ) ) === true );
+
+// A deliverer that holds a mail of the owner, a process of its own at a gate of two fifos: the text stays until it is done
+$fifos = function_exists( 'posix_mkfifo' ) === true && @posix_mkfifo( $sandbox. '/in.fifo', 0600 ) === true && @posix_mkfifo( $sandbox. '/go.fifo', 0600 ) === true;
+
+if( $fifos === false )
+	echo "  not run - this needs posix_mkfifo(): a deliverer that holds a mail of the owner, at a gate\n";
+else {
+
+	file_put_contents( $sandbox. '/holder.php', '<?php
+declare(strict_types=1);
+$root = $argv[1]; $sandbox = $argv[2];
+require $root . "/tests/harness.php";
+$appData = [ "./nino/uid" => $sandbox ];
+\Nino\AppData::prepare( $appData );
+$appData["./nino/filesystem/path"] = $sandbox; $appData["./nino/filesystem/configpath"] = $sandbox . "/private"; $appData["./nino/filesystem/contentpath"] = $sandbox . "/private"; $appData["./nino/filesystem/publicpath"] = $sandbox . "/public";
+$appData["/nino/dir"] = ""; $appData["/nino/install/texts"] = \Nino\VERSION; $appData["./nino/locales/current"] = "de_DE"; $appData["/nino/locales/native"] = "de_DE"; $appData["/nino/locales/available"] = [ "de_DE" ];
+$appData["/nino/mail/cap"] = 0;
+$gave = 0;
+$unwritable = false;
+$entry = \Nino\MailQueue::claim( $appData, "holder", time(), $gave, $unwritable );
+file_put_contents( $sandbox . "/in.fifo", "text " . strlen( (string) $entry["body"] ) . "\n" );
+$go = fopen( $sandbox . "/go.fifo", "r" );
+fgets( $go );
+echo json_encode( \Nino\MailQueue::settle( $appData, "holder", (string) $entry["id"], "sent", "", time() ) );
+' );
+	// The clock is the real one in both processes: a second that rolls between the two cannot make the lease longer than it is
+	$reset();
+	unset( $appData['./nino/mail/now'] );
+	$held = \Nino\Mail::queue( $appData, $mail( 1, '<p>'. $sign( 1 ). '</p>' ), \Nino\Mail::OWNER, 'workshops/w-1-9' );
+	$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path=/bin/false', $sandbox. '/holder.php', dirname( __DIR__ ), $sandbox ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+	$in = fopen( $sandbox. '/in.fifo', 'r' );
+	$said = trim( (string) fgets( $in ) );
+	fclose( $in );
+	$answered = \Nino\Mail::withdraw( $appData, 'workshops/w-1-9' );
+	$during = [ is_file( $bodyFile( $held ) ), \Nino\Mail::state( $appData, 'workshops/w-1-9' ), (int) ( $waiting()[$held]['expires'] ?? 0 ) ];
+	$go = fopen( $sandbox. '/go.fifo', 'w' );
+	fwrite( $go, "go\n" );
+	fclose( $go );
+	$out = trim( (string) stream_get_contents( $pipes[1] ) );
+	stream_get_contents( $pipes[2] );
+	proc_close( $process );
+	check( 'a mail of the owner that a deliverer holds is not taken out: the answer is false, the text is in its file while the deliverer has it - it read it - and the mail waits with an expiry that makes the attempt the last', $answered === false && $said === 'text '. strlen( '<p>'. $sign( 1 ). '</p>' ) && $during[0] === true && $during[1] === \Nino\Mail::STATE_WAITING && $during[2] > 0 );
+	check( '...and when the deliverer is done the text leaves with the mail: the file of it is gone and state() says sent', str_contains( $out, '"written":true' ) === true && is_file( $bodyFile( $held ) ) === false && $waiting() === [] && \Nino\Mail::state( $appData, 'workshops/w-1-9' ) === \Nino\Mail::STATE_SENT && $holders( $sign( 1 ) ) === [] );
+}
+
+$appData['./nino/mail/now'] = NOW;
+$signOut();
 
 echo "\n";
 echo "The files and the limits\n";

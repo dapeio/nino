@@ -75,6 +75,9 @@ namespace Nino {
 	 *	'sent', and no state of it says 'failed' and then 'sent'; a lease that ends with no settle() is followed by the removal, and
 	 *	the mail is never asked again. The clock is the site's: one that is set back after the second makes the mail due again.
 	 *
+	 *	A mail that waits can be taken out of the outbox (withdraw()): it leaves with its text and leaves nothing of itself - no state, no key,
+	 *	no record. A mail that a deliverer holds is not taken out: its expiry is set to the second of the call, so that the attempt that holds it is the last.
+	 *
 	 *	A mail is delivered at least once. A deliverer takes one mail at a time: the attempt is counted, the next one set and
 	 *	the lease of the mail written - and read back - before the transport is asked (claim()), so that a process that dies in
 	 *	the transport leaves a mail that is tried again after the wait it would have had after a failure, and a mail that
@@ -585,23 +588,25 @@ namespace Nino {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$token				The deliverer
 		 *	@param		string		$id
-		 *	@param		string		$outcome			'sent' - the mail leaves the outbox; 'again' - it stays for the time set when it was taken and says why in $error, unless it had its last attempt, which gives up on it; 'invalid' - it is no mail that can be sent, which gives up on it at once; 'held' - the mail was not tried, the attempt is not counted and it waits CAP_WAIT; 'lapsed' - its expiry passed after it was taken and before the transport was asked: it leaves the outbox with its text and its key is noted as failed, with the record of a mail given up on (LAPSED) where a transport had refused it before
+		 *	@param		string		$outcome			'sent' - the mail leaves the outbox; 'again' - it stays for the time set when it was taken and says why in $error, unless it had its last attempt, which gives up on it; 'invalid' - it is no mail that can be sent, which gives up on it at once; 'held' - the mail was not tried, the attempt is not counted and it waits CAP_WAIT, unless its expiry has passed, which is 'lapsed'; 'lapsed' - its expiry passed after it was taken and before the transport was asked: it leaves the outbox with its text and its key is noted as failed, with the record of a mail given up on (LAPSED) where a transport had refused it before
 		 *	@param		string		$error				One of the words of 'error', for 'again'
 		 *	@param		int				$now
 		 *
-		 *	@return 	array										{ written, gaveUp } - whether the outbox says it now (a mail that is none of this deliverer's is left as it is, and that is written), and whether the mail was given up on by this call
+		 *	@return 	array										{ written, gaveUp, lapsed } - whether the outbox says it (a mail that is none of this deliverer's is left as it is, and that is written), whether the mail was given up on by this call, and whether it left the outbox as a mail that lapsed - which 'held' comes to for a mail whose expiry passed
 		 */
 		public static function settle( array &$appData, string $token, string $id, string $outcome, string $error, int $now ): array {
 
 			$gaveUp	= false;
 			$left		= false;
 			$text		= false;
+			$gone		= false;
 
-			$written = self::_mutate( $appData, self::WAITING, static function( array $stored ) use ( &$appData, $token, $id, $outcome, $error, $now, &$gaveUp, &$left, &$text ): ?array {
+			$written = self::_mutate( $appData, self::WAITING, static function( array $stored ) use ( &$appData, $token, $id, $outcome, $error, $now, &$gaveUp, &$left, &$text, &$gone ): ?array {
 
 				$gaveUp	= false;
 				$left		= false;
 				$text		= false;
+				$gone		= false;
 				$state	= self::_state( $stored );
 				$entry	= $state['waiting'][$id] ?? null;
 
@@ -630,18 +635,22 @@ namespace Nino {
 					$left = true;
 					return null;
 				}
-				else if( $outcome === 'held' ) {
+				// A mail that was withdrawn while it was held, or whose expiry passed in that moment, is let go as a mail that lapsed: the cap
+				// that holds it back is no reason to keep it, and a mail that waits with nothing to say is read by the next run as one no
+				// deliverer took
+				else if( $outcome === 'held' && self::lapsed( $entry, $now ) === false ) {
 					$state['waiting'][$id]['tries']	= max( 0, $entry['tries'] - 1 );
 					$state['waiting'][$id]['next']	= $now + self::CAP_WAIT;
 					$state['waiting'][$id]['claim']	= '';
 					$state['waiting'][$id]['until']	= 0;
 				}
-				else if( $outcome === 'lapsed' ) {
+				else if( $outcome === 'lapsed' || $outcome === 'held' ) {
 
-					// As claim() lets a lapsed mail go: one that a transport had refused is recorded, one that none was asked for is not
+					// As claim() lets a lapsed mail go: one that a transport had refused is recorded, one that none was asked for is not. The attempt
+					// that the cap held back is no attempt of the transport and is not counted in the record
 					if( $entry['error'] !== '' ) {
 
-						if( self::_fail( $appData, [ self::_record( $id, $entry['kind'], $entry['queued'], $now, $entry['tries'], self::LAPSED ) ], $now ) === false )
+						if( self::_fail( $appData, [ self::_record( $id, $entry['kind'], $entry['queued'], $now, $outcome === 'held' ? max( 0, $entry['tries'] - 1 ) : $entry['tries'], self::LAPSED ) ], $now ) === false )
 							return null;
 
 						$gaveUp = true;
@@ -651,6 +660,7 @@ namespace Nino {
 
 					unset( $state['waiting'][$id] );
 					$text = $entry['kind'] === \Nino\Mail::OWNER;
+					$gone = true;
 				}
 				else if( $outcome === 'invalid' || $entry['tries'] >= self::attempts() ) {
 
@@ -676,7 +686,79 @@ namespace Nino {
 			if( $written === true && $text === true )
 				self::_dropBody( $appData, $id );
 
-			return [ 'written' => $written === true || $left === true, 'gaveUp' => $gaveUp ];
+			return [ 'written' => $written === true || $left === true, 'gaveUp' => $gaveUp, 'lapsed' => $written === true && $gone === true ];
+		}
+
+		/**
+		 *	Take the mail that waits under a key out of the outbox, with its text, and leave nothing of it: no state, no key of a mail that
+		 *	went out, no record of a mail given up on, no line in the log. Done under the lock of the outbox, as claim() and settle() are,
+		 *	so that the mail is either not yet taken by a deliverer - then it is gone, and no deliverer will ever find it - or it is held.
+		 *
+		 *	A mail that a deliverer took and has not settled - whether its lease runs or is over - is not taken out: the deliverer has a copy of it
+		 *	in its hands and the transport may be asking its server this moment, which nobody can call back. Its expiry is set to the second of the
+		 *	call instead, which says that this attempt is the last: the transport is not asked a second time, and a run lets the mail go with its text -
+		 *	this one where the transport takes the mail or the run has room for it after a refusal, the next one otherwise, or the one that finds the lease over. The answer for it is false. One window is open: a transport that is busy for
+		 *	longer than the lease, whose mail a second deliverer took and settled as refused, leaves no claim to see, and the answer is true while the
+		 *	first transport sends the mail.
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$hash					The hash of the key
+		 *	@param		int				$now
+		 *
+		 *	@return 	bool											Whether the mail was taken out of the outbox: false for none under the key, for one that is held, and where the outbox cannot be read or written
+		 */
+		public static function withdraw( array &$appData, string $hash, int $now ): bool {
+
+			$state = self::_read( $appData );
+
+			// The look comes first, with no lock: a key that waits for nothing - the common call - writes nothing, not even a lock file
+			if( $state['unreadable'] === true || self::_withKey( $state['waiting'], $hash, $now ) === null )
+				return false;
+
+			$taken = null;
+
+			$written = self::_mutate( $appData, self::WAITING, static function( array $stored ) use ( $hash, $now, &$taken ): ?array {
+
+				$taken	= null;
+				$state	= self::_state( $stored );
+				$entry	= self::_withKey( $state['waiting'], $hash, $now );
+
+				// The mail left, or is over, between the look and the lock
+				if( $entry === null )
+					return null;
+
+				// A deliverer took it and has not settled it: the copy it has goes to the transport whatever is written here, and the mail stays
+				// in the file for the settle() of that attempt, which notes what the transport answered. An expiry that is not past makes this
+				// attempt the last. The lease is no part of the question: a transport that is still busy after LEASE seconds (measured with a
+				// deliverer that waits at a gate for the transport) goes on sending, and the file cannot tell it from a deliverer that died - a
+				// mail that might go out is never answered with true
+				if( $entry['claim'] !== '' ) {
+
+					if( self::lapsed( $entry, $now ) === true )
+						return null;
+
+					$state['waiting'][ $entry['id'] ]['expires'] = $now;
+
+					return self::_file( $state );
+				}
+
+				$taken = $entry;
+				unset( $state['waiting'][ $entry['id'] ] );
+
+				return self::_file( $state );
+			} );
+
+			if( $written === false || $taken === null )
+				return false;
+
+			// The text of a mail of the owner leaves with it, once the outbox says so
+			if( $taken['kind'] === \Nino\Mail::OWNER )
+				self::_dropBody( $appData, $taken['id'] );
+
+			if( self::_read( $appData )['waiting'] === [] )
+				self::_dropIfEmpty( $appData );
+
+			return true;
 		}
 
 		/**

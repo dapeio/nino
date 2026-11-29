@@ -47,7 +47,8 @@ namespace Nino {
 	// by the requests that follow, with a wait that grows between the
 	// attempts, until it is delivered or given up on and reported. The
 	// outbox is the class \Nino\MailQueue, which a request loads only where
-	// a mail is queued or waits
+	// a mail is queued or waits. A mail that waits is taken out of it, with
+	// its text and with no trace, by withdraw()
 	class Mail {
 
 		// How long a window of the cap lasts, in seconds - no key of its own
@@ -409,6 +410,48 @@ namespace Nino {
 		}
 
 		/**
+		 *	Take a mail that waits out of the outbox, with its text, and leave nothing of it: the mail of the kind OWNER loses the file of
+		 *	its text, no state is kept of the key (state() says what it said before the mail was queued, 'unknown' for a key that is new), no record
+		 *	of a mail given up on is made, no line is written in the log and the dashboard shows no failure. A mail to nobody (VOID) and a mail of
+		 *	a visitor (CLIENT) cost the same operations and the same bytes. A second queue() under the key is a new mail. What a feature
+		 *	needs when it deletes the data of a person: a mail that has not gone out must not go out afterwards. The feature stops whatever
+		 *	queues for the person first, then withdraws, then deletes its own rows: a queue() between the withdraw and the end of that is a new mail.
+		 *
+		 *	A mail cannot be called back from a transport that has it. Where a deliverer took the mail and has not settled it - its lease
+		 *	runs or is over - the answer is false and the mail is not taken out: its expiry is set to this second, so that this attempt is the last
+		 *	one. If the transport takes the mail, it goes out and state() says 'sent' once the deliverer is done; if it refuses it, the same run lets it
+		 *	go as a mail that lapsed after a refusal (a mail given up on, which the dashboard shows) while its limit has room - a request delivers
+		 *	five mails, the command a hundred - and the next run otherwise, and the transport is not asked a second time; where the deliverer
+		 *	dies, the run after its lease (MailQueue::LEASE) lets it go and its text with it.
+		 *
+		 *	After a false, state() says which it was. 'waiting': a deliverer holds the mail, or the outbox could not be written and nothing changed - the
+		 *	mail goes out with the next run - so a feature that needs the mail gone calls withdraw() until state() does not say 'waiting'. 'failed' is also what
+		 *	a mail says whose lease is over (the deliverer died, or its transport is slow): the mail is let go by the next run, and a transport that is
+		 *	still busy may send it, which state() does not tell. 'unreadable', 'sent' and 'unknown' are what they say.
+		 *
+		 *	What it cannot do: stop an attempt that runs, and tell one window. A transport that is busy for longer than the lease, whose mail a
+		 *	second deliverer took and settled as refused, leaves a mail the file has no claim on, and the answer for it is true while the first transport
+		 *	sends it - the window of a mail that goes out twice, which MailQueue names. A mail whose expiry has passed is no mail that waits: the
+		 *	answer is false, and its address and its text stay in the file until the next run takes it out.
+		 *
+		 *	The key is a form and no possession, as it is for queue() and state(): whoever knows the key of a mail can withdraw it, the kernel
+		 *	does not know the feature that called. A feature calls it from its own code with keys it made, never with a key that a request
+		 *	brought.
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key					The key the mail was queued under
+		 *
+		 *	@return 	bool										Whether the mail was taken out of the outbox; false for a key that is no key in form, a mail that is not there - not queued, delivered, given up on, withdrawn or expired - a mail a deliverer took, an outbox that cannot be read, or one that cannot be written
+		 */
+		public static function withdraw( array &$appData, string $key ): bool {
+
+			if( preg_match( self::KEY_PATTERN, $key ) !== 1 )
+				return false;
+
+			return \Nino\MailQueue::withdraw( $appData, hash( 'sha256', $key ), \Nino\MailQueue::now( $appData ) );
+		}
+
+		/**
 		 *	What became of the mail that was queued under a key: it waits, it was delivered, it was given up on. A feature that
 		 *	lists the people of a round mail reads it for the mark by each name - states() for all of them at once. What is kept is
 		 *	the key as a keyed hash, the word and the time: no address, no subject, no text. A mail that was delivered or given up on
@@ -548,6 +591,10 @@ namespace Nino {
 				[ $outcome, $error ] = self::_deliverQueued( $appData, $entry );
 
 				$settled = \Nino\MailQueue::settle( $appData, $token, $entry['id'], $outcome, $error, \Nino\MailQueue::now( $appData ) );
+
+				// A mail that the cap held back and whose expiry passed in that attempt has left the outbox as a mail that lapsed: it is counted as one
+				if( $settled['lapsed'] === true )
+					$outcome = 'lapsed';
 
 				// A mail that went out and is not written down as gone would go out again with the next call of this loop
 				if( $settled['written'] === false ) {

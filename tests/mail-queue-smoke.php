@@ -8,7 +8,9 @@ declare(strict_types=1);
  *												cannot be delivered is given up on, said in the log and counted. A process that dies in the
  *												transport leaves the mail where it was, two deliverers never send one mail twice, the limits
  *												refuse at the call, a file a person edited is read with no trust, a backup carries none of
- *												it, and a site with an empty outbox loads none of its classes. The processes are real ones;
+ *												it, a mail that waits is taken out with its text and leaves nothing - and one that a deliverer
+ *												holds is not, which is told with a second process at a gate - and a site with an empty outbox loads
+ *												none of its classes. The processes are real ones;
  *												the mails go to a transport of the test, and mail() is switched off.
  *
  *	Usage: php tests/mail-queue-smoke.php
@@ -149,6 +151,7 @@ $log = static function( array $mail ) use ( $sandbox ): void { file_put_contents
 	$mail["sent"] = true;
 } );
 if( count( array_filter( \Nino\Callbacks::registered( $appData, \Nino\Mail::TRANSPORT ) ) ) === 0 ) { fwrite( STDERR, "no test transport\n" ); exit( 3 ); }
+if( $mode === "withdraw" ) { echo json_encode( \Nino\Mail::withdraw( $appData, $argv[5] ) ); exit; }
 if( $mode === "queue" ) { for( $i = 1; $i <= $count; $i++ ) echo \Nino\Mail::queue( $appData, [ "to" => "m" . $argv[6] . $i . "@example.com", "subject" => "s", "body" => "b", "replyTo" => "" ] ), "\n"; exit; }
 if( $mode === "output" || $mode === "dropped" ) {
 	$response = [ "statusCode" => 200, "header" => [ "Content-Type" => "text/html; charset=utf-8" ], "body" => "<p>page</p>" ];
@@ -1189,7 +1192,7 @@ $clock( 900 );
 $deliver = new \ReflectionMethod( \Nino\Mail::class, '_deliverQueued' );
 $outcome = $deliver->invokeArgs( null, [ &$appData, $taking ?? [] ] );
 $settled = \Nino\MailQueue::settle( $appData, 'aaaa', $mine, $outcome[0], $outcome[1], NOW + 900 );
-check( 'a mail that was taken before its expiry and is about to go to the transport after it is let go with no transport asked: it leaves the outbox with its text, is failed by its key, and no record or failure is made of it', $taking !== null && $outcome === [ 'lapsed', '' ] && $taken === [] && $settled === [ 'written' => true, 'gaveUp' => false ] && $waiting() === [] && $traces( 1 ) === [] && \Nino\Mail::state( $appData, 'lapse/window' ) === \Nino\Mail::STATE_FAILED && is_file( $path( \Nino\MailQueue::FAILED ) ) === false );
+check( 'a mail that was taken before its expiry and is about to go to the transport after it is let go with no transport asked: it leaves the outbox with its text, is failed by its key, and no record or failure is made of it', $taking !== null && $outcome === [ 'lapsed', '' ] && $taken === [] && $settled === [ 'written' => true, 'gaveUp' => false, 'lapsed' => true ] && $waiting() === [] && $traces( 1 ) === [] && \Nino\Mail::state( $appData, 'lapse/window' ) === \Nino\Mail::STATE_FAILED && is_file( $path( \Nino\MailQueue::FAILED ) ) === false );
 $reset();
 \Nino\Mail::queue( $appData, $coded( 1, [ 'expires' => 900 ] ) );
 $taking = \Nino\MailQueue::claim( $appData, 'aaaa', NOW + 899, $gave, $unwritable );
@@ -1206,7 +1209,7 @@ $taking = \Nino\MailQueue::claim( $appData, 'aaaa', NOW + 899, $gave, $unwritabl
 $clock( 900 );
 $outcome = $deliver->invokeArgs( null, [ &$appData, $taking ?? [] ] );
 $settled = \Nino\MailQueue::settle( $appData, 'aaaa', $mine, $outcome[0], $outcome[1], NOW + 900 );
-check( 'a mail that a transport had refused and whose expiry passes before it is asked again is let go as a mail given up on: a record of the word, and the failure of the dashboard stands to be raised by the run that counts it', $outcome === [ 'lapsed', '' ] && $settled === [ 'written' => true, 'gaveUp' => true ] && \Nino\Mail::queued( $appData )['failed'] === 1 && $waiting() === [] && \Nino\Mail::state( $appData, 'lapse/refused' ) === \Nino\Mail::STATE_FAILED );
+check( 'a mail that a transport had refused and whose expiry passes before it is asked again is let go as a mail given up on: a record of the word, and the failure of the dashboard stands to be raised by the run that counts it', $outcome === [ 'lapsed', '' ] && $settled === [ 'written' => true, 'gaveUp' => true, 'lapsed' => true ] && \Nino\Mail::queued( $appData )['failed'] === 1 && $waiting() === [] && \Nino\Mail::state( $appData, 'lapse/refused' ) === \Nino\Mail::STATE_FAILED );
 
 // A mail that a deliverer took and did not finish is no question for the cron job
 $reset();
@@ -1297,7 +1300,7 @@ $same = \Nino\Mail::queue( $appData, $coded( 1, [ 'expires' => 60 ] ), \Nino\Mai
 $inFile = count( $waiting() );
 $settled = \Nino\MailQueue::settle( $appData, 'aaaa', $held, 'sent', '', NOW + 61 );
 check( 'a mail whose transport runs over the second of its expiry stays in the file until the transport answers: another run, which delivers a mail that is due, does not take it and does not send it, state() says waiting - not failed and then sent - and queue() answers its id', $taking !== null && $busy === [] && $result === [ 'delivered' => 1, 'void' => 0, 'retry' => 0, 'held' => 0, 'failed' => 0, 'unwritable' => false ] && $states === [ \Nino\Mail::STATE_WAITING, \Nino\Mail::STATE_WAITING ] && $same === $held && $inFile === 1 && count( $taken ) === 1 && $taken[0]['subject'] === 'Subject 5' );
-check( '...and its answer finds it: the mail is sent, its key is the key of a mail that went out, and no record or failure is made', $settled === [ 'written' => true, 'gaveUp' => false ] && \Nino\Mail::state( $appData, 'lapse/held' ) === \Nino\Mail::STATE_SENT && $waiting() === [] && \Nino\Mail::queue( $appData, $coded( 1, [ 'expires' => 60 ] ), \Nino\Mail::CLIENT, 'lapse/held' ) === $held && $waiting() === [] && is_file( $path( \Nino\MailQueue::FAILED ) ) === false );
+check( '...and its answer finds it: the mail is sent, its key is the key of a mail that went out, and no record or failure is made', $settled === [ 'written' => true, 'gaveUp' => false, 'lapsed' => false ] && \Nino\Mail::state( $appData, 'lapse/held' ) === \Nino\Mail::STATE_SENT && $waiting() === [] && \Nino\Mail::queue( $appData, $coded( 1, [ 'expires' => 60 ] ), \Nino\Mail::CLIENT, 'lapse/held' ) === $held && $waiting() === [] && is_file( $path( \Nino\MailQueue::FAILED ) ) === false );
 
 $reset();
 \Nino\Mail::queue( $appData, $coded( 1, [ 'expires' => 60 ] ), \Nino\Mail::CLIENT, 'lapse/dead' );
@@ -1476,6 +1479,343 @@ proc_close( $server );
 check( 'a webserver that serves private/ by mistake gives nothing of the outbox on a direct call: the answer is empty - no address, no subject, no text', $directStatus === 200 && $direct === '' && is_file( $project. '/private/data/mail-queue.php' ) === true );
 check( 'asked for over http the command is nothing: it answers 404, delivers nothing and says nothing', $status === 404 && $body === '' && is_file( $project. '/private/data/mail-queue.php' ) === true && str_contains( (string) @file_get_contents( $sandbox. '/sendmail.out' ), $address( 12 ) ) === false );
 check( 'asked for over http the command notes no run, and neither does a request of the webserver', \Nino\Mail::cron( $cli ) === null && file_exists( $project. '/private/data/.mail-cron.txt' ) === false );
+
+echo "\n";
+echo "Withdrawing a mail\n";
+
+// The words of a mail that are found nowhere once it is withdrawn: its address, its subject and its text each carry a number of their own
+$words = static fn( int $i ): array => [ 'to' => 'gone'. $i. '-4417@example.net', 'subject' => 'Gone '. $i. ' 4417', 'body' => '<p>Text 4417'. $i. '</p>', 'replyTo' => '' ];
+$leftOf = static fn( int $i ): array => array_merge( $holders( 'gone'. $i. '-4417' ), $holders( 'Gone '. $i. ' 4417' ), $holders( 'Text 4417'. $i ) );
+// What a run of the file protocol changed on the disk: every write, removal, replace and mode, and every open that is no read - the lock of a file is one
+$changes = static fn( array $log ): array => array_values( array_filter( $log, static fn( array $line ): bool => in_array( $line[0], [ 'write', 'unlink', 'rename', 'chmod' ], true ) === true || ( $line[0] === 'open' && preg_match( '/^rb?$/', (string) $line[2] ) !== 1 ) ) );
+// The keys of the mails that went out are no part of what $reset() clears: a file of an earlier part of the suite would stand for a trace
+$fresh = static function() use ( $reset, $path ): void {
+	$reset();
+	@unlink( $path( \Nino\MailQueue::KEYS ) );
+};
+$traceFiles = static fn(): array => array_values( array_filter( [ \Nino\MailQueue::KEYS, \Nino\MailQueue::STATES, \Nino\MailQueue::FAILED, '/data/mail-status.php' ], static fn( string $name ): bool => is_file( $path( $name ) ) === true ) );
+
+$fresh();
+$first = \Nino\Mail::queue( $appData, $words( 1 ), \Nino\Mail::CLIENT, 'crm-workshops/w-1' );
+$second = \Nino\Mail::queue( $appData, $words( 2 ), \Nino\Mail::CLIENT, 'crm-workshops/w-2' );
+ninoWarnings();
+$answered = \Nino\Mail::withdraw( $appData, 'crm-workshops/w-1' );
+check( 'withdraw() takes the mail that waits under a key out of the outbox and answers true: it is not in the file, the other mail is, state() knows no mail of the key and queued() counts one', $answered === true && array_keys( $waiting() ) === [ $second ] && \Nino\Mail::state( $appData, 'crm-workshops/w-1' ) === \Nino\Mail::STATE_UNKNOWN && \Nino\Mail::state( $appData, 'crm-workshops/w-2' ) === \Nino\Mail::STATE_WAITING && \Nino\Mail::queued( $appData )['waiting'] === 1 );
+check( '...and nothing is left of it: no file of the outbox holds its address, its subject or its text, no key, no state and no record of a mail given up on was made, the log says nothing and the dashboard has no failure', $leftOf( 1 ) === [] && $traceFiles() === [] && ninoWarnings() === [] && \Nino\Mail::queued( $appData )['failed'] === 0 && \Nino\Mail::failure( $appData ) === null );
+$sentBefore = count( $taken );
+$result = \Nino\Mail::deliverQueued( $appData );
+check( '...a run that follows delivers the other mail and never the one that was withdrawn', $result['delivered'] === 1 && array_column( array_slice( $taken, $sentBefore ), 'to' ) === [ 'gone2-4417@example.net' ] && \Nino\Mail::state( $appData, 'crm-workshops/w-1' ) === \Nino\Mail::STATE_UNKNOWN );
+
+$fresh();
+$only = \Nino\Mail::queue( $appData, $words( 3 ), \Nino\Mail::CLIENT, 'crm-workshops/w-3' );
+$answered = \Nino\Mail::withdraw( $appData, 'crm-workshops/w-3' );
+check( 'the last mail that leaves takes the file of the outbox and its note with it: the next request pays no more than a stat', $answered === true && is_file( $path( \Nino\MailQueue::WAITING ) ) === false && is_file( $path( \Nino\MailQueue::DUE ) ) === false && $leftOf( 3 ) === [] );
+$renewed = \Nino\Mail::queue( $appData, $words( 3 ), \Nino\Mail::CLIENT, 'crm-workshops/w-3' );
+check( '...and a queue() under the key is a new mail: the key of a withdrawn mail is kept nowhere', $renewed !== '' && $renewed !== $only && count( $waiting() ) === 1 && \Nino\Mail::state( $appData, 'crm-workshops/w-3' ) === \Nino\Mail::STATE_WAITING );
+
+$fresh();
+\Nino\Mail::queue( $appData, $words( 4 ), \Nino\Mail::CLIENT, 'crm-workshops/w-4' );
+\Nino\Mail::withdraw( $appData, 'crm-workshops/w-4' );
+\Nino\Mail::queue( $appData, $words( 5 ), \Nino\Mail::CLIENT, 'crm-workshops/w-5' );
+$before = $sha( \Nino\MailQueue::WAITING );
+FaultFs::on();
+$answers = [ \Nino\Mail::withdraw( $appData, 'crm-workshops/w-4' ), \Nino\Mail::withdraw( $appData, 'crm-workshops/unknown' ), \Nino\Mail::withdraw( $appData, 'bad' ), \Nino\Mail::withdraw( $appData, '' ), \Nino\Mail::withdraw( $appData, 'Crm/w-5' ), \Nino\Mail::withdraw( $appData, "crm/w-\0" ) ];
+$log = FaultFs::$log;
+FaultFs::off();
+check( 'a second call, a key nothing waits under and a string that is no key in form answer false and change nothing on the disk: no write, no removal and not even a lock', $answers === [ false, false, false, false, false, false ] && $changes( $log ) === [] && $sha( \Nino\MailQueue::WAITING ) === $before && count( $waiting() ) === 1 );
+
+// A mail that was tried and refused waits for its next attempt: it is a mail that waits
+$fresh();
+$answer = false;
+\Nino\Mail::queue( $appData, $words( 6 ), \Nino\Mail::CLIENT, 'crm-workshops/w-6' );
+\Nino\Mail::deliverQueued( $appData );
+$tried = count( $taken );
+check( 'a mail that a transport refused waits for its next attempt, and is taken out as any other: the answer is true and nothing of it is left', ( array_values( $waiting() )[0]['tries'] ?? 0 ) === 1 && \Nino\Mail::withdraw( $appData, 'crm-workshops/w-6' ) === true && $waiting() === [] && $leftOf( 6 ) === [] && $traceFiles() === [] );
+$answer = true;
+$clock( 400000 );
+\Nino\Mail::deliverQueued( $appData );
+check( '...and no attempt follows: the transport is not asked for it a second time', count( $taken ) === $tried && \Nino\Mail::state( $appData, 'crm-workshops/w-6' ) === \Nino\Mail::STATE_UNKNOWN );
+
+// A mail that is not there to take out
+$fresh();
+\Nino\Mail::queue( $appData, $words( 7 ), \Nino\Mail::CLIENT, 'crm-workshops/w-7' );
+\Nino\Mail::deliverQueued( $appData );
+check( 'a mail that was delivered is not taken back: the answer is false and state() says sent', \Nino\Mail::withdraw( $appData, 'crm-workshops/w-7' ) === false && \Nino\Mail::state( $appData, 'crm-workshops/w-7' ) === \Nino\Mail::STATE_SENT );
+
+$fresh();
+\Nino\Mail::queue( $appData, [ 'expires' => 60 ] + $words( 8 ), \Nino\Mail::CLIENT, 'crm-workshops/w-8' );
+$clock( 61 );
+$before = $sha( \Nino\MailQueue::WAITING );
+check( 'a mail whose expiry has passed is no mail that waits: the answer is false, the file is as it was and state() says failed', \Nino\Mail::withdraw( $appData, 'crm-workshops/w-8' ) === false && $sha( \Nino\MailQueue::WAITING ) === $before && \Nino\Mail::state( $appData, 'crm-workshops/w-8' ) === \Nino\Mail::STATE_FAILED );
+
+// A mail that a deliverer holds and whose expiry has passed is written nothing: its expiry is the one it has
+$fresh();
+\Nino\Mail::queue( $appData, [ 'expires' => 60 ] + $words( 26 ), \Nino\Mail::CLIENT, 'crm-workshops/w-26' );
+\MailQueueProbe::claim( $appData, 'aaaa', NOW + 59 );
+$clock( 61 );
+$before = $sha( \Nino\MailQueue::WAITING );
+FaultFs::on();
+$answered = \Nino\Mail::withdraw( $appData, 'crm-workshops/w-26' );
+$log = FaultFs::$log;
+FaultFs::off();
+check( 'a mail that a deliverer holds and whose expiry has passed is not written: the answer is false, the file is byte for byte as it was, with the expiry it had, and state() says waiting', $answered === false && $sha( \Nino\MailQueue::WAITING ) === $before && array_filter( $log, static fn( array $line ): bool => in_array( $line[0], [ 'write', 'rename' ], true ) ) === [] && ( array_values( $waiting() )[0]['expires'] ?? 0 ) === NOW + 60 && \Nino\Mail::state( $appData, 'crm-workshops/w-26' ) === \Nino\Mail::STATE_WAITING );
+
+// A file that cannot be read, and one that cannot be written
+$fresh();
+\Nino\Mail::queue( $appData, $words( 9 ), \Nino\Mail::CLIENT, 'crm-workshops/w-9' );
+$before = $sha( \Nino\MailQueue::WAITING );
+$blinded = $blind( 'mail-queue.php', static fn(): array => [ \Nino\Mail::withdraw( $appData, 'crm-workshops/w-9' ), \Nino\Mail::state( $appData, 'crm-workshops/w-9' ) ] );
+check( 'an outbox that is there and cannot be read is no empty outbox: the answer is false, state() says unreadable and the file is byte for byte as it was', $blinded === [ false, \Nino\Mail::STATE_UNREADABLE ] && $sha( \Nino\MailQueue::WAITING ) === $before && count( $waiting() ) === 1 );
+
+FaultFs::on( [ 'rename' => static fn( string $to ): bool => basename( $to ) === 'mail-queue.php' ] );
+$answered = \Nino\Mail::withdraw( $appData, 'crm-workshops/w-9' );
+FaultFs::off();
+check( 'an outbox that cannot be written loses no mail: the answer is false, the mail is in the file and state() says waiting', $answered === false && $sha( \Nino\MailQueue::WAITING ) === $before && \Nino\Mail::state( $appData, 'crm-workshops/w-9' ) === \Nino\Mail::STATE_WAITING );
+check( '...and a withdraw where the disk can be written takes it', \Nino\Mail::withdraw( $appData, 'crm-workshops/w-9' ) === true && $waiting() === [] );
+
+// A deliverer that is held back by the cap of the hour in the very attempt that a second process withdraws the mail in: the second process is a real one, started in
+// the moment the deliverer asks the counter of the cap - after it took the mail and before it settles it. A mail of the system that the cap of the hour holds back
+// waits CAP_WAIT, and one that was withdrawn leaves at once, with nothing said about a cron job that does not run
+$spent = static function() use ( &$appData ): void {
+	for( $i = 0; $i < \Nino\Mail::SYSTEM_CAP; $i++ )
+		\Nino\Feature::count( $appData, 'sysmail-system', 'site', \Nino\Mail::SYSTEM_CAP, 3600 );
+};
+$withdrawInside = static function( string $key, callable $do ) use ( &$appData, $app, $root, $sandbox ): array {
+	$fired = '';
+	FaultFs::on( [ 'closed' => static function( string $file ) use ( &$fired, &$appData, $app, $root, $sandbox, $key ): void {
+
+		if( $fired === '' && str_contains( $file, '/.counters/' ) === true ) {
+			$fired = 'running';
+			$fired = trim( (string) shell_exec( escapeshellarg( PHP_BINARY ). ' '. escapeshellarg( $app ). ' '. escapeshellarg( $root ). ' '. escapeshellarg( $sandbox ). ' withdraw '. (int) $appData['./nino/mail/now']. ' '. escapeshellarg( $key ). ' 2>&1' ) );
+		}
+	} ] );
+
+	try {
+		$result = $do();
+	}
+	finally {
+		FaultFs::off();
+	}
+
+	return [ $fired, $result ];
+};
+
+$fresh();
+\Nino\Mail::queue( $appData, $words( 23 ), \Nino\Mail::SYSTEM, 'crm-workshops/w-23' );
+$spent();
+[ $fired, $result ] = $withdrawInside( 'crm-workshops/w-23', static fn(): array => \Nino\Mail::deliverQueued( $appData ) );
+$said = array_values( array_filter( ninoWarnings(), static fn( string $warning ): bool => str_starts_with( $warning, 'Mail queue' ) ) );
+$clock( \Nino\MailQueue::LEASE + 1 );
+$later = \Nino\Mail::deliverQueued( $appData );
+$saidLater = array_values( array_filter( ninoWarnings(), static fn( string $warning ): bool => str_starts_with( $warning, 'Mail queue' ) ) );
+check( 'a mail of the system that the cap of the hour holds back in the attempt that a second process withdraws it in is not taken out, and leaves with the attempt: the outbox is empty at once, the key is failed, the transport is not asked, no record is made and nothing is said of a cron job that does not run', $fired === 'false' && $result['held'] === 0 && $result['failed'] === 0 && $result['retry'] === 0 && $result['delivered'] === 0 && $waiting() === [] && \Nino\Mail::state( $appData, 'crm-workshops/w-23' ) === \Nino\Mail::STATE_FAILED && $taken === [] && $said === [] && $saidLater === [] && $later['delivered'] === 0 && \Nino\Mail::queued( $appData )['failed'] === 0 && $leftOf( 23 ) === [] );
+
+// ...and one that a transport had refused before is recorded as a mail that lapsed after a refusal, which the log says once an hour as it says it for any such mail
+$fresh();
+$answer = false;
+$said = [];
+$clock( 0 );
+\Nino\Mail::queue( $appData, [ 'expires' => 900 ] + $words( 24 ), \Nino\Mail::SYSTEM, 'crm-workshops/w-24' );
+$clock( 1 );
+\Nino\Mail::queue( $appData, [ 'expires' => 900 ] + $words( 25 ), \Nino\Mail::SYSTEM, 'crm-workshops/w-25' );
+\Nino\Mail::deliverQueued( $appData );
+$clock( 100 );
+$spent();
+ninoWarnings();
+
+// The mails are taken in the order they were queued: one for each run
+foreach( [ 24, 25 ] as $i ) {
+	[ $fired, $result ] = $withdrawInside( 'crm-workshops/w-'. $i, static fn(): array => \Nino\Mail::deliverQueued( $appData, 1 ) );
+	$said[] = [ $fired, $result['failed'], $result['held'], count( array_filter( ninoWarnings(), static fn( string $warning ): bool => str_contains( $warning, 'could not be delivered and were given up on' ) ) ) ];
+}
+
+$records = array_column( (array) ( \Nino\MailQueue::decode( (string) @file_get_contents( $path( \Nino\MailQueue::FAILED ) ) )['failed'] ?? [] ), 'tries' );
+check( 'a mail of the system that a transport refused and the cap holds back in the attempt it is withdrawn in is let go as a mail that lapsed after a refusal: a record that counts the one attempt of the transport and not the one the cap held back, and the failure of the dashboard, and the log says it once for both mails, the way it says it for any such mail', $records === [ 1, 1 ] && $said === [ [ 'false', 1, 0, 1 ], [ 'false', 1, 0, 0 ] ] && $waiting() === [] && \Nino\Mail::queued( $appData )['failed'] === 2 && count( array_filter( $taken, static fn( array $mail ): bool => str_contains( $mail['to'], 'gone24' ) || str_contains( $mail['to'], 'gone25' ) ) ) === 2 );
+$answer = true;
+
+// The command of the outbox is a process of its own and a project of its own: it finds nothing of a mail that was withdrawn
+foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAILED, \Nino\MailQueue::KEYS, \Nino\MailQueue::STATES, '/data/mail-status.php' ] as $name )
+	@unlink( $project. '/private'. $name );
+
+clearstatcache();
+file_put_contents( $sandbox. '/sendmail.out', '' );
+$run = static function( string $script ) use ( $project, $sandbox ): array {
+	$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/'. $script, $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+	$out = stream_get_contents( $pipes[1] );
+	$err = stream_get_contents( $pipes[2] );
+
+	return [ trim( $out ), trim( $err ), proc_close( $process ) ];
+};
+file_put_contents( $sandbox. '/refuse.sh', "#!/bin/sh\ncat >> ". $sandbox. "/sendmail.out\nexit 1\n" );
+chmod( $sandbox. '/refuse.sh', 0755 );
+$sent = static fn(): string => (string) @file_get_contents( $sandbox. '/sendmail.out' );
+\Nino\Mail::queue( $cli, $words( 10 ), \Nino\Mail::CLIENT, 'crm-workshops/w-10' );
+\Nino\Mail::queue( $cli, $words( 11 ), \Nino\Mail::CLIENT, 'crm-workshops/w-11' );
+$wasThere = \Nino\Mail::withdraw( $cli, 'crm-workshops/w-10' );
+[ $line, , $code ] = $run( 'sendmail.sh' );
+check( 'the command of the outbox sends the mail that stayed and not the one that was withdrawn', $wasThere === true && $code === 0 && str_starts_with( $line, 'delivered 1, void 0,' ) === true && str_contains( $sent(), 'gone11-4417@' ) === true && str_contains( $sent(), 'gone10-4417@' ) === false );
+
+file_put_contents( $sandbox. '/sendmail.out', '' );
+\Nino\Mail::queue( $cli, $words( 12 ), \Nino\Mail::CLIENT, 'crm-workshops/w-12' );
+[ $line, , $code ] = $run( 'refuse.sh' );
+$wasThere = \Nino\Mail::withdraw( $cli, 'crm-workshops/w-12' );
+file_put_contents( $sandbox. '/sendmail.out', '' );
+[ $line2, , $code2 ] = $run( 'sendmail.sh' );
+check( 'a mail that the transport of the command refused is taken out by withdraw(), and the command that follows asks the transport for nothing', str_contains( $line, 'retry 1,' ) === true && $wasThere === true && str_starts_with( $line2, 'delivered 0, void 0,' ) === true && $sent() === '' && $code === 0 && $code2 === 0 );
+
+// A transport that counts what it is asked, for the project of the command in this process
+$asked = 0;
+\Nino\Callbacks::registerCallback( $cli, \Nino\Mail::TRANSPORT, static function( array &$appData, array &$mail ) use ( &$asked ): void { $asked++; $mail['sent'] = true; } );
+
+// A deliverer that dies after it took the mail - a process of its own that ends with the lease written and nothing settled
+file_put_contents( $sandbox. '/dier.php', '<?php
+declare(strict_types=1);
+require $argv[1] . "/_nino/Nino.php";
+$appData = \Nino\init();
+$gave = 0;
+$unwritable = false;
+echo json_encode( \Nino\MailQueue::claim( $appData, "dier", time(), $gave, $unwritable ) !== null ), "\n";
+' );
+foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAILED, \Nino\MailQueue::KEYS, \Nino\MailQueue::STATES, '/data/mail-status.php' ] as $name )
+	@unlink( $project. '/private'. $name );
+
+\Nino\Mail::queue( $cli, $words( 19 ), \Nino\Mail::CLIENT, 'crm-workshops/w-19' );
+$dead = proc_open( [ PHP_BINARY, $sandbox. '/dier.php', $project ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $deadPipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+$tookIt = trim( (string) stream_get_contents( $deadPipes[1] ) );
+stream_get_contents( $deadPipes[2] );
+proc_close( $dead );
+$answered = \Nino\Mail::withdraw( $cli, 'crm-workshops/w-19' );
+$during = \Nino\Mail::state( $cli, 'crm-workshops/w-19' );
+ninoWarnings();
+$cli['./nino/mail/now'] = time() + \Nino\MailQueue::LEASE + 1;
+$asked = 0;
+$result = \Nino\Mail::deliverQueued( $cli );
+unset( $cli['./nino/mail/now'] );
+$said = array_values( array_filter( ninoWarnings(), static fn( string $warning ): bool => str_starts_with( $warning, 'Mail queue' ) ) );
+check( 'a mail whose deliverer died holds back the answer, and no attempt follows: false while the lease runs, then the run after the lease lets it go with its text, says that a deliverer did not finish and asks the transport for nothing', $tookIt === 'true' && $answered === false && $during === \Nino\Mail::STATE_WAITING && $asked === 0 && $result['delivered'] === 0 && \Nino\Mail::queued( $cli )['waiting'] === 0 && \Nino\Mail::state( $cli, 'crm-workshops/w-19' ) === \Nino\Mail::STATE_FAILED && count( $said ) === 1 && str_contains( $said[0], 'did not finish' ) === true );
+
+// A deliverer that holds the mail, a process of its own: it stands in the transport at a gate that the test opens - two fifos, one for each direction, and no
+// time bound anywhere. The mail is in its hands when the test reads the first, and it goes on when the test writes the second
+$fifos = function_exists( 'posix_mkfifo' ) === true && @posix_mkfifo( $sandbox. '/in.fifo', 0600 ) === true && @posix_mkfifo( $sandbox. '/go.fifo', 0600 ) === true;
+
+if( $fifos === false )
+	echo "  not run - this needs posix_mkfifo(): a deliverer that holds a mail, at a gate\n";
+else {
+
+	$gate = static function( int $code ) use ( $sandbox ): void {
+		file_put_contents( $sandbox. '/gate-fifo.sh', "#!/bin/sh\ncat >> ". $sandbox. "/sendmail.out\necho in > ". $sandbox. "/in.fifo\nread x < ". $sandbox. "/go.fifo\nexit ". $code. "\n" );
+		chmod( $sandbox. '/gate-fifo.sh', 0755 );
+	};
+	// The deliverer is in the transport once the first fifo says so; the second lets it go on, and its end is read
+	$deliverer = static function( int $code ) use ( $gate, $project, $sandbox ): array {
+		$gate( $code );
+		$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/gate-fifo.sh', $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+		$in = fopen( $sandbox. '/in.fifo', 'r' );
+		fgets( $in );
+		fclose( $in );
+
+		return [ $process, $pipes ];
+	};
+	$release = static function( array $held ) use ( $sandbox ): array {
+		[ $process, $pipes ] = $held;
+		$go = fopen( $sandbox. '/go.fifo', 'w' );
+		fwrite( $go, "go\n" );
+		fclose( $go );
+		$out = trim( (string) stream_get_contents( $pipes[1] ) );
+		$err = trim( (string) stream_get_contents( $pipes[2] ) );
+
+		return [ $out, $err, proc_close( $process ) ];
+	};
+	$cliFile = static function() use ( $project ): array {
+		clearstatcache();
+		$state = \Nino\MailQueue::decode( (string) @file_get_contents( $project. '/private/data/mail-queue.php' ) );
+
+		return is_array( $state ) === true ? array_column( (array) ( $state['waiting'] ?? [] ), null, 'id' ) : [];
+	};
+	$clean = static function() use ( $project, $sandbox ): void {
+		foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAILED, \Nino\MailQueue::KEYS, \Nino\MailQueue::STATES, '/data/mail-status.php' ] as $name )
+			@unlink( $project. '/private'. $name );
+
+		file_put_contents( $sandbox. '/sendmail.out', '' );
+		clearstatcache();
+	};
+	// A withdraw that is stopped between its look and its lock - its look is the one thing it does without the lock, and the stop is the hook of the file
+	// protocol that the suite has for such moments, since the kernel has no gate there - while a deliverer takes the mail and stands in its transport: the
+	// withdraw goes on with what it finds under the lock, not with what it saw
+	file_put_contents( $sandbox. '/wchild.php', '<?php
+declare(strict_types=1);
+require $argv[1] . "/_nino/Nino.php";
+require $argv[2] . "/tests/fixtures/faultfs.php";
+$appData = \Nino\init();
+$done = false;
+$hooks = [];
+$hooks["closed"] = static function( string $file, string $mode ) use ( &$done, &$hooks, $argv ): void {
+	if( $done === false && str_ends_with( $file, "/mail-queue.php" ) === true && str_starts_with( $mode, "r" ) === true ) {
+		$done = true;
+		FaultFs::off();
+		file_put_contents( $argv[3] . "/inW.fifo", "at\n" );
+		$go = fopen( $argv[3] . "/goW.fifo", "r" );
+		fgets( $go );
+		fclose( $go );
+		FaultFs::on( $hooks );
+	}
+};
+FaultFs::on( $hooks );
+$answer = \Nino\Mail::withdraw( $appData, $argv[4] );
+FaultFs::off();
+echo json_encode( [ $answer, $done ] );
+' );
+	$stopFifos = @posix_mkfifo( $sandbox. '/inW.fifo', 0600 ) === true && @posix_mkfifo( $sandbox. '/goW.fifo', 0600 ) === true;
+	$clean();
+	\Nino\Mail::queue( $cli, $words( 27 ), \Nino\Mail::CLIENT, 'crm-workshops/w-27' );
+	$stopped = proc_open( [ PHP_BINARY, $sandbox. '/wchild.php', $project, $root, $sandbox, 'crm-workshops/w-27' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $stoppedPipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+	$in = fopen( $sandbox. '/inW.fifo', 'r' );
+	fgets( $in );
+	fclose( $in );
+	$held = $deliverer( 0 );
+	$go = fopen( $sandbox. '/goW.fifo', 'w' );
+	fwrite( $go, "go\n" );
+	fclose( $go );
+	$childAnswer = trim( (string) stream_get_contents( $stoppedPipes[1] ) );
+	stream_get_contents( $stoppedPipes[2] );
+	proc_close( $stopped );
+	$during = array_values( $cliFile() )[0]['expires'] ?? 0;
+	[ $line, , $code ] = $release( $held );
+	check( 'a withdraw that was stopped after its look while a deliverer took the mail goes on with what it finds under the lock: the answer is false, the mail stays with an expiry, and it goes out once, as the transport said', $stopFifos === true && $childAnswer === '[false,true]' && $during > 0 && $code === 0 && substr_count( $sent(), 'gone27-4417@' ) === 1 && \Nino\Mail::state( $cli, 'crm-workshops/w-27' ) === \Nino\Mail::STATE_SENT && $cliFile() === [] );
+
+	// The transport takes the mail
+	$clean();
+	\Nino\Mail::queue( $cli, $words( 20 ), \Nino\Mail::CLIENT, 'crm-workshops/w-20' );
+	$held = $deliverer( 0 );
+	$answered = \Nino\Mail::withdraw( $cli, 'crm-workshops/w-20' );
+	$during = [ \Nino\Mail::state( $cli, 'crm-workshops/w-20' ), array_values( $cliFile() )[0]['expires'] ?? 0 ];
+	[ $line, , $code ] = $release( $held );
+	check( 'a mail that a deliverer holds is not taken out: the answer is false, state() says waiting, and the mail has an expiry that makes this attempt the last', $answered === false && $during[0] === \Nino\Mail::STATE_WAITING && $during[1] > 0 );
+	check( '...the transport takes it: the mail goes out once, the deliverer ends well and notes it, state() says sent and the outbox is empty', $code === 0 && str_starts_with( $line, 'delivered 1, void 0,' ) === true && substr_count( $sent(), 'gone20-4417@' ) === 1 && \Nino\Mail::state( $cli, 'crm-workshops/w-20' ) === \Nino\Mail::STATE_SENT && $cliFile() === [] && \Nino\Mail::queued( $cli )['failed'] === 0 );
+
+	// The transport refuses the mail: this attempt was the last
+	$clean();
+	\Nino\Mail::queue( $cli, $words( 21 ), \Nino\Mail::CLIENT, 'crm-workshops/w-21' );
+	$held = $deliverer( 1 );
+	$answered = \Nino\Mail::withdraw( $cli, 'crm-workshops/w-21' );
+	[ $line, , $code ] = $release( $held );
+	$asked = 0;
+	$cli['./nino/mail/now'] = time() + \Nino\MailQueue::LEASE + 1;
+	$run2 = \Nino\Mail::deliverQueued( $cli );
+	unset( $cli['./nino/mail/now'] );
+	check( 'a mail that a deliverer holds and its transport refuses has no attempt after that one: the same run lets it go as a mail that lapsed after a refusal - one mail given up on - and a run after the lease asks the transport for nothing', $answered === false && $code === 0 && str_contains( $line, 'failed 1,' ) === true && substr_count( $sent(), 'gone21-4417@' ) === 1 && $asked === 0 && $run2['delivered'] === 0 && \Nino\Mail::state( $cli, 'crm-workshops/w-21' ) === \Nino\Mail::STATE_FAILED && \Nino\Mail::queued( $cli )['waiting'] === 0 && \Nino\Mail::queued( $cli )['failed'] === 1 );
+
+	// A transport that is busy for longer than the lease: the file cannot tell it from a deliverer that died, so the answer is false for it as well
+	$clean();
+	\Nino\Mail::queue( $cli, $words( 22 ), \Nino\Mail::CLIENT, 'crm-workshops/w-22' );
+	$held = $deliverer( 0 );
+	$cli['./nino/mail/now'] = time() + \Nino\MailQueue::LEASE + 1;
+	$answered = \Nino\Mail::withdraw( $cli, 'crm-workshops/w-22' );
+	unset( $cli['./nino/mail/now'] );
+	$during = array_values( $cliFile() )[0]['expires'] ?? 0;
+	[ $line, , $code ] = $release( $held );
+	check( 'a transport that is still busy when the lease is over has the mail still: the answer is false, and the mail goes out, once, as the transport said', $answered === false && $during > 0 && $code === 0 && substr_count( $sent(), 'gone22-4417@' ) === 1 && \Nino\Mail::state( $cli, 'crm-workshops/w-22' ) === \Nino\Mail::STATE_SENT && $cliFile() === [] );
+}
 
 echo "\n";
 echo "The time of the answer\n";
