@@ -183,7 +183,7 @@ namespace Nino\Modules\Elements {
 			$typeData = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', false );
 
 			if( $typeData === false ) {
-				\Nino\Http::fail( $request, 404, 'unknown type' );
+				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
 
@@ -374,7 +374,7 @@ namespace Nino\Modules\Elements {
 
 		/**
 		 *	The first element field in a cleaned model whose referenced type
-		 *	does not exist on disk, as a ready-made error message - or null
+		 *	does not exist on disk, as a ready-made refusal - or null
 		 *	when every reference resolves.
 		 *
 		 *	Checked before the type file is written rather than silently
@@ -388,9 +388,9 @@ namespace Nino\Modules\Elements {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		$model				Model as returned by cleanModel()
 		 *
-		 *	@return 	string|null								Error message, or null when every reference resolves
+		 *	@return 	array|null								[ 'error' => message, 'missing' => whether the field names no type, 'params' => [ key ] or [ key, type ] ], or null when every reference resolves
 		 */
-		private static function _unknownReferencedType( array &$appData, array $model ): ?string {
+		private static function _unknownReferencedType( array &$appData, array $model ): ?array {
 
 			$known = Admin::types( $appData );
 
@@ -406,13 +406,25 @@ namespace Nino\Modules\Elements {
 				$referenced = trim( trim( (string) ( $field['elementType'] ?? '' ) ), '/' );
 
 				if( $referenced === '' )
-					return 'field "'. $key. '" is an element reference without a type to point at';
+					return [ 'error' => 'field "'. $key. '" is an element reference without a type to point at', 'missing' => true, 'params' => [ $key ] ];
 
 				if( in_array( $referenced, $known, true ) === false )
-					return 'field "'. $key. '" references the unknown element type "'. $referenced. '"';
+					return [ 'error' => 'field "'. $key. '" references the unknown element type "'. $referenced. '"', 'missing' => false, 'params' => [ $key, $referenced ] ];
 			}
 
 			return null;
+		}
+
+		/**
+		 *	Answer the refusal _unknownReferencedType() found
+		 *
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		array 		$dangling			The refusal, as _unknownReferencedType() answers it
+		 *
+		 *	@return 	void
+		 */
+		private static function _refuseReference( array &$request, array $dangling ): void {
+			\Nino\Http::fail( $request, 400, $dangling['error'], $dangling['missing'] === true ? 'types_reference_missing' : 'types_reference_unknown', $dangling['params'], 'model' );
 		}
 
 		/**
@@ -476,7 +488,7 @@ namespace Nino\Modules\Elements {
 			$danglingReference = self::_unknownReferencedType( $appData, self::cleanModel( $data['model'] ) );
 
 			if( $danglingReference !== null ) {
-				\Nino\Http::fail( $request, 400, $danglingReference );
+				self::_refuseReference( $request, $danglingReference );
 				return;
 			}
 
@@ -562,7 +574,7 @@ namespace Nino\Modules\Elements {
 			}, false );
 
 			if( $notFound === true ) {
-				\Nino\Http::fail( $request, 404, 'unknown type' );
+				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
 
@@ -572,7 +584,7 @@ namespace Nino\Modules\Elements {
 				return;
 
 			if( $written === false ) {
-				\Nino\Http::fail( $request, 500, 'could not save the type file' );
+				\Nino\Http::fail( $request, 500, 'could not save the type file', 'types_save_failed' );
 				return;
 			}
 
@@ -931,7 +943,7 @@ namespace Nino\Modules\Elements {
 			$danglingReference = self::_unknownReferencedType( $appData, $model );
 
 			if( $danglingReference !== null ) {
-				\Nino\Http::fail( $request, 400, $danglingReference );
+				self::_refuseReference( $request, $danglingReference );
 				return;
 			}
 
@@ -954,7 +966,7 @@ namespace Nino\Modules\Elements {
 			// clears _isNew and adopts the uri), so its next Save posts
 			// against a file that was never created and comes back 404
 			if( \Nino\Filesystem::putFileContent( $appData, '/elements/'. $typeUri. '.php', $typeData ) === false ) {
-				\Nino\Http::fail( $request, 500, 'could not save the type file' );
+				\Nino\Http::fail( $request, 500, 'could not save the type file', 'types_save_failed' );
 				return;
 			}
 
@@ -1055,7 +1067,7 @@ namespace Nino\Modules\Elements {
 			$confirm 	= \Nino\Admin\Admin::postString( $data, 'confirm' );
 
 			if( in_array( $typeUri, Admin::types( $appData ), true ) === false ) {
-				\Nino\Http::fail( $request, 404, 'unknown element type' );
+				\Nino\Http::fail( $request, 404, 'unknown element type', 'elements_type_unknown' );
 				return;
 			}
 
@@ -1092,7 +1104,7 @@ namespace Nino\Modules\Elements {
 			$path = \Nino\Filesystem::path( $appData, '/elements/'. $typeUri. '.php' );
 
 			if( is_file( $path ) === true && @unlink( $path ) === false ) {
-				\Nino\Http::fail( $request, 500, 'could not remove the type file' );
+				\Nino\Http::fail( $request, 500, 'could not remove the type file', 'types_remove_failed' );
 				return;
 			}
 

@@ -104,7 +104,7 @@ check( 'an account that may change the field gets the placeholders', $status ===
 
 foreach( [ [ 'legal', 'title' ], [ 'legal', 'missing' ], [ 'note', 'text' ] ] as [ $type, $field ] ) {
 	[ $status, $body ] = $ask( $appData, [ 'type' => $type, 'field' => $field ] );
-	check( 'a field that takes no textfills is refused, whatever it is - '. $type. '/'. $field, $status === 403 && isset( $body['fills'] ) === false );
+	check( 'a field that takes no textfills is refused, whatever it is - '. $type. '/'. $field, $status === 403 && isset( $body['fills'] ) === false && ( $body['code'] ?? '' ) === 'elements_fills_unavailable' && ( $body['params'] ?? [] ) === [ $field ] );
 }
 
 [ $status ] = $ask( $appData, [ 'type' => 'nope', 'field' => 'text' ] );
@@ -123,7 +123,7 @@ check( 'an account without the panel\'s permission gets nothing', $status === 40
 \Nino\Auth::logoutUser( $appData );
 ninoUser( $appData, 'narrow@example.com', [ '/_admin/elements/manage', '/_admin/elements/legal/update/title' ] );
 [ $status, $body ] = $ask( $appData, [ 'type' => 'legal', 'field' => 'text' ] );
-check( 'an account that may change another field of the type, and not this one, gets nothing', $status === 403 && isset( $body['fills'] ) === false );
+check( 'an account that may change another field of the type, and not this one, gets nothing: the refusal of a field that takes none', $status === 403 && isset( $body['fills'] ) === false && ( $body['code'] ?? '' ) === 'elements_fills_unavailable' );
 
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Elements\Admin::class, 'apiTypes' ] );
 $legal = array_values( array_filter( $body['types'] ?? [], static fn( array $type ): bool => $type['type'] === 'legal' ) )[0] ?? [];

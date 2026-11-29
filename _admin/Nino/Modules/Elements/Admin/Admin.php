@@ -224,7 +224,7 @@ namespace Nino\Modules\Elements {
 			$type = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'type' );
 
 			if( in_array( $type, self::types( $appData ), true ) === false ) {
-				\Nino\Http::fail( $request, 404, 'unknown type' );
+				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
 
@@ -358,14 +358,14 @@ namespace Nino\Modules\Elements {
 			$field 	= \Nino\Admin\Admin::postString( $data, 'field' );
 
 			if( in_array( $type, self::types( $appData ), true ) === false ) {
-				\Nino\Http::fail( $request, 404, 'unknown type' );
+				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
 
 			$forms = self::fillFields( $appData, $type, self::typeData( $appData, $type )['model'] ?? [] );
 
 			if( isset( $forms[$field] ) === false ) {
-				\Nino\Http::fail( $request, 403, 'forbidden' );
+				\Nino\Http::fail( $request, 403, 'forbidden', 'elements_fills_unavailable', [ $field ], $field );
 				return;
 			}
 
@@ -442,14 +442,12 @@ namespace Nino\Modules\Elements {
 			$locale 	= \Nino\Admin\Admin::postString( $data, 'locale' );
 			$key 			= \Nino\Admin\Admin::postString( $data, 'key' );
 
-			if( in_array( $type, self::types( $appData ), true ) === false || $uri === '' || str_contains( $uri, '/' ) === true || \Nino\Locales::verifyLocale( $appData, $locale ) === false ) {
-				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale' );
+			if( self::_refusedTarget( $appData, $request, $type, $uri, $locale ) === true )
 				return;
-			}
 
 			$model = self::typeData( $appData, $type )['model'] ?? [];
 			if( ( $model[$key]['type'] ?? '' ) !== 'image' ) {
-				\Nino\Http::fail( $request, 400, 'not an image field' );
+				\Nino\Http::fail( $request, 400, 'not an image field', 'elements_image_field', [ $key ], $key );
 				return;
 			}
 
@@ -464,7 +462,7 @@ namespace Nino\Modules\Elements {
 			$isLocaleField = ( $model[$key]['locale'] ?? false ) === true;
 
 			if( \Nino\Elements::getElement( $appData, $elementUri, '*' ) === false ) {
-				\Nino\Http::fail( $request, 404, 'element not found - save it once before uploading an image' );
+				\Nino\Http::fail( $request, 404, 'element not found - save it once before uploading an image', 'elements_unknown' );
 				return;
 			}
 
@@ -585,14 +583,12 @@ namespace Nino\Modules\Elements {
 			$locale 	= \Nino\Admin\Admin::postString( $data, 'locale' );
 			$key 			= \Nino\Admin\Admin::postString( $data, 'key' );
 
-			if( in_array( $type, self::types( $appData ), true ) === false || $uri === '' || str_contains( $uri, '/' ) === true || \Nino\Locales::verifyLocale( $appData, $locale ) === false ) {
-				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale' );
+			if( self::_refusedTarget( $appData, $request, $type, $uri, $locale ) === true )
 				return;
-			}
 
 			$model = self::typeData( $appData, $type )['model'] ?? [];
 			if( ( $model[$key]['type'] ?? '' ) !== 'image' ) {
-				\Nino\Http::fail( $request, 400, 'not an image field' );
+				\Nino\Http::fail( $request, 400, 'not an image field', 'elements_image_field', [ $key ], $key );
 				return;
 			}
 
@@ -605,7 +601,7 @@ namespace Nino\Modules\Elements {
 			$isLocaleField = ( $model[$key]['locale'] ?? false ) === true;
 
 			if( \Nino\Elements::getElement( $appData, $elementUri, '*' ) === false ) {
-				\Nino\Http::fail( $request, 404, 'element not found' );
+				\Nino\Http::fail( $request, 404, 'element not found', 'elements_unknown' );
 				return;
 			}
 
@@ -786,6 +782,32 @@ namespace Nino\Modules\Elements {
 
 			unset( $result['ok'] );
 			\Nino\Http::ok( $request, $result );
+		}
+
+		/**
+		 *	Refuse an image action whose type, element uri or language is none: the first of the three that fails
+		 *	answers, in the order \Nino\Elements::save() checks them
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		string		$type					Element type, as the request names it
+		 *	@param		string		$uri					Element uri within the type
+		 *	@param		string		$locale				Locale of the request
+		 *
+		 *	@return 	bool										Whether the request was refused and the response is set
+		 */
+		private static function _refusedTarget( array &$appData, array &$request, string $type, string $uri, string $locale ): bool {
+
+			if( in_array( $type, self::types( $appData ), true ) === false )
+				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_type_unknown' );
+			elseif( $uri === '' || str_contains( $uri, '/' ) === true )
+				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_uri_invalid' );
+			elseif( \Nino\Locales::verifyLocale( $appData, $locale ) === false )
+				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_locale_invalid' );
+			else
+				return false;
+
+			return true;
 		}
 
 		/**

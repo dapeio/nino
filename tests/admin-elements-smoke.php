@@ -1662,7 +1662,7 @@ foreach( [ '/nino/elements/apitype/update', '/nino/elements/apitype/insert', '/n
 
 ninoUser( $appData, 'api-admin@example.com', [ '/*' ] );
 
-// The status and the bytes of every refusal of get, save and delete: what the panel answered with the line of its code gained, in the order of the body
+// The status and the bytes of every refusal of the panel's actions that answer one without a write failure: the sentence and the line of its code, in the order of the body
 $refusals = [
 	[ 'get, a type that is none', 'elements/get', [ 'type' => 'nope', 'uri' => 'first' ], 404, [ 'error' => 'unknown type or element', 'code' => 'elements_type_unknown' ] ],
 	[ 'get, an empty uri', 'elements/get', [ 'type' => 'apitype', 'uri' => '' ], 404, [ 'error' => 'unknown type or element', 'code' => 'elements_uri_invalid' ] ],
@@ -1686,11 +1686,76 @@ $refusals = [
 	[ 'delete, a type that is none', 'elements/delete', [ 'type' => 'nope', 'uri' => 'first' ], 400, [ 'error' => 'invalid type or uri', 'code' => 'elements_type_unknown' ] ],
 	[ 'delete, an empty uri', 'elements/delete', [ 'type' => 'apitype', 'uri' => '' ], 400, [ 'error' => 'invalid type or uri', 'code' => 'elements_uri_invalid' ] ],
 	[ 'delete, a uri with a slash', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'a/b' ], 400, [ 'error' => 'invalid type or uri', 'code' => 'elements_uri_invalid' ] ],
+	[ 'list, a type that is none', 'elements/list', [ 'type' => 'nope' ], 404, [ 'error' => 'unknown type', 'code' => 'elements_type_unknown' ] ],
+	[ 'fills, a type that is none', 'elements/fills', [ 'type' => 'nope', 'field' => 'title' ], 404, [ 'error' => 'unknown type', 'code' => 'elements_type_unknown' ] ],
+	[ 'fills, a field that takes no placeholders', 'elements/fills', [ 'type' => 'apitype', 'field' => 'title' ], 403, [ 'error' => 'forbidden', 'code' => 'elements_fills_unavailable', 'params' => [ 'title' ], 'field' => 'title' ] ],
+	[ 'fills, a field the model does not have', 'elements/fills', [ 'type' => 'apitype', 'field' => 'nosuchfield' ], 403, [ 'error' => 'forbidden', 'code' => 'elements_fills_unavailable', 'params' => [ 'nosuchfield' ], 'field' => 'nosuchfield' ] ],
+	[ 'uploadimage, a type that is none', 'elements/uploadimage', [ 'type' => 'nope', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_type_unknown' ] ],
+	[ 'uploadimage, a type that is none with an empty uri: the type is the reason', 'elements/uploadimage', [ 'type' => 'nope', 'uri' => '', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_type_unknown' ] ],
+	[ 'uploadimage, an empty uri', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => '', 'locale' => 'de_DE', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_uri_invalid' ] ],
+	[ 'uploadimage, a uri with a slash in a locale the site does not serve: the uri is the reason', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'a/b', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_uri_invalid' ] ],
+	[ 'uploadimage, a locale the site does not serve', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_locale_invalid' ] ],
+	[ 'uploadimage, a key that is no image field', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'title' ], 400, [ 'error' => 'not an image field', 'code' => 'elements_image_field', 'params' => [ 'title' ], 'field' => 'title' ] ],
+	[ 'uploadimage, an element nobody holds', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'ghost', 'locale' => 'de_DE', 'key' => 'pic' ], 404, [ 'error' => 'element not found - save it once before uploading an image', 'code' => 'elements_unknown' ] ],
+	[ 'removeimage, a type that is none', 'elements/removeimage', [ 'type' => 'nope', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_type_unknown' ] ],
+	[ 'removeimage, a type that is none with an empty uri: the type is the reason', 'elements/removeimage', [ 'type' => 'nope', 'uri' => '', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_type_unknown' ] ],
+	[ 'removeimage, an empty uri', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => '', 'locale' => 'de_DE', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_uri_invalid' ] ],
+	[ 'removeimage, a uri with a slash in a locale the site does not serve: the uri is the reason', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => 'a/b', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_uri_invalid' ] ],
+	[ 'removeimage, a locale the site does not serve', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_locale_invalid' ] ],
+	[ 'removeimage, a key that is no image field', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'title' ], 400, [ 'error' => 'not an image field', 'code' => 'elements_image_field', 'params' => [ 'title' ], 'field' => 'title' ] ],
+	[ 'removeimage, an element nobody holds', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => 'ghost', 'locale' => 'de_DE', 'key' => 'pic' ], 404, [ 'error' => 'element not found', 'code' => 'elements_unknown' ] ],
+	[ 'types/get, a type that is none', 'types/get', [ 'uri' => 'nope' ], 404, [ 'error' => 'unknown type', 'code' => 'elements_type_unknown' ] ],
+	[ 'types/save, a type that is none', 'types/save', [ 'uri' => 'nope', 'title' => 'Nope', 'model' => [ 'title' => [ 'type' => 'string' ] ] ], 404, [ 'error' => 'unknown type', 'code' => 'elements_type_unknown' ] ],
+	[ 'types/save, a reference field with no type to point at', 'types/save', [ 'uri' => 'apitype', 'title' => 'Api', 'model' => [ 'link' => [ 'type' => 'element' ] ] ], 400, [ 'error' => 'field "link" is an element reference without a type to point at', 'code' => 'types_reference_missing', 'params' => [ 'link' ], 'field' => 'model' ] ],
+	[ 'types/save, a reference field that points at a type that is none', 'types/save', [ 'uri' => 'apitype', 'title' => 'Api', 'model' => [ 'link' => [ 'type' => 'element', 'elementType' => 'nope' ] ] ], 400, [ 'error' => 'field "link" references the unknown element type "nope"', 'code' => 'types_reference_unknown', 'params' => [ 'link', 'nope' ], 'field' => 'model' ] ],
+	[ 'types/create, a reference field with no type to point at', 'types/create', [ 'uri' => 'apinew', 'title' => 'New', 'model' => [ 'link' => [ 'type' => 'element' ] ] ], 400, [ 'error' => 'field "link" is an element reference without a type to point at', 'code' => 'types_reference_missing', 'params' => [ 'link' ], 'field' => 'model' ] ],
+	[ 'types/create, a reference field that points at a type that is none', 'types/create', [ 'uri' => 'apinew', 'title' => 'New', 'model' => [ 'link' => [ 'type' => 'element', 'elementType' => 'nope' ] ] ], 400, [ 'error' => 'field "link" references the unknown element type "nope"', 'code' => 'types_reference_unknown', 'params' => [ 'link', 'nope' ], 'field' => 'model' ] ],
+	[ 'types/delete, a type that is none', 'types/delete', [ 'uri' => 'nope', 'confirm' => 'nope' ], 404, [ 'error' => 'unknown element type', 'code' => 'elements_type_unknown' ] ],
 ];
 
 foreach( $refusals as [ $label, $action, $data, $expectedStatus, $expectedBody ] ) {
 	[ $status, $bytes ] = liveBytes( $appData, $action, $data );
 	check( 'POST '. $label. ': '. $expectedStatus. ' and the bytes of the sentence with its code', $status === $expectedStatus && $bytes === bytesOf( $expectedBody ) );
+}
+
+// The write failures of the type editor: a 500 with its code and nothing written. A save and a create fail where the lock of the
+// type file cannot be taken - a directory stands in the place of the lock file, which no account, root included, can open as a file.
+// A delete fails where the file cannot be unlinked, which only a directory without write access does and which root is never refused:
+// run as root, the request runs as the user nobody for that one call (the same change of user the suites of the filesystem make)
+$lockOf = static fn( string $virtual ): string => $sandbox. '/private/data/.locks/'. sha1( $virtual ). '.lock';
+// The lock file a write left there is taken away first: a directory cannot be made over it
+$blockLock = static function( string $virtual ) use ( $lockOf ): void {
+	@unlink( $lockOf( $virtual ) );
+	mkdir( $lockOf( $virtual ), 0777, true );
+};
+$typeBytes = static fn( string $uri ): string|false => @file_get_contents( $sandbox. '/private/elements/'. $uri. '.php' );
+
+\Nino\Elements::insertElementType( $appData, '/apitrash', [ 'title' => [ 'type' => 'string' ] ] );
+$trashBefore = $typeBytes( 'apitrash' );
+$saveModel = [ 'uri' => 'apitrash', 'title' => 'Trash', 'model' => [ 'title' => [ 'type' => 'string' ], 'more' => [ 'type' => 'string' ] ] ];
+
+$blockLock( '/elements/apitrash.php' );
+[ $status, $bytes ] = liveBytes( $appData, 'types/save', $saveModel );
+rmdir( $lockOf( '/elements/apitrash.php' ) );
+check( 'POST types/save of a type file that cannot be locked: 500, the sentence with types_save_failed, and the file is as it was', $status === 500 && $bytes === bytesOf( [ 'error' => 'could not save the type file', 'code' => 'types_save_failed' ] ) && $typeBytes( 'apitrash' ) === $trashBefore );
+
+$blockLock( '/elements/apifresh.php' );
+[ $status, $bytes ] = liveBytes( $appData, 'types/create', [ 'uri' => 'apifresh', 'title' => 'Fresh', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
+rmdir( $lockOf( '/elements/apifresh.php' ) );
+check( 'POST types/create of a type file that cannot be locked: 500, the sentence with types_save_failed, and no type file is made', $status === 500 && $bytes === bytesOf( [ 'error' => 'could not save the type file', 'code' => 'types_save_failed' ] ) && $typeBytes( 'apifresh' ) === false );
+
+$nobody = function_exists( 'posix_geteuid' ) === true && posix_geteuid() === 0 ? posix_getpwnam( 'nobody' ) : null;
+if( function_exists( 'posix_geteuid' ) === false || ( posix_geteuid() === 0 && $nobody === false ) )
+	echo "  skip  - POST types/delete of a type file that cannot be unlinked: no user to run the request as that may not write the folder\n";
+else {
+	chmod( $sandbox. '/private/elements', 0555 );
+	if( $nobody !== null )
+		posix_seteuid( $nobody['uid'] );
+	[ $status, $bytes ] = liveBytes( $appData, 'types/delete', [ 'uri' => 'apitrash', 'confirm' => 'apitrash' ] );
+	if( $nobody !== null )
+		posix_seteuid( 0 );
+	chmod( $sandbox. '/private/elements', 0755 );
+	check( 'POST types/delete of a type file that cannot be unlinked: 500, the sentence with types_remove_failed, and the file stands', $status === 500 && $bytes === bytesOf( [ 'error' => 'could not remove the type file', 'code' => 'types_remove_failed' ] ) && $typeBytes( 'apitrash' ) === $trashBefore );
 }
 
 check( 'the bytes of a refusal that gained its code: the sentence, then the code line, in the writing of the response', liveBytes( $appData, 'elements/get', [ 'type' => 'apitype', 'uri' => 'ghost' ] ) === [ 404, "{\n    \"error\": \"element not found\",\n    \"code\": \"elements_unknown\"\n}" ] );
