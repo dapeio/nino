@@ -12,8 +12,10 @@ declare(strict_types=1);
  *	\Nino\MailQueue::OWNER_BURST for a run that comes once a minute - and prints one line: the mails delivered, the mails to nobody
  *	(\Nino\Mail::VOID) that were let go - a count for the operator, which tells a visitor nothing - the ones that wait for
  *	another attempt, the ones that wait for the cap of the hour, the ones given up on and the ones that still wait - no address.
+ *	It notes the second of the run in private/data/.mail-cron.txt before it delivers (\Nino\Mail::cron() reads it: the dashboard says where a
+ *	cron job does not run) - nowhere that does not exist yet, and never as another user than the owner of private/data.
  *	It ends with 1 and a sentence on the error stream where the project cannot be booted, where it does not run as the owner of private/data (it
- *	writes and sends nothing then), or where the outbox cannot be written. It is the same call every request
+ *	writes and sends nothing then), where the outbox cannot be written, or where the note of the run cannot. It is the same call every request
  *	makes after its response (see \Nino\Mail::deliverQueued()), and a run that meets another deliverer at work does nothing.
  *
  *	@package						Dape/Nino
@@ -58,6 +60,8 @@ try {
 		exit( 1 );
 	}
 
+	// The run is noted before anything is delivered: the note says that the cron job ran, whatever a transport does after it
+	$noted		= \Nino\MailQueue::ran( $appData );
 	$result		= \Nino\Mail::deliverQueued( $appData, LIMIT );
 	$counts		= \Nino\Mail::queued( $appData );
 }
@@ -73,5 +77,12 @@ echo 'delivered '. $result['delivered']. ', void '. $result['void']. ', retry '.
 if( $result['unwritable'] === true ) {
 
 	fwrite( STDERR, "mail queue: the outbox cannot be written, nothing was delivered - check the disk and the owner of private/data\n" );
+	exit( 1 );
+}
+
+// A run that cannot be noted would leave the dashboard saying that the cron job does not run, though it does
+if( $noted === false ) {
+
+	fwrite( STDERR, "mail queue: the time of this run could not be noted (private/data/.mail-cron.txt) - the dashboard says the cron job does not run; check the disk and the owner of private/data\n" );
 	exit( 1 );
 }

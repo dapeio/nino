@@ -1817,6 +1817,83 @@ ninoCounterSet( $appData, 'ratelimit', [] );
 check( 'the next send that delivered everything takes the notice away', $noticesOf( $body, '/_admin/dashboard/notice/mail' ) === [] );
 unset( $appData['./nino/callbacks'][ \Nino\Mail::TRANSPORT ] );
 
+// The cron job of the outbox: told once the outbox has been used and the command of the outbox has not run for a while, to an account that may change
+// the configuration. The clock is the test clock of the outbox, and the note is the one deliver.php writes (\Nino\MailQueue::ran())
+$cronNotices = static fn( array $notices ): array => array_values( array_filter( $notices, static fn( array $notice ): bool => $notice['key'] === 'mail-cron' ) );
+@unlink( \Nino\Filesystem::path( $appData, \Nino\MailQueue::SECRET ) );
+@unlink( \Nino\Filesystem::path( $appData, \Nino\MailQueue::CRON ) );
+check( 'no notice about the cron job where the outbox was never used - no secret, no mail was ever queued', $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData ) ) === [] );
+
+\Nino\MailQueue::secret( $appData );
+$cronNow = 1900000000;
+$appData['./nino/mail/now'] = $cronNow;
+$never = $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData ) );
+check( 'an outbox that was used and a command that never ran: one notice with the line for the crontab - every minute, the command of this kernel - and no link',
+	count( $never ) === 1 && $never[0]['text'] === '/_admin/dashboard/notice/mail-cron-never' && count( $never[0]['values'] ) === 1 && $never[0]['link'] === ''
+	&& str_starts_with( $never[0]['values'][0], '* * * * * ' ) === true && str_ends_with( $never[0]['values'][0], '/_nino/Nino/MailQueue/deliver.php' ) === true );
+
+\Nino\MailQueue::ran( $appData );
+check( 'the notice is gone once the command has run', $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData ) ) === [] );
+
+$appData['./nino/mail/now'] = $cronNow + \Nino\Mail::CRON_STALE;
+check( '...and stays gone for as long as the run is not older than the time it may stay away', $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData ) ) === [] );
+
+$appData['./nino/mail/now'] = $cronNow + \Nino\Mail::CRON_STALE + 1;
+$stale = $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData ) );
+check( 'a run that is older than that is told with the minute of the last one, and the line',
+	count( $stale ) === 1 && $stale[0]['text'] === '/_admin/dashboard/notice/mail-cron' && count( $stale[0]['values'] ) === 2 && $stale[0]['values'][0] === date( 'Y-m-d H:i', $cronNow )
+	&& $stale[0]['values'][1] === $never[0]['values'][0] && $stale[0]['link'] === '' );
+[ , $body ] = callDev( $appData, \Nino\Modules\Dashboard\Admin::class, 'apiSummary' );
+check( '...the summary of the dashboard carries it, with no key', count( $noticesOf( $body, '/_admin/dashboard/notice/mail-cron' ) ) === 1 && array_filter( $body['notices'], static fn( array $notice ): bool => isset( $notice['key'] ) ) === [] );
+
+foreach( [ 'de_DE', 'en_US' ] as $language ) {
+
+	$told = \Nino\Modules\Dashboard\Admin::sentence( $appData, $stale[0], $language );
+	$toldNever = \Nino\Modules\Dashboard\Admin::sentence( $appData, $never[0], $language );
+	check( 'the sentence of the notice is said in '. $language. ' with both values in place, the one of a command that never ran with its line',
+		str_contains( $told, '%s' ) === false && str_contains( $told, $stale[0]['values'][0] ) === true && str_contains( $told, $stale[0]['values'][1] ) === true
+		&& str_contains( $toldNever, '%s' ) === false && str_contains( $toldNever, $never[0]['values'][0] ) === true && $told !== '' && $toldNever !== '' );
+}
+
+$appData['./nino/mail/now'] = $cronNow - 1000;
+check( 'a note that lies ahead of the clock counts as a run that is fresh', $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData ) ) === [] );
+$appData['./nino/mail/now'] = $cronNow + \Nino\Mail::CRON_STALE + 1;
+
+\Nino\Auth::loginUser( $appData, 'nopanels@example.com', 'correct horse battery staple' );
+[ , $body ] = callDev( $appData, \Nino\Modules\Dashboard\Admin::class, 'apiSummary' );
+check( 'an account that may not change the configuration is told nothing of it, and a caller that answers to no account is told', $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData ) ) === []
+	&& $noticesOf( $body, '/_admin/dashboard/notice/mail-cron' ) === [] && count( $cronNotices( \Nino\Modules\Dashboard\Admin::notices( $appData, true ) ) ) === 1 );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+
+// The line is worked out for the directories the entry point of the project names, which are constants and stay for the process: a command
+// of its own boots the kernel with a private directory whose name holds a blank and a percent sign, as deliver.php does from its environment
+$entryOf = static function( string $directory ) use ( $sandbox ): mixed {
+
+	mkdir( $directory. '/data', 0755, true );
+	file_put_contents( $directory. '/config.php', '<?php return [];' );
+	file_put_contents( $directory. '/data/mail-secret.php', '<?php return '. var_export( json_encode( [ 'format' => 1, 'secret' => str_repeat( 'a', 64 ) ] ), true ). ';' );
+	file_put_contents( $sandbox. '/cron-entry.php', '<?php
+define( "NINO_PRIVATE_DIR", getenv( "NINO_PRIVATE_DIR" ) );
+require $argv[1]. "/_nino/Nino.php";
+$appData = \Nino\init();
+$one = array_values( array_filter( \Nino\Modules\Dashboard\Admin::notices( $appData, true ), static fn( array $notice ): bool => $notice["key"] === "mail-cron" ) );
+echo json_encode( $one[0]["values"][0] ?? null );' );
+	$entry = proc_open( [ PHP_BINARY, $sandbox. '/cron-entry.php', dirname( __DIR__ ) ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $entryPipes, null, [ 'NINO_PRIVATE_DIR' => $directory, 'PATH' => (string) getenv( 'PATH' ) ] );
+	$line = json_decode( (string) stream_get_contents( $entryPipes[1] ), true );
+	stream_get_contents( $entryPipes[2] );
+	proc_close( $entry );
+
+	return $line;
+};
+$line = $entryOf( $sandbox. '/odd dir%c' );
+check( 'the line for the crontab writes a directory with a blank in quotes and every percent sign as \%, which a crontab reads as a line feed otherwise',
+	is_string( $line ) === true && str_contains( $line, "NINO_PRIVATE_DIR='". str_replace( '%', '\%', $sandbox ). "/odd dir\%c' " ) === true && substr_count( $line, '%' ) === substr_count( $line, '\%' ) && str_contains( $line, '%' ) === true );
+check( '...and a directory with a backslash in it cannot be written in one line: the line of the manual stands in its place', $entryOf( $sandbox. '/back\slash' ) === '* * * * * php /path/to/site/_nino/Nino/MailQueue/deliver.php' );
+
+unset( $appData['./nino/mail/now'] );
+@unlink( \Nino\Filesystem::path( $appData, \Nino\MailQueue::SECRET ) );
+@unlink( \Nino\Filesystem::path( $appData, \Nino\MailQueue::CRON ) );
+
 // A text the native language has and English does not
 $english = static fn( array $body ): array => array_values( array_filter( $noticesOf( $body, '/_admin/dashboard/notice/untranslated' ), static fn( array $notice ): bool => $notice['values'][1] === 'en_US' ) );
 $untranslatedBefore = $english( callDev( $appData, \Nino\Modules\Dashboard\Admin::class, 'apiSummary' )[1] );

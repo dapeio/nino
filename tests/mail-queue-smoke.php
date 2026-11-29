@@ -1339,9 +1339,16 @@ foreach( [ 'path' => $project, 'configpath' => $project. '/private', 'contentpat
 	$cli['./nino/filesystem/'. $name] = $value;
 $cli['/nino/mail/cap'] = 0;
 \Nino\Mail::queue( $cli, $mail( 11 ) );
+$ranBefore = \Nino\Mail::cron( $cli );
+$t0 = time();
 $out = (string) shell_exec( escapeshellarg( PHP_BINARY ). ' -d '. escapeshellarg( 'sendmail_path='. $sandbox. '/sendmail.sh' ). ' '. escapeshellarg( $project. '/_nino/Nino/MailQueue/deliver.php' ). ' 2>&1' );
 clearstatcache();
 check( 'the command boots the project and delivers what is due, with no visitor: it says what it did and the mail went to the transport of the server', str_starts_with( trim( $out ), 'delivered 1, void 0,' ) === true && str_contains( (string) @file_get_contents( $sandbox. '/sendmail.out' ), $address( 11 ) ) === true && is_file( $project. '/private/data/mail-queue.php' ) === false );
+$t1 = time();
+$ranAt = \Nino\Mail::cron( $cli );
+check( 'the command notes the second of its run before it delivers, a few digits with the mode 0600, which nothing noted before: \Nino\Mail::cron() answers null, then a second between the start and the end of the run',
+	$ranBefore === null && is_int( $ranAt ) === true && $ranAt >= $t0 && $ranAt <= $t1 && decoct( (int) fileperms( $project. '/private/data/.mail-cron.txt' ) & 0777 ) === '600'
+	&& preg_match( '/^\d+$/D', (string) file_get_contents( $project. '/private/data/.mail-cron.txt' ) ) === 1 );
 
 $command = static function( array $env ) use ( $project, $sandbox ): array {
 	$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/sendmail.sh', $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, $env + [ 'PATH' => (string) getenv( 'PATH' ) ] );
@@ -1365,6 +1372,52 @@ check( 'the command finds a project whose private half is moved elsewhere as ind
 	&& is_file( $sandbox. '/outside/data/mail-queue.php' ) === false && str_contains( (string) @file_get_contents( $sandbox. '/sendmail.out' ), $address( 13 ) ) === true );
 [ $out3, $err3, $code3 ] = $command( [ 'NINO_PRIVATE_DIR' => $sandbox. '/nowhere' ] );
 check( 'a command that cannot boot the project says why in one sentence on the error stream and ends with a code that is not 0, and prints no address', $code3 !== 0 && $out3 === '' && str_starts_with( $err3, 'mail queue:' ) === true && str_contains( $err3, 'example.com' ) === false );
+
+// Where the time of a run cannot be noted the delivery still runs, and the command says so and ends with 1: the dashboard would say that the cron job does not run
+$cronFile = $project. '/private/data/.mail-cron.txt';
+unlink( $cronFile );
+mkdir( $cronFile );
+\Nino\Mail::queue( $cli, $mail( 15 ) );
+[ $outNote, $errNote, $codeNote ] = $command( [] );
+clearstatcache();
+check( 'a time that cannot be noted - a directory stands in the place of the file - ends the command with 1 and a sentence on the error stream, after the mail was delivered and the line of the run was printed',
+	$codeNote === 1 && str_starts_with( $errNote, 'mail queue: the time of this run could not be noted' ) === true && str_starts_with( $outNote, 'delivered 1, void 0,' ) === true
+	&& str_contains( (string) @file_get_contents( $sandbox. '/sendmail.out' ), $address( 15 ) ) === true && substr_count( $errNote, "\n" ) === 0 && \Nino\Mail::cron( $cli ) === null );
+rmdir( $cronFile );
+
+// A file that is no number is no run
+file_put_contents( $cronFile, 'abc' );
+$garbage = \Nino\Mail::cron( $cli );
+file_put_contents( $cronFile, '0' );
+$zero = \Nino\Mail::cron( $cli );
+file_put_contents( $cronFile, '' );
+$empty = \Nino\Mail::cron( $cli );
+file_put_contents( $cronFile, "1234567890\n" );
+$padded = \Nino\Mail::cron( $cli );
+unlink( $cronFile );
+check( 'a note that is no number - letters, 0, nothing - is no run, one that is a number with a line feed behind it is the second, and a file that is not there is no run', $garbage === null && $zero === null && $empty === null && $padded === 1234567890 && \Nino\Mail::cron( $cli ) === null );
+
+// A project with no private/data has no outbox: the command makes no folder - as root it would make one the webserver cannot write in - and notes nothing
+$bare = $sandbox. '/bare';
+\Nino\Filesystem::copyDir( $root. '/_nino', $bare. '/_nino' );
+mkdir( $bare. '/private', 0755, true );
+file_put_contents( $bare. '/private/config.php', '<?php return [];' );
+$process = proc_open( [ PHP_BINARY, $bare. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+$outBare = trim( (string) stream_get_contents( $pipes[1] ) );
+$errBare = trim( (string) stream_get_contents( $pipes[2] ) );
+$codeBare = proc_close( $process );
+clearstatcache();
+$bareData = [ './nino/uid' => $bare ];
+\Nino\AppData::prepare( $bareData );
+foreach( [ 'path' => $bare, 'configpath' => $bare. '/private', 'contentpath' => $bare. '/private', 'publicpath' => $bare. '/public' ] as $name => $value )
+	$bareData['./nino/filesystem/'. $name] = $value;
+check( 'a project with no private/data: the command ends with 0, makes no folder and notes no run', $codeBare === 0 && $errBare === '' && str_starts_with( $outBare, 'delivered 0, void 0,' ) === true && file_exists( $bare. '/private/data' ) === false && \Nino\Mail::cron( $bareData ) === null );
+
+// The note is the command's alone: a delivery in the process of a request, and what a request does after its response, leave it as it is
+$cronBefore = \Nino\Mail::cron( $appData );
+\Nino\Mail::queue( $appData, $mail( 16 ) );
+$delivered = \Nino\Mail::deliverQueued( $appData, 100 );
+check( 'a delivery in the process - what every request makes after its response - notes no run: it is the cron job that is asked for', $delivered['delivered'] === 1 && $cronBefore === null && \Nino\Mail::cron( $appData ) === null && is_file( \Nino\Filesystem::path( $appData, \Nino\MailQueue::CRON ) ) === false );
 
 // A command that does not run as the owner of private/data writes nothing and sends nothing: the files it wrote are 0600 and another user's, which the webserver could not read
 $nobody = function_exists( 'posix_getpwnam' ) === true ? posix_getpwnam( 'nobody' ) : false;
@@ -1422,6 +1475,7 @@ proc_terminate( $server );
 proc_close( $server );
 check( 'a webserver that serves private/ by mistake gives nothing of the outbox on a direct call: the answer is empty - no address, no subject, no text', $directStatus === 200 && $direct === '' && is_file( $project. '/private/data/mail-queue.php' ) === true );
 check( 'asked for over http the command is nothing: it answers 404, delivers nothing and says nothing', $status === 404 && $body === '' && is_file( $project. '/private/data/mail-queue.php' ) === true && str_contains( (string) @file_get_contents( $sandbox. '/sendmail.out' ), $address( 12 ) ) === false );
+check( 'asked for over http the command notes no run, and neither does a request of the webserver', \Nino\Mail::cron( $cli ) === null && file_exists( $project. '/private/data/.mail-cron.txt' ) === false );
 
 echo "\n";
 echo "The time of the answer\n";

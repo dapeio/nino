@@ -153,8 +153,9 @@ namespace Nino\Modules\Dashboard {
 		 *	apiSummary() answers these, and nothing else in the kernel works notices out.
 		 *
 		 *	By default what the account that is signed in may see: mail that fails is for everybody,
+		 *	a cron job of the outbox that does not run for one that may change the configuration,
 		 *	texts still to translate for one that may open the Text panel, what is wrong with the
-		 *	legal texts for one that may edit elements. $everyone leaves those two questions out,
+		 *	legal texts for one that may edit elements. $everyone leaves those questions out,
 		 *	for a caller that answers to no account - a feature that reports to the owner of the
 		 *	site - and has decided on its own who may read the answer. Reads only, writes nothing
 		 *
@@ -176,6 +177,20 @@ namespace Nino\Modules\Dashboard {
 
 			if( $failure !== null )
 				$notices[] = [ 'key' => 'mail', 'text' => '/_admin/dashboard/notice/mail', 'values' => [ $failure['since'], (string) $failure['count'] ], 'link' => '' ];
+
+			// The outbox has been used and the command of the cron job has not been seen for a while (or ever): mails wait for a visitor, and a
+			// round mail goes out only with the command. The line to put in the crontab names a path of the server, which is the business of
+			// whoever may change the configuration. The outbox counts as used from the secret it makes with its first mail
+			if( class_exists( '\\Nino\\Modules\\Config\\Admin' ) === true && ( $everyone === true || \Nino\Auth::checkPermission( $appData, \Nino\Modules\Config\Admin::MANAGE_PERM ) === true )
+				&& is_file( \Nino\Filesystem::path( $appData, \Nino\MailQueue::SECRET ) ) === true ) {
+
+				$last = \Nino\Mail::cron( $appData );
+
+				if( $last === null )
+					$notices[] = [ 'key' => 'mail-cron', 'text' => '/_admin/dashboard/notice/mail-cron-never', 'values' => [ self::_cronEntry() ], 'link' => '' ];
+				else if( \Nino\MailQueue::now( $appData ) - $last > \Nino\Mail::CRON_STALE )
+					$notices[] = [ 'key' => 'mail-cron', 'text' => '/_admin/dashboard/notice/mail-cron', 'values' => [ date( 'Y-m-d H:i', $last ), self::_cronEntry() ], 'link' => '' ];
+			}
 
 			if( class_exists( '\\Nino\\Modules\\Text\\Admin' ) === true
 				&& ( $everyone === true || \Nino\Auth::checkPermission( $appData, \Nino\Modules\Text\Admin::MANAGE_PERM ) === true ) )
@@ -200,6 +215,36 @@ namespace Nino\Modules\Dashboard {
 				}
 
 			return $notices;
+		}
+
+		/**
+		 *	The line of the crontab that runs the command of the outbox of this installation: every minute, with the directories that the
+		 *	entry point of the project names (they are defined from the environment of the command, see deliver.php) and the command of the
+		 *	kernel that is running. 'php' stands for the binary - under php-fpm PHP_BINARY is no command line binary. A crontab reads a
+		 *	percent sign as a line feed, whatever the quotes round it, so each one is written \% ; a path with a control character or a
+		 *	backslash in it cannot be written in one line, and the line of the manual stands in its place
+		 *
+		 *	@return 	string
+		 */
+		private static function _cronEntry(): string {
+
+			$command		= dirname( __DIR__, 5 ). '/_nino/Nino/MailQueue/deliver.php';
+			$directories	= [];
+
+			foreach( [ 'NINO_PRIVATE_DIR', 'NINO_CONFIG_DIR', 'NINO_APP_DIR', 'NINO_FEATURES_DIR' ] as $name )
+				if( defined( $name ) === true && is_string( constant( $name ) ) === true && constant( $name ) !== '' )
+					$directories[$name] = (string) constant( $name );
+
+			if( preg_match( '/[\x00-\x1F\x7F\\\\]/', implode( ' ', array_merge( [ $command ], $directories ) ) ) === 1 )
+				return '* * * * * php /path/to/site/_nino/Nino/MailQueue/deliver.php';
+
+			$quote	= static fn( string $value ): string => preg_match( '~^[A-Za-z0-9_./@:+-]+$~D', $value ) === 1 ? $value : escapeshellarg( $value );
+			$line		= '* * * * * ';
+
+			foreach( $directories as $name => $value )
+				$line .= $name. '='. $quote( $value ). ' ';
+
+			return str_replace( '%', '\\%', $line. 'php '. $quote( $command ) );
 		}
 
 		/**

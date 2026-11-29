@@ -96,6 +96,10 @@ namespace Nino {
 		// Where the last failed call is kept - see failure()
 		private const string STATUS_PATH = '/data/mail-status.php';
 
+		// How long the command of the outbox may stay away before the dashboard says that the cron job does not run, in seconds: fifteen
+		// minutes. The recommended entry runs it every minute, and a job every five or ten minutes is well within it - see cron()
+		public const int CRON_STALE = 900;
+
 		// The transport callback. Called with the mail as an array -
 		//
 		//   [ 'to' => address, 'subject' => raw utf-8 subject, 'body' => html,
@@ -458,6 +462,30 @@ namespace Nino {
 		public static function queued( array &$appData ): array {
 
 			return \Nino\MailQueue::counts( $appData );
+		}
+
+		/**
+		 *	When the command of the outbox (deliver.php) last ran: the cron job that delivers a mail without a visitor. Only that
+		 *	command notes a run - a request, deliverQueued() and the work after a response do not - so the answer is whether the cron
+		 *	job runs, and not whether anybody delivers. A run that is older than CRON_STALE seconds is one that stayed away; the clock is
+		 *	the site's, and a time that lies ahead of it is answered as it stands. Read from the disk at every call, since another
+		 *	process writes it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	int|null								The second of the last run; null where it never ran, where the project has no folder for the note - the command makes none - or where the file is no number
+		 */
+		public static function cron( array &$appData ): ?int {
+
+			$file = \Nino\Filesystem::path( $appData, \Nino\MailQueue::CRON );
+
+			if( $file === '' )
+				return null;
+
+			clearstatcache( true, $file );
+			$note = trim( (string) @file_get_contents( $file ) );
+
+			return $note !== '' && ctype_digit( $note ) === true && strlen( $note ) <= 18 && (int) $note > 0 ? (int) $note : null;
 		}
 
 		/**

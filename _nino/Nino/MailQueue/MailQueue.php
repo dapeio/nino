@@ -38,6 +38,10 @@ namespace Nino {
 	 *	number, that lies further away than any wait can, or that is older than the file, says 'look' (see
 	 *	\Nino\Http::_mailDue()): the outbox is read once and the note is made right.
 	 *
+	 *	CRON, '/data/.mail-cron.txt': the second at which the command of the outbox (deliver.php) last ran, as the digits of a number, written by
+	 *	that command alone (ran()) before it delivers, and read by \Nino\Mail::cron(). It holds no mail and is no php; it starts with a dot, so
+	 *	that it is none of a backup (see \Nino\Backup::_transient()).
+	 *
 	 *	KEYS, '/data/mail-keys.php': { format, keys: [ { key, id, content, at }, ... ] }. The keys of the mails that were
 	 *	delivered in the last KEY_MEMORY seconds, as hashes, so that a request that comes twice - a double click - is the
 	 *	mail that went out and not a second one. Nothing of the mail is in it.
@@ -130,6 +134,9 @@ namespace Nino {
 
 		// Where the second of the next due mail is kept, see \Nino\Http::MAIL_QUEUE_DUE
 		public const string DUE = \Nino\Http::MAIL_QUEUE_DUE;
+
+		// Where the second of the last run of the command of the outbox is kept, see ran()
+		public const string CRON = '/data/.mail-cron.txt';
 
 		// Where the secret of the outbox is kept: the key of the hash a mail to nobody has of its content
 		public const string SECRET = '/data/mail-secret.php';
@@ -1088,6 +1095,26 @@ namespace Nino {
 			$user		= posix_geteuid();
 
 			return $owner === false || $owner === $user ? null : [ 'owner' => $owner, 'user' => $user ];
+		}
+
+		/**
+		 *	Note that the command of the outbox ran: the current second, in CRON, written with the mode MODE. Only deliver.php calls it - a
+		 *	request, deliverQueued() and the work after a response never do, since the note answers whether the cron job runs and not whether
+		 *	anybody delivers. It writes nowhere but into a folder that is there and belongs to this process: the folder of a project that
+		 *	has no outbox yet is not made, since forceDir() would make it as the user of the command - root, on a project that was never
+		 *	visited - and the webserver could not write in it (measured: a run of deliver.php as root on a project with no private/data
+		 *	leaves nothing behind)
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	bool										false where the note could not be written; true where it was, and where there was nothing to note it in
+		 */
+		public static function ran( array &$appData ): bool {
+
+			if( is_dir( \Nino\Filesystem::path( $appData, '/data' ) ) === false || self::foreignOwner( $appData ) !== null )
+				return true;
+
+			return \Nino\Filesystem::putFileContent( $appData, self::CRON, (string) self::now( $appData ), false, self::MODE );
 		}
 
 		/**

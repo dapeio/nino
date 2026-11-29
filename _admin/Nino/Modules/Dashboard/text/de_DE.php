@@ -13,6 +13,8 @@ return [
 	'[[/_admin/dashboard/empty/activity]]'	=> 'Noch keine Einträge.',
 	'[[/_admin/dashboard/notice/feature-missing]]'	=> '„%s“ ist eingeschaltet, aber nicht installiert: Das Feature liegt im Katalog. Installiere es dort; solange es fehlt, werden seine Komponenten nicht gezeichnet.',
 	'[[/_admin/dashboard/notice/mail]]'	=> 'Der Mailversand scheitert seit %s (Fehlversuche: %s). Prüfe mail() auf dem Server, die Einstellungen des Mailers oder die Empfängeradresse.',
+	'[[/_admin/dashboard/notice/mail-cron-never]]'	=> 'Der Cron-Job des Postausgangs ist noch nie gelaufen: Mails im Postausgang warten auf den nächsten Besuch, und eine Rundmail geht nur mit ihm hinaus. Trage diese Zeile in die Crontab des Benutzers ein, unter dem der Webserver läuft: %s',
+	'[[/_admin/dashboard/notice/mail-cron]]'	=> 'Der Cron-Job des Postausgangs lief zuletzt am %s. Bis er wieder läuft, warten Mails im Postausgang auf den nächsten Besuch. Die Zeile in der Crontab des Benutzers, unter dem der Webserver läuft: %s',
 	'[[/_admin/dashboard/notice/untranslated]]'	=> 'Noch nicht übersetzte Texte (%s) in %s.',
 	'[[/_admin/dashboard/notice/legal-unknown]]'	=> 'Für die Angabe %s im Abschnitt „%s“ (%s) gibt es keinen Wert. Lege ihn unter Texte an oder nimm die Angabe aus dem Abschnitt.',
 	'[[/_admin/dashboard/notice/legal-empty]]'	=> 'Die Angabe %s im Abschnitt „%s“ (%s) ist leer. Trage unter Texte einen Wert ein.',

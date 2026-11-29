@@ -13,6 +13,8 @@ return [
 	'[[/_admin/dashboard/empty/activity]]'	=> 'No entries yet.',
 	'[[/_admin/dashboard/notice/feature-missing]]'	=> '"%s" is switched on but not installed: the feature is in the catalogue. Install it there; while it is missing its components are not drawn.',
 	'[[/_admin/dashboard/notice/mail]]'	=> 'Mail delivery has been failing since %s (failed attempts: %s). Check mail() on the server, the Mailer settings or the recipient address.',
+	'[[/_admin/dashboard/notice/mail-cron-never]]'	=> 'The cron job of the outbox has not run yet: mails that are queued wait for the next visitor, and a round mail goes out only with it. Add this line to the crontab of the user the web server runs as: %s',
+	'[[/_admin/dashboard/notice/mail-cron]]'	=> 'The cron job of the outbox last ran at %s. Mails that are queued wait for a visitor until the next run. The line in the crontab of the user the web server runs as: %s',
 	'[[/_admin/dashboard/notice/untranslated]]'	=> 'Texts not translated yet (%s) in %s.',
 	'[[/_admin/dashboard/notice/legal-unknown]]'	=> 'There is no value for the detail %s in the section “%s” (%s). Add it under Texts or take the detail out of the section.',
 	'[[/_admin/dashboard/notice/legal-empty]]'	=> 'The detail %s in the section “%s” (%s) is empty. Enter a value under Texts.',
