@@ -7,7 +7,7 @@
  *													title and its model - is the Types tab of this same pane
  *													(see assets/types.js), behind a permission of its own.
  *
- *													The types are a list; the elements of a type are the standard
+ *													The types and the elements of a type are each the standard
  *													directory of the workbench (Nino.adminUi.directory()) and ONE
  *													element is edited in the record over it (Nino.adminUi.record()):
  *													the large dialog with the element's name in its head, the steps
@@ -69,6 +69,8 @@
 		// The types as the picker last drew them, [ { type, title, model, ... } ]
 		// - what a hash that names a type is opened from (see _follow())
 		_types					: [],
+		// The directory of the types: drawn once and given every later set of rows, so that its search, sort and page stay
+		_typesDirectory	: null,
 		_currentTypeTitle	: null,
 		_currentModel		: null,
 		_globalKeys			: [],
@@ -146,8 +148,6 @@
 		DEFAULT_MAXLENGTH : 2000,
 		// How many lines a card of the directory has under 40 rem at most (the guide: a card with more is a record)
 		CARD_LINES : 5,
-		// How many types a list shows before it has a search of its own (the guide: from 12 entries on)
-		TYPES_SEARCH_FROM : 12,
 
 		/**
 		 *	Load the available element types and render the type picker
@@ -593,36 +593,23 @@
 		},
 
 		/**
-		 *	The row of a type as the picker is drawn now - the link that opens it: the
-		 *	picker is drawn again whenever it is shown, and the row that was pressed is
-		 *	gone with the old drawing
+		 *	Give the focus to the row of a type in the directory of the types: the directory shows the page the row is on
+		 *	first, so the row is found on any page
 		 *
 		 *	@param		{string}	type
 		 *
-		 *	@return		{Element|null}
+		 *	@return		void
 		 */
-		_typeButton : function( type ) {
+		_focusType : function( type ) {
 
-			const row = Array.from( dc.getElementById('elements-types').querySelectorAll('li') ).find( function( li ) { return li.dataset.row === type } );
-
-			return row === undefined ? null : row.querySelector('.nino-admin-row-open');
+			if( Nino.admin.elements._typesDirectory !== null )
+				Nino.admin.elements._typesDirectory.focusRow( type );
 		},
 
 		/**
-		 *	How many elements a type holds, in words
-		 *
-		 *	@param		{number}	count
-		 *
-		 *	@return		{string}
-		 */
-		_countText : function( count ) {
-			return count === 1 ? Nino.content.getText('/_admin/elements/label/element-one') : Nino.adminUi.format( Nino.content.getText('/_admin/elements/label/elements'), count );
-		},
-
-		/**
-		 *	Render the list of element types: a row of the block for each, its title
-		 *	over the number of its elements and its identifier, quietly. From
-		 *	TYPES_SEARCH_FROM types on a search of the browser narrows it
+		 *	Render the element types as a directory with no record: the title (the name of a card), the identifier (its
+		 *	second line) and the number of elements, under the search every directory has. The directory is made once and
+		 *	given the rows on every later call, so that what the person chose in it - the search, the sort, the page - stays
 		 *
 		 *	@param		{Array}		types					[ { type, title, count, model }, ... ]
 		 *
@@ -645,57 +632,44 @@
 					Nino.admin.elements._fills[entry.type] = entry.fills;
 			} );
 
+			const elements = Nino.admin.elements;
 			const wrap = dc.getElementById('elements-types');
 
-			// The picker is drawn again whenever it is shown, and the row that has
-			// the focus is gone with the old drawing: the one for the same type takes it over
-			const held = ( dc.activeElement ?? null ) !== null && dc.activeElement.closest('#elements-types') !== null ? dc.activeElement.closest('li') : null;
+			// The directory draws its rows anew whenever it is given them, and the row that has the focus is gone with the
+			// old drawing: the one for the same type takes it over
+			const held = ( dc.activeElement ?? null ) !== null && dc.activeElement.closest('#elements-types') !== null ? dc.activeElement.closest('tr') : null;
 			const heldType = held === null ? null : ( held.dataset.row ?? null );
-			const query = wrap.querySelector('.nino-admin-filterbar-input') !== null ? wrap.querySelector('.nino-admin-filterbar-input').value : '';
 
-			wrap.innerHTML = '';
+			if( elements._typesDirectory !== null && elements._typesDirectory.el.isConnected === true ) {
+				elements._typesDirectory.setRows( types, { keep : true } );
 
-			if( types.length === 0 ) {
-				wrap.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/elements/empty') ) );
+				if( heldType !== null )
+					elements._typesDirectory.focusRow( heldType );
+
 				return;
 			}
 
-			const mount = Nino.adminUi.el( 'div' );
-
-			const draw = function( text ) {
-
-				const needle = text.trim().toLowerCase();
-				const shown = types.filter( function( entry ) { return needle === '' || ( entry.title+ ' '+ entry.type ).toLowerCase().indexOf( needle ) !== -1 } );
-
-				mount.innerHTML = '';
-
-				if( shown.length === 0 ) {
-					mount.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/elements/no-match') ) );
-					return;
-				}
-
-				mount.appendChild( Nino.adminUi.list( shown.map( function( entry ) {
-					return {
-						key			: entry.type,
-						title		: entry.title,
-						detail	: Nino.admin.elements._countText( entry.count ?? 0 )+ ' · /'+ entry.type,
-						href		: Nino.admin.router.href( 'elements', [ entry.type ] ),
-						onOpen	: function() {
-							Nino.admin.router.go( 'elements', [ entry.type ] );
-							Nino.admin.elements._selectType( entry.type, entry.model, entry.title, true );
-						},
-					};
-				} ), { label : Nino.content.getText('/_admin/nav/elements') } ) );
-			};
-
-			if( types.length >= Nino.admin.elements.TYPES_SEARCH_FROM )
-				wrap.appendChild( Nino.adminUi.filterBar( { search : { label : Nino.content.getText('/_admin/elements/label/search-types'), value : query, onInput : draw } } ).el );
-
-			wrap.appendChild( mount );
-			draw( query );
-
-			if( heldType !== null && Nino.admin.elements._typeButton( heldType ) !== null )
-				Nino.admin.elements._typeButton( heldType ).focus();
+			// No directory yet, or a failed load (see init()) replaced what it stood in
+			elements._typesDirectory = Nino.adminUi.directory( {
+				mount			: wrap,
+				rowKey		: 'type',
+				columns		: [
+					// A clamped cell and no `fill`: with `fill` the shared stylesheet sets no maximum width on the clamp of a name cell that carries the sign that the row opens, so a long title is not cut and runs under the next column (measured in Chromium at 700 px)
+					{ key : 'title', label : Nino.content.getText('/_admin/types/label/title'), type : 'string', cell : 'clamp', primary : true },
+					{ key : 'type', label : Nino.content.getText('/_admin/types/label/uri'), type : 'string', narrow : 'second' },
+					{ key : 'count', label : Nino.content.getText('/_admin/nav/elements'), type : 'integer' },
+				],
+				labels		: {
+					search 	: Nino.content.getText('/_admin/elements/label/search-types'),
+					empty 	: Nino.content.getText('/_admin/elements/empty'),
+					noMatch : Nino.content.getText('/_admin/elements/no-match-types'),
+				},
+				onOpen		: function( row ) {
+					Nino.admin.router.go( 'elements', [ row.type ] );
+					elements._selectType( row.type, row.model, row.title, true );
+				},
+				rows			: types,
+			} );
 		},
 
 		/**
@@ -1164,7 +1138,8 @@
 				back	: { to : wrap, onClick : function() {
 					Nino.admin.router.go( 'elements', [] );
 					elements._dropRequests();
-					elements._showTypes( elements._typeButton( elements._currentType ) );
+					elements._showTypes( null );
+					elements._focusType( elements._currentType );
 				} },
 				title	: elements._currentTypeTitle,
 				code	: '/'+ elements._currentType,

@@ -61,6 +61,8 @@
 		],
 
 		_types 					: [],
+		// The directory of the types: drawn once and given every later set of rows, so that its search, sort and page stay
+		_directory 			: null,
 		_fieldTypes 		: [],
 		// The field types a unit/suffix applies to, as the server states them
 		// (Types.php's SUFFIX_TYPES): the rule lives there, the editor only
@@ -80,9 +82,6 @@
 		// The type to open once the list has loaded - the copy a duplication
 		// just made (see _duplicate())
 		_openUri 				: null,
-		// The row or the button that opened the form that is open: Back returns
-		// the focus to it (see Nino.adminUi.backTo())
-		_opener 				: null,
 		// What the last save of a rename left that it cannot move, shown at the head of the form it was made in
 		_notice 				: '',
 		// The status line and the bar of the form on screen, and the identifier and title fields
@@ -122,7 +121,7 @@
 				Nino.admin.types._openUri = null;
 
 				if( open !== null )
-					Nino.admin.types._openForm( open, undefined, true );
+					Nino.admin.types._openForm( open, true );
 				else if( hash.panel === 'types' && hash.parts.length > 0 )
 					Nino.admin.types._restore( hash.parts );
 			} );
@@ -302,61 +301,61 @@
 		},
 
 		/**
-		 *	The row of a type as the list is drawn now - the list is drawn again after a save, and the row that was pressed
-		 *	is gone with the old drawing
-		 *
-		 *	@param		{string|null}	uri
-		 *
-		 *	@return		{Element|null}
-		 */
-		_rowOf : function( uri ) {
-
-			const row = Array.from( dc.getElementById('types-list').querySelectorAll('li') ).find( function( li ) { return li.dataset.row === uri } );
-
-			return row === undefined ? null : row.querySelector('.nino-admin-row-open');
-		},
-
-		/**
-		 *	The words a count of fields is written in
-		 *
-		 *	@param		{number}	count
-		 *
-		 *	@return		{string}
-		 */
-		_fieldCount : function( count ) {
-			return Nino.adminUi.format( Nino.content.getText( count === 1 ? '/_admin/types/label/field' : '/_admin/types/label/fields' ), count );
-		},
-
-		/**
-		 *	Render the type list, plus "New element type" in the bar below it: a row of the block for each type, its
-		 *	title over the number of its fields and its identifier, quietly
+		 *	Render the element types as a directory with no record - the title (the name of a card), the identifier (its
+		 *	second line) and the number of fields, under the search every directory has - and "New element type" in the bar
+		 *	below it. The directory is made once and given the rows on every later call, so that what the person chose in
+		 *	it - the search, the sort, the page - stays
 		 *
 		 *	@return		void
 		 */
 		_renderList : function() {
 
+			const types = Nino.admin.types;
 			const wrap = dc.getElementById('types-list');
+
+			// The row that has the focus is gone with the old drawing: the one for the same type takes it over
+			const held = ( dc.activeElement ?? null ) !== null && dc.activeElement.closest('#types-list') !== null ? dc.activeElement.closest('tr') : null;
+			const heldUri = held === null ? null : ( held.dataset.row ?? null );
+
+			if( types._directory !== null && types._directory.el.isConnected === true ) {
+				types._directory.setRows( types._types, { keep : true } );
+
+				if( heldUri !== null )
+					types._directory.focusRow( heldUri );
+
+				return;
+			}
+
+			// No directory yet, or a failed load (see init()) replaced what it stood in
 			wrap.innerHTML = '';
 
-			if( Nino.admin.types._types.length === 0 )
-				wrap.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/types/empty') ) );
-			else
-				wrap.appendChild( Nino.adminUi.list( Nino.admin.types._types.map( function( type ) {
-					return {
-						key			: type.uri,
-						title		: type.title,
-						detail	: Nino.admin.types._fieldCount( type.fieldCount )+ ' · /'+ type.uri,
-						href		: Nino.admin.router.href( 'types', [ type.uri ] ),
-						onOpen	: function() {
-							Nino.admin.router.go( 'types', [ type.uri ] );
-							Nino.admin.types._openForm( type.uri, Nino.admin.types._rowOf( type.uri ), true );
-						},
-					};
-				} ), { label : Nino.content.getText('/_admin/nav/types') } ) );
+			const mount = Nino.adminUi.el( 'div' );
+			wrap.appendChild( mount );
+
+			types._directory = Nino.adminUi.directory( {
+				mount			: mount,
+				rowKey		: 'uri',
+				columns		: [
+					// A clamped cell and no `fill`: with `fill` the shared stylesheet sets no maximum width on the clamp of a name cell that carries the sign that the row opens, so a long title is not cut and runs under the next column (measured in Chromium at 700 px)
+					{ key : 'title', label : Nino.content.getText('/_admin/types/label/title'), type : 'string', cell : 'clamp', primary : true },
+					{ key : 'uri', label : Nino.content.getText('/_admin/types/label/uri'), type : 'string', narrow : 'second' },
+					{ key : 'fieldCount', label : Nino.content.getText('/_admin/types/label/fields-section'), type : 'integer' },
+				],
+				labels		: {
+					search 	: Nino.content.getText('/_admin/elements/label/search-types'),
+					empty 	: Nino.content.getText('/_admin/types/empty'),
+					noMatch : Nino.content.getText('/_admin/elements/no-match-types'),
+				},
+				onOpen		: function( row ) {
+					Nino.admin.router.go( 'types', [ row.uri ] );
+					types._openForm( row.uri, true );
+				},
+				rows			: types._types,
+			} );
 
 			const addBtn = Nino.adminUi.button( Nino.content.getText('/_admin/types/label/new'), function() {
 				Nino.admin.router.go( 'types', [ Nino.admin.router.word('new') ] );
-				Nino.admin.types._openForm( null, addBtn, true );
+				Nino.admin.types._openForm( null, true );
 			} );
 			wrap.appendChild( Nino.adminUi.actionBar( { list : true, primary : addBtn } ).el );
 		},
@@ -365,15 +364,12 @@
 		 *	Open the editor for an existing type, or a blank one for a new type
 		 *
 		 *	@param		{string|null}		uri				Type uri, or null to create a new one
-		 *	@param		{Element|null}	[opener]	The row or the button that was pressed - Back returns the focus there; null for the copy a duplication just made, which has none
 		 *	@param		{boolean}				[opened]	The person opened it: the focus goes into the form. Otherwise it is shown as it stands, by the address
 		 *	@param		{Function}			[then]		Called once the form of a type that exists is on screen with true - with false where the type could not be read
 		 *
 		 *	@return		void
 		 */
-		_openForm : function( uri, opener, opened, then ) {
-
-			Nino.admin.types._opener = opener ?? null;
+		_openForm : function( uri, opened, then ) {
 
 			if( uri === null ) {
 				Nino.admin.types._isNew 			= true;
@@ -934,13 +930,19 @@
 		},
 
 		/**
-		 *	The control Back returns the focus to from the form that is open: the row of its type as the list is drawn now,
-		 *	and for a blank form the button that adds one
+		 *	Give the focus to where Back from the form that is open leads: the row of its type in the directory - which shows
+		 *	the page the row is on first - and for a blank form the button that adds one
 		 *
 		 *	@return		void
 		 */
-		_backTarget : function() {
-			return Nino.admin.types._currentUri === null ? dc.getElementById('types-list').querySelector('.nino-admin-btn-primary') : Nino.admin.types._rowOf( Nino.admin.types._currentUri );
+		_focusBack : function() {
+
+			const types = Nino.admin.types;
+
+			if( types._currentUri !== null )
+				types._directory?.focusRow( types._currentUri );
+			else
+				dc.getElementById('types-list').querySelector('.nino-admin-btn-primary')?.focus();
 		},
 
 		/**
@@ -965,7 +967,8 @@
 			wrap.appendChild( Nino.adminUi.contextBar( {
 				back	: { to : text('/_admin/nav/types'), onClick : function() {
 					Nino.admin.router.go( 'types', [] );
-					types._showList( types._backTarget() );
+					types._showList( null );
+					types._focusBack();
 				} },
 				title	: types._isNew === true ? text('/_admin/types/label/new') : title,
 				code	: types._isNew === true ? '' : '/'+ types._currentUri,
@@ -1225,7 +1228,7 @@
 						types._invalidateElements();
 						types._reloadList( function() {
 							Nino.admin.router.go( 'types', [ response.uri ] );
-							types._openForm( response.uri, undefined, true, function() { Nino.adminUi.say( text('/_admin/types/msg/duplicated') ) } );
+							types._openForm( response.uri, true, function() { Nino.adminUi.say( text('/_admin/types/msg/duplicated') ) } );
 						} );
 					} );
 				},
@@ -1697,7 +1700,7 @@
 				Nino.admin.router.set( 'types', [ uri ] );
 				types._invalidateElements();
 
-				types._openForm( uri, types._opener, false, function( ok ) {
+				types._openForm( uri, false, function( ok ) {
 
 					// The type is written either way: only the form that shows it may be missing
 					if( ok === true ) {

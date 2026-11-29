@@ -179,7 +179,14 @@ function tick( card, flag, on ) {
 	box.dispatchEvent( { type : 'change', bubbles : true } );
 }
 function ofCard( card, key ) { return findAll( card, function( el ) { return el.dataset.key === key || el.dataset.field === key } )[0] }
-function rows() { return findAll( list, function( el ) { return el.classList.contains('nino-admin-list-row') } ) }
+function rows() { return findAll( list, function( el ) { return el.tagName === 'TR' && el.dataset.row !== undefined } ) }
+function rowOf( uri ) { return rows().find( function( el ) { return el.dataset.row === uri } ) }
+function cellOfRow( uri ) { return rowOf( uri ).children.filter( function( el ) { return el.tagName === 'TD' } ) }
+// What the cells of a row say: the title is the text of its clamped cell, the sign that the row opens stands beside it
+function cellsOf( uri ) { return cellOfRow( uri ).map( function( el, i ) { return i === 0 ? findAll( el, function( child ) { return child.classList.contains('nino-admin-table-clamp') } )[0]?.textContent : el.textContent } ) }
+function heads() { return findAll( list, function( el ) { return el.tagName === 'TH' && el.dataset.key !== undefined } ) }
+function search() { return findAll( list, function( el ) { return el.tagName === 'INPUT' && el.type === 'search' } )[0] }
+function typeInSearch( value ) { search().value = value; fire( search(), 'input', { target : search() } ) }
 function buttonsOf( card ) { return findAll( findAll( card, function( el ) { return el.classList.contains('nino-admin-move') } )[0], function( el ) { return el.tagName === 'BUTTON' } ) }
 
 const MODEL = fixture.model;
@@ -203,17 +210,45 @@ check( 'the Types tab\'s script is Nino.admin.types and has no second name, and 
 panel.init();
 check( 'the panel asks for the types', requests.length === 1 && requests[0].action === 'types/list' );
 answer( 200, TYPELIST );
-check( 'the types are the rows of the block, a link each that writes its address, the title over the number of its fields and the identifier, quietly', rows().length === 2
-	&& findAll( rows()[0], function( el ) { return el.classList.contains('nino-admin-row-open') } )[0].href === '#elements/types/roundtrip' && findAll( rows()[0], function( el ) { return el.tagName === 'STRONG' } )[0].textContent === 'Round trip'
-	&& findAll( rows()[0], function( el ) { return el.tagName === 'SMALL' } )[0].textContent === Object.keys( MODEL ).length+ ' fields · /roundtrip' && findAll( rows()[1], function( el ) { return el.tagName === 'SMALL' } )[0].textContent === '1 field · /roundmaker' );
+check( 'the types are the standard directory of the workbench: a row each, in the order the server gave, and no record under it', rows().map( function( el ) { return el.dataset.row } ).join() === 'roundtrip,roundmaker'
+	&& findAll( list, function( el ) { return el.classList.contains('nino-admin-directory') } ).length === 1 );
+check( '...its columns are the title, the identifier and the number of fields, the heads words of the vocabulary', heads().map( function( el ) { return el.dataset.key } ).join() === 'title,uri,fieldCount'
+	&& heads().map( function( el ) { return ( findAll( el, function( child ) { return child.tagName === 'BUTTON' } )[0] ?? el ).textContent } ).join() === [ text('/_admin/types/label/title'), text('/_admin/types/label/uri'), text('/_admin/types/label/fields-section') ].join() );
+check( '...a row says the title of the type, its identifier and the number of its fields', cellsOf('roundtrip').join('|') === 'Round trip|roundtrip|'+ Object.keys( MODEL ).length && cellsOf('roundmaker').join('|') === 'Makers|roundmaker|1' );
+check( '...the search is there with two types, at any number of them, and says what it searches; a row is no link and is a stop of the Tab key', search() !== undefined && search().attributes['aria-label'] === text('/_admin/elements/label/search-types')
+	&& findAll( list, function( el ) { return el.tagName === 'A' } ).length === 0 && rowOf('roundmaker').tabIndex === 0 );
+check( '...in a card the title is the name, the identifier the second line and the number a line of its own', cellOfRow('roundtrip').map( function( el ) { return el.dataset.card } ).join() === 'primary,second,line' );
+check( '...the title is a clamped cell - one line, cut by an ellipsis - so a long one cannot push the identifier and the number out of the frame, and it has no `fill`, which would leave it uncut under the sign of the row', findAll( cellOfRow('roundtrip')[0], function( el ) { return el.classList.contains('nino-admin-table-clamp') } ).length === 1
+	&& cellOfRow('roundtrip')[0].classList.contains('nino-admin-table-cell-fill') === false );
+typeInSearch('maker');
+check( '...the search finds a type by its title', rows().map( function( el ) { return el.dataset.row } ).join() === 'roundmaker' );
+typeInSearch('ROUNDTRIP');
+check( '...and by its identifier, whatever the case', rows().map( function( el ) { return el.dataset.row } ).join() === 'roundtrip' );
+typeInSearch('zzz');
+check( '...and says in the words of the types that it finds none', rows().length === 0 && findAll( list, function( el ) { return el.classList.contains('nino-admin-empty') } ).some( function( el ) { return el.textContent === text('/_admin/elements/no-match-types') } ) );
+typeInSearch('');
+check( '...and with the search emptied every type is back in the rows', rows().length === 2 );
 const listBar = findAll( list, function( el ) { return el.classList.contains('nino-admin-actionbar') } )[0];
-check( 'New element type is the one main button of the bar of the list, and no unsaved note stands over the list', listBar.children.length === 1 && listBar.children[0].textContent === text('/_admin/types/label/new') && listBar.children[0].classList.contains('nino-admin-btn-primary')
+check( 'New element type is the one main button of the bar of the list, and no unsaved note stands over the list', listBar !== undefined && listBar.children.length === 1 && listBar.children[0]?.textContent === text('/_admin/types/label/new') && listBar.children[0].classList.contains('nino-admin-btn-primary')
 	&& findAll( list, function( el ) { return el.classList.contains('nino-admin-hint') } ).length === 0 );
 
 // --- a type opens at its address ----------------------------------------------------------------
 
+// A type opens by the keyboard as by a click, and Back leaves the directory as it was, the focus on the row
+typeInSearch('maker');
 forget();
-fire( findAll( rows()[0], function( el ) { return el.classList.contains('nino-admin-row-open') } )[0], 'click' );
+fire( rowOf('roundmaker'), 'keydown', { key : 'Enter' } );
+check( 'Enter on a row opens the form of its type through the router and asks for it', moved.at(-1) === '["types","roundmaker"]' && requests.at(-1)?.action === 'types/get' && requests.at(-1).payload.uri === 'roundmaker' );
+answer( 200, got( { uri : 'roundmaker', title : 'Makers', model : { name : { type : 'string' } } } ) );
+fire( findAll( form, function( el ) { return el.classList.contains('nino-admin-back-link') } )[0], 'click' );
+check( '...and the way back shows the directory as it was left: the search holds what was typed, and the row that was left has the focus', list.classList.contains('admin-hidden') === false && search().value === 'maker' && rows().length === 1 && active === rowOf('roundmaker') );
+panel._reloadList();
+answer( 200, Object.assign( {}, TYPELIST, { types : [ TYPELIST.types[0], Object.assign( {}, TYPELIST.types[1], { fieldCount : 4 } ) ] } ) );
+check( '...and the list read once more behind it is given to the same directory: the new number of fields is there, the search and the focus are as they were', cellsOf('roundmaker')[2] === '4' && search().value === 'maker' && rows().length === 1 && active === rowOf('roundmaker') );
+typeInSearch('');
+
+forget();
+fire( rowOf('roundtrip'), 'click' );
 check( 'a row opens the form of its type through the router and asks for it', moved.at(-1) === '["types","roundtrip"]' && requests.at(-1).action === 'types/get' && requests.at(-1).payload.uri === 'roundtrip' );
 answer( 200, got() );
 check( 'the form is novalidate, shows the type\'s name and identifier in the bar of context under one way back that leads to the types, and writes its address', theForm().noValidate === true && written.at(-1) === '["types","roundtrip"]'
@@ -393,7 +428,7 @@ check( '...and nothing jumped to the list: the main button is Save, the toast sa
 // --- a rename -------------------------------------------------------------------------------------------------------------------------
 
 forget();
-panel._openForm( 'roundtrip', null, true );
+panel._openForm( 'roundtrip', true );
 answer( 200, got() );
 typeInto( ofCard( cards()[0], 'own' ), 'heading' );
 pick( ofCard( cards()[0], 'name' ), '' );
@@ -418,7 +453,7 @@ check( 'a second save sends no rename - nothing at all: the form was drawn again
 // --- the copy ------------------------------------------------------------------------------------------------------------------------------
 
 forget();
-panel._openForm( 'roundtrip', null, true );
+panel._openForm( 'roundtrip', true );
 answer( 200, got( { model : Object.assign( {}, MODEL, { title : Object.assign( { label : { de_DE : 'Titel' } }, MODEL.title ) } ) } ) );
 forget();
 fire( findAll( form, function( el ) { return el.id === 'types-form-duplicate' } )[0], 'click' );
@@ -443,12 +478,12 @@ check( '...and a toast says that the type was duplicated', toasts.at(-1) === tex
 // --- delete -----------------------------------------------------------------------------------------------------------------------------------------
 
 forget();
-panel._openForm( 'roundtrip', null, true );
+panel._openForm( 'roundtrip', true );
 answer( 200, got( { referencedBy : [ 'roundmaker.owner' ] } ) );
 check( 'Delete element type is at the left of the bar in the danger kind; where other types point at this one it is shut, and the reason stands behind a (?) beside it', barButtons()[0] === danger() && danger().disabled === true
 	&& bar().children.filter( function( el ) { return el.classList.contains('nino-admin-help-button') || findAll( el, function( child ) { return child.classList.contains('nino-admin-help-button') } ).length > 0 } ).length === 1 );
 forget();
-panel._openForm( 'roundtrip', null, true );
+panel._openForm( 'roundtrip', true );
 answer( 200, got( { elements : 3 } ) );
 forget();
 fire( danger(), 'click' );
@@ -482,6 +517,68 @@ check( 'an address that names a type opens it', requests.at(-1).action === 'type
 answer( 200, got( { uri : 'roundmaker', title : 'Makers', model : { name : { type : 'string' } } } ) );
 panel._follow( [ 'nope' ] );
 check( 'an address that names nothing is the list', form.classList.contains('admin-hidden') === true );
+
+// --- the directory: more than one page, a failed load, none at all, the number as a number ------------------------------
+
+function bulk( n ) { return Array.from( { length : n }, function( _, i ) { return { uri : 'typ-'+ String( i + 1 ).padStart( 2, '0' ), title : 'Type '+ ( i + 1 ), fieldCount : 1 } } ) }
+function listOf( types ) { return Object.assign( {}, TYPELIST, { types : types } ) }
+function backLink() { return findAll( form, function( el ) { return el.classList.contains('nino-admin-back-link') } )[0] }
+
+forget();
+panel.init();
+answer( 200, listOf( bulk( 60 ) ) );
+panel._restore( [ 'typ-54' ] );
+answer( 200, got( { uri : 'typ-54', title : 'Type 54' } ) );
+fire( backLink(), 'click' );
+check( 'a reload at the address of a type on the second page: Back shows the page the type is on, with the focus on its row', rows().length === 10 && rowOf('typ-54') !== undefined && active === rowOf('typ-54') );
+search().focus();
+panel._reloadList();
+answer( 200, listOf( bulk( 60 ) ) );
+check( '...and the list read once more is given to the directory with its page kept', rowOf('typ-54') !== undefined && rows().length === 10 && rowOf('typ-01') === undefined );
+
+// a type that is made and lands on the second page
+panel.init();
+answer( 200, listOf( bulk( 60 ) ) );
+panel._openForm( null );
+typeInto( findAll( form, function( el ) { return el.id === 'types-form-uri' } )[0], 'typ-zz' );
+typeInto( findAll( form, function( el ) { return el.id === 'types-form-title' } )[0], 'Zed' );
+fire( findAll( form, function( el ) { return el.id === 'types-form-addfield' } )[0], 'click' );
+pick( ofCard( cards()[0], 'name' ), 'title' );
+forget();
+save();
+answer( 200, { uri : 'typ-zz', title : 'Zed' } );
+answer( 200, got( { uri : 'typ-zz', title : 'Zed', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+answer( 200, listOf( bulk( 60 ).concat( [ { uri : 'typ-zz', title : 'Zed', fieldCount : 1 } ] ) ), 'types/list' );
+fire( backLink(), 'click' );
+check( 'a type that is made and lands on the second page: Back shows that page and its row has the focus', rowOf('typ-zz') !== undefined && active === rowOf('typ-zz') );
+
+// the number of fields is sorted as a number
+panel.init();
+answer( 200, listOf( [ { uri : 'ten', title : 'Ten', fieldCount : 10 }, { uri : 'two', title : 'Two', fieldCount : 2 } ] ) );
+fire( findAll( heads().find( function( el ) { return el.dataset.key === 'fieldCount' } ), function( el ) { return el.tagName === 'BUTTON' } )[0], 'click' );
+check( 'the number of fields is a column to sort by, and 2 comes before 10', rows().map( function( el ) { return el.dataset.row } ).join() === 'two,ten' );
+fire( findAll( heads().find( function( el ) { return el.dataset.key === 'fieldCount' } ), function( el ) { return el.tagName === 'BUTTON' } )[0], 'click' );
+check( '...and after 10 when the sort is turned', rows().map( function( el ) { return el.dataset.row } ).join() === 'ten,two' );
+
+// a load that failed is drawn anew by the next one
+panel.init();
+answer( 500, null );
+check( 'a list that fails to load says so in place of the directory', findAll( list, function( el ) { return el.classList.contains('nino-admin-error') } ).length === 1 && rows().length === 0 );
+panel.init();
+answer( 200, TYPELIST );
+check( '...and the next answer draws the directory with its rows, the error gone, and the bar of the list', rows().length === 2 && findAll( list, function( el ) { return el.classList.contains('nino-admin-error') } ).length === 0
+	&& findAll( list, function( el ) { return el.classList.contains('nino-admin-actionbar') } ).length === 1 );
+
+// Back from the blank form of a new type gives the focus to the button that opened it
+panel._openForm( null, true );
+fire( backLink(), 'click' );
+check( 'Back from the blank form of a new type gives the focus to New element type', active === findAll( list, function( el ) { return el.classList.contains('nino-admin-btn-primary') } )[0] );
+
+// no type at all
+panel.init();
+answer( 200, listOf( [] ) );
+check( 'with no type the directory says so in the words of the tab, and New element type stays in the bar', findAll( list, function( el ) { return el.classList.contains('nino-admin-empty') } ).some( function( el ) { return el.textContent === text('/_admin/types/empty') } )
+	&& findAll( list, function( el ) { return el.classList.contains('nino-admin-actionbar') } )[0]?.children[0]?.textContent === text('/_admin/types/label/new') );
 
 // --- text is text, and the words are in both languages -------------------------------------------------------------------------------------------
 

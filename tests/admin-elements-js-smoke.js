@@ -102,6 +102,10 @@ function world( hash ) {
 	const list = element('div');
 
 	pane.dataset.panel = 'elements';
+	// The heading of the panel, which showing a level gives the focus to where nothing else is named
+	const heading = element('h2');
+	heading.className = 'admin-panel-title';
+	pane.appendChild( heading );
 	types.id = 'elements-types';
 	list.id = 'elements-list';
 	pane.appendChild( types );
@@ -166,8 +170,15 @@ function world( hash ) {
 		reply : ( status, body ) => { const request = requests.find( r => r.answered !== true ); request.answered = true; request.callback( { status : status, responseJSON : body } ); return request },
 		pending : () => requests.filter( r => r.answered !== true ),
 		forget : () => { requests.length = 0; toasts.length = 0; touches.length = 0; written.length = 0; moved.length = 0 },
-		typeRows : () => findAll( types, el => has( el, 'nino-admin-list-row' ) ),
-		openType : key => fire( byClass( w.typeRows().find( li => li.dataset.row === key ), 'nino-admin-row-open' )[0], 'click' ),
+		typeRows : () => findAll( types, el => el.tagName === 'TR' && el.dataset.row !== undefined ),
+		typeIds : () => w.typeRows().map( el => el.dataset.row ),
+		typeRow : key => w.typeRows().find( el => el.dataset.row === key ),
+		typeCells : key => w.typeRow( key ).children.filter( el => el.tagName === 'TD' ),
+		// What the cells of a row say: the title is the text of its clamped cell, the sign that the row opens stands beside it
+		typeTexts : key => w.typeCells( key ).map( ( el, i ) => i === 0 ? byClass( el, 'nino-admin-table-clamp' )[0]?.textContent : el.textContent ),
+		typeHeads : () => findAll( types, el => el.tagName === 'TH' && el.dataset.key !== undefined ),
+		typeSearch : () => tag( types, 'input' ).find( el => el.type === 'search' ),
+		openType : key => fire( w.typeRow( key ), 'click' ),
 		rows : () => findAll( list, el => el.tagName === 'TR' && el.dataset.row !== undefined ),
 		ids : () => w.rows().map( el => el.dataset.row ),
 		row : key => w.rows().find( el => el.dataset.row === key ),
@@ -255,13 +266,94 @@ console.log('Admin Elements');
 	check( 'the panel asks for the types', w.requests.length === 1 && w.requests[0].action === 'elements/types' );
 	w.answer( 200, { types : TYPES, locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
 
-	check( 'the types are the rows of the block, a link each that writes the address of its list', w.typeRows().length === 2
-		&& byClass( w.typeRows()[0], 'nino-admin-row-open' )[0].href === '#elements/elements/roundtrip' && tag( w.typeRows()[0], 'strong' )[0].textContent === 'Round trip' );
-	check( '...whose second line says how many elements the type holds and its identifier, quietly', tag( w.typeRows()[0], 'small' )[0].textContent === text('/_admin/elements/label/element-one')+ ' · /roundtrip'
-		&& tag( w.typeRows()[1], 'small' )[0].textContent === '0 elements · /plain' );
-	check( '...and none of them is a button of a class of its own: the block draws them', byClass( w.types, 'admin-type-btn' ).length === 0 );
-	check( 'a type of the list is not asked about in a search while the list is short: the search is for twelve and more', byClass( w.types, 'nino-admin-filterbar' ).length === 0 );
+	check( 'the types are the standard directory of the workbench, a row each, in the order the server gave, and no record under it', w.typeIds().join() === 'roundtrip,plain' && byClass( w.types, 'nino-admin-directory' ).length === 1 );
+	check( '...its columns are the title, the identifier and the number of elements, the heads words of the vocabulary', w.typeHeads().map( el => el.dataset.key ).join() === 'title,type,count'
+		&& w.typeHeads().map( el => ( tag( el, 'button' )[0] ?? el ).textContent ).join() === [ text('/_admin/types/label/title'), text('/_admin/types/label/uri'), text('/_admin/nav/elements') ].join() );
+	check( '...a row says the title of the type, its identifier and how many elements it holds', w.typeTexts('roundtrip').join('|') === 'Round trip|roundtrip|1' && w.typeTexts('plain').join('|') === 'Plain|plain|0' );
+	check( '...the search is there with two types, at any number of them, and says what it searches', w.typeSearch() !== undefined && w.typeSearch().attributes['aria-label'] === text('/_admin/elements/label/search-types') );
+	check( '...in a card the title is the name, the identifier the second line and the number a line of its own', w.typeCells('roundtrip').map( el => el.dataset.card ).join() === 'primary,second,line' );
+	check( '...the title is a clamped cell - one line, cut by an ellipsis - so a long one cannot push the identifier and the number out of the frame', w.panel._typesDirectory !== null && byClass( w.typeCells('roundtrip')[0], 'nino-admin-table-clamp' ).length === 1 && byClass( w.typeCells('roundtrip')[0], 'nino-admin-table-clamp' )[0].title === 'Round trip'
+		&& w.typeCells('roundtrip')[0].classList.contains('nino-admin-table-cell-fill') === false );
+	check( '...a row is no link and no button of a class of its own: the directory draws it, and the keyboard reaches it as a stop of the Tab key', byClass( w.types, 'admin-type-btn' ).length === 0 && tag( w.types, 'a' ).length === 0 && w.typeRow('plain').tabIndex === 0 );
+	w.type( w.typeSearch(), 'plai' );
+	check( '...the search finds a type by its title', w.typeIds().join() === 'plain' );
+	w.type( w.typeSearch(), 'ROUNDTRIP' );
+	check( '...and by its identifier, whatever the case', w.typeIds().join() === 'roundtrip' );
+	w.type( w.typeSearch(), 'zzz' );
+	check( '...and says in the words of the types that it finds none', w.typeIds().length === 0 && byClass( w.types, 'nino-admin-empty' ).some( el => el.textContent === text('/_admin/elements/no-match-types') ) );
+	w.type( w.typeSearch(), '' );
+	check( '...and with the search emptied every type is back in the rows', w.typeIds().join() === 'roundtrip,plain' );
+
+	// a type opens by the keyboard as by a click, and Back leaves the directory as it was, the focus on the row
+	w.type( w.typeSearch(), 'plai' );
+	w.forget();
+	fire( w.typeRow('plain'), 'keydown', { key : 'Enter' } );
+	check( 'Enter on a row opens its type through the router and asks for its elements', w.moved.at(-1) === '["elements","plain"]' && w.requests.at(-1)?.action === 'elements/list' && w.requests.at(-1).payload.type === 'plain' );
+	w.reply( 200, { columns : [ 'name' ], elements : [] } );
+	fire( byClass( w.list, 'nino-admin-back-link' )[0], 'click' );
+	check( '...and the way back shows the directory as it was left: the search holds what was typed and the row that was left has the focus', w.types.classList.contains('admin-hidden') === false && w.typeSearch().value === 'plai' && w.typeIds().join() === 'plain' && w.focused() === w.typeRow('plain') );
+	w.answer( 200, { types : [ Object.assign( {}, TYPES[0], { count : 7 } ), Object.assign( {}, TYPES[1], { count : 2 } ) ], locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
+	check( '...and the types read once more behind it are the rows of the same directory: the new count is there, the search and the focus are as they were', w.typeTexts('plain')[2] === '2' && w.typeSearch().value === 'plai' && w.typeIds().join() === 'plain' && w.focused() === w.typeRow('plain') );
+	w.type( w.typeSearch(), '' );
+	check( '...the type that was not shown has its new count too', w.typeTexts('roundtrip')[2] === '7' );
 	check( 'the panel has two levels - the types and the elements of a type - and the record over them; no pane of its own for one element', w.panel._level === 'types' && w.h.doc.getElementById('elements-form') === null );
+}
+
+// --- the directory of the types: more than one page, a failed load, none at all, the number as a number ---------------
+
+/** n types typ-01.. with a model, as elements/types answers them */
+function bulk( n, count ) {
+	return Array.from( { length : n }, ( _, i ) => ( { type : 'typ-'+ String( i + 1 ).padStart( 2, '0' ), title : 'Type '+ ( i + 1 ), count : count === undefined ? 0 : count( i ), model : { name : { type : 'string' } }, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : false, nextUri : '' } ) );
+}
+const ANSWER = types => ( { types : types, locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
+
+{
+	// a reload at the type of the second page: Back shows that page and the row has the focus
+	const w = world( '#elements/elements/typ-54' );
+	w.panel.init();
+	w.answer( 200, ANSWER( bulk( 60 ) ) );
+	w.reply( 200, { columns : [ 'name' ], elements : [] } );
+	check( 'a reload at the address of a type on the second page opens its elements', w.panel._currentType === 'typ-54' && w.list.classList.contains('admin-hidden') === false );
+	fire( byClass( w.list, 'nino-admin-back-link' )[0], 'click' );
+	check( '...and the way back shows the page the type is on, with the focus on its row', w.typeRows().length === 10 && w.typeRow('typ-54') !== undefined && w.focused() === w.typeRow('typ-54') );
+	// the types read once more keep the page, with the focus elsewhere than on the row
+	w.typeSearch().focus();
+	w.panel._refreshTypes();
+	w.answer( 200, ANSWER( bulk( 60 ) ) );
+	check( '...and the types read once more behind it are given to the directory with its page kept', w.typeRow('typ-54') !== undefined && w.typeRows().length === 10 && w.typeRow('typ-01') === undefined );
+}
+
+{
+	// the number is sorted as a number
+	const w = world();
+	w.panel.init();
+	w.answer( 200, ANSWER( [ Object.assign( bulk( 1 )[0], { type : 'ten', title : 'Ten', count : 10 } ), Object.assign( bulk( 1 )[0], { type : 'two', title : 'Two', count : 2 } ) ] ) );
+	fire( tag( w.typeHeads().find( el => el.dataset.key === 'count' ), 'button' )[0], 'click' );
+	check( 'the number of elements is a column to sort by, and 2 comes before 10', w.typeIds().join() === 'two,ten', w.typeIds() );
+	fire( tag( w.typeHeads().find( el => el.dataset.key === 'count' ), 'button' )[0], 'click' );
+	check( '...and after 10 when the sort is turned', w.typeIds().join() === 'ten,two', w.typeIds() );
+}
+
+{
+	// a load that failed is drawn anew by the next one
+	const w = world();
+	w.panel.init();
+	w.answer( 200, ANSWER( TYPES ) );
+	w.panel.invalidate();
+	w.panel.init();
+	w.answer( 500, null );
+	check( 'a types request that fails says so in place of the directory', byClass( w.types, 'nino-admin-error' ).length === 1 && w.typeRows().length === 0 );
+	w.panel.showCurrent();
+	w.answer( 200, ANSWER( TYPES ) );
+	check( '...and the next answer draws the directory with its rows, the error gone', w.typeIds().join() === 'roundtrip,plain' && byClass( w.types, 'nino-admin-error' ).length === 0 );
+}
+
+{
+	// no type at all
+	const w = world();
+	w.panel.init();
+	w.answer( 200, ANSWER( [] ) );
+	check( 'with no type the directory says so in the words of the panel', byClass( w.types, 'nino-admin-empty' ).some( el => el.textContent === text('/_admin/elements/empty') ) && w.typeRows().length === 0 );
 }
 
 // --- the elements of a type: the directory -------------------------------------------
@@ -1799,7 +1891,7 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 	const w = world();
 	w.panel.init();
 	w.answer( 200, { types : types, locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
-	check( 'a title of a type is the text of its row, whatever it holds', tag( w.types, 'img' ).length === 0 && tag( w.types, 'strong' )[0].textContent === MARKUP );
+	check( 'a title of a type is the text of its row, whatever it holds', tag( w.types, 'img' ).length === 0 && w.typeTexts('locked')[0] === MARKUP );
 	w.openType('locked');
 	w.reply( 200, { columns : [ 'title' ], elements : [ { uri : 'x', label : MARKUP, values : { title : MARKUP }, from : { title : 'en_US' }, global : { price : 4 }, locales : { de_DE : { title : MARKUP } }, raw : {}, images : { global : {}, locales : {} } } ] } );
 	check( 'the note a type brings is a notice at the head of its list, never a paragraph that stands in the page', byClass( w.list, 'nino-admin-notice' )[0]?.textContent === 'Not legal advice.' );
@@ -1908,7 +2000,7 @@ check( '...and no image url is built under a /uploads directory: a stored image 
 
 // --- the words are in both languages ---------------------------------------------------------------------------------------
 
-const used = new Set( ( script.match( /'\/_admin\/elements\/[a-z0-9\/-]+'/g ) || [] ).map( key => key.slice( 1, -1 ) ).filter( key => key.slice( -1 ) !== '/' && /^\/_admin\/elements\/(label|help|note|msg|error|expect|confirm|row|none|no-match|empty)(\/|$)/.test( key ) ) );
+const used = new Set( ( script.match( /'\/_admin\/elements\/[a-z0-9\/-]+'/g ) || [] ).map( key => key.slice( 1, -1 ) ).filter( key => key.slice( -1 ) !== '/' && /^\/_admin\/elements\/(label|help|note|msg|error|expect|confirm|row|none|no-match|no-match-types|empty)(\/|$)/.test( key ) ) );
 const missing = [ ...used ].filter( key => ( key in moduleEn ) === false || ( key in moduleDe ) === false );
 check( 'every word of the panel is a fill in English and in German'+ ( missing.length === 0 ? '' : ' - not '+ missing.join(', ') ), used.size > 40 && missing.length === 0 );
 check( 'every sentence of a conflict says what happened in English and in German, and tells nobody to do it once more', [ '/_admin/error/elements_changed', '/_admin/error/elements_delete_changed', '/_admin/error/elements_image_changed' ].every( key => moduleEn[key] !== undefined && moduleDe[key] !== undefined && !/once more|noch einmal/.test( moduleEn[key]+ moduleDe[key] ) ) );
