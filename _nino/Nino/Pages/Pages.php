@@ -143,7 +143,7 @@ namespace Nino {
 		 *	config.php, so that no visitor is sent to a page that is half gone; then the texts, meta.php and the blacklist; the
 		 *	template is the last of the writes that can be given back - a route never points at a template that is not there -,
 		 *	and the files of the pictures are removed after it, when nothing can fail any more that would need them. Every file
-		 *	that is written is given back byte for byte where a later step fails (see _undo()): the bytes it had are written
+		 *	that is written is given back byte for byte where a later step fails (see \Nino\Journal::undo()): the bytes it had are written
 		 *	again where it still holds what this call wrote, and where somebody changed it meanwhile only what this call took out
 		 *	is put in again, and nothing of theirs is touched. The files of the pictures are the last step and stay as they are
 		 *	where one of them cannot be removed - the page is gone then, and what is left is named in the answer.
@@ -1141,7 +1141,7 @@ namespace Nino {
 
 					$paths = array_keys( $guard['files'] );
 
-					sort( $paths );
+					$paths = \Nino\Journal::order( $appData, $paths );
 
 					foreach( $paths as $path ) {
 
@@ -1582,7 +1582,7 @@ namespace Nino {
 
 				// The routes and the slots, with the page's own memberships: one write, the first - from then on no visitor is sent to
 				// the page. The lock of config.php is held through it and to the end, so nobody can put a route on the template meanwhile
-				if( self::_edit( $appData, $journal, '/config.php', static function( array $state ) use ( $keys, $slots, $uri ): array {
+				if( \Nino\Journal::edit( $appData, $journal, '/config.php', static function( array $state ) use ( $keys, $slots, $uri ): array {
 
 					foreach( $keys as $routeKey )
 						unset( $state['/nino/http/routes'][$routeKey] );
@@ -1600,11 +1600,11 @@ namespace Nino {
 							unset( $state[$key] );
 
 					return $state;
-				} ) === false )
+				}, false, true ) === false )
 					$fail = 'could not write config.php';
 
 				foreach( $fail === null ? $paths : [] as $path )
-					if( self::_edit( $appData, $journal, $path, static function( array $state ) use ( $owns ): ?array {
+					if( \Nino\Journal::edit( $appData, $journal, $path, static function( array $state ) use ( $owns ): ?array {
 
 						$out = array_filter( $state, static fn( mixed $key ): bool => is_string( $key ) === false || str_starts_with( $key, '[[' ) === false || str_ends_with( $key, ']]' ) === false || $owns( substr( $key, 2, -2 ) ) === false, ARRAY_FILTER_USE_KEY );
 
@@ -1616,7 +1616,7 @@ namespace Nino {
 
 				// What the keys had in meta.php, and the blacklist's entries for them
 				foreach( $fail === null ? [ \Nino\Text::META_PATH, '/text/blacklist.php' ] : [] as $path )
-					if( self::_edit( $appData, $journal, $path, static function( array $state ) use ( $owns, $path ): ?array {
+					if( \Nino\Journal::edit( $appData, $journal, $path, static function( array $state ) use ( $owns, $path ): ?array {
 
 						$list = $path !== \Nino\Text::META_PATH;
 						$out 	= array_filter( $state, static fn( mixed $value, mixed $key ): bool => $owns( (string) ( $list === true ? $value : $key ) ) === false, ARRAY_FILTER_USE_BOTH );
@@ -1631,30 +1631,22 @@ namespace Nino {
 				if( $fail === null ) {
 
 					$file = '/templates/'. $template. '.tpl';
-					$real = \Nino\Filesystem::path( $appData, $file );
 
-					if( file_exists( $real ) === true || is_link( $real ) === true ) {
-
-						$entry = [ 'before' => self::_fileBytes( $real ), 'after' => null, 'mode' => @fileperms( $real ) ];
-
-						if( @unlink( $real ) === false )
-							$fail = 'could not remove '. $file;
-						else
-							$journal[$file] = $entry;
-
-						self::_forget( $appData, $file );
-					}
+					if( \Nino\Journal::remove( $appData, $journal, $file ) === false )
+						$fail = 'could not remove '. $file;
 				}
 			} catch( \Throwable $e ) {
 
-				self::_undo( $appData, $journal );
+				\Nino\Journal::undo( $appData, $journal );
 
 				throw $e;
 			}
 
 			if( $fail !== null ) {
 
-				$lost 	= self::_undo( $appData, $journal );
+				// The lock of config.php stays with this call through the undo - its write is kept, so no write of the undo lets it go -
+				// and remove() lets it go in its finally, right after this returns, with no file operation in between
+				$lost 	= \Nino\Journal::undo( $appData, $journal );
 				$answer = self::_refuse( 500, $fail );
 
 				if( $lost !== [] ) {
@@ -1782,271 +1774,6 @@ namespace Nino {
 					$names[] = (string) $name;
 
 			return $names;
-		}
-
-		/**
-		 *	One write of remove(): a file of the project changed under its own lock, with what is needed to give it back noted - what
-		 *	this call took out and where it stood, and nothing else. config.php is written under the lock the caller holds and keeps
-		 *	it: Filesystem::mutate() lets the lock go with the write, and a window there is where another page could be put on the
-		 *	template that is about to go
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		array 		&$journal			(reference) Virtual path => what _undo() needs: 'before' and 'after' (the bytes, null for no file), 'mode', 'removed' and 'order'
-		 *	@param		string		$path					A virtual path of a .php file
-		 *	@param		callable	$change				function( array $state ): ?array - the new content, null where there is nothing to change
-		 *	@param		bool			$dropEmpty		Whether a file that holds nothing after the change is no file: global.php, meta.php and the blacklist are none while they are empty, a file of a language is a language
-		 *
-		 *	@return 	bool										False where the file could not be written - a file with nothing to change is none
-		 */
-		private static function _edit( array &$appData, array &$journal, string $path, callable $change, bool $dropEmpty = false ): bool {
-
-			$real 		= \Nino\Filesystem::path( $appData, $path );
-			$entry 		= null;
-			$nothing 	= false;
-			$held 		= $path === '/config.php';
-
-			$apply = function( mixed $state ) use ( $change, $real, &$entry, &$nothing ): ?array {
-
-				$state = is_array( $state ) === true ? $state : [];
-				$new 	 = $change( $state );
-
-				if( $new === null ) {
-					$nothing = true;
-					return null;
-				}
-
-				// The bytes putFileContent() writes of an array: what the file holds when this is written, and what is compared to it
-				$entry = [ 'before' => self::_fileBytes( $real ), 'after' => '<?php return '. var_export( $new, true ). ';', 'mode' => @fileperms( $real ) ] + self::_taken( $state, $new );
-
-				return $new;
-			};
-
-			if( $held === true ) {
-
-				unset( $appData['./nino/filesystem/cache'][$path] );
-
-				$new = $apply( \Nino\Filesystem::getFileContent( $appData, $path, [] ) );
-
-				if( $new === null )
-					return true;
-
-				$written = self::_replace( $real, $entry['after'], $entry['mode'] );
-
-				self::_forget( $appData, $path );
-
-			} else
-				$written = \Nino\Filesystem::mutate( $appData, $path, $apply );
-
-			if( $written === true ) {
-
-				// Taken away only while it holds what was written: a writer that came in between has put its own in
-				if( $dropEmpty === true && $entry['after'] === '<?php return '. var_export( [], true ). ';' && self::_fileBytes( $real ) === $entry['after'] && @unlink( $real ) === true ) {
-					$entry['after'] = null;
-					self::_forget( $appData, $path );
-				}
-
-				$journal[$path] = $entry;
-			}
-
-			return $written === true || $nothing === true;
-		}
-
-		/**
-		 *	What a change took out of a file's content, and the order the content stood in: all that giving it back may put in again
-		 *
-		 *	@param		array 		$state				The content before
-		 *	@param		array 		$new					The content after
-		 *
-		 *	@return 	array										[ 'removed' => ..., 'order' => ... ]: a list, a map or - for config.php - a map of the three keys that are written
-		 */
-		private static function _taken( array $state, array $new ): array {
-
-			if( array_key_exists( '/nino/http/routes', $state ) === true || array_key_exists( '/nino/html/images', $state ) === true ) {
-
-				$removed = [];
-				$order 	 = [];
-
-				foreach( [ '/nino/http/routes', '/nino/html/images', '/nino/html/navroutes' ] as $key ) {
-
-					$was = is_array( $state[$key] ?? null ) === true ? $state[$key] : [];
-					$now = is_array( $new[$key] ?? null ) === true ? $new[$key] : [];
-
-					$removed[$key] = array_diff_key( $was, $now );
-					$order[$key] 	 = array_keys( $was );
-				}
-
-				return [ 'removed' => $removed, 'order' => $order, 'kind' => 'config' ];
-			}
-
-			if( array_is_list( $state ) === true )
-				return [ 'removed' => array_values( array_filter( $state, static fn( mixed $value ): bool => in_array( $value, $new, true ) === false ) ), 'order' => $state, 'kind' => 'list' ];
-
-			return [ 'removed' => array_diff_key( $state, $new ), 'order' => array_keys( $state ), 'kind' => 'map' ];
-		}
-
-		/**
-		 *	The content of a file that somebody else changed meanwhile, with what this call took out of it put in again where it
-		 *	stood - and nothing else: what the other writer took out stays out
-		 *
-		 *	@param		array 		$now					What the file holds
-		 *	@param		array 		$entry				See _edit()
-		 *
-		 *	@return 	array
-		 */
-		private static function _putBack( array $now, array $entry ): array {
-
-			$merge = static function( array $now, array $removed, array $order ): array {
-
-				$out = [];
-
-				foreach( $order as $key )
-					if( array_key_exists( $key, $now ) === true )
-						$out[$key] = $now[$key];
-					else if( array_key_exists( $key, $removed ) === true )
-						$out[$key] = $removed[$key];
-
-				return $out + $now;
-			};
-
-			if( $entry['kind'] === 'config' ) {
-
-				foreach( $entry['removed'] as $key => $removed )
-					if( $removed !== [] )
-						$now[$key] = $merge( is_array( $now[$key] ?? null ) === true ? $now[$key] : [], $removed, $entry['order'][$key] );
-
-				return $now;
-			}
-
-			if( $entry['kind'] === 'list' ) {
-
-				$out = [];
-
-				foreach( $entry['order'] as $value )
-					if( in_array( $value, $now, true ) === true || in_array( $value, $entry['removed'], true ) === true )
-						$out[] = $value;
-
-				return array_values( array_unique( array_merge( $out, $now ), SORT_REGULAR ) );
-			}
-
-			return $merge( $now, $entry['removed'], $entry['order'] );
-		}
-
-		/**
-		 *	Give back what remove() wrote, the last first
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		array 		$journal			See _edit()
-		 *
-		 *	@return 	array										The virtual paths that could not be given back
-		 */
-		private static function _undo( array &$appData, array $journal ): array {
-
-			$lost = [];
-
-			foreach( array_reverse( $journal, true ) as $path => $entry ) {
-
-				$path = (string) $path;
-				$real = \Nino\Filesystem::path( $appData, $path );
-
-				if( \Nino\Filesystem::lockFile( $appData, $path ) === false ) {
-					$lost[] = $path;
-					continue;
-				}
-
-				try {
-
-					// What this call wrote is still there: the file has the bytes it had. Anything else was written by another
-					// writer since, whose keys stay, and only what this call took out is put in again
-					if( self::_fileBytes( $real ) === $entry['after'] ) {
-
-						if( $entry['before'] === null )
-							$done = @unlink( $real );
-						else
-							$done = self::_replace( $real, $entry['before'], $entry['mode'] );
-
-					} else if( isset( $entry['kind'] ) === true ) {
-
-						$done = \Nino\Filesystem::mutate( $appData, $path, static function( mixed $now ) use ( $entry ): array {
-							return self::_putBack( is_array( $now ) === true ? $now : [], $entry );
-						} );
-					} else
-						$done = false;
-
-					if( $done === false )
-						$lost[] = $path;
-				} finally {
-
-					// config.php is the caller's lock to let go
-					if( $path !== '/config.php' )
-						\Nino\Filesystem::unlockFile( $appData, $path );
-				}
-
-				self::_forget( $appData, $path );
-			}
-
-			return $lost;
-		}
-
-		/**
-		 *	The bytes of a file at its real path, null for none
-		 *
-		 *	@param		string		$real
-		 *
-		 *	@return 	string|null
-		 */
-		private static function _fileBytes( string $real ): ?string {
-
-			clearstatcache( true, $real );
-			$read = is_file( $real ) === true ? @file_get_contents( $real ) : false;
-
-			return $read === false ? null : $read;
-		}
-
-		/**
-		 *	A file put back as the bytes it had, beside it and renamed over: whole or not there, with the mode it had
-		 *
-		 *	@param		string		$real
-		 *	@param		string		$bytes
-		 *	@param		int|false	$mode
-		 *
-		 *	@return 	bool
-		 */
-		private static function _replace( string $real, string $bytes, int|false $mode ): bool {
-
-			$temp = $real. '.'. bin2hex( random_bytes( 6 ) ). '.tmp';
-
-			if( @file_put_contents( $temp, $bytes ) !== strlen( $bytes ) ) {
-				@unlink( $temp );
-				return false;
-			}
-
-			if( $mode !== false )
-				@chmod( $temp, $mode & 0777 );
-
-			if( @rename( $temp, $real ) === false ) {
-				@unlink( $temp );
-				return false;
-			}
-
-			return true;
-		}
-
-		/**
-		 *	What the request has read of a file that was written outside of Filesystem, forgotten
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		string		$path					A virtual path
-		 *
-		 *	@return 	void
-		 */
-		private static function _forget( array &$appData, string $path ): void {
-
-			unset( $appData['./nino/filesystem/cache'][$path], $appData['./nino/html/filecache'], $appData['./nino/locales/text'] );
-
-			$real = \Nino\Filesystem::path( $appData, $path );
-
-			if( function_exists( 'opcache_invalidate' ) === true && is_file( $real ) === true )
-				opcache_invalidate( $real, true );
 		}
 
 		/**

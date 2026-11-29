@@ -421,6 +421,32 @@ namespace Nino {
 		}
 
 		/**
+		 *	Whether this request holds the lock of a path: taken by lockFile() or by mutate() and not let go yet. The key is the
+		 *	one lockFile() stored it under, so either spelling of a path asks for the same lock
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$filename			A virtual path, see lockFile()
+		 *
+		 *	@return 	bool
+		 */
+		public static function isLocked( array &$appData, string $filename ): bool {
+			return is_resource( $appData['./nino/filesystem/locks'][ self::_canonicalPath( $appData, $filename ) ] ?? null );
+		}
+
+		/**
+		 *	The name a path is locked under whatever spelling a caller reached it by - the key lockFile(), unlockFile() and
+		 *	isLocked() use. A caller that has to put paths in an order, or to tell whether two are one file, compares these
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$filename			A virtual path, see lockFile()
+		 *
+		 *	@return 	string									Eg. '/text/de_DE.php'
+		 */
+		public static function lockKey( array &$appData, string $filename ): string {
+			return self::_canonicalPath( $appData, $filename );
+		}
+
+		/**
 		 *	Lock -> invalidate -> read -> write, in that order, around a
 		 *	callback that computes the new state - the shape every
 		 *	read-modify-write cycle on a file needs, written once. Reading

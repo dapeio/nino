@@ -332,6 +332,47 @@ For a read-modify-write operation, `mutate()` should always be used:
 
 The manual pattern "read, modify, write" is unsafe with parallel requests: Two processes can read the same initial state, and the last writer loses the other's change.
 
+`\Nino\Filesystem::isLocked( $appData, $path )` says whether this request holds the lock of a path, taken by `lockFile()` or `mutate()` and not let go yet. `\Nino\Filesystem::lockKey( $appData, $path )` answers the name a path is locked under, whatever spelling the caller used (`text//de_DE.php`, `/private/text/de_DE.php` and `/text/de_DE.php` are one file); both ask it.
+
+### `Journal`
+
+A step that writes several `.php` files and has to be all or nothing keeps a journal: a plain array that `\Nino\Journal::edit()` and `remove()` fill and `undo()` reads. It is keyed by the canonical virtual path, whatever spelling the caller used.
+
+`edit( $appData, $journal, $path, $change, $dropEmpty, $keep )` changes one file - `$change( array $state ): ?array` answers the new content, `null` where there is nothing to change and nothing is journaled - and notes what is needed to give the file back: its bytes and mode before and after and, of a list or a map, what the change took out, what it put in, which keys it set to another value and the order the keys stood in. The request ends with `\Nino\Runtime::fail()` where the path is in the journal already (a writer composes one change of a file, and a first edit that had nothing to change is none), where `$keep` is true and the request does not hold the lock of the path, and where the change of `config.php` touches a key besides `/nino/http/routes`, `/nino/html/images` and `/nino/html/navroutes`, which are all `undo()` gives back of it. `remove( $appData, $journal, $path )` takes a file away whole, to be given back from its bytes; a link that leads nowhere is taken away as well and cannot be given back. `paths( $journal )` lists what was written, in order.
+
+`undo( $appData, $journal )` gives back the last write first and answers the paths it could not give back. A file that holds the bytes the step wrote gets the bytes it had (a file the step made is removed). A file that another writer changed since gets only the step's own changes back: what the step took out returns where it stood, what it put in is taken out and what it set returns to its old value - each of the last two only while the key still holds what the step wrote - and what the other writer did stays. A file the step made that holds nothing else after that, or that the other writer took away, is none, and the step is given back. An entry is not given back, and the path is listed, where the lock cannot be had, where the file does not parse, holds no array or an array of another kind than the step wrote (a map where the step wrote a list) and where the write fails: the file stays as the other writer left it and the entries before it are given back all the same. A kept path whose lock the request does not hold any more - a helper wrote the path in between, or the caller unlocked before it undid - is given back by the same rules: `undo()` takes the lock for it and lets it go with the entry, and it never lets go a lock the request holds. Only a file that does not parse is caught; an error of the journal's own code comes out of `undo()`, and so does a `\Nino\Failure`.
+
+Two ways to write, by `$keep`. With `$keep` false, `mutate()` takes the lock of the file - or reuses the one the request holds - and the write lets it go; a step that writes one file after the other, each under its own lock, is this. With `$keep` true the caller holds the lock and keeps it through the write and through `undo()`: the file is read from the disk, written beside and renamed over, and a merge of `undo()` keeps the mode the file has by then. `\Nino\Pages::remove()` writes `config.php` with `$keep` true, under the lock it holds from its first check, and everything else with `$keep` false. A step that has to decide on what several files hold and write them before anybody else can does this:
+
+```php
+$taken = \Nino\Journal::lock( $appData, $paths );   // all or none: the paths this call took, or the first path whose lock could not be had
+
+if( is_string( $taken ) === true )
+    return false;
+
+$journal = [];
+$lost = [];
+
+try {
+    $state = \Nino\Journal::read( $appData, '/text/de_DE.php' );   // what the disk holds
+    // ... decide on what every file holds ...
+    foreach( $changes as $path => $change )
+        if( \Nino\Journal::edit( $appData, $journal, $path, $change, false, true ) === false ) {
+            $lost = \Nino\Journal::undo( $appData, $journal );   // the paths that could not be given back
+            break;
+        }
+} catch( \Throwable $e ) {
+    \Nino\Journal::undo( $appData, $journal );
+    throw $e;
+} finally {
+    \Nino\Journal::unlock( $appData, $taken );
+}
+```
+
+**The lock order of the kernel** is `\Nino\Journal::order()`: `config.php` first, then every other file by its path - the text files of the languages and `global.php` - then the blacklist, then `meta.php`, each by the name it is locked under, so that two spellings of one file are one place in the order. Everything that holds more than one lock at a time takes them in this order, and `lock()` does: a request that holds one file of two waits for the other only where the request that holds that one waits for none that comes before it. `lock()` does not take a lock the request holds already and does not list it, so `unlock()` never lets go a lock its caller held before. It drops what the request had read of the files, of the fills and of the languages' texts, and `read()` drops the slot of the file before it reads, and the compiled copy of OPcache: the cache knows a file by its modification time in seconds and its size, so a file that was rewritten with as many bytes within the second is otherwise answered as it was, and OPcache looks at a file once in `opcache.revalidate_freq` seconds, so a hand edit in between is not seen.
+
+What the journal does not do: `remove()` takes no lock, `lock()` waits for a lock as long as `lockFile()` does, a merge of a file that another writer changed keeps neither the order of its keys nor a value of a list that stands in it twice, and a changed value whose content the other writer wrote once more in another key order counts as the other writer's and stays.
+
 ---
 
 ## Rendering: From HTML+ to HTML
