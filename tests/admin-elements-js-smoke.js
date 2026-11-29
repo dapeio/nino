@@ -491,11 +491,12 @@ panel._selectType( 'roundtrip', MODEL, 'Round trip' );
 answer( 200, { columns : COLUMNS, elements : [ { uri : 'hammer', label : 'Hammer', values : {}, from : {} } ] } );
 forget();
 panel._visit( 'hammer' );
-answer( 200, { global : stored().global, locales : { de_DE : stored().locales.de_DE, en_US : { title : 'Hammer', summary : 'A good hammer.', body : '' } }, raw : {} } );
+answer( 200, { global : stored().global, locales : { de_DE : stored().locales.de_DE, en_US : { title : 'Hammer', summary : 'A good hammer.', body : '' } }, raw : {}, images : { global : { photo : 'SX' }, locales : {} } } );
 settle();
 forget();
 fire( barButtons().find( function( el ) { return el.textContent === text('/_admin/elements/label/duplicate') } ), 'click' );
 check( 'the copy is asked about unsaved input first and then is a new form that carries the values, with no uri of its own', guarded.join() === 'elements' && datum('.uri') !== undefined && datum('.uri').value === '' && datum('title').value === 'Hammer' && moved.at(-1) === '["elements","roundtrip",{"word":"@new"}]' );
+check( '...it holds no stamp of a picture, since the copy has none of the original\'s pictures', JSON.stringify( panel._imageStamps ) === '{}' );
 check( '...it counts as unsaved input, and the line says that it is a copy', panel.isDirty() === true && lineState().textContent === text('/_admin/elements/msg/duplicated') );
 type( datum('.uri'), 'hammer-copy' );
 forget();
@@ -538,6 +539,41 @@ check( 'a step asks about unsaved input first and then opens the next element th
 answer( 200, { global : stored().global, locales : stored().locales, raw : {} } );
 settle();
 
+// --- a delete is compared with what the form was opened with -------------------------------
+
+forget();
+questionAnswer = true;
+fire( danger(), 'click' );
+check( 'a yes sends the element as the get answered it as was: the global values and those of every language, and nothing else of the answer', requests.length === 1 && requests[0].action === 'elements/delete'
+	&& JSON.stringify( requests[0].payload.was ) === JSON.stringify( { global : stored().global, locales : stored().locales } ) );
+const winnerStored = { global : Object.assign( stored().global, { price : 77 } ), locales : stored().locales };
+const refusedDelete = function() { return { error : 'changed since it was read', code : 'elements_delete_changed', stored : JSON.parse( JSON.stringify( winnerStored ) ) } };
+answer( 409, refusedDelete() );
+check( 'a 409 elements_delete_changed says its sentence in the line of the bar, shows no toast and leaves the form where it is, open', questions.length === 1 && toasts.length === 0 && moved.length === 0 && requests.length === 1
+	&& lineState().dataset.state === 'error' && lineState().textContent === text('/_admin/error/elements_delete_changed') && danger() !== undefined && danger().disabled === false );
+// the person's own save is no other window's change: the next delete is compared with what that save stored
+type( datum('price'), '12' );
+forget();
+save();
+answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/c' }, winnerStored.global, { price : 12, stock : 99 }, winnerStored.locales.de_DE ), nextUri : '' } );
+forget();
+fire( danger(), 'click' );
+check( 'a delete after the person\'s own save is compared with what that save stored for the fields it sent, and with what the form showed for the others: the stock another window changed (the answer says 99) is still the old one, so that the server refuses', requests.length === 1 && requests[0].action === 'elements/delete'
+	&& requests[0].payload.was.global.price === 12 && requests[0].payload.was.global.stock === winnerStored.global.stock && requests[0].payload.was.locales.de_DE.title === winnerStored.locales.de_DE.title && requests[0].payload.was.locales.en_US.title === winnerStored.locales.en_US.title );
+answer( 409, refusedDelete() );
+forget();
+fire( danger(), 'click' );
+check( '...the next yes asks first and sends what the refusal said the server holds, the decision to delete that', questions.length === 1 && requests.length === 1 && requests[0].action === 'elements/delete' && JSON.stringify( requests[0].payload.was ) === JSON.stringify( winnerStored ) );
+answer( 200, {} );
+check( '...and the delete is done: the toast says it, the list is read', toasts.join() === text('/_admin/elements/msg/deleted') && requests.at(-1).action === 'elements/list' );
+check( '...in German as well: the sentence of the refusal is there and has no placeholder', ( moduleDe['/_admin/error/elements_delete_changed'] || '' ) !== '' && moduleDe['/_admin/error/elements_delete_changed'].indexOf('%s') === -1 );
+questionAnswer = false;
+answer( 200, { columns : COLUMNS, elements : [ { uri : 'a', label : 'A', values : {}, from : {} }, { uri : 'c', label : 'C', values : {}, from : {} } ] } );
+forget();
+panel._visit( 'c' );
+answer( 200, { global : stored().global, locales : stored().locales, raw : {} } );
+settle();
+
 // --- the address names a level -------------------------------------------------------------
 
 forget();
@@ -559,7 +595,7 @@ panel._selectType( 'gallery', GALLERY, 'Gallery' );
 answer( 200, { columns : [ 'title' ], elements : [ { uri : 'pic', label : 'Pic', values : {}, from : {} } ] } );
 forget();
 panel._visit( 'pic' );
-answer( 200, { global : { photo : 'elements/gallery/pic.400x300.jpg' }, locales : { de_DE : { title : 'Bild', caption : 'Ein Bild' } }, raw : {} } );
+answer( 200, { global : { photo : 'elements/gallery/pic.400x300.jpg' }, locales : { de_DE : { title : 'Bild', caption : 'Ein Bild' } }, raw : {}, images : { global : { photo : 'S0' }, locales : {} } } );
 const fileField = findAll( form, function( el ) { return el.classList.contains('nino-admin-filefield') } )[0];
 const fileInput = findAll( fileField, function( el ) { return el.type === 'file' } )[0];
 const previews = function() { return findAll( fileField, function( el ) { return el.tagName === 'IMG' } ) };
@@ -573,15 +609,29 @@ check( 'the picture is no input of the form: a form with nothing changed in it h
 forget();
 fileInput.files = [ { name : 'a.jpg', size : 1000, type : 'image/jpeg' } ];
 fire( fileInput, 'change' );
-check( 'a chosen file is uploaded at once, for the language on screen, and the button is shut meanwhile', requests.length === 1 && requests[0].action === 'elements/uploadimage' && requests[0].payload.key === 'photo' && requests[0].payload.uri === 'pic' && requests[0].payload.locale === 'de_DE' && requests[0].file.name === 'a.jpg'
+check( 'a chosen file is uploaded at once, for the language on screen, with the stamp of the picture as the get answered it, and the button is shut meanwhile', requests.length === 1 && requests[0].action === 'elements/uploadimage' && requests[0].payload.key === 'photo' && requests[0].payload.uri === 'pic' && requests[0].payload.locale === 'de_DE' && requests[0].file.name === 'a.jpg' && requests[0].payload.stamp === 'S0'
 	&& findAll( fileField, function( el ) { return el.classList.contains('nino-admin-btn-secondary') } )[0].disabled === true );
-answer( 200, { filename : 'elements/gallery/pic.400x300.png', url : '/images/elements/gallery/pic.400x300.png' } );
+answer( 200, { filename : 'elements/gallery/pic.400x300.png', url : '/images/elements/gallery/pic.400x300.png', stamp : 'S1' } );
 check( 'the upload is said as a toast, the picture is the new one, the elements are said to have been written, and the form is what it was', toasts.length === 1 && previews()[0].src === '/images/elements/gallery/pic.400x300.png' && touched.join() === 'elements' && panel.isDirty() === false );
+check( '...the name the server holds is the new one, which a delete is compared with, and the stamp is the one the answer carried', panel._globalValues.photo === 'elements/gallery/pic.400x300.png' && panel._imageStampOf( 'photo', 'de_DE' ) === 'S1' );
 forget();
 fileInput.files = [ { name : 'b.jpg', size : 1000, type : 'image/jpeg' } ];
 fire( fileInput, 'change' );
 answer( 400, { error : 'the image was refused', code : 'image_type' } );
-check( 'a file the server refuses is said at the file field, the picture that was there stays and no toast says anything', sentences().length === 1 && inside( fileField, sentences()[0] ) && previews()[0].src === '/images/elements/gallery/pic.400x300.png' && toasts.length === 0 );
+check( 'a file the server refuses is said at the file field, the picture that was there stays and no toast says anything', sentences().length === 1 && inside( fileField, sentences()[0] ) && previews()[0].src === '/images/elements/gallery/pic.400x300.png' && toasts.length === 0 && requests[0].payload.stamp === 'S1' );
+// another window changed the picture meanwhile
+forget();
+fileInput.files = [ { name : 'b2.jpg', size : 1000, type : 'image/jpeg' } ];
+fire( fileInput, 'change' );
+answer( 409, { error : 'changed since it was read: photo', code : 'elements_image_changed', params : [ 'photo' ], field : 'photo', fields : [ { field : 'photo', error : 'changed since it was read', code : 'elements_image_changed' } ], stored : { photo : 'S2' } } );
+check( 'a 409 elements_image_changed is said at the file field in its own words, with the field in them, and no toast says anything; the picture that was there stays', sentences().length === 1 && inside( fileField, sentences()[0] ) && sentences()[0].textContent === Nino.adminUi.format( text('/_admin/error/elements_image_changed'), 'photo' )
+	&& previews()[0].src === '/images/elements/gallery/pic.400x300.png' && toasts.length === 0 && panel._imageStampOf( 'photo', 'de_DE' ) === 'S2' );
+forget();
+fileInput.files = [ { name : 'b3.jpg', size : 1000, type : 'image/jpeg' } ];
+fire( fileInput, 'change' );
+check( '...the next file chosen is sent with what the refusal said the server holds, the decision to go ahead', requests.length === 1 && requests[0].payload.stamp === 'S2' && sentences().length === 0 );
+answer( 200, { filename : 'elements/gallery/pic.400x300.png', url : '/images/elements/gallery/pic.400x300.png', stamp : 'S3' } );
+check( '...in German as well: the sentence of the refusal is there and names the field', ( moduleDe['/_admin/error/elements_image_changed'] || '' ) !== '' && moduleDe['/_admin/error/elements_image_changed'].indexOf('%s') !== -1 );
 // The sentence of a file the field refuses is set in the event that chose it, which goes on up to the form: it stays
 forget();
 fileInput.files = [ { name : 'huge.png', size : 5000, type : 'image/png' } ];
@@ -597,7 +647,7 @@ type( datum('title'), 'Ein Bild' );
 forget();
 fileInput.files = [ { name : 'c.jpg', size : 1000, type : 'image/jpeg' } ];
 fire( fileInput, 'change' );
-answer( 200, { filename : 'elements/gallery/pic.400x300.png', url : '/images/x.png', belowTarget : true, source : { width : 100, height : 80 } } );
+answer( 200, { filename : 'elements/gallery/pic.400x300.png', url : '/images/x.png', belowTarget : true, source : { width : 100, height : 80 }, stamp : 'S4' } );
 check( 'a picture below the target size is saved, the toast says so and the warning that names its size stays at the field', toasts.length === 1 && findAll( fileField, function( el ) { return el.classList.contains('nino-admin-notice') && el.hidden === false } ).length === 1 );
 
 forget();
@@ -607,8 +657,14 @@ fire( removeBtn, 'click' );
 check( 'Remove image asks first, in the destructive weight, and sends nothing for a No', questions.length === 1 && questions[0].level === 'destructive' && requests.length === 0 );
 questionAnswer = true;
 fire( removeBtn, 'click' );
-check( 'a yes takes the image out of the element at once, for the language on screen, and says so as a toast', requests.length === 1 && requests[0].action === 'elements/removeimage' && requests[0].payload.locale === 'de_DE' );
+check( 'a yes takes the image out of the element at once, for the language on screen, with the stamp of the picture, and says so as a toast', requests.length === 1 && requests[0].action === 'elements/removeimage' && requests[0].payload.locale === 'de_DE' && requests[0].payload.stamp === 'S4' );
+answer( 409, { error : 'changed since it was read: photo', code : 'elements_image_changed', params : [ 'photo' ], field : 'photo', fields : [ { field : 'photo', error : 'changed since it was read', code : 'elements_image_changed' } ], stored : { photo : 'S5' } } );
+check( 'a removal of a picture another window changed is said at the file field, the picture and its button stay, and no toast says anything', sentences().length === 1 && inside( fileField, sentences()[0] ) && previews()[0].hidden === false && removeBtn.hidden === false && toasts.length === 0 && removeBtn.disabled === false );
+forget();
+fire( removeBtn, 'click' );
+check( '...the next yes sends what the refusal said the server holds', requests.length === 1 && requests[0].action === 'elements/removeimage' && requests[0].payload.stamp === 'S5' && sentences().length === 0 );
 answer( 200, { filename : null } );
+check( '...the field holds none after it, for a delete and for the next upload, which sends the stamp of a field with no picture', panel._globalValues.photo === '' && panel._imageStampOf( 'photo', 'de_DE' ) === '' );
 check( '...the picture is gone from the field, and so is the button, and the focus is on the choice of a file, which stays', previews()[0].hidden === true && removeBtn.hidden === true && toasts.length === 1 && active === findAll( fileField, function( el ) { return el.classList.contains('nino-admin-btn-secondary') } )[0] );
 questionAnswer = false;
 type( datum('title'), 'Bild 2' );
@@ -616,6 +672,62 @@ forget();
 save();
 check( 'a save never sends the image, which an upload commits by itself: a field nobody changed is not in it', requests.length === 1 && 'photo' in requests[0].payload.fields === false && requests[0].payload.fields.title === 'Bild 2' );
 answer( 200, { element : { '.uri' : '/gallery/pic', photo : '', title : 'Bild 2', caption : 'Ein Bild' }, nextUri : '' } );
+
+// a refused delete, then the person's own upload and removal: each moves the stamp of the next delete
+const galleryStored = function() { return { error : 'changed since it was read', code : 'elements_delete_changed', stored : { global : { photo : 'elements/gallery/other.jpg' }, locales : { de_DE : { title : 'Bild 2', caption : 'Ein Bild' } } } } };
+forget();
+questionAnswer = true;
+fire( danger(), 'click' );
+answer( 409, galleryStored() );
+forget();
+fileInput.files = [ { name : 'own.jpg', size : 1000, type : 'image/jpeg' } ];
+fire( fileInput, 'change' );
+answer( 200, { filename : 'elements/gallery/pic.400x300.png', url : '/images/own.png', stamp : 'S9' } );
+forget();
+fire( danger(), 'click' );
+check( 'a delete after a refusal and the person\'s own upload is compared with the picture that upload made', requests.length === 1 && requests[0].action === 'elements/delete' && requests[0].payload.was.global.photo === 'elements/gallery/pic.400x300.png' );
+answer( 409, galleryStored() );
+forget();
+fire( removeBtn, 'click' );
+answer( 200, { filename : null } );
+forget();
+fire( danger(), 'click' );
+check( '...and after the person\'s own removal with the field empty', requests.length === 1 && requests[0].action === 'elements/delete' && requests[0].payload.was.global.photo === '' );
+answer( 409, galleryStored() );
+check( '...another element opened lets go of the stamp of a refused delete', ( function() { forget(); panel._visit( 'pic' ); answer( 200, { global : { photo : '' }, locales : { de_DE : { title : 'Bild', caption : 'Ein Bild' } }, raw : {}, images : { global : { photo : '' }, locales : {} } } ); return panel._deleteWas === null } )() );
+check( '...and a picture taken for an element the person has stepped away from changes nothing of the one on screen', ( function() { panel._takeImage( { type : 'gallery', uri : 'elsewhere', locale : 'de_DE', key : 'photo' }, 'elements/gallery/x.jpg', 'SX' ); return panel._globalValues.photo === '' && panel._imageStampOf( 'photo', 'de_DE' ) === '' } )() );
+questionAnswer = false;
+
+// a picture of a field per language has the stamp of its language
+const LOCALPIC = { title : { type : 'string', locale : true }, shot : { type : 'image', width : 400, height : 300, locale : true } };
+panel._types = [ { type : 'localpic', title : 'Local', model : LOCALPIC } ];
+panel._rights = {};
+panel._fills = {};
+panel._selectType( 'localpic', LOCALPIC, 'Local' );
+answer( 200, { columns : [ 'title' ], elements : [ { uri : 'lp', label : 'Lp', values : {}, from : {} } ] } );
+forget();
+panel._visit( 'lp' );
+answer( 200, { global : {}, locales : { de_DE : { title : 'de', shot : 'elements/localpic/lp-shot-de_DE.400x300.jpg' }, en_US : { title : 'en', shot : 'elements/localpic/lp-shot-en_US.400x300.jpg' } }, raw : {}, images : { global : {}, locales : { de_DE : { shot : 'LDE' }, en_US : { shot : 'LEN' } } } } );
+const localField = findAll( form, function( el ) { return el.classList.contains('nino-admin-filefield') } )[0];
+const localInput = findAll( localField, function( el ) { return el.type === 'file' } )[0];
+forget();
+questionAnswer = true;
+fire( danger(), 'click' );
+answer( 409, { error : 'changed since it was read', code : 'elements_delete_changed', stored : { global : {}, locales : { de_DE : { title : 'de', shot : 'elements/localpic/other-de.jpg' }, en_US : { title : 'en', shot : 'elements/localpic/other-en.jpg' } } } } );
+questionAnswer = false;
+forget();
+localInput.files = [ { name : 'l.jpg', size : 1000, type : 'image/jpeg' } ];
+fire( localInput, 'change' );
+check( 'the upload of a field per language sends the stamp of the language on screen, from the stamps of that language', requests.length === 1 && requests[0].action === 'elements/uploadimage' && requests[0].payload.locale === 'de_DE' && requests[0].payload.stamp === 'LDE' );
+answer( 200, { filename : 'elements/localpic/lp-shot-de_DE.400x300.jpg', url : '/images/l.jpg', stamp : 'LDE2' } );
+check( '...after a refused delete the own upload of a field per language goes into that language of the stamp of the delete, and into no global one', panel._deleteWas.locales.de_DE.shot === 'elements/localpic/lp-shot-de_DE.400x300.jpg' && panel._deleteWas.locales.en_US.shot === 'elements/localpic/other-en.jpg' && ( 'shot' in panel._deleteWas.global ) === false );
+forget();
+questionAnswer = true;
+fire( findAll( localField, function( el ) { return el.classList.contains('nino-admin-btn-danger') } )[0], 'click' );
+check( '...and so does the removal, with the stamp that upload was answered with; the stamp of the other language is untouched', requests.length === 1 && requests[0].action === 'elements/removeimage' && requests[0].payload.stamp === 'LDE2' && panel._imageStampOf( 'shot', 'en_US' ) === 'LEN' );
+answer( 200, { filename : null } );
+questionAnswer = false;
+
 forget();
 panel._visit( null );
 const newFile = findAll( form, function( el ) { return el.classList.contains('nino-admin-filefield') } )[0];

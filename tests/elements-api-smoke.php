@@ -159,6 +159,103 @@ function caught( callable $call ): array {
 	return [ $result, $notices ];
 }
 
+/** The app data of a second process on the sandbox of the suite: another request, with nothing of what this one read */
+function peerApp( string $sandbox ): array {
+
+	$app = [ './nino/uid' => $sandbox, './nino/test/dir' => $sandbox ];
+	\Nino\AppData::prepare( $app );
+
+	$app['./nino/filesystem/path']				= $sandbox;
+	$app['./nino/filesystem/configpath']	= $sandbox. '/private';
+	$app['./nino/filesystem/contentpath']	= $sandbox. '/private';
+	$app['./nino/filesystem/publicpath']	= $sandbox. '/public';
+	$app['./nino/locales/current']				= 'de_DE';
+	$app['/nino/locales/native']					= 'de_DE';
+	$app['/nino/locales/available']				= [ 'de_DE', 'en_US' ];
+	$app['/nino/dir']											= '';
+	$app['/nino/modules']									= [];
+	$app['/nino/install/texts']						= \Nino\VERSION;
+
+	return $app;
+}
+
+/** Whether a process waits for the lock of a path of the sandbox: /proc/locks lists a waiter with "->" on the inode of its lock file */
+function lockWaits( array &$app, string $virtual ): bool {
+
+	clearstatcache();
+	$inode = @fileinode( \Nino\Filesystem::path( $app, '/data' ). '/.locks/'. sha1( \Nino\Filesystem::lockKey( $app, $virtual ) ). '.lock' );
+
+	if( $inode === false )
+		return false;
+
+	foreach( file( '/proc/locks' ) ?: [] as $line )
+		if( str_contains( $line, '->' ) === true && preg_match( '/:'. $inode. ' /', $line ) === 1 )
+			return true;
+
+	return false;
+}
+
+/** A second process: php elements-api-smoke.php peer <mode> <sandbox> <json>. Start it, then end it for what it printed */
+function peerStart( string $mode, string $sandbox, array $args ): array {
+
+	$process = proc_open( [ PHP_BINARY, '-d', 'sys_temp_dir='. sys_get_temp_dir(), __FILE__, 'peer', $mode, $sandbox, (string) json_encode( $args ) ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+
+	return [ $process, $pipes ];
+}
+
+/** Whether the second process still runs: a wait for it ends when it has ended, so that a process that never gets as far as the signal fails the checks that follow and hangs nothing */
+function peerRuns( array $peer ): bool {
+	return (bool) ( proc_get_status( $peer[0] )['running'] ?? false );
+}
+
+function peerEnd( array $peer ): string {
+
+	$out = stream_get_contents( $peer[1][1] ). stream_get_contents( $peer[1][2] );
+	fclose( $peer[1][1] );
+	fclose( $peer[1][2] );
+	proc_close( $peer[0] );
+
+	return trim( $out );
+}
+
+// The second process of a race. 'save' is a save() of a feature with nobody signed in; 'hold' takes the lock of a type file, says so by the
+// file it is given, waits for the file that says go and then, where asked, empties an image field and deletes its file under that lock
+if( ( $argv[1] ?? '' ) === 'peer' ) {
+
+	[ , , $mode, $sandbox, $json ] = $argv;
+	$args	= json_decode( $json, true );
+	$peer	= peerApp( $sandbox );
+
+	if( $mode === 'save' ) {
+		$result = \Nino\Elements::save( $peer, $args['type'], $args['uri'], $args['locale'], $args['fields'], $args['options'] ?? [] );
+		echo json_encode( [ 'ok' => $result['ok'], 'code' => $result['code'] ?? '' ] );
+	}
+
+	if( $mode === 'hold' ) {
+
+		$file = '/elements/'. $args['type']. '.php';
+
+		if( \Nino\Filesystem::lockFile( $peer, $file ) === false )
+			exit( 1 );
+
+		file_put_contents( $args['locked'], 'locked' );
+
+		while( is_file( $args['go'] ) === false )
+			usleep( 2000 );
+
+		if( isset( $args['clear'] ) === true ) {
+			$name = (string) ( \Nino\Elements::getElement( $peer, '/'. $args['type']. '/'. $args['uri'], '*' )[ $args['clear'] ] ?? '' );
+			$written = \Nino\Elements::updateElement( $peer, '/'. $args['type']. '/'. $args['uri'], [ $args['clear'] => '' ], 'de_DE' );
+			\Nino\Images::delete( $peer, $name );
+			echo is_array( $written ) === true ? 'cleared' : 'not cleared';
+		}
+
+		\Nino\Filesystem::unlockFile( $peer, $file );
+	}
+
+	exit( 0 );
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // the project
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -977,6 +1074,211 @@ check( 'a global value is the one read() shows: the last language of the site th
 	&& $stampSave( stampWindow( $app ), 'holders', [ 'title' => 'X' ], [ 'was' => [ 'title' => 'Global' ] ] ) === changedRefusal( [ 'title' => 'From en' ] ) );
 check( 'a stamp of another shape than its field is a conflict, not a failure: a list for a text, a text for a number', ( $stampSave( stampWindow( $app ), 'e1', [ 'title' => 'X' ], [ 'was' => [ 'title' => [ 'a' ] ] ] )['code'] ?? '' ) === 'elements_changed'
 	&& ( $stampSave( stampWindow( $app ), 'e1', [ 'count' => 2 ], [ 'was' => [ 'count' => 'abc' ] ] )['code'] ?? '' ) === 'elements_changed' );
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+echo "save() - an image field that is emptied takes the file of its own upload with it\n";
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+// One call in a request of its own: what the others read and wrote is not in its cache
+$oneSave		= static function( string $type, string $uri, string $locale, array $fields, array $options = [] ) use ( &$app ): array { $window = stampWindow( $app ); return \Nino\Elements::save( $window, $type, $uri, $locale, $fields, $options ); };
+$oneRemove	= static function( string $type, string $uri, array $options = [] ) use ( &$app ): array { $window = stampWindow( $app ); return \Nino\Elements::remove( $window, $type, $uri, $options ); };
+$oneRead		= static function( string $type, string $uri ) use ( &$app ): array { $window = stampWindow( $app ); return \Nino\Elements::read( $window, $type, $uri ); };
+$oneGet			= static function( string $uri, string $locale ) use ( &$app ): mixed { $window = stampWindow( $app ); return \Nino\Elements::getElement( $window, $uri, $locale ); };
+$oneUpdate	= static function( string $uri, array $fields, string $locale ) use ( &$app ): mixed { $window = stampWindow( $app ); return \Nino\Elements::updateElement( $window, $uri, $fields, $locale ); };
+
+caught( static function() use ( &$app ): mixed { return \Nino\Elements::insertElementType( $app, '/gal', [
+	'title'	=> [ 'type' => 'string' ],
+	'pic'		=> [ 'type' => 'image', 'width' => 10, 'height' => 10 ],
+	'lpic'	=> [ 'type' => 'image', 'width' => 10, 'height' => 10, 'locale' => true ],
+] ); } );
+$galBytes = static fn(): string => (string) file_get_contents( $GLOBALS['sandbox']. '/private/elements/gal.php' );
+$galFiles = [
+	'elements/gal/g1.10x10.png', 'elements/gal/g2-lpic.10x10.png', 'elements/gal/shared.10x10.png', 'elements/gal/g6.10x10.png', 'elements/gal/g7.10x10.png',
+	'elements/gal/g8.10x10.png', 'elements/gal/g9-lpic.10x10.png', 'elements/gal/g10.10x10.png', 'shared-logo.png', 'elements/other/x.10x10.png',
+];
+mkdir( $images. '/elements/gal', 0755, true );
+mkdir( $images. '/elements/other', 0755, true );
+foreach( $galFiles as $file )
+	file_put_contents( $images. '/'. $file, 'x' );
+$there = static fn( string $file ): bool => is_file( $GLOBALS['images']. '/'. $file );
+$galPic = static fn( string $uri ): mixed => $GLOBALS['oneGet']( '/gal/'. $uri, 'de_DE' )['pic'] ?? null;
+
+\Nino\Elements::insertElement( $app, '/gal/g1', [ 'title' => 'G1', 'pic' => 'elements/gal/g1.10x10.png' ], 'de_DE' );
+\Nino\Elements::insertElement( $app, '/gal/g7', [ 'title' => 'G7', 'pic' => 'elements/gal/g7.10x10.png' ], 'de_DE' );
+check( 'a save that leaves an image field as it is deletes no file', \Nino\Elements::save( $app, 'gal', 'g7', 'de_DE', [ 'title' => 'G7b', 'pic' => 'elements/gal/g7.10x10.png' ] )['ok'] === true && $there( 'elements/gal/g7.10x10.png' ) === true );
+check( 'a save that empties an image field: ok, the field is empty and the file of the type\'s own upload is deleted', \Nino\Elements::save( $app, 'gal', 'g1', 'de_DE', [ 'pic' => '' ] )['ok'] === true && $galPic( 'g1' ) === '' && $there( 'elements/gal/g1.10x10.png' ) === false );
+
+\Nino\Elements::insertElement( $app, '/gal/g2', [ 'title' => 'G2', 'lpic' => 'elements/gal/g2-lpic.10x10.png' ], 'de_DE' );
+\Nino\Elements::updateElement( $app, '/gal/g2', [ 'lpic' => 'elements/gal/g2-lpic.10x10.png' ], 'en_US' );
+check( 'a field of a language emptied in one language keeps the file the other language names', \Nino\Elements::save( $app, 'gal', 'g2', 'de_DE', [ 'lpic' => '' ] )['ok'] === true && $there( 'elements/gal/g2-lpic.10x10.png' ) === true );
+check( '...and the last language that names it takes it away when it is emptied', \Nino\Elements::save( $app, 'gal', 'g2', 'en_US', [ 'lpic' => '' ] )['ok'] === true && $there( 'elements/gal/g2-lpic.10x10.png' ) === false );
+
+\Nino\Elements::insertElement( $app, '/gal/g4', [ 'title' => 'G4', 'pic' => 'elements/gal/shared.10x10.png' ], 'de_DE' );
+\Nino\Elements::insertElement( $app, '/gal/g5', [ 'title' => 'G5', 'pic' => 'elements/gal/shared.10x10.png' ], 'de_DE' );
+check( 'a picture another element names stays when one element empties its field', \Nino\Elements::save( $app, 'gal', 'g4', 'de_DE', [ 'pic' => '' ] )['ok'] === true && $there( 'elements/gal/shared.10x10.png' ) === true );
+check( '...and goes when the last one does', \Nino\Elements::save( $app, 'gal', 'g5', 'de_DE', [ 'pic' => '' ] )['ok'] === true && $there( 'elements/gal/shared.10x10.png' ) === false );
+
+\Nino\Elements::insertElement( $app, '/gal/g3', [ 'title' => 'G3', 'pic' => 'shared-logo.png' ], 'de_DE' );
+\Nino\Elements::insertElement( $app, '/gal/g3b', [ 'title' => 'G3b', 'pic' => 'elements/other/x.10x10.png' ], 'de_DE' );
+check( 'a name set by hand that lies outside the folder of the type\'s uploads is emptied from the field and its file stays', \Nino\Elements::save( $app, 'gal', 'g3', 'de_DE', [ 'pic' => '' ] )['ok'] === true && $galPic( 'g3' ) === '' && $there( 'shared-logo.png' ) === true );
+check( '...so does one in the folder of another type', \Nino\Elements::save( $app, 'gal', 'g3b', 'de_DE', [ 'pic' => '' ] )['ok'] === true && $there( 'elements/other/x.10x10.png' ) === true );
+
+\Nino\Elements::insertElement( $app, '/gal/g6', [ 'title' => 'G6', 'pic' => 'elements/gal/g6.10x10.png' ], 'de_DE' );
+$a = stampWindow( $app );
+\Nino\Elements::read( $a, 'gal', 'g6' );
+$oneSave( 'gal', 'g6', 'de_DE', [ 'title' => 'G6 by B' ] );
+$galBefore = $galBytes();
+check( 'a save refused as changed since it was read takes nothing out of the field and deletes no file', \Nino\Elements::save( $a, 'gal', 'g6', 'de_DE', [ 'title' => 'G6 by A', 'pic' => '' ], [ 'was' => [ 'title' => 'G6' ] ] )['code'] === 'elements_changed' && $galBytes() === $galBefore && $there( 'elements/gal/g6.10x10.png' ) === true );
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+echo "save() - the image rule is judged on the type file as the lock of the write finds it\n";
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+\Nino\Elements::insertElement( $app, '/gal/g9', [ 'title' => 'G9', 'lpic' => 'elements/gal/g9-lpic.10x10.png' ], 'de_DE' );
+$a = stampWindow( $app );
+$a2 = stampWindow( $app );
+\Nino\Elements::read( $a2, 'gal', 'g9' );
+$read = \Nino\Elements::read( $a, 'gal', 'g9' );
+check( 'a window has read a picture of a field of a language, which is in the cache of its request', $read['locales']['de_DE']['lpic'] === 'elements/gal/g9-lpic.10x10.png' );
+$b = stampWindow( $app );
+\Nino\Elements::updateElement( $b, '/gal/g9', [ 'lpic' => '' ], 'de_DE' );
+\Nino\Images::delete( $b, 'elements/gal/g9-lpic.10x10.png' );
+$galBefore = $galBytes();
+$dead = refusal( 400, 'an image is set by uploading it: lpic', 'elements_image_upload', [ 'lpic' ], 'lpic' );
+check( 'another request removed the picture meanwhile: a save of that name is refused, as the name of a file that is gone is none the field holds', \Nino\Elements::save( $a, 'gal', 'g9', 'de_DE', [ 'title' => 'G9b', 'lpic' => 'elements/gal/g9-lpic.10x10.png' ] ) === $dead && $galBytes() === $galBefore );
+check( '...with a stamp for another field of the save as well', \Nino\Elements::save( $a, 'gal', 'g9', 'de_DE', [ 'title' => 'G9b', 'lpic' => 'elements/gal/g9-lpic.10x10.png' ], [ 'was' => [ 'title' => 'G9' ] ] ) === $dead && $galBytes() === $galBefore );
+check( '...and with a stamp for the image field itself it is the stamp that is refused: 409 elements_changed with what the file holds', \Nino\Elements::save( $a2, 'gal', 'g9', 'de_DE', [ 'lpic' => 'elements/gal/g9-lpic.10x10.png' ], [ 'was' => [ 'lpic' => 'elements/gal/g9-lpic.10x10.png' ] ] ) === changedRefusal( [ 'lpic' => '' ] ) && $galBytes() === $galBefore );
+check( '...nothing of it is in the cache of the request that was refused', ( \Nino\Elements::getElement( $a, '/gal/g9', 'de_DE' )['lpic'] ?? null ) === '' );
+check( '...the name the field holds is no new name: saved with it, ok', \Nino\Elements::save( $a, 'gal', 'g9', 'de_DE', [ 'title' => 'G9c', 'lpic' => '' ] )['ok'] === true );
+
+// A second process holds the lock of the type file; the third saves the name of the picture it holds - judged before the lock, it waits for it -
+// and the second one takes the picture away under the lock. The signal is the third waiting for the lock in /proc/locks, not a time
+\Nino\Elements::insertElement( $app, '/gal/g10', [ 'title' => 'G10', 'pic' => 'elements/gal/g10.10x10.png' ], 'de_DE' );
+if( is_readable( '/proc/locks' ) === false )
+	echo "  skip - a save whose image rule was judged before the lock while another process takes the picture away under it: /proc/locks is not there, and it is what tells that the save waits for the lock\n";
+else {
+	$locked	= $sandbox. '/peer-locked';
+	$go			= $sandbox. '/peer-go';
+	$holder	= peerStart( 'hold', $sandbox, [ 'type' => 'gal', 'locked' => $locked, 'go' => $go, 'uri' => 'g10', 'clear' => 'pic' ] );
+
+	while( is_file( $locked ) === false && peerRuns( $holder ) === true )
+		usleep( 2000 );
+
+	$saver = peerStart( 'save', $sandbox, [ 'type' => 'gal', 'uri' => 'g10', 'locale' => 'de_DE', 'fields' => [ 'title' => 'G10 by C', 'pic' => 'elements/gal/g10.10x10.png' ] ] );
+
+	while( lockWaits( $app, '/elements/gal.php' ) === false && peerRuns( $saver ) === true )
+		usleep( 2000 );
+
+	file_put_contents( $go, 'go' );
+	$said = peerEnd( $holder );
+	$answer = json_decode( peerEnd( $saver ), true );
+	check( 'the save that waited for the lock, whose image rule had passed before it: refused as the name of a picture that is gone', $said === 'cleared' && $answer === [ 'ok' => false, 'code' => 'elements_image_upload' ] );
+	check( '...the field holds none and the title of the refused save is not written', $galPic( 'g10' ) === '' && ( $oneGet( '/gal/g10', 'de_DE' )['title'] ?? null ) === 'G10' && $there( 'elements/gal/g10.10x10.png' ) === false );
+	unlink( $locked );
+	unlink( $go );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+echo "remove() - the element as it was read, compared under the lock of the type file\n";
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+caught( static function() use ( &$app ): mixed { return \Nino\Elements::insertElementType( $app, '/del', [
+	'title'	=> [ 'type' => 'string', 'required' => true ],
+	'count'	=> [ 'type' => 'integer' ],
+	'flag'	=> [ 'type' => 'boolean' ],
+	'price'	=> [ 'type' => 'double' ],
+	'note'	=> [ 'type' => 'string', 'locale' => true ],
+	'pic'		=> [ 'type' => 'image', 'width' => 10, 'height' => 10 ],
+] ); } );
+$delBytes = static fn(): string => (string) file_get_contents( $GLOBALS['sandbox']. '/private/elements/del.php' );
+$delMade = [];
+foreach( [ 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7' ] as $uri )
+	$delMade[$uri] = \Nino\Elements::insertElement( $app, '/del/'. $uri, [ 'title' => 'T '. $uri, 'count' => 1, 'note' => 'N '. $uri ], 'de_DE' ) !== false;
+check( 'the elements of the pins are there', in_array( false, $delMade, true ) === false );
+
+/** What read() shows of an element in a request of its own: global and locales */
+$delView = static fn( string $uri ): array => array_intersect_key( $GLOBALS['oneRead']( 'del', $uri ), [ 'global' => 1, 'locales' => 1 ] );
+$delAsked = 0;
+\Nino\Callbacks::registerCallback( $app, '/nino/elements/delete/del', static function( array &$appData, mixed &$data ) use ( &$delAsked ): void { $delAsked++; } );
+
+$a = stampWindow( $app );
+$readA = \Nino\Elements::read( $a, 'del', 'd1' );
+$oneSave( 'del', 'd1', 'de_DE', [ 'title' => 'By B' ] );
+$delBefore = $delBytes();
+$committed = $GLOBALS['stampCommitted'];
+$refused = \Nino\Elements::remove( $a, 'del', 'd1', [ 'was' => $readA ] );
+check( 'a delete of an element another window changed since it was read: 409 elements_delete_changed with the element as the file holds it', $refused === refusal( 409, 'changed since it was read', 'elements_delete_changed' ) + [ 'stored' => $delView( 'd1' ) ] && $refused['stored']['global']['title'] === 'By B' );
+check( '...the type file is as it was, byte for byte, no callback of the delete was asked and committed did not fire', $delBytes() === $delBefore && $delAsked === 0 && $GLOBALS['stampCommitted'] === $committed );
+check( '...the refusal has the seven keys and stored; the element is still there', array_keys( $refused ) === [ 'ok', 'status', 'error', 'code', 'params', 'field', 'fields', 'stored' ] && $delView( 'd1' )['global']['title'] === 'By B' );
+check( '...a read() of the request that was refused shows what the file holds', \Nino\Elements::read( $a, 'del', 'd1' )['global']['title'] === 'By B' );
+check( '...a delete with what the refusal said is ok: the element is gone in every language', \Nino\Elements::remove( $a, 'del', 'd1', [ 'was' => $refused['stored'] ] ) === [ 'ok' => true ] && $oneGet( '/del/d1', 'de_DE' ) === false && $delAsked === 1 );
+
+$readC = $oneRead( 'del', 'd2' );
+check( 'a delete of an element nobody changed: ok, with the whole answer of read() as the stamp - its ok and its raw buckets are ignored', $oneRemove( 'del', 'd2', [ 'was' => $readC ] ) === [ 'ok' => true ] && $oneGet( '/del/d2', 'de_DE' ) === false );
+
+$a = stampWindow( $app );
+$readD = \Nino\Elements::read( $a, 'del', 'd3' );
+$oneSave( 'del', 'd3', 'en_US', [ 'note' => 'N d3 en' ] );
+check( 'another window translated the element: a field of another language is another value, 409', ( \Nino\Elements::remove( $a, 'del', 'd3', [ 'was' => $readD ] )['code'] ?? '' ) === 'elements_delete_changed' && $oneGet( '/del/d3', 'de_DE' ) !== false );
+
+// An element held by one language alone, translated by hand: the set of languages is another, with no field that differs
+$file = \Nino\Filesystem::getFileContent( $app, '/elements/del.php', [] );
+unset( $file['*']['d4'], $file['de_DE']['d4'] );
+$file['de_DE']['d4'] = [ 'title' => 'T d4', 'note' => 'N d4' ];
+\Nino\Filesystem::putFileContent( $app, '/elements/del.php', $file );
+$a = stampWindow( $app );
+$readE = \Nino\Elements::read( $a, 'del', 'd4' );
+check( 'an element held by one language reads as that language alone', array_keys( $readE['locales'] ) === [ 'de_DE' ] );
+$file = \Nino\Filesystem::getFileContent( $app, '/elements/del.php', [] );
+$file['en_US']['d4'] = [ 'title' => 'T d4' ];
+\Nino\Filesystem::putFileContent( $app, '/elements/del.php', $file );
+check( 'another language holds it since, with no value of its own: the set of languages is another, 409', ( \Nino\Elements::remove( $a, 'del', 'd4', [ 'was' => $readE ] )['code'] ?? '' ) === 'elements_delete_changed' && $oneGet( '/del/d4', 'de_DE' ) !== false );
+
+$a = stampWindow( $app );
+$readF = \Nino\Elements::read( $a, 'del', 'd5' );
+$oneRemove( 'del', 'd5' );
+check( 'an element that is gone is deleted all the same, with a stamp as well: ok', \Nino\Elements::remove( $a, 'del', 'd5', [ 'was' => $readF ] ) === [ 'ok' => true ] );
+
+// The shape of the stamp: before the lock and before the rights
+$shape = refusal( 400, 'the option was is the element as read() answered it', 'elements_stamp_invalid' );
+$delBefore = $delBytes();
+foreach( [
+	'a text'								=> 'title',
+	'null'									=> null,
+	'a list with no locales'	=> [ 'global' => [] ],
+	'a list with no global'		=> [ 'locales' => [] ],
+	'a global that is a text'	=> [ 'global' => 'x', 'locales' => [] ],
+	'a language that is a text' => [ 'global' => [], 'locales' => [ 'de_DE' => 'x' ] ],
+] as $what => $was )
+	check( 'was as '. $what. ': 400 elements_stamp_invalid, nothing is deleted', $oneRemove( 'del', 'd6', [ 'was' => $was ] ) === $shape && $delBytes() === $delBefore );
+signIn( $app, 'described' );
+check( '...an account that may not delete is told the shape first: the right is asked after it', \Nino\Elements::remove( $app, 'del', 'd6', [ 'was' => 'x' ] ) === $shape );
+check( '...with a good stamp it is told its right', \Nino\Elements::remove( $app, 'del', 'd6', [ 'was' => [ 'global' => [], 'locales' => [] ] ] ) === refusal( 403, 'not allowed to delete elements of this type', 'elements_delete_not_allowed' ) );
+signIn( $app, 'admin' );
+check( '...and a type that is none or a uri that is none are told before the shape', \Nino\Elements::remove( $app, 'nope', 'd6', [ 'was' => 'x' ] ) === refusal( 400, 'invalid type or uri', 'elements_type_unknown' ) && \Nino\Elements::remove( $app, 'del', '', [ 'was' => 'x' ] ) === refusal( 400, 'invalid type or uri', 'elements_uri_invalid' ) );
+
+// no false conflict: a yes written by hand as 1 reads true
+$file = \Nino\Filesystem::getFileContent( $app, '/elements/del.php', [] );
+$file['*']['d7'] = [ 'title' => 'T d7', 'flag' => 1, 'count' => '7', 'price' => 5.0 ];
+\Nino\Filesystem::putFileContent( $app, '/elements/del.php', $file );
+$readG = $oneRead( 'del', 'd7' );
+check( 'an element written by hand reads a yes of 1 as true, a number as its text and a double stored whole as it is', $readG['global']['flag'] === true && $readG['global']['count'] === '7' && $readG['global']['price'] === 5.0 );
+check( 'no false conflict: what read() answered, through json as the panel holds it - the double is a whole number there -, is the stamp of an element nobody changed', $oneRemove( 'del', 'd7', [ 'was' => json_decode( (string) json_encode( $readG ), true ) ] ) === [ 'ok' => true ] );
+
+// the names of the pictures are taken from the file as the lock finds it
+@mkdir( $images. '/elements/del', 0755, true );
+foreach( [ 'elements/del/p1.10x10.png', 'elements/del/p2.10x10.png' ] as $file )
+	file_put_contents( $images. '/'. $file, 'x' );
+\Nino\Elements::insertElement( $app, '/del/d8', [ 'title' => 'T d8', 'pic' => 'elements/del/p1.10x10.png' ], 'de_DE' );
+$a = stampWindow( $app );
+\Nino\Elements::getElement( $a, '/del/d8', '*' );
+$oneUpdate( '/del/d8', [ 'pic' => 'elements/del/p2.10x10.png' ], 'de_DE' );
+check( 'a delete of an element whose picture another request replaced meanwhile: ok', \Nino\Elements::remove( $a, 'del', 'd8' ) === [ 'ok' => true ] );
+check( '...the picture the file held under the lock is deleted, and not the one the cache of the request held', $there( 'elements/del/p2.10x10.png' ) === false && $there( 'elements/del/p1.10x10.png' ) === true );
+
+\Nino\Elements::insertElement( $app, '/del/d9', [ 'title' => 'T d9', 'pic' => 'elements/del/p1.10x10.png' ], 'de_DE' );
+check( 'the picture of the type\'s own upload that no other element names goes with the element', \Nino\Elements::remove( $app, 'del', 'd9' ) === [ 'ok' => true ] && $there( 'elements/del/p1.10x10.png' ) === false );
+unset( $app['./nino/callbacks']['/nino/elements/delete/del'] );
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 echo "no writer's notice reaches the caller, and the shell stays out\n";

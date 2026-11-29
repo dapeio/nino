@@ -486,25 +486,25 @@ namespace Nino {
 		// is left of a deleted element, not an element
 		static public function updateElement( array &$appData, string $uri, array $data, string $locale = '' ): mixed {
 
-			$changed = null;
+			$found = null;
 
-			return self::_update( $appData, $uri, $data, $locale, null, $changed );
+			return self::_update( $appData, $uri, $data, $locale, null, $found );
 		}
 
 		/**
-		 *	The update of updateElement(), which takes no stamp, and of save(), which hands the one its caller
-		 *	read the element with. The stamp is compared under the lock of the type file (see _writeElementData())
+		 *	The update of updateElement(), which takes no checks, and of save(), which hands the ones its caller
+		 *	asks for. They are made under the lock of the type file (see _writeElementData())
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$uri					The element, '/<type>/<slug>'
 		 *	@param		array 		$data					field => value
 		 *	@param		string		$locale
-		 *	@param		array|null	$stamp				field => the value the caller read, for the fields to be compared; null for no comparison
-		 *	@param		array|null	&$changed			(reference) Set to field => the value the locked file holds, where a field differs from the stamp
+		 *	@param		array|null	$checks				'was' => field => the value the caller read, for the fields to be compared (null for no comparison); 'images' => image field => the name the write is to find there; 'release' => true to be told which names the write took out of an image field; null for none of them
+		 *	@param		array|null	&$found				(reference) Set by the checks: 'changed' => field => the value the locked file holds, where a field differs from 'was'; 'image' => the first image field that does not hold the name of 'images'; 'released' => image field => the name it held before the write
 		 *
 		 *	@return 	mixed
 		 */
-		static private function _update( array &$appData, string $uri, array $data, string $locale, ?array $stamp, ?array &$changed ): mixed {
+		static private function _update( array &$appData, string $uri, array $data, string $locale, ?array $checks, ?array &$found ): mixed {
 
 			self::_forgetRefused( $appData );
 
@@ -523,7 +523,7 @@ namespace Nino {
 			if( $element === false )
 				return ! trigger_error( 'Element \''. $uri. '\' does not exist.' );
 
-			return self::_writeElementData( $appData, $uri, $data, $locale, true, $stamp, $changed );
+			return self::_writeElementData( $appData, $uri, $data, $locale, true, $checks, $found );
 		}
 
 		// Update an element
@@ -694,6 +694,25 @@ namespace Nino {
 		// Delete an element
 		static public function deleteElement( array &$appData, string $uri, string $locale = '' ): mixed {
 
+			$found = null;
+
+			return self::_delete( $appData, $uri, $locale, null, $found );
+		}
+
+		/**
+		 *	The delete of deleteElement(), which takes no stamp, and of remove(), which hands the one its caller
+		 *	read the element with. The stamp is compared under the lock of the type file, before a callback has run
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$uri					The element, '/<type>/<slug>'
+		 *	@param		string		$locale				The language to delete, '*' for every one
+		 *	@param		array|null	$was					'global' => field => value, 'locales' => locale => field => value, what read() answered; null for no comparison
+		 *	@param		array|null	&$found				(reference) Set to 'changed' => the element as the locked file shows it, where it differs from $was, and to 'images' => every name an image field of the element holds in any bucket of the file as locked, when the delete of every language removes it
+		 *
+		 *	@return 	mixed							As deleteElement(); false where the stamp differs
+		 */
+		static private function _delete( array &$appData, string $uri, string $locale, ?array $was, ?array &$found ): mixed {
+
 			if( self::_noLeadingSlash( $uri ) === true )
 				return false;
 
@@ -730,7 +749,7 @@ namespace Nino {
 			// missing (the callback sees a non-array $state and aborts)
 			$outcome = 'notfound';
 
-			$success = \Nino\Filesystem::mutate( $appData, $typeFile, function( mixed $typeData, array &$appData ) use ( $elementUri, $locale, $typeUri, &$outcome ): mixed {
+			$success = \Nino\Filesystem::mutate( $appData, $typeFile, function( mixed $typeData, array &$appData ) use ( $uri, $elementUri, $locale, $typeUri, $was, &$found, &$outcome ): mixed {
 
 				if( is_array( $typeData ) === false )
 					return null;
@@ -778,6 +797,26 @@ namespace Nino {
 					return null;
 				}
 
+				// The element as the file holds it, compared with what the caller read. The look at an element is
+				// the one read() makes, taken from the file as locked: a window that read it earlier does not
+				// delete what another one wrote since
+				if( $was !== null ) {
+
+					$view = self::_view( $appData, $before, $uri );
+
+					if( self::_viewChanged( $before, $view, $was ) === true ) {
+						$found['changed'] = $view;
+						$outcome = 'changed';
+						unset( $appData['./nino/elements/cache'] );
+						return null;
+					}
+				}
+
+				// The names of the pictures, from the file as locked: the cache of the request may hold names
+				// another request has uploaded or released since
+				if( $locale === '*' )
+					$found['images'] = self::_pictures( $before, $elementUri );
+
 				unset( $appData['./nino/elements/cache'] );
 
 				// Run callback
@@ -792,6 +831,9 @@ namespace Nino {
 
 			if( $outcome === 'notfound' )
 				return ! trigger_error( 'Element type \''. $typeUri. '\' does not exist.' );
+
+			if( $outcome === 'changed' )
+				return false;
 
 			/*	Still a success, and deliberately so: "already gone" is what
 				was asked for, and admin-elements-smoke.php pins that contract
@@ -1049,13 +1091,15 @@ namespace Nino {
 		 *	  6. every posted field: the scoped update
 		 *	     right, all named at once; a posted key
 		 *	     the model does not have is asked too						403 'not allowed to change the field(s) ...'	elements_fields_not_allowed
-		 *	  7. an image field holds no name but its own		400 'an image is set by uploading it: ...'	elements_image_upload
+		 *	  7. an image field holds no name but its own,
+		 *	     judged here and once more in the write, with
+		 *	     the type file as the lock of the write finds it		400 'an image is set by uploading it: ...'	elements_image_upload
 		 *	  8. the html of a field with 'html' is sanitised, which refuses nothing
 		 *	  9. the write of insertElement() or updateElement(), whose notices are caught and are the answer,
 		 *	     in this order: whether the element exists (elements_unknown for an update of one that does not,
 		 *	     elements_exists for an insert of one that does), the lock of the type file (elements_save_failed),
-		 *	     for an update that the element is in the file as locked (elements_unknown), and the stamp (409
-		 *	     elements_changed, see below), the callbacks of the model's fields, whose false is
+		 *	     for an update that the element is in the file as locked (elements_unknown), the stamp (409
+		 *	     elements_changed, see below) and the image rule of 7 (elements_image_upload), the callbacks of the model's fields, whose false is
 		 *	     elements_vetoed with "Callback '...' returns an error." before any value is judged - a
 		 *	     required key that is emptied included -, then the
 		 *	     values, field by field in the model's order, the first that fails answering (a required key
@@ -1068,6 +1112,10 @@ namespace Nino {
 		 *
 		 *	The result decides, not the notices: a writer that returned the element is ok, whatever a callback
 		 *	said on the way.
+		 *
+		 *	A save that empties an image field deletes the file the field held in the type file as the lock of
+		 *	the write found it, where it lies in the folder of the type's own uploads and no element names it any
+		 *	more (see removable()); a file that cannot be deleted is no refusal of the save.
 		 *
 		 *	Two windows that read an element and save it: the options 'was' and 'force' say what the second
 		 *	one is to find. 'was' is [ field => the value read() (or the answer of a save) gave ] for the fields the
@@ -1083,8 +1131,8 @@ namespace Nino {
 		 *	an empty list. 'force' => true leaves the comparison out of this one save and every other check stays.
 		 *	A 'was' that is no array or a 'force' that is no boolean is 400 elements_stamp_invalid, before anything
 		 *	is locked and before the rights are asked; with 'new' => true a valid 'was' is ignored. An update of an
-		 *	element that the locked file does not hold is elements_unknown with a stamp and without. The image uploads
-		 *	of the panel and the older writers take no stamp
+		 *	element that the locked file does not hold is elements_unknown with a stamp and without. The older writers
+		 *	take no stamp
 		 *
 		 *	A refusal is [ 'ok' => false, 'status' => int, 'error' => string, 'code' => string, 'params' => array,
 		 *	'field' => string, 'fields' => array ]. 'code' is the callback's own for a refusal of a callback, and
@@ -1172,9 +1220,26 @@ namespace Nino {
 						$stamp[$key] = $options['was'][$key];
 			}
 
+			// The image rule above was judged before the lock; the write judges it once more on the file as it
+			// locks it. What another request uploaded or removed since the cache of this one was filled (a second
+			// process, or the lock this save waited for) is in the file and not in that cache. The names this save
+			// takes out of an image field are asked for as well: their files are deleted below
+			$checks = null;
+			$found	= null;
+
+			if( $isNew === false ) {
+
+				$posted = [];
+
+				foreach( $fields as $key => $value )
+					if( ( $model[$key]['type'] ?? '' ) === 'image' && $value !== '' )
+						$posted[$key] = $value;
+
+				$checks = [ 'was' => $stamp, 'images' => $posted, 'release' => true ];
+			}
+
 			// The writers say why they refuse in a notice; it is caught here and becomes the answer
 			$errorMsg = null;
-			$changed	= null;
 			// What php raises under an '@' is masked by error_reporting() and is no notice of the writer
 			set_error_handler( function( int $errno, string $errstr ) use ( &$errorMsg ): bool {
 				if( ( error_reporting() & $errno ) !== 0 )
@@ -1185,7 +1250,7 @@ namespace Nino {
 			try {
 				$result = ( $isNew === true )
 					? self::insertElement( $appData, '/'. $type. '/'. $uri, $fields, $locale )
-					: self::_update( $appData, '/'. $type. '/'. $uri, $fields, $locale, $stamp, $changed );
+					: self::_update( $appData, '/'. $type. '/'. $uri, $fields, $locale, $checks, $found );
 			}
 			finally {
 				restore_error_handler();
@@ -1195,9 +1260,10 @@ namespace Nino {
 
 				// Nothing was written, no callback of the type has run and no committed hook has fired. The
 				// refusal is the only one that carries more than the seven keys: what the fields hold in the file
-				if( $changed !== null ) {
+				if( isset( $found['changed'] ) === true ) {
 
-					$names = implode( ', ', array_map( 'strval', array_keys( $changed ) ) );
+					$changed	= $found['changed'];
+					$names		= implode( ', ', array_map( 'strval', array_keys( $changed ) ) );
 
 					return self::_refusal( 409, 'changed since it was read: '. $names, 'elements_changed', [ $names ], (string) array_key_first( $changed ), array_map(
 						fn( string|int $key ): array => [ 'field' => (string) $key, 'error' => 'changed since it was read', 'code' => 'elements_changed' ],
@@ -1205,9 +1271,30 @@ namespace Nino {
 					) ) + [ 'stored' => $changed ];
 				}
 
+				// The file holds another name than the one the save posted: the same refusal as the one before the lock
+				if( isset( $found['image'] ) === true )
+					return self::_refusal( 400, 'an image is set by uploading it: '. $found['image'], 'elements_image_upload', [ $found['image'] ], $found['image'] );
+
 				$refusal = self::refusal( $appData, $model );
 
 				return $refusal ?? self::_noticed( $errorMsg );
+			}
+
+			// The pictures this save took out of an image field. The lock is taken for the look at the file: a
+			// picture another element or another language names is not released, and an upload of the same name
+			// (the names are deterministic) that waits for this lock is not deleted under its feet
+			$released = $found['released'] ?? [];
+
+			if( $released !== [] && \Nino\Filesystem::lockFile( $appData, self::_typeFile( $type ) ) === true ) {
+
+				try {
+					foreach( $released as $filename )
+						if( self::removable( $appData, $type, $filename ) === true )
+							\Nino\Images::delete( $appData, $filename );
+				}
+				finally {
+					\Nino\Filesystem::unlockFile( $appData, self::_typeFile( $type ) );
+				}
 			}
 
 			// A numbered type's counter has just moved on, so the form's "saving
@@ -1233,17 +1320,30 @@ namespace Nino {
 		 *	says the type file could not be locked or written is elements_save_failed. When it returned true
 		 *	the element is gone, the pictures are deleted and the answer is ok, whatever notice fell on the
 		 *	way - a warning of a callback, a notice of a '/nino/elements/committed' hook. An element that does
-		 *	not exist is deleted all the same: the answer is ok, as deleteElement()'s is. The caller guards the
-		 *	request (see save()), and these functions do not ask the panel's door; a refusal has the shape
-		 *	save() documents
+		 *	not exist is deleted all the same: the answer is ok, as deleteElement()'s is, with a stamp as well.
+		 *	The caller guards the request (see save()), and these functions do not ask the panel's door; a
+		 *	refusal has the shape save() documents
+		 *
+		 *	The option 'was' is what read() answered, 'global' and 'locales' (its other keys are ignored): the
+		 *	element the caller is about to delete. Under the lock of the type file, before a callback of the
+		 *	delete has run, the element as read() would show it from the file as locked is compared with it by
+		 *	the rule of save(), every field of the model in every language that holds the element: another value
+		 *	or another set of languages is a refusal, 409 elements_delete_changed, with 'stored' - on this
+		 *	refusal and elements_changed alone - the element as read() shows it from the file, 'params' []
+		 *	and 'field' ''. Nothing is deleted then and no callback has run. A picture replaced under the same
+		 *	name is no other value. A 'was' that is no array, or whose 'global' or 'locales' is none, or an entry
+		 *	of whose 'locales' is none, is 400 elements_stamp_invalid, before anything is locked and before the
+		 *	rights are asked. No 'was' is no comparison. The names of the pictures are read from the type file
+		 *	as the lock found it
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$type					The bare name of the type
 		 *	@param		string		$uri					The element's name within the type, one segment
+		 *	@param		array 		$options			'was' => array: the element as read() answered it, 'global' and 'locales' (see above)
 		 *
 		 *	@return 	array							[ 'ok' => true ], or a refusal
 		 */
-		static public function remove( array &$appData, string $type, string $uri ): array {
+		static public function remove( array &$appData, string $type, string $uri, array $options = [] ): array {
 
 			if( in_array( $type, self::types( $appData ), true ) === false )
 				return self::_refusal( 400, 'invalid type or uri', 'elements_type_unknown' );
@@ -1251,11 +1351,22 @@ namespace Nino {
 			if( $uri === '' || str_contains( $uri, '/' ) === true )
 				return self::_refusal( 400, 'invalid type or uri', 'elements_uri_invalid' );
 
+			// The shape of the stamp is checked like the ones above: before anything is locked and before the rights
+			$was = null;
+
+			if( array_key_exists( 'was', $options ) === true ) {
+
+				$was = $options['was'];
+
+				if( is_array( $was ) === false || is_array( $was['global'] ?? null ) === false || is_array( $was['locales'] ?? null ) === false || count( array_filter( $was['locales'], 'is_array' ) ) !== count( $was['locales'] ) )
+					return self::_refusal( 400, 'the option was is the element as read() answered it', 'elements_stamp_invalid' );
+			}
+
 			if( self::mayDelete( $appData, $type ) === false )
 				return self::_refusal( 403, 'not allowed to delete elements of this type', 'elements_delete_not_allowed' );
 
 			$elementUri = '/'. $type. '/'. $uri;
-			$imageFilenames = self::imageFilenames( $appData, $type, $elementUri );
+			$found			= [];
 
 			$errorMsg = null;
 			// What php raises under an '@' is masked by error_reporting() and is no notice of the writer
@@ -1266,11 +1377,15 @@ namespace Nino {
 			} );
 
 			try {
-				$deleted = self::deleteElement( $appData, $elementUri, '*' );
+				$deleted = self::_delete( $appData, $elementUri, '*', $was, $found );
 			}
 			finally {
 				restore_error_handler();
 			}
+
+			// Nothing was deleted and no callback has run: the element is as another window left it
+			if( isset( $found['changed'] ) === true )
+				return self::_refusal( 409, 'changed since it was read', 'elements_delete_changed' ) + [ 'stored' => $found['changed'] ];
 
 			// The return value of the delete decides: a notice that fell while it ran - a warning of a
 			// callback, one of a '/nino/elements/committed' hook - is no refusal of an element that is gone
@@ -1280,7 +1395,7 @@ namespace Nino {
 			// Only once the element itself is actually gone - an "image" field's
 			// value is just a filename reference, deleting the element wouldn't
 			// otherwise touch the file it points to at all
-			foreach( $imageFilenames as $filename )
+			foreach( $found['images'] ?? [] as $filename )
 				if( self::removable( $appData, $type, $filename ) === true )
 					\Nino\Images::delete( $appData, $filename );
 
@@ -2225,6 +2340,114 @@ namespace Nino {
 		}
 
 		/**
+		 *	An element as read() shows it, taken from a type file in hand: the global fields from the last language
+		 *	of the site that holds the element, the fields of a language for each language that holds it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array			$typeData			The type file as it was read
+		 *	@param		string		$uri					The element, '/<type>/<slug>'
+		 *
+		 *	@return 	array							[ 'global' => field => value, 'locales' => locale => field => value ]
+		 */
+		static private function _view( array &$appData, array $typeData, string $uri ): array {
+
+			$elementUri	= self::getElementUriFromUri( $uri );
+			$model			= is_array( $typeData['model'] ?? null ) === true ? $typeData['model'] : [];
+			$global			= [];
+			$locales		= [];
+
+			foreach( self::_holders( $appData, $typeData, $elementUri ) as $locale ) {
+
+				$element = self::_combine( $typeData, $locale, $elementUri, $uri );
+
+				$locales[$locale] = [];
+
+				foreach( $model as $key => $field )
+					if( ( $field['locale'] ?? false ) === true )
+						$locales[$locale][$key] = self::_shown( $field, $element[$key] ?? null );
+					else
+						$global[$key] = self::_shown( $field, $element[$key] ?? null );
+			}
+
+			return [ 'global' => $global, 'locales' => $locales ];
+		}
+
+		/**
+		 *	Whether an element holds other values than the ones a caller read: another set of languages, or a
+		 *	field of the model that differs by _stampValue(). A field the caller has no entry for reads null
+		 *
+		 *	@param		array			$typeData			The type file as the lock found it
+		 *	@param		array			$view					The element as the file holds it (_view())
+		 *	@param		array			$was					What the caller read: 'global' and 'locales' as read() answers them
+		 *
+		 *	@return 	bool
+		 */
+		static private function _viewChanged( array $typeData, array $view, array $was ): bool {
+
+			$held		= array_map( 'strval', array_keys( $view['locales'] ) );
+			$read		= array_map( 'strval', array_keys( $was['locales'] ) );
+
+			sort( $held, SORT_STRING );
+			sort( $read, SORT_STRING );
+
+			if( $held !== $read )
+				return true;
+
+			$model = is_array( $typeData['model'] ?? null ) === true ? $typeData['model'] : [];
+
+			foreach( $model as $key => $field ) {
+
+				if( is_array( $field ) === false )
+					continue;
+
+				if( ( $field['locale'] ?? false ) !== true ) {
+
+					if( self::_stampValue( $field, $was['global'][$key] ?? null ) !== self::_stampValue( $field, $view['global'][$key] ?? null ) )
+						return true;
+
+					continue;
+				}
+
+				foreach( $view['locales'] as $locale => $values )
+					if( self::_stampValue( $field, $was['locales'][$locale][$key] ?? null ) !== self::_stampValue( $field, $values[$key] ?? null ) )
+						return true;
+			}
+
+			return false;
+		}
+
+		/**
+		 *	Every name an image field of an element holds in any bucket of a type file
+		 *
+		 *	@param		array			$typeData			The type file as it was read
+		 *	@param		string		$elementUri		The element's name in the file
+		 *
+		 *	@return 	array							Distinct, non-empty names
+		 */
+		static private function _pictures( array $typeData, string $elementUri ): array {
+
+			$keys = [];
+
+			foreach( is_array( $typeData['model'] ?? null ) === true ? $typeData['model'] : [] as $key => $field )
+				if( is_array( $field ) === true && ( $field['type'] ?? '' ) === 'image' )
+					$keys[] = $key;
+
+			$names = [];
+
+			foreach( $typeData as $bucket => $entries ) {
+
+				if( $bucket === 'model' || is_array( $entries ) === false || is_array( $entries[$elementUri] ?? null ) === false )
+					continue;
+
+				foreach( $keys as $key )
+					if( is_string( $entries[$elementUri][$key] ?? null ) === true && $entries[$elementUri][$key] !== '' )
+						$names[$entries[$elementUri][$key]] = true;
+			}
+
+			return array_map( 'strval', array_keys( $names ) );
+		}
+
+		/**
 		 *	The languages of the site that hold an element in a type file in hand - the rule read() has for
 		 *	"the element is there": its global bucket '*' or the bucket of the language. A bucket of a language
 		 *	the site does not serve is no element
@@ -2365,8 +2588,39 @@ namespace Nino {
 			return $value;
 		}
 
+		/**
+		 *	The names a write took out of the image fields of an element: each image field that held a name
+		 *	before the write and holds another one, or none, after it
+		 *
+		 *	@param		array			$before				The type file as the lock found it
+		 *	@param		array			$after				The type file as the write leaves it
+		 *	@param		string		$locale				The language the write is for
+		 *	@param		string		$oldElementUri	The element's name in the file before the write
+		 *	@param		string		$newElementUri	The element's name in the file after the write
+		 *
+		 *	@return 	array							image field => the name it held
+		 */
+		static private function _released( array $before, array $after, string $locale, string $oldElementUri, string $newElementUri ): array {
+
+			$released = [];
+
+			foreach( is_array( $after['model'] ?? null ) === true ? $after['model'] : [] as $key => $field ) {
+
+				if( is_array( $field ) === false || ( $field['type'] ?? '' ) !== 'image' )
+					continue;
+
+				$bucket	= ( $field['locale'] ?? false ) === true ? $locale : '*';
+				$old		= $before[$bucket][$oldElementUri][$key] ?? '';
+
+				if( is_string( $old ) === true && $old !== '' && ( $after[$bucket][$newElementUri][$key] ?? '' ) !== $old )
+					$released[(string) $key] = $old;
+			}
+
+			return $released;
+		}
+
 		// Write element data into file content
-		static private function _writeElementData( array &$appData, string $uri, array $data, string $locale, bool $update = false, ?array $stamp = null, ?array &$changed = null ): mixed {
+		static private function _writeElementData( array &$appData, string $uri, array $data, string $locale, bool $update = false, ?array $checks = null, ?array &$found = null ): mixed {
 
 			// Verify locale
 			$locale = self::_locale( $appData, $locale );
@@ -2400,7 +2654,7 @@ namespace Nino {
 			// names the element rather than the '/type/' it was asked for
 			$writtenUri = $uri;
 
-			$success = \Nino\Filesystem::mutate( $appData, $typeFile, function( mixed $typeData, array &$appData ) use ( $uri, $data, $locale, $typeUri, $update, $stamp, &$changed, &$outcome, &$resultData, &$writtenUri ): mixed {
+			$success = \Nino\Filesystem::mutate( $appData, $typeFile, function( mixed $typeData, array &$appData ) use ( $uri, $data, $locale, $typeUri, $update, $checks, &$found, &$outcome, &$resultData, &$writtenUri ): mixed {
 
 				if( is_array( $typeData ) === false )
 					return null;
@@ -2412,8 +2666,8 @@ namespace Nino {
 				// An update is of an element the locked file holds: the look before the lock
 				// went to the cache of the request, which a request that deleted or moved
 				// the element meanwhile has not changed here, and a write without this
-				// would make a partial element of what is left. Then the stamp, against
-				// the file as locked and before any callback has run
+				// would make a partial element of what is left. Then the stamp and the
+				// image rule, on the file as locked and before any callback has run
 				if( $update === true ) {
 
 					if( self::_exists( $appData, $typeData, self::getElementUriFromUri( $uri ), $locale ) === false ) {
@@ -2424,13 +2678,30 @@ namespace Nino {
 						return null;
 					}
 
-					if( $stamp !== null ) {
+					if( ( $checks['was'] ?? null ) !== null ) {
 
-						$changed = self::_stampChanged( $typeData, self::_holders( $appData, $typeData, self::getElementUriFromUri( $uri ) ), $locale, $uri, $stamp );
+						$changed = self::_stampChanged( $typeData, self::_holders( $appData, $typeData, self::getElementUriFromUri( $uri ) ), $locale, $uri, $checks['was'] );
 
 						if( $changed !== null ) {
+							$found['changed'] = $changed;
 							$outcome = 'changed';
 							// A read of this request after the refusal shows what the lock found
+							unset( $appData['./nino/elements/cache'] );
+							return null;
+						}
+					}
+
+					// An image field holds the name the caller posted or none: the look before the lock
+					// went to the cache of the request, and an upload or a removal made meanwhile by
+					// another request is in the file and not in the cache. A name that is the one the file
+					// holds is no new name; any other is a name nobody uploaded or a file that is gone
+					if( ( $checks['images'] ?? [] ) !== [] ) {
+
+						$wrong = self::_stampChanged( $typeData, self::_holders( $appData, $typeData, self::getElementUriFromUri( $uri ) ), $locale, $uri, $checks['images'] );
+
+						if( $wrong !== null ) {
+							$found['image'] = (string) array_key_first( $wrong );
+							$outcome = 'image';
 							unset( $appData['./nino/elements/cache'] );
 							return null;
 						}
@@ -2736,13 +3007,18 @@ namespace Nino {
 				$outcome 		= 'success';
 				$resultData	= [ '.uri' => $data['.uri'], '.locale' => $data['.locale'] ];
 
+				// What the write took out of an image field, for the caller that deletes the file. Compared with
+				// the end state, so that a value a callback set counts as well as one the caller posted
+				if( ( $checks['release'] ?? false ) === true )
+					$found['released'] = self::_released( $stored, $typeData, $data['.locale'], $oldElementUri, $elementUri );
+
 				return $typeData;
 			}, false );
 
 			if( $outcome === 'notfound' )
 				return ! trigger_error( 'Element type \''. $typeUri. '\' does not exist.' );
 
-			if( $outcome === 'error' || $outcome === 'changed' )
+			if( $outcome === 'error' || $outcome === 'changed' || $outcome === 'image' )
 				return false;
 
 			if( $outcome === 'veto' )

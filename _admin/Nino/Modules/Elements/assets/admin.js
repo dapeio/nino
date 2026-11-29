@@ -104,6 +104,12 @@
 		// as apiGet() sent them - read-only, for the raw drawer at the foot of
 		// the form
 		_raw						: {},
+		// The stamp of every picture of the open element, as elements/get answered it: { global : { key : stamp }, locales : { locale : { key : stamp } } }.
+		// What an upload or a removal sends, and what the server answers it with; empty where the answer had none
+		_imageStamps		: {},
+		// What the next delete of the open element sends as 'was': null for what the server held when the form was opened,
+		// after a refusal the element as the server held it when it refused
+		_deleteWas			: null,
 		// The control that opened the form that is open: Back returns the focus to it
 		_opener					: null,
 		_loading				: false,
@@ -378,6 +384,7 @@
 			Nino.admin.elements._globalValues			= {};
 			Nino.admin.elements._localeValues			= {};
 			Nino.admin.elements._raw							= {};
+			Nino.admin.elements._imageStamps			= {};
 			Nino.admin.elements._elements					= [];
 			Nino.admin.elements._referenceOptions	= {};
 			Nino.admin.elements._pendingUri				= undefined;
@@ -1210,6 +1217,7 @@
 				Nino.admin.elements._globalValues	= {};
 				Nino.admin.elements._localeValues	= {};
 				Nino.admin.elements._raw					= {};
+				Nino.admin.elements._imageStamps	= {};
 				Nino.admin.elements._resetEdits();
 				Nino.admin.elements._loadReferenceOptions( function() {
 					if( requestId !== Nino.admin.elements._formRequest || type !== Nino.admin.elements._currentType )
@@ -1239,6 +1247,7 @@
 				Nino.admin.elements._globalValues	= response.global;
 				Nino.admin.elements._localeValues	= response.locales;
 				Nino.admin.elements._raw					= response.raw || {};
+				Nino.admin.elements._imageStamps	= response.images || {};
 				Nino.admin.elements._resetEdits();
 				Nino.admin.elements._loadReferenceOptions( function() {
 					if( requestId !== Nino.admin.elements._formRequest || type !== Nino.admin.elements._currentType )
@@ -2473,6 +2482,7 @@
 			elements._destroyHtmlEditors();
 			elements._fields = {};
 			elements._stamp = {};
+			elements._deleteWas = null;
 
 			const wrap = dc.getElementById('elements-form');
 			wrap.innerHTML = '';
@@ -2836,12 +2846,27 @@
 			elements._setFormPending( true );
 			elements._status.saving();
 
-			// What the server holds of the locale of this answer, and of the globals, after it
-			const take = function( response, code ) {
+			// What the server holds of the fields this save sent, after it: for every field of an element that exists the values the
+			// answer has for the fields that were sent, and nothing else. A field that was not sent shows what the form was opened with,
+			// whatever another window changed in it meanwhile - the next delete and the next edit of it are compared with that, so that
+			// they are refused and not written over without a word. A new element has been opened with nothing: it takes the whole answer
+			const take = function( response, code, sent ) {
 
-				elements._globalKeys.forEach( function( key ) { elements._globalValues[key] = response.element[key] ?? null } );
+				const moves = function( keys ) { return sent === null ? keys : keys.filter( function( key ) { return sent.indexOf( key ) !== -1 } ) };
+				const globals = moves( elements._globalKeys );
+				const locals = moves( elements._localeKeys );
+
+				globals.forEach( function( key ) { elements._globalValues[key] = response.element[key] ?? null } );
 				elements._localeValues[code] = elements._localeValues[code] ?? {};
-				elements._localeKeys.forEach( function( key ) { elements._localeValues[code][key] = response.element[key] ?? null } );
+				locals.forEach( function( key ) { elements._localeValues[code][key] = response.element[key] ?? null } );
+
+				// After a refused delete the next one is compared with what the server held then: this save is the person's own
+				// change and no other window's, so it moves that stamp for the fields it sent
+				if( elements._deleteWas !== null ) {
+					globals.forEach( function( key ) { elements._deleteWas.global[key] = response.element[key] ?? null } );
+					elements._deleteWas.locales[code] = elements._deleteWas.locales[code] ?? {};
+					locals.forEach( function( key ) { elements._deleteWas.locales[code][key] = response.element[key] ?? null } );
+				}
 			};
 
 			const failed = function( status, response, created ) {
@@ -2917,7 +2942,7 @@
 						return;
 					}
 
-					take( response, code );
+					take( response, code, null );
 					saveOthers( position + 1 );
 				} );
 			};
@@ -2957,12 +2982,12 @@
 						elements._numbered[type] = response.nextUri;
 				}
 
-				take( response, locale );
+				take( response, locale, wasNew === true ? null : Object.keys( fields ) );
 
 				// The stamp moves for the fields this save sent, to what the server holds of them after this save. Not for the others:
-				// take() has just refreshed _globalValues for every key, and a field that was not sent still shows what it
-				// was drawn from - if another window changed it meanwhile, the stamp stays what the control was drawn from,
-				// so that the next edit of it is compared with that and not written over without a word
+				// a field that was not sent still shows what it was drawn from - if another window changed it meanwhile, the stamp
+				// stays what the control was drawn from, so that the next edit of it is compared with that and not written over
+				// without a word
 				Object.keys( fields ).forEach( function( key ) { elements._stamp[key] = elements._stampOf( response.element[key] ) } );
 
 				// A number field that was sent empty comes back with the model's default where it has one, so its control
@@ -3054,17 +3079,26 @@
 					return;
 				}
 
-				Nino.admin.elements._apiCall( 'uploadimage', target, function( status, response ) {
+				// What the field held when the form was opened or last changed it, where the answer of get said
+				const payload = Object.assign( {}, target );
+				const stamp = Nino.admin.elements._imageStampOf( key, target.locale );
+				if( stamp !== undefined )
+					payload.stamp = stamp;
+
+				Nino.admin.elements._apiCall( 'uploadimage', payload, function( status, response ) {
 
 					view.file.button.disabled = false;
 					view.file.clear();
 
 					if( status !== 200 || response === null ) {
+						Nino.admin.elements._takeStored( target, status, response );
 						view.file.error( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ) );
 						return;
 					}
 
 					Nino.admin.touch( 'elements' );
+
+					Nino.admin.elements._takeImage( target, response.filename, response.stamp );
 
 					view.state.value = response.filename;
 					view.preview.src = response.url;
@@ -3081,6 +3115,105 @@
 					Nino.adminUi.say( Nino.content.getText('/_admin/elements/msg/image-added') );
 				}, { file : file } );
 			} );
+		},
+
+		/**
+		 *	The stamp of the picture one image field holds in a language, as the server last said it
+		 *
+		 *	@param		{string}	key							Field key
+		 *	@param		{string}	locale					The language of the form
+		 *
+		 *	@return		{string|undefined}				Undefined where the server said none
+		 */
+		_imageStampOf : function( key, locale ) {
+
+			const stamps = Nino.admin.elements._imageStamps || {};
+			const where = Nino.admin.elements._localeKeys.indexOf( key ) !== -1 ? ( stamps.locales || {} )[locale] : stamps.global;
+
+			return where === undefined || where === null ? undefined : where[key];
+		},
+
+		/**
+		 *	What an upload or a removal made of a picture, for the element on screen: the name the server holds and the
+		 *	stamp it answered. Nothing for an element the person has stepped away from while the request was on its way
+		 *
+		 *	@param		{Object}	target					The record the request was for: { type, uri, locale, key }
+		 *	@param		{string}	filename				The name the field holds after the request, '' for none
+		 *	@param		{string}	stamp						The stamp the server answered, undefined where it sent none
+		 *
+		 *	@return		void
+		 */
+		_takeImage : function( target, filename, stamp ) {
+
+			const elements = Nino.admin.elements;
+
+			if( target.type !== elements._currentType || target.uri !== elements._currentUri )
+				return;
+
+			if( elements._localeKeys.indexOf( target.key ) !== -1 ) {
+				elements._localeValues[target.locale] = elements._localeValues[target.locale] ?? {};
+				elements._localeValues[target.locale][target.key] = filename;
+			}
+			else
+				elements._globalValues[target.key] = filename;
+
+			elements._setImageStamp( target, stamp );
+
+			// The same for the stamp of a delete the server refused: the person's own upload or removal is no other window's change
+			if( elements._deleteWas !== null ) {
+				if( elements._localeKeys.indexOf( target.key ) !== -1 ) {
+					elements._deleteWas.locales[target.locale] = elements._deleteWas.locales[target.locale] ?? {};
+					elements._deleteWas.locales[target.locale][target.key] = filename;
+				}
+				else
+					elements._deleteWas.global[target.key] = filename;
+			}
+		},
+
+		/**
+		 *	The picture of a field was changed by another tab or person since the form was opened: what the server holds
+		 *	is the stamp the next upload or removal is compared with, so doing it once more is the person's decision
+		 *
+		 *	@param		{Object}	target					The record the request was for: { type, uri, locale, key }
+		 *	@param		{number}	status					The status of the answer
+		 *	@param		{Object}	response				The answer
+		 *
+		 *	@return		void
+		 */
+		_takeStored : function( target, status, response ) {
+
+			const elements = Nino.admin.elements;
+
+			if( status !== 409 || response === null || typeof response !== 'object' || response.code !== 'elements_image_changed' || response.stored === null || typeof response.stored !== 'object' )
+				return;
+
+			if( target.type === elements._currentType && target.uri === elements._currentUri )
+				elements._setImageStamp( target, response.stored[target.key] );
+		},
+
+		/**
+		 *	Remember the stamp of one picture of the open element
+		 *
+		 *	@param		{Object}	target					The record: { locale, key }
+		 *	@param		{string}	stamp						The stamp; undefined to forget it
+		 *
+		 *	@return		void
+		 */
+		_setImageStamp : function( target, stamp ) {
+
+			const elements = Nino.admin.elements;
+
+			elements._imageStamps = elements._imageStamps || {};
+
+			if( elements._localeKeys.indexOf( target.key ) !== -1 ) {
+				elements._imageStamps.locales = elements._imageStamps.locales || {};
+				elements._imageStamps.locales[target.locale] = elements._imageStamps.locales[target.locale] || {};
+				elements._imageStamps.locales[target.locale][target.key] = stamp;
+			}
+			else {
+				elements._imageStamps.global = elements._imageStamps.global || {};
+				elements._imageStamps.global[target.key] = stamp;
+			}
 		},
 
 		/**
@@ -3112,21 +3245,30 @@
 
 					// The record is taken now, as for an upload: the person may step to another element or language
 					// while the request is on its way
-					Nino.admin.elements._apiCall( 'removeimage', {
+					const target = {
 						type 		: Nino.admin.elements._currentType,
 						uri 		: Nino.admin.elements._currentUri,
 						locale 	: Nino.admin.elements._locale,
 						key 		: key,
-					}, function( status, response ) {
+					};
+					const payload = Object.assign( {}, target );
+					const stamp = Nino.admin.elements._imageStampOf( key, target.locale );
+					if( stamp !== undefined )
+						payload.stamp = stamp;
+
+					Nino.admin.elements._apiCall( 'removeimage', payload, function( status, response ) {
 
 						view.remove.disabled = false;
 
 						if( status !== 200 || response === null ) {
+							Nino.admin.elements._takeStored( target, status, response );
 							view.file.error( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/image-remove' ) );
 							return;
 						}
 
 						Nino.admin.touch( 'elements' );
+
+						Nino.admin.elements._takeImage( target, '', '' );
 
 						view.state.value = '';
 						view.preview.hidden = true;
@@ -3203,6 +3345,7 @@
 			Nino.admin.elements._isNew 					= true;
 			Nino.admin.elements._currentUri 		= null;
 			Nino.admin.elements._raw 						= {};
+			Nino.admin.elements._imageStamps		= {};
 			Nino.admin.elements._resetEdits();
 			Nino.admin.elements._copy 					= true;
 
@@ -3243,8 +3386,15 @@
 					Nino.admin.elements._saving = true;
 					Nino.admin.elements._setFormPending( true );
 
-					Nino.admin.elements._apiCall( 'delete', { type : type, uri : Nino.admin.elements._currentUri }, function( status, response ) {
+					// What the server held when the form was opened - or, after a refusal, what it held then - is what the delete is compared with
+					const was = Nino.admin.elements._deleteWas ?? { global : Nino.admin.elements._globalValues, locales : Nino.admin.elements._localeValues };
+
+					Nino.admin.elements._apiCall( 'delete', { type : type, uri : Nino.admin.elements._currentUri, was : was }, function( status, response ) {
 						if( status !== 200 ) {
+							// Another window changed the element: a second delete is the person's decision to delete what it held when it refused
+							if( status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_delete_changed' && response.stored !== null && typeof response.stored === 'object' )
+								Nino.admin.elements._deleteWas = response.stored;
+
 							Nino.admin.elements._saving = false;
 							Nino.admin.elements._setFormPending( false );
 							Nino.admin.elements._status.error( status, response, '/_admin/elements/error/save' );

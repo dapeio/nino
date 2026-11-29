@@ -210,4 +210,6 @@ return [
 	'[[/_admin/error/elements_vetoed]]'	=> 'The change was refused and has not been made.',
 	'[[/_admin/error/elements_changed]]'	=> 'Changed by another tab or another person since you opened it: %s. Save once more to write what you entered over it, or reload the element.',
 	'[[/_admin/error/elements_stamp_invalid]]'	=> 'The values the form was opened with could not be read.',
+	'[[/_admin/error/elements_delete_changed]]'	=> 'Changed by another tab or another person since you opened it. Delete once more to delete it all the same, or reload the element.',
+	'[[/_admin/error/elements_image_changed]]'	=> 'The image of “%s” was changed by another tab or another person since you opened it. Do it once more to go ahead, or reload the element.',
 ];

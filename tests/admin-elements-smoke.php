@@ -31,6 +31,38 @@ function callDev( array &$appData, string $class, string $method, array $data = 
 	return ninoCall( $appData, [ $class, $method ], $data );
 }
 
+/** The app data of a second process on the sandbox of the suite: another request, with nothing of what this one read */
+function peerApp( string $sandbox ): array {
+
+	$peer = [ './nino/uid' => $sandbox ];
+	\Nino\AppData::prepare( $peer );
+
+	$peer['./nino/filesystem/path']				= $sandbox;
+	$peer['./nino/filesystem/configpath']	= $sandbox. '/private';
+	$peer['./nino/filesystem/contentpath']	= $sandbox. '/private';
+	$peer['./nino/filesystem/publicpath']	= $sandbox. '/public';
+	$peer['./nino/locales/current']				= 'de_DE';
+	$peer['/nino/locales/native']					= 'de_DE';
+	$peer['/nino/locales/available']			= [ 'de_DE', 'en_US' ];
+	$peer['/nino/dir']										= '';
+	$peer['/nino/modules']								= [];
+	$peer['/nino/install/texts']					= \Nino\VERSION;
+	$peer['./nino/test/sandbox']					= $sandbox;
+
+	return $peer;
+}
+
+// The second process of a race: php admin-elements-smoke.php peer save <sandbox> <json>, a save() of another request on the same project
+if( ( $argv[1] ?? '' ) === 'peer' ) {
+
+	$args		= json_decode( $argv[4], true );
+	$peer		= peerApp( $argv[3] );
+	$result	= \Nino\Elements::save( $peer, $args['type'], $args['uri'], $args['locale'], $args['fields'], $args['options'] ?? [] );
+
+	echo json_encode( [ 'ok' => $result['ok'], 'code' => $result['code'] ?? '' ] );
+	exit( 0 );
+}
+
 $appData = ninoSandbox( 'admin-elements' );
 $sandbox = ninoSandboxDir( $appData );
 mkdir( $sandbox. '/private/elements', 0777, true );
@@ -1684,6 +1716,10 @@ $refusals = [
 	[ 'save, an element made twice', 'elements/save', [ 'type' => 'apitype', 'uri' => 'first', 'isNew' => true, 'locale' => 'de_DE', 'fields' => [ 'title' => 'X' ] ], 400, [ 'error' => 'Element \'/apitype/first\' already exists.', 'code' => 'elements_exists' ] ],
 	[ 'save, an element that is none', 'elements/save', [ 'type' => 'apitype', 'uri' => 'ghost', 'locale' => 'de_DE', 'fields' => [ 'title' => 'X' ] ], 400, [ 'error' => 'Element \'/apitype/ghost\' does not exist.', 'code' => 'elements_unknown' ] ],
 	[ 'delete, a type that is none', 'elements/delete', [ 'type' => 'nope', 'uri' => 'first' ], 400, [ 'error' => 'invalid type or uri', 'code' => 'elements_type_unknown' ] ],
+	[ 'delete, a was that is a text', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'first', 'was' => 'First' ], 400, [ 'error' => 'the option was is the element as read() answered it', 'code' => 'elements_stamp_invalid' ] ],
+	[ 'delete, a was that is null', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'first', 'was' => null ], 400, [ 'error' => 'the option was is the element as read() answered it', 'code' => 'elements_stamp_invalid' ] ],
+	[ 'delete, a was with no locales', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'first', 'was' => [ 'global' => [] ] ], 400, [ 'error' => 'the option was is the element as read() answered it', 'code' => 'elements_stamp_invalid' ] ],
+	[ 'delete, a was whose language is a text', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'first', 'was' => [ 'global' => [], 'locales' => [ 'de_DE' => 'x' ] ] ], 400, [ 'error' => 'the option was is the element as read() answered it', 'code' => 'elements_stamp_invalid' ] ],
 	[ 'delete, an empty uri', 'elements/delete', [ 'type' => 'apitype', 'uri' => '' ], 400, [ 'error' => 'invalid type or uri', 'code' => 'elements_uri_invalid' ] ],
 	[ 'delete, a uri with a slash', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'a/b' ], 400, [ 'error' => 'invalid type or uri', 'code' => 'elements_uri_invalid' ] ],
 	[ 'list, a type that is none', 'elements/list', [ 'type' => 'nope' ], 404, [ 'error' => 'unknown type', 'code' => 'elements_type_unknown' ] ],
@@ -1697,6 +1733,10 @@ $refusals = [
 	[ 'uploadimage, a locale the site does not serve', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_locale_invalid' ] ],
 	[ 'uploadimage, a key that is no image field', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'title' ], 400, [ 'error' => 'not an image field', 'code' => 'elements_image_field', 'params' => [ 'title' ], 'field' => 'title' ] ],
 	[ 'uploadimage, an element nobody holds', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'ghost', 'locale' => 'de_DE', 'key' => 'pic' ], 404, [ 'error' => 'element not found - save it once before uploading an image', 'code' => 'elements_unknown' ] ],
+	[ 'uploadimage, a stamp that is a number', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'pic', 'stamp' => 5 ], 400, [ 'error' => 'the option stamp is the text the image was read with', 'code' => 'elements_stamp_invalid' ] ],
+	[ 'uploadimage, a stamp that is a number for a key that is no image field: the stamp is told first', 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'title', 'stamp' => 5 ], 400, [ 'error' => 'the option stamp is the text the image was read with', 'code' => 'elements_stamp_invalid' ] ],
+	[ 'removeimage, a stamp that is a list', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'pic', 'stamp' => [ 'x' ] ], 400, [ 'error' => 'the option stamp is the text the image was read with', 'code' => 'elements_stamp_invalid' ] ],
+	[ 'removeimage, a stamp that is null', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'pic', 'stamp' => null ], 400, [ 'error' => 'the option stamp is the text the image was read with', 'code' => 'elements_stamp_invalid' ] ],
 	[ 'removeimage, a type that is none', 'elements/removeimage', [ 'type' => 'nope', 'uri' => 'first', 'locale' => 'de_DE', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_type_unknown' ] ],
 	[ 'removeimage, a type that is none with an empty uri: the type is the reason', 'elements/removeimage', [ 'type' => 'nope', 'uri' => '', 'locale' => 'zz_ZZ', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_type_unknown' ] ],
 	[ 'removeimage, an empty uri', 'elements/removeimage', [ 'type' => 'apitype', 'uri' => '', 'locale' => 'de_DE', 'key' => 'pic' ], 400, [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_uri_invalid' ] ],
@@ -1825,7 +1865,7 @@ foreach( [ 'callback' => 'a callback of the update that raises a warning', 'comm
 
 // The answers of success are the ones the panel always gave
 [ $status, $bytes ] = liveBytes( $appData, 'elements/get', [ 'type' => 'apitype', 'uri' => 'first' ] );
-check( 'POST get: 200 and global, locales and raw, with no ok in the body', $status === 200 && $bytes === bytesOf( [ 'global' => [ 'title' => 'First', 'count' => 1, 'kind' => null, 'ref' => null, 'pic' => null, 'html' => null ], 'locales' => array_replace( array_fill_keys( \Nino\Locales::getAvailableLocales( $appData ), [ 'body' => null ] ), [ 'de_DE' => [ 'body' => 'Erster' ] ] ), 'raw' => [ '*' => [ 'title' => 'First', 'count' => 1 ], 'de_DE' => [ 'body' => 'Erster' ] ] ] ) );
+check( 'POST get: 200 and global, locales, raw and the stamps of the pictures, with no ok in the body', $status === 200 && $bytes === bytesOf( [ 'global' => [ 'title' => 'First', 'count' => 1, 'kind' => null, 'ref' => null, 'pic' => null, 'html' => null ], 'locales' => array_replace( array_fill_keys( \Nino\Locales::getAvailableLocales( $appData ), [ 'body' => null ] ), [ 'de_DE' => [ 'body' => 'Erster' ] ] ), 'raw' => [ '*' => [ 'title' => 'First', 'count' => 1 ], 'de_DE' => [ 'body' => 'Erster' ] ], 'images' => [ 'global' => [ 'pic' => '' ], 'locales' => [] ] ] ) );
 [ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'second', 'isNew' => true, 'locale' => 'de_DE', 'fields' => [ 'title' => 'Second' ] ] );
 $saved = json_decode( $bytes, true );
 check( 'POST save: 200 and element and nextUri, with no ok in the body', $status === 200 && array_keys( $saved ) === [ 'element', 'nextUri' ] && $saved['nextUri'] === '' && $saved['element']['.uri'] === '/apitype/second' );
@@ -1930,6 +1970,43 @@ check( 'POST save of an account described for the field, with a stale stamp of i
 [ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win3', 'locale' => 'de_DE', 'fields' => [ 'title' => 'Mine', 'count' => 9 ], 'was' => [ 'title' => 'Read 3', 'count' => 1 ] ] );
 check( '...a field it may not write beside it: 403 as with no stamp, and no stored in the answer', $status === 403 && $bytes === bytesOf( [ 'error' => 'not allowed to change the field(s) count', 'code' => 'elements_fields_not_allowed', 'params' => [ 'count' ], 'field' => 'count' ] ) );
 ninoUser( $appData, 'api-admin@example.com', [ '/*' ] );
+ninoUser( $appData, 'api-described@example.com', [ '/_admin/elements/manage', '/_admin/elements/apitype/update/title' ] );
+
+// A delete of an element another process changed between the get and the delete: the second process is a php process of its own, and it writes
+// under the lock of the type file as another request does
+ninoUser( $appData, 'api-admin@example.com', [ '/*' ] );
+\Nino\Elements::insertElement( $appData, '/apitype/del1', [ 'title' => 'Read', 'count' => 1 ], 'de_DE' );
+\Nino\Elements::insertElement( $appData, '/apitype/del2', [ 'title' => 'Read', 'count' => 1 ], 'de_DE' );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/get', [ 'type' => 'apitype', 'uri' => 'del1' ] );
+$tab = json_decode( $bytes, true );
+$was = [ 'global' => $tab['global'], 'locales' => $tab['locales'] ];
+$peerRun = static function( array $args ) use ( $sandbox ): array {
+	$process = proc_open( [ PHP_BINARY, '-d', 'sys_temp_dir='. sys_get_temp_dir(), __FILE__, 'peer', 'save', $sandbox, (string) json_encode( $args ) ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+	$out = stream_get_contents( $pipes[1] ). stream_get_contents( $pipes[2] );
+	fclose( $pipes[1] );
+	fclose( $pipes[2] );
+	proc_close( $process );
+	return (array) json_decode( trim( $out ), true );
+};
+$saved = $peerRun( [ 'type' => 'apitype', 'uri' => 'del1', 'locale' => 'de_DE', 'fields' => [ 'title' => 'By the other process' ] ] );
+check( 'a second php process saves the element between the get and the delete', $saved === [ 'ok' => true, 'code' => '' ] );
+$delFile = $typeFileBytes();
+$committedBefore = $stampCommitted;
+$linesBefore = $logLines();
+$fresh = $appData;
+unset( $fresh['./nino/elements/cache'], $fresh['./nino/filesystem/cache'] );
+$held = \Nino\Elements::read( $fresh, 'apitype', 'del1' );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/delete', [ 'type' => 'apitype', 'uri' => 'del1', 'was' => $was ] );
+check( 'POST delete with what the get answered: 409, the sentence, the code and the element as the file holds it as stored', $status === 409 && $bytes === bytesOf( [ 'error' => 'changed since it was read', 'code' => 'elements_delete_changed', 'stored' => [ 'global' => $held['global'], 'locales' => $held['locales'] ] ] ) && $held['global']['title'] === 'By the other process' );
+check( '...the element is there, the type file is as the other process left it, committed did not fire and the activity log has no line for the refused delete', $typeFileBytes() === $delFile && $stampCommitted === $committedBefore && $logLines() === $linesBefore && \Nino\Elements::getElement( $appData, '/apitype/del1', 'de_DE' ) !== false );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/delete', [ 'type' => 'apitype', 'uri' => 'del1', 'was' => json_decode( $bytes, true )['stored'] ] );
+check( '...the delete with what the refusal said: 200 and {"ok": true}, the element is gone, committed fired and the log has its line', $status === 200 && $bytes === "{\n    \"ok\": true\n}" && \Nino\Elements::getElement( $appData, '/apitype/del1', 'de_DE' ) === false && $stampCommitted > $committedBefore && $logLines() > $linesBefore );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/get', [ 'type' => 'apitype', 'uri' => 'del2' ] );
+$tab = json_decode( $bytes, true );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/delete', [ 'type' => 'apitype', 'uri' => 'del2', 'was' => [ 'global' => $tab['global'], 'locales' => $tab['locales'], 'raw' => $tab['raw'], 'images' => $tab['images'] ] ] );
+check( 'POST delete of an element nobody changed, with the whole answer of the get: 200 and {"ok": true}', $status === 200 && $bytes === "{\n    \"ok\": true\n}" && \Nino\Elements::getElement( $appData, '/apitype/del2', 'de_DE' ) === false );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/delete', [ 'type' => 'apitype', 'uri' => 'del2', 'was' => $was ] );
+check( 'POST delete of an element that is gone, with a was: 200 all the same', $status === 200 && $bytes === "{\n    \"ok\": true\n}" );
 ninoUser( $appData, 'api-described@example.com', [ '/_admin/elements/manage', '/_admin/elements/apitype/update/title' ] );
 
 // Accounts that hold exactly one of the rights of a type: the one that adds may not delete, the one that deletes may not add

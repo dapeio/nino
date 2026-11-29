@@ -210,4 +210,6 @@ return [
 	'[[/_admin/error/elements_vetoed]]'	=> 'Die Änderung wurde abgelehnt und ist nicht gemacht worden.',
 	'[[/_admin/error/elements_changed]]'	=> 'Seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert: %s. Speichere noch einmal, um Deine Eingabe darüber zu schreiben, oder lade das Element neu.',
 	'[[/_admin/error/elements_stamp_invalid]]'	=> 'Die Werte, mit denen das Formular geöffnet wurde, ließen sich nicht lesen.',
+	'[[/_admin/error/elements_delete_changed]]'	=> 'Seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert. Lösche noch einmal, um es trotzdem zu löschen, oder lade das Element neu.',
+	'[[/_admin/error/elements_image_changed]]'	=> 'Das Bild von „%s“ wurde seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert. Mach es noch einmal, um fortzufahren, oder lade das Element neu.',
 ];

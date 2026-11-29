@@ -372,7 +372,8 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
-		 *	Get one element's global fields + per-locale field values, for editing
+		 *	Get one element's global fields + per-locale field values, for editing, with the stamp of each of
+		 *	its pictures as 'images' (see _imageStamp())
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -397,7 +398,178 @@ namespace Nino\Modules\Elements {
 			}
 
 			unset( $result['ok'] );
+
+			// One stamp for each picture, which the image actions compare under the lock of the type file
+			$result['images'] = self::_imageStamps( $appData, $type, $result );
+
 			\Nino\Http::ok( $request, $result );
+		}
+
+		/**
+		 *	The stamps of the pictures of an element as apiGet() answers them: one for each image field of the
+		 *	model, for a field per language one for each language that holds the element
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					Element type
+		 *	@param		array 		$read					What \Nino\Elements::read() answered: 'global' and 'locales'
+		 *
+		 *	@return 	array										[ 'global' => key => stamp, 'locales' => locale => key => stamp ]
+		 */
+		private static function _imageStamps( array &$appData, string $type, array $read ): array {
+
+			$stamps = [ 'global' => [], 'locales' => [] ];
+
+			foreach( self::typeData( $appData, $type )['model'] ?? [] as $key => $field ) {
+
+				if( ( $field['type'] ?? '' ) !== 'image' )
+					continue;
+
+				if( ( $field['locale'] ?? false ) !== true ) {
+					$stamps['global'][$key] = self::_imageStamp( $appData, $read['global'][$key] ?? '' );
+					continue;
+				}
+
+				foreach( $read['locales'] as $locale => $values )
+					$stamps['locales'][$locale][$key] = self::_imageStamp( $appData, $values[$key] ?? '' );
+			}
+
+			return $stamps;
+		}
+
+		/**
+		 *	The bytes of a picture as the disk holds them, read at once and not through the cache of the request, which
+		 *	a write of another process does not reach
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$filename			A filename below /images/ that this panel wrote
+		 *
+		 *	@return 	string										'' for a file that is not there
+		 */
+		private static function _fileBytes( array &$appData, string $filename ): string {
+
+			$bytes = @file_get_contents( \Nino\Filesystem::path( $appData, '/images/'. $filename ) );
+
+			return $bytes === false ? '' : $bytes;
+		}
+
+		/**
+		 *	The inode of a picture's file, read at once
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$filename			A filename below /images/
+		 *
+		 *	@return 	int|false									False for a file that is not there
+		 */
+		private static function _fileInode( array &$appData, string $filename ): int|false {
+
+			$path = \Nino\Filesystem::path( $appData, '/images/'. $filename );
+
+			clearstatcache( true, $path );
+
+			return @fileinode( $path );
+		}
+
+		/**
+		 *	Delete a file an element let go of - the old picture of a changed name, the picture of a removal - under the
+		 *	lock of the type file, where no element names it any more (\Nino\Elements::removable()). The lock is taken
+		 *	afresh and the type file read afresh: a writer that uploaded the same name meanwhile has the field name it,
+		 *	or holds the lock and is waited for. Where the lock cannot be had the file stays
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					Element type
+		 *	@param		string		$filename			A filename below /images/
+		 *
+		 *	@return 	void
+		 */
+		private static function _letGo( array &$appData, string $type, string $filename ): void {
+
+			if( \Nino\Filesystem::lockFile( $appData, '/elements/'. $type. '.php' ) === false )
+				return;
+
+			try {
+				unset( $appData['./nino/elements/cache'] );
+
+				if( self::removable( $appData, $type, $filename ) === true )
+					\Nino\Images::delete( $appData, $filename );
+			}
+			finally {
+				\Nino\Filesystem::unlockFile( $appData, '/elements/'. $type. '.php' );
+			}
+		}
+
+		/**
+		 *	Undo the file of an upload whose write of the element failed or was vetoed: put the old bytes back where the
+		 *	name is the old one, delete the new file where it is a name of its own. Under the lock of the type file and
+		 *	only while the file holds what this request wrote - another writer's picture under the same name stays
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					Element type
+		 *	@param		string		$filename			The file this request wrote
+		 *	@param		mixed			$oldFilename	What the field held when this request looked
+		 *	@param		string|false	$oldBytes		The bytes of that file then
+		 *	@param		string		$ours					The sha256 of the bytes this request wrote
+		 *	@param		int|false	$inode				The inode of the file this request wrote
+		 *
+		 *	@return 	void
+		 */
+		private static function _undoUpload( array &$appData, string $type, string $filename, mixed $oldFilename, string|false $oldBytes, string $ours, int|false $inode ): void {
+
+			if( \Nino\Filesystem::lockFile( $appData, '/elements/'. $type. '.php' ) === false )
+				return;
+
+			try {
+				unset( $appData['./nino/elements/cache'] );
+
+				// The bytes and the inode both: the same picture that another writer uploaded under the same name has the same bytes
+				// and an inode of its own, and is that writer's file
+				if( self::_fileInode( $appData, $filename ) !== $inode || hash( 'sha256', self::_fileBytes( $appData, $filename ) ) !== $ours )
+					return;
+
+				if( $filename === $oldFilename && is_string( $oldBytes ) === true )
+					\Nino\Images::restore( $appData, $filename, $oldBytes );
+				elseif( $filename === $oldFilename || self::removable( $appData, $type, $filename ) === true )
+					\Nino\Images::delete( $appData, $filename );
+			}
+			finally {
+				\Nino\Filesystem::unlockFile( $appData, '/elements/'. $type. '.php' );
+			}
+		}
+
+		/**
+		 *	The stamp of one picture: '' for a field that holds none, else a hash of the name and the bytes of the
+		 *	file. The name alone would not do - a picture is stored under a name that depends on the field, the
+		 *	language and the format, so one uploaded over another has the same name
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		mixed			$filename			What the field holds
+		 *
+		 *	@return 	string
+		 */
+		private static function _imageStamp( array &$appData, mixed $filename ): string {
+
+			if( is_string( $filename ) === false || $filename === '' )
+				return '';
+
+			return hash( 'sha256', $filename. "\0". ( \Nino\Images::read( $appData, $filename ) ?: '' ) );
+		}
+
+		/**
+		 *	Answer an image action that found the picture of a field other than the one its stamp was taken of:
+		 *	409, with the stamp of what the field holds as 'stored', the form's next stamp. The code stands here
+		 *	in the call, as every code of the panel does
+		 *
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		string		$key					The image field
+		 *	@param		string		$stored				The stamp of what the field holds
+		 *
+		 *	@return 	void
+		 */
+		private static function _imageChanged( array &$request, string $key, string $stored ): void {
+
+			\Nino\Http::fail( $request, 409, 'changed since it was read: '. $key, 'elements_image_changed', [ $key ], $key );
+
+			$request['/nino/http/response']['body']['fields'] = [ [ 'field' => $key, 'error' => 'changed since it was read', 'code' => 'elements_image_changed' ] ];
+			$request['/nino/http/response']['body']['stored'] = [ $key => $stored ];
 		}
 
 		/**
@@ -423,7 +595,12 @@ namespace Nino\Modules\Elements {
 		 *	safely written and the element record actually updated. The answer
 		 *	says how large the picture is as it is shown and whether that is
 		 *	smaller than the field's target size, which crop mode scales up and
-		 *	a field that fits does not
+		 *	a field that fits does not.
+		 *
+		 *	A request may carry 'stamp', the one elements/get answered for the field. It is compared under the lock
+		 *	of the type file, before any file is written, with the stamp of what the field holds then: another
+		 *	one is 409 elements_image_changed, with the stamp of what the field holds as 'stored', and the field and
+		 *	its file stay as they are. A request that carries one is answered with the 'stamp' of the new picture
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -442,6 +619,9 @@ namespace Nino\Modules\Elements {
 			$key 			= \Nino\Admin\Admin::postString( $data, 'key' );
 
 			if( self::_refusedTarget( $appData, $request, $type, $uri, $locale ) === true )
+				return;
+
+			if( self::_refusedStamp( $request, $data ) === true )
 				return;
 
 			$model = self::typeData( $appData, $type )['model'] ?? [];
@@ -483,10 +663,63 @@ namespace Nino\Modules\Elements {
 				return;
 			}
 
+			// The lock of the type file is taken before the picture is written and held to the end of the write of
+			// the element: the file of a picture has a deterministic name, so a process that uploads the same one
+			// while this one has not locked yet would have its bytes overwritten on the disk and be told nothing.
+			// Measured: a process that held the lock saw the bytes of the file change under it. The look at the
+			// element the stamp is compared with is taken from the file as locked, not from the cache of the request
+			if( \Nino\Filesystem::lockFile( $appData, '/elements/'. $type. '.php' ) === false ) {
+				\Nino\Http::fail( $request, 400, 'save failed', 'elements_save_failed' );
+				return;
+			}
+
+			try {
+				self::_uploadLocked( $appData, $request, $data, $bytes, $type, $uri, $locale, $key, $model );
+			}
+			finally {
+				\Nino\Filesystem::unlockFile( $appData, '/elements/'. $type. '.php' );
+			}
+		}
+
+		/**
+		 *	The part of the image upload that runs under the lock of the type file: the stamp is compared, the
+		 *	picture is written and the element is updated (see apiUploadImage())
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		array 		$data					The payload
+		 *	@param		string		$bytes				The uploaded file, which the kernel accepts as an image
+		 *	@param		string		$type					Element type
+		 *	@param		string		$uri					Element uri within the type
+		 *	@param		string		$locale				Locale of the request
+		 *	@param		string		$key					The image field
+		 *	@param		array 		$model				The type's model
+		 *
+		 *	@return 	void
+		 */
+		private static function _uploadLocked( array &$appData, array &$request, array $data, string $bytes, string $type, string $uri, string $locale, string $key, array $model ): void {
+
+			$elementUri 		= '/'. $type. '/'. $uri;
+			$isLocaleField	= ( $model[$key]['locale'] ?? false ) === true;
+
+			// What this request read of the element before the lock is not what the file holds when the lock is taken
+			unset( $appData['./nino/elements/cache'] );
+
 			// The value to overwrite, per the field's own scope (matches how
 			// \Nino\Elements::_writeElementData() itself routes a save for this key)
 			$oldElement 	= \Nino\Elements::getElement( $appData, $elementUri, $isLocaleField ? $locale : '*' );
 			$oldFilename 	= is_array( $oldElement ) ? ( $oldElement[$key] ?? null ) : null;
+
+			if( is_string( $data['stamp'] ?? null ) === true ) {
+
+				$held = self::_imageStamp( $appData, $oldFilename );
+
+				if( hash_equals( $held, $data['stamp'] ) === false ) {
+					self::_imageChanged( $request, $key, $held );
+					return;
+				}
+			}
+
 			$oldBytes 		= is_string( $oldFilename ) && $oldFilename !== '' ? \Nino\Images::read( $appData, $oldFilename ) : false;
 
 			$width 		= (int) ( $model[$key]['width'] ?? 0 );
@@ -526,26 +759,39 @@ namespace Nino\Modules\Elements {
 				return;
 			}
 
+			// What this request wrote, taken while the lock is held: the stamp the answer carries is the one of this
+			// picture, never of what another writer puts under the same name once the lock is let go
+			$written	= self::_fileBytes( $appData, $filename );
+			$ours			= hash( 'sha256', $written );
+			// Both are the mark of this write: a write is a temporary file renamed over the target, so every write has an inode of
+			// its own, and the bytes alone are no mark - a second writer that uploads the same picture under the same name writes
+			// the same bytes
+			$inode		= self::_fileInode( $appData, $filename );
+
 			$result = \Nino\Elements::updateElement( $appData, $elementUri, [ $key => $filename ], $locale );
 
 			if( is_array( $result ) === false ) {
 				// process() writes deterministic paths. A same-format replacement
 				// therefore already overwrote the old file before the metadata update
 				// above could be vetoed; restore that snapshot instead of deleting the
-				// filename the unchanged element record still references.
-				if( $filename === $oldFilename && is_string( $oldBytes ) === true )
-					\Nino\Images::restore( $appData, $filename, $oldBytes );
-				else
-					\Nino\Images::delete( $appData, $filename );
+				// filename the element record still references - under the lock, and
+				// only while the file still holds what this request wrote
+				self::_undoUpload( $appData, $type, $filename, $oldFilename, $oldBytes, $ours, $inode );
 				if( self::_refused( $appData, $request, $model ) === false )
 					\Nino\Http::fail( $request, 400, 'save failed', 'elements_save_failed' );
 				return;
 			}
 
-			if( is_string( $oldFilename ) === true && $oldFilename !== '' && $oldFilename !== $filename && self::removable( $appData, $type, $oldFilename ) === true )
-				\Nino\Images::delete( $appData, $oldFilename );
+			// The write let go of the lock: the old file is deleted under it, where nobody names it any more. A writer
+			// that uploaded the old name meanwhile has the field name it, or holds the lock and is waited for
+			if( is_string( $oldFilename ) === true && $oldFilename !== '' && $oldFilename !== $filename )
+				self::_letGo( $appData, $type, $oldFilename );
 
 			$body = [ 'filename' => $filename, 'url' => \Nino\Images::getUrl( $appData, $filename ) ];
+
+			// The stamp of the new picture is the next one of a form that sent one
+			if( array_key_exists( 'stamp', $data ) === true )
+				$body['stamp'] = hash( 'sha256', $filename. "\0". $written );
 
 			$shown = \Nino\Images::size( $bytes );
 			if( $shown !== false ) {
@@ -564,7 +810,9 @@ namespace Nino\Modules\Elements {
 		 *	element's own upload wrote (exactly the name apiUploadImage()
 		 *	builds for this field and language) and no other image field or
 		 *	language of the element still names it. Answering [ 'filename' => null ] for a field
-		 *	that holds none makes the call safe to repeat
+		 *	that holds none makes the call safe to repeat. A request may carry a 'stamp' as the upload does: a
+		 *	field that holds another picture than the one it was taken of is 409 elements_image_changed and
+		 *	keeps it
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -583,6 +831,9 @@ namespace Nino\Modules\Elements {
 			$key 			= \Nino\Admin\Admin::postString( $data, 'key' );
 
 			if( self::_refusedTarget( $appData, $request, $type, $uri, $locale ) === true )
+				return;
+
+			if( self::_refusedStamp( $request, $data ) === true )
 				return;
 
 			$model = self::typeData( $appData, $type )['model'] ?? [];
@@ -604,18 +855,45 @@ namespace Nino\Modules\Elements {
 				return;
 			}
 
-			$element 	= \Nino\Elements::getElement( $appData, $elementUri, $isLocaleField ? $locale : '*' );
-			$old 			= is_array( $element ) ? ( $element[$key] ?? null ) : null;
-
-			if( is_string( $old ) === false || $old === '' ) {
-				\Nino\Http::ok( $request, [ 'filename' => null ] );
+			// The name is read from the file as the lock of the type file finds it: what this request read of the
+			// element before is not what another request has uploaded or removed since. The lock is held to the
+			// end of the write of the element
+			if( \Nino\Filesystem::lockFile( $appData, '/elements/'. $type. '.php' ) === false ) {
+				\Nino\Http::fail( $request, 400, 'save failed', 'elements_save_failed' );
 				return;
 			}
 
-			if( is_array( \Nino\Elements::updateElement( $appData, $elementUri, [ $key => '' ], $locale ) ) === false ) {
-				if( self::_refused( $appData, $request, $model ) === false )
-					\Nino\Http::fail( $request, 400, 'save failed', 'elements_save_failed' );
-				return;
+			try {
+
+				unset( $appData['./nino/elements/cache'] );
+
+				$element 	= \Nino\Elements::getElement( $appData, $elementUri, $isLocaleField ? $locale : '*' );
+				$old 			= is_array( $element ) ? ( $element[$key] ?? null ) : null;
+
+				// A field that holds no picture has nothing to lose, whatever the stamp says
+				if( is_string( $old ) === false || $old === '' ) {
+					\Nino\Http::ok( $request, [ 'filename' => null ] );
+					return;
+				}
+
+				if( is_string( $data['stamp'] ?? null ) === true ) {
+
+					$held = self::_imageStamp( $appData, $old );
+
+					if( hash_equals( $held, $data['stamp'] ) === false ) {
+						self::_imageChanged( $request, $key, $held );
+						return;
+					}
+				}
+
+				if( is_array( \Nino\Elements::updateElement( $appData, $elementUri, [ $key => '' ], $locale ) ) === false ) {
+					if( self::_refused( $appData, $request, $model ) === false )
+						\Nino\Http::fail( $request, 400, 'save failed', 'elements_save_failed' );
+					return;
+				}
+			}
+			finally {
+				\Nino\Filesystem::unlockFile( $appData, '/elements/'. $type. '.php' );
 			}
 
 			// The exact name apiUploadImage() writes, "-key" and "-locale" only
@@ -635,8 +913,8 @@ namespace Nino\Modules\Elements {
 
 			$owned = preg_match( '#^'. preg_quote( $basePath, '#' ). '\.(?:fit)?\d+x\d+\.[a-z0-9]+$#', $old ) === 1;
 
-			if( $owned === true && self::removable( $appData, $type, $old ) === true )
-				\Nino\Images::delete( $appData, $old );
+			if( $owned === true )
+				self::_letGo( $appData, $type, $old );
 
 			\Nino\Http::ok( $request, [ 'filename' => null ] );
 		}
@@ -810,6 +1088,25 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
+		 *	Refuse an image action whose stamp is no text: the stamp is what elements/get answered for the
+		 *	field, and a request without one is written as it is posted
+		 *
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		array 		$data					The payload
+		 *
+		 *	@return 	bool										Whether the request was refused and the response is set
+		 */
+		private static function _refusedStamp( array &$request, array $data ): bool {
+
+			if( array_key_exists( 'stamp', $data ) === false || is_string( $data['stamp'] ) === true )
+				return false;
+
+			\Nino\Http::fail( $request, 400, 'the option stamp is the text the image was read with', 'elements_stamp_invalid' );
+
+			return true;
+		}
+
+		/**
 		 *	Answer a write of the panel that a callback vetoed and refused fields
 		 *	for (see \Nino\Elements::refuse()), in the one form every write of the
 		 *	panel uses: \Nino\Elements::refusal()
@@ -848,13 +1145,15 @@ namespace Nino\Modules\Elements {
 			if( $refusal['fields'] !== [] )
 				$request['/nino/http/response']['body']['fields'] = $refusal['fields'];
 
-			// What the fields a save found changed hold in the file: the form's next stamp. Only that refusal has it
+			// What the fields a save found changed hold in the file, or the element a delete found changed: the form's next stamp. Only those refusals have it
 			if( isset( $refusal['stored'] ) === true )
 				$request['/nino/http/response']['body']['stored'] = $refusal['stored'];
 		}
 
 		/**
-		 *	Delete an element (all locales)
+		 *	Delete an element (all locales). A request may carry 'was', the 'global' and 'locales' that
+		 *	elements/get answered: an element that holds other values is 409 elements_delete_changed with the element
+		 *	as 'stored' (see \Nino\Elements::remove())
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -870,8 +1169,11 @@ namespace Nino\Modules\Elements {
 			$type = \Nino\Admin\Admin::postString( $data, 'type' );
 			$uri	= \Nino\Admin\Admin::postString( $data, 'uri' );
 
+			// What the form was opened with, handed on as it came: the shape is \Nino\Elements::remove()'s to judge
+			$options = array_key_exists( 'was', $data ) === true ? [ 'was' => $data['was'] ] : [];
+
 			// Every check, in its order, is \Nino\Elements::remove()'s
-			$result = \Nino\Elements::remove( $appData, $type, $uri );
+			$result = \Nino\Elements::remove( $appData, $type, $uri, $options );
 
 			if( $result['ok'] === false ) {
 				self::_fail( $request, $result );
