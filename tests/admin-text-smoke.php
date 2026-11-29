@@ -17,6 +17,8 @@ declare(strict_types=1);
 define( 'NINO_FEATURES_DIR', __DIR__. '/fixtures/kit' );
 
 require __DIR__. '/harness.php';
+require __DIR__. '/fixtures/faultfs.php';
+require __DIR__. '/fixtures/keysworld.php';
 
 /**
  *	Dispatch one action directly against a Dev\* module class
@@ -2574,6 +2576,494 @@ check( 'a hidden key without a text anywhere is listed as empty in every languag
 \Nino\Auth::deleteUser( $appData, 'textonly@example.com' );
 \Nino\Auth::deleteUser( $appData, 'keysright@example.com' );
 \Nino\Auth::deleteUser( $appData, 'limits@example.com' );
+
+// --- Text Keys: every writer, every step of it failing -------------------------------
+
+/** one request of a case; $mode '' clean, 'lock' the k-th lock of the step cannot be had, 'write' the k-th file cannot be written, 'beyond' the k-th and every later one, 'first' the k-th and the first write of the give-back */
+function kwRequest( array &$app, string $method, array $data, string $mode = '', int $k = 0 ): array {
+
+	$dir 		= ninoSandboxDir( $app ). '/private';
+	$locks 	= '';
+	$order 	= [];
+	$count 	= 0;
+
+	unset( $app['./nino/filesystem/locks'] );
+	ninoWarnings();
+
+	if( $mode === 'lock' ) {
+
+		$locks = $dir. '/data/.locks/'. sha1( \Nino\Journal::order( $app, KW_FILES )[$k - 1] ). '.lock';
+		@unlink( $locks );
+		mkdir( $locks, 0755, true );
+	}
+
+	FaultFs::on( [ 'rename' => static function( string $to ) use ( &$order, &$count, $mode, $k ): bool {
+
+		if( preg_match( '#/private(/text/[A-Za-z_]+\.php)$#', $to, $path ) !== 1 )
+			return false;
+
+		$order[] = $path[1];
+		$count++;
+
+		return ( $mode === 'write' && $count === $k ) || ( $mode === 'beyond' && $count >= $k ) || ( $mode === 'first' && ( $count === $k || $count === $k + 1 ) );
+	} ] );
+
+	try {
+		[ $status, $body ] = ninoCall( $app, [ \Nino\Modules\Text\Keys::class, $method ], $data );
+	}
+	finally {
+		FaultFs::off();
+
+		if( $locks !== '' )
+			@rmdir( $locks );
+	}
+
+	$held = [];
+
+	foreach( KW_FILES as $path )
+		if( \Nino\Filesystem::isLocked( $app, $path ) === true )
+			$held[] = $path;
+
+	return [ 'status' => $status, 'body' => $body, 'order' => $order, 'warnings' => ninoWarnings(), 'held' => $held ];
+}
+
+/** the lines of the activity log, without their dates */
+function kwLog( array &$app ): array {
+
+	$path = ninoSandboxDir( $app ). '/private/.logs/'. date( 'Y-m-d' ). '.php';
+
+	if( is_file( $path ) === false )
+		return [];
+
+	$raw = (string) file_get_contents( $path );
+	$decoded = base64_decode( substr( $raw, strlen( \Nino\Admin\Recovery::STUB_PREFIX ), -strlen( \Nino\Admin\Recovery::STUB_SUFFIX ) ), true );
+
+	return $decoded === false || $decoded === '' ? [] : array_map( static fn( string $line ): string => (string) preg_replace( '/^\d{4}-\d\d-\d\d \d\d:\d\d  /', '', $line ), explode( "\n", trim( $decoded ) ) );
+}
+
+/** the text the site shows for each group of names of a key in each language, read from the disk: the first of a group that has one */
+function kwFills( array &$app, array $groups ): array {
+
+	$copy = $app;
+	$out = [];
+
+	unset( $copy['./nino/filesystem/cache'], $copy['./nino/locales/text'] );
+
+	foreach( KW_LOCALES as $locale ) {
+
+		unset( $copy['./nino/html/filecache'] );
+		$fills = \Nino\Html::getFills( $copy, $locale );
+
+		foreach( $groups as $at => $names ) {
+
+			$out[$locale][$at] = '';
+
+			foreach( $names as $name )
+				if( $out[$locale][$at] === '' )
+					$out[$locale][$at] = trim( (string) ( $fills['[['. $name. ']]'] ?? '' ) );
+		}
+	}
+
+	return $out;
+}
+
+/** the answer a failure of a step has to give, from the order of the writes of the clean run */
+function kwExpected( array &$app, string $mode, int $k, array $order ): array {
+
+	if( $mode === 'lock' )
+		return [ 'code' => 'keys_incomplete', 'params' => [ \Nino\Journal::order( $app, KW_FILES )[$k - 1] ], 'written' => [], 'unwritten' => [ \Nino\Journal::order( $app, KW_FILES )[$k - 1] ] ];
+
+	// What stays is a prefix of the writes, in the order they were written: the give-back stops at the first file it cannot give back
+	$lost = $mode === 'beyond' || $mode === 'first' ? array_slice( $order, 0, $k - 1 ) : [];
+
+	if( $lost === [] )
+		return [ 'code' => 'keys_incomplete', 'params' => [ $order[$k - 1] ], 'written' => [], 'unwritten' => $order ];
+
+	return [ 'code' => 'keys_unrestored', 'params' => [ implode( ', ', $lost ) ], 'written' => $lost, 'unwritten' => array_values( array_diff( $order, $lost ) ) ];
+}
+
+/**
+ *	One request of the matrix through every step of it failing: the request that works first, against what the writer answered and wrote
+ *	before a step could fail, then each lock and each file of its write order failing in four ways
+ *
+ *	@param		array 		&$app
+ *	@param		string		$snap					The project as it starts
+ *	@param		string		$label
+ *	@param		string		$method				The method of \Nino\Modules\Text\Keys
+ *	@param		array 		$data					What is posted
+ *	@param		array 		$base					What the writer answered and wrote when no step could fail: status, body, changed
+ *	@param		callable	$after				function( int $k, array $lost ): string - what a second request does where the failure was not given back: 'finishes', 'is 409', 'is 404' or 'answers 200 and does not repair the rest'
+ *	@param		array 		$watch				Groups of names of a key: the site shows a text for each group in each language where it showed one
+ *	@param		array 		$planned			The files the request writes, in the order it writes them
+ *	@param		array|null	$opposite			What is posted to undo the request where it was left half done: answered 200, and the key has the other shape
+ *
+ *	@return 	void
+ */
+function kwMatrix( array &$app, string $snap, string $label, string $method, array $data, array $base, callable $after, array $watch, array $planned, ?array $opposite = null ): void {
+
+	kwRestore( $app, $snap );
+	$before = kwBytes( $app );
+	$logged = kwLog( $app );
+	$clean = kwRequest( $app, $method, $data );
+	$end = kwBytes( $app );
+	$changed = [];
+
+	foreach( $end as $path => $bytes )
+		if( $bytes !== $before[$path] )
+			$changed[$path] = $bytes;
+
+	check( $label. ': a request that works answers and writes what it always did', $clean['status'] === $base['status'] && $clean['body'] === $base['body'] && $changed === $base['changed'] && $clean['warnings'] === [] && $clean['held'] === [] );
+
+	$order = $clean['order'];
+	$modes = [];
+
+	check( $label. ': the files are written in the order the writer names, and none that holds what it is to hold', $order === $planned );
+
+	for( $k = 1; $k <= count( KW_FILES ); $k++ )
+		$modes[] = [ 'lock', $k ];
+
+	for( $k = 1; $k <= count( $order ); $k++ ) {
+		$modes[] = [ 'write', $k ];
+		$modes[] = [ 'beyond', $k ];
+		$modes[] = [ 'first', $k ];
+	}
+
+	foreach( $modes as [ $mode, $k ] ) {
+
+		kwRestore( $app, $snap );
+		$fillsBefore = kwFills( $app, $watch );
+		$logBefore = kwLog( $app );
+		$failed = kwRequest( $app, $method, $data, $mode, $k );
+		$bytes = kwBytes( $app );
+		$expect = kwExpected( $app, $mode, $k, $order );
+		$body = (array) $failed['body'];
+		$name = $label. ': '. ( $mode === 'beyond' ? 'write '. $k. ' and every later one' : ( $mode === 'first' ? 'write '. $k. ' and the first write of the give-back' : $mode. ' '. $k ) ). ' ('. ( $mode === 'lock' ? basename( \Nino\Journal::order( $app, KW_FILES )[$k - 1] ) : basename( $order[$k - 1] ) ). ')';
+
+		$answer = $failed['status'] === 500 && ( $body['code'] ?? '' ) === $expect['code'] && ( $body['params'] ?? [] ) === $expect['params'] && ( $body['written'] ?? null ) === $expect['written'] && ( $body['unwritten'] ?? null ) === $expect['unwritten'];
+		$logs = array_slice( kwLog( $app ), count( $logBefore ) );
+
+		if( $expect['code'] === 'keys_incomplete' ) {
+
+			$ok = $answer && $bytes === $before && $logs === [] && $failed['warnings'] === [] && $failed['held'] === [];
+
+			check( $name. ': 500 keys_incomplete naming the file, nothing written, no line of the log, no lock held', $ok );
+
+			$retry = kwRequest( $app, $method, $data );
+			check( $name. ': the same request once more is the clean run, byte for byte', $retry['status'] === $clean['status'] && $retry['body'] === $clean['body'] && kwBytes( $app ) === $end );
+		}
+		else {
+
+			$names = implode( ', ', $expect['written'] );
+			$stays = array_diff_key( $before, array_flip( $expect['written'] ) ) === array_diff_key( $bytes, array_flip( $expect['written'] ) );
+			$empty = false;
+
+			foreach( kwFills( $app, $watch ) as $locale => $fills )
+				foreach( $fills as $key => $text )
+					if( $text === '' && $fillsBefore[$locale][$key] !== '' )
+						$empty = true;
+
+			check( $name. ': 500 keys_unrestored naming the files that hold part of it, one warning, one line of the log, no lock held, no text of a language gone',
+				$answer && $stays && count( $failed['warnings'] ) === 1 && count( $logs ) === 1 && str_ends_with( $logs[0], '(incomplete: '. $names. ')' ) && $failed['held'] === [] && $empty === false );
+
+			$retry = kwRequest( $app, $method, $data );
+			$result = $after( $k, $expect['written'] );
+			$same = $retry['status'] === $clean['status'] && $retry['body'] === $clean['body'] && kwBytes( $app ) === $end;
+
+			// What finishes writes the files that are left and no other: a file that holds what it is to hold is not written once more
+			$left = $retry['order'] === array_values( array_diff( $planned, $expect['written'] ) );
+
+			check( $name. ': the same request once more '. $result, match( $result ) {
+				'finishes' 		=> $same && $left,
+				'is 409' 			=> $retry['status'] === 409,
+				'is 404' 			=> $retry['status'] === 404,
+				'answers 200 and does not repair the rest' => $retry['status'] === 200 && $same === false,
+			} );
+
+			// The request that turns the other way is not stuck by what is left
+			if( $opposite !== null ) {
+
+				kwRestore( $app, $snap );
+				kwRequest( $app, $method, $data, $mode, $k );
+				[ $status ] = ninoCall( $app, [ \Nino\Modules\Text\Keys::class, $method ], $opposite );
+				$entry = \Nino\Text::entry( $app, $data['key'] );
+
+				check( $name. ': the request that turns the key the other way is answered 200 and the key has that shape, with its text in every language', $status === 200 && $entry !== null && $entry['global'] === $opposite['global'] && ( $opposite['global'] === true || count( array_filter( $entry['values'], static fn( mixed $value ): bool => $value !== null ) ) === 3 ) );
+			}
+		}
+	}
+}
+
+/**
+ *	The matrix of a request of several rows, each a step of its own: the first of two rows creates a key in every language, the second hides one
+ *
+ *	@param		int				$first				How many of the files of the clean run's order the first row writes
+ */
+function kwMatrixRows( array &$app, string $snap, string $label, string $method, array $data, array $base, int $first ): void {
+
+	kwRestore( $app, $snap );
+	$before = kwBytes( $app );
+	$clean = kwRequest( $app, $method, $data );
+	$end = kwBytes( $app );
+	$changed = [];
+
+	foreach( $end as $path => $bytes )
+		if( $bytes !== $before[$path] )
+			$changed[$path] = $bytes;
+
+	check( $label. ': a request that works answers and writes what it always did', $clean['status'] === $base['status'] && $clean['body'] === $base['body'] && $changed === $base['changed'] && $clean['warnings'] === [] && $clean['held'] === [] );
+
+	$order = $clean['order'];
+	$rows = [ array_slice( $order, 0, $first ), array_slice( $order, $first ) ];
+	$modes = [];
+
+	for( $k = 1; $k <= count( KW_FILES ); $k++ )
+		$modes[] = [ 'lock', $k ];
+
+	for( $k = 1; $k <= count( $order ); $k++ ) {
+		$modes[] = [ 'write', $k ];
+		$modes[] = [ 'beyond', $k ];
+		$modes[] = [ 'first', $k ];
+	}
+
+	foreach( $modes as [ $mode, $k ] ) {
+
+		kwRestore( $app, $snap );
+		$logBefore = kwLog( $app );
+		$failed = kwRequest( $app, $method, $data, $mode, $k );
+		$bytes = kwBytes( $app );
+		$body = (array) $failed['body'];
+		$logs = array_slice( kwLog( $app ), count( $logBefore ) );
+		$name = $label. ': '. ( $mode === 'beyond' ? 'write '. $k. ' and every later one' : ( $mode === 'first' ? 'write '. $k. ' and the first write of the give-back' : $mode. ' '. $k ) ). ' ('. ( $mode === 'lock' ? basename( \Nino\Journal::order( $app, KW_FILES )[$k - 1] ) : basename( $order[$k - 1] ) ). ')';
+
+		if( $mode === 'lock' ) {
+
+			$path = \Nino\Journal::order( $app, KW_FILES )[$k - 1];
+
+			// meta.php is not written by a scan, and not locked by it
+			if( $path === \Nino\Text::META_PATH ) {
+				check( $name. ': a scan does not lock meta.php, which it never writes: a lock of it that cannot be had fails nothing', $failed['status'] === $clean['status'] && $failed['body'] === $clean['body'] && $bytes === $end && $failed['held'] === [] );
+				continue;
+			}
+
+			check( $name. ': 500 keys_incomplete naming the file, no row done, nothing written, no line of the log, no lock held',
+				$failed['status'] === 500 && ( $body['code'] ?? '' ) === 'keys_incomplete' && ( $body['params'] ?? [] ) === [ $path ] && ( $body['written'] ?? null ) === [] && ( $body['unwritten'] ?? null ) === [ $path ]
+				&& ( $body['created'] ?? null ) === 0 && ( $body['ignored'] ?? null ) === 0 && $bytes === $before && $logs === [] && $failed['held'] === [] );
+			continue;
+		}
+
+		// The rows before the failing one stand, and what stays of the failing one is a prefix of its writes
+		$row = $k <= $first ? 0 : 1;
+		$done = $row === 0 ? [] : $rows[0];
+		$lost = $mode === 'beyond' || $mode === 'first' ? array_slice( $rows[$row], 0, $k - 1 - ( $row === 0 ? 0 : $first ) ) : [];
+		$written = array_values( array_unique( array_merge( $done, $lost ) ) );
+		$code = $written === [] ? 'keys_incomplete' : 'keys_unrestored';
+		$params = $written === [] ? [ $order[$k - 1] ] : [ implode( ', ', $written ) ];
+		$reviewed = $row === 0 ? 0 : 1;
+
+		$answer = $failed['status'] === 500 && ( $body['code'] ?? '' ) === $code && ( $body['params'] ?? [] ) === $params && ( $body['written'] ?? null ) === $written && ( $body['unwritten'] ?? null ) === array_values( array_diff( $rows[$row], $lost ) )
+			&& ( $body['created'] ?? null ) === $row && ( $body['ignored'] ?? null ) === 0 && ( $body['skipped'] ?? null ) === 0;
+
+		// The files that hold part of the request are as the rows wrote them, every other file is as it was
+		$left = $bytes == array_intersect_key( $end, array_flip( $written ) ) + $before;
+
+		if( $written === [] ) {
+
+			check( $name. ': 500 keys_incomplete naming the file, no row stands and the row itself is given back, no line of the log, no lock held',
+				$answer && $failed['warnings'] === [] && $failed['held'] === [] && $logs === [] && $bytes === $before );
+
+			$retry = kwRequest( $app, $method, $data );
+
+			check( $name. ': the same request once more is the clean run, byte for byte', $retry['status'] === $clean['status'] && $retry['body'] === $clean['body'] && kwBytes( $app ) === $end );
+
+			continue;
+		}
+
+		check( $name. ': 500 keys_unrestored naming the files that hold part of it - the rows that stand and what could not be given back -, '. ( $lost === [] ? 'no warning' : 'one warning' ). ', one line of the log with the rows that stand, no lock held, the later rows not tried',
+			$answer && count( $failed['warnings'] ) === ( $lost === [] ? 0 : 1 ) && count( $logs ) === 1 && str_ends_with( $logs[0], 'Apply Text Scan: '. $reviewed. ' key(s) reviewed (incomplete: '. implode( ', ', $written ). ')' ) && $failed['held'] === [] && $left );
+
+		if( $row === 1 ) {
+
+			$retry = kwRequest( $app, $method, $data );
+
+			check( $name. ': the same request once more does what the row that failed was to do, and the rows that stand are not asked twice', $retry['status'] === 200 && $retry['body'] === [ 'created' => 0, 'ignored' => 1, 'skipped' => 0 ] && kwBytes( $app ) === $end );
+		}
+	}
+}
+
+echo "Text Keys - a request that creates, renames, deletes or reshapes a key is all of it or none of it\n";
+
+$kwApp = kwWorld( 'text-keys-steps' );
+$kwSnap = kwSnapshot( $kwApp );
+$kwBase = kwBase();
+$kwFinish = static fn( int $k, array $lost ): string => 'finishes';
+$kwNew = '/project/company/general/';
+$kwKeep = static fn( int $k, array $lost ): string => 'answers 200 and does not repair the rest';
+
+// What a second request does after a failure that the give back did not undo, by the case and the file that failed: a key that is created
+// or deleted is finished; a rename is finished while texts are left to move and is a 409 where only the lines of the blacklist and of meta.php
+// are left under the old name; a key made one text for all languages keeps the copies in the languages that were not reached; the format
+// of a key is not brought into the languages that were not reached
+$kwDe = [ '/text/de_DE.php', '/text/en_US.php', '/text/fr_FR.php' ];
+$kwSpecs = [
+	'create in every language with a format' => [ static fn( int $k, array $lost ): string => $k <= 3 ? 'finishes' : 'is 409', [], [ ...$kwDe, '/text/meta.php' ] ],
+	'create in every language with one value' => [ $kwFinish, [], $kwDe ],
+	'create one text for all languages with a format' => [ static fn( int $k, array $lost ): string => 'is 409', [], [ '/text/global.php', '/text/meta.php' ] ],
+	'rename a key that is hidden and has a format' => [ static fn( int $k, array $lost ): string => $k <= 3 ? 'finishes' : 'is 409', [ [ KW_LOC, $kwNew. 'motto-new' ] ], [ ...$kwDe, '/text/blacklist.php', '/text/meta.php' ] ],
+	'rename a key that is one text for all languages' => [ static fn( int $k, array $lost ): string => 'is 409', [ [ KW_GLO, $kwNew. 'phone-new' ] ], [ '/text/global.php', '/text/meta.php' ] ],
+	'rename a key that only the blacklist and meta.php hold' => [ static fn( int $k, array $lost ): string => 'is 409', [], [ '/text/blacklist.php', '/text/meta.php' ] ],
+	'delete a key that is hidden and has a format' => [ $kwFinish, [], [ ...$kwDe, '/text/blacklist.php', '/text/meta.php' ] ],
+	'delete a key that is one text for all languages' => [ $kwFinish, [], [ '/text/global.php', '/text/meta.php' ] ],
+	'delete a key that only the blacklist and meta.php hold' => [ $kwFinish, [], [ '/text/blacklist.php', '/text/meta.php' ] ],
+	'make a key one text for all languages, hidden, with a format and a limit' => [ static fn( int $k, array $lost ): string => $k === 5 ? 'finishes' : 'answers 200 and does not repair the rest', [ [ KW_LOC ] ], [ '/text/global.php', ...$kwDe, '/text/meta.php' ], [ 'global' => false ] ],
+	'make a key one text for all languages that has no text in the native language' => [ $kwKeep, [ [ KW_NATIVE0 ] ], [ '/text/global.php', ...$kwDe ], [ 'global' => false ] ],
+	'make a key one text for all languages that one language lacks' => [ $kwKeep, [ [ KW_SOME ] ], [ '/text/global.php', '/text/fr_FR.php', '/text/de_DE.php' ], [ 'global' => false ] ],
+	'make a key one text for each language' => [ $kwFinish, [ [ KW_GLO ] ], [ ...$kwDe, '/text/global.php' ], [ 'global' => true ] ],
+	'make a key with an empty text one text for each language' => [ $kwFinish, [ [ KW_GLO2 ] ], [ ...$kwDe, '/text/global.php' ], [ 'global' => true ] ],
+	'make a key that is held in both shapes one text for each language' => [ $kwFinish, [ [ KW_DUP ] ], [ ...$kwDe, '/text/global.php' ], [ 'global' => true ] ],
+	'set the limit of a key that is held in both shapes' => [ $kwFinish, [ [ KW_DUP ] ], [ '/text/meta.php' ] ],
+	'show the address of a page' => [ $kwFinish, [ [ KW_PAGE ] ], [ '/text/meta.php', '/text/blacklist.php' ] ],
+	'set the limit of the address of a page, hidden' => [ $kwFinish, [ [ KW_PAGE ] ], [ '/text/meta.php' ] ],
+	'set the limit of a key that is one text for all languages' => [ $kwFinish, [ [ KW_GLO ] ], [ '/text/meta.php' ] ],
+	'change the format of a key' => [ static fn( int $k, array $lost ): string => $k === 4 ? 'finishes' : 'answers 200 and does not repair the rest', [ [ KW_FMT ] ], [ ...$kwDe, '/text/meta.php' ] ],
+	'hide a key' => [ $kwFinish, [ [ KW_NAME ] ], [ '/text/blacklist.php' ] ],
+	'set the limit of a key' => [ $kwFinish, [ [ KW_NAME ] ], [ '/text/meta.php' ] ],
+];
+
+foreach( kwCases() as $kwLabel => [ $kwMethod, $kwData ] ) {
+
+	if( $kwLabel === 'scan: create one key and ignore another' )
+		kwMatrixRows( $kwApp, $kwSnap, $kwLabel, $kwMethod, $kwData, $kwBase[$kwLabel], 3 );
+	else
+		kwMatrix( $kwApp, $kwSnap, $kwLabel, $kwMethod, $kwData, $kwBase[$kwLabel], $kwSpecs[$kwLabel][0], $kwSpecs[$kwLabel][1], $kwSpecs[$kwLabel][2], isset( $kwSpecs[$kwLabel][3] ) === true ? [ 'key' => $kwData['key'] ] + $kwSpecs[$kwLabel][3] : null );
+}
+
+// The order of the keys of a language file is what it was after a save that was given back: the key that was taken out of the middle of the file stands
+// in the middle once more, not at its end
+kwRestore( $kwApp, $kwSnap );
+$kwOrder = static fn(): array => array_keys( (array) ( include ninoSandboxDir( $GLOBALS['kwApp'] ). '/private/text/de_DE.php' ) );
+$kwWas = $kwOrder();
+FaultFs::on( [ 'rename' => static fn( string $to ): bool => str_ends_with( $to, '/private/text/en_US.php' ) ] );
+[ $status ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiSave' ], [ 'key' => KW_NAME, 'global' => true ] );
+FaultFs::off();
+clearstatcache();
+check( 'a save that makes a key one text for all languages and fails at the second language is given back with the key where it stood in the file of the first', $status === 500 && array_search( '[['. KW_NAME. ']]', $kwWas, true ) < count( $kwWas ) - 2 && $kwOrder() === $kwWas );
+
+// A name that is taken is taken: a rename is finished only where the new name stands in the files that come first and the old name in the rest. Here
+// the new name stands in the first file, where the old name is not, and in the last, where the old name stands as well
+kwRestore( $kwApp, $kwSnap );
+\Nino\Filesystem::mutate( $kwApp, '/text/de_DE.php', static fn( array $content ): array => array_diff_key( $content, [ '[['. KW_SOME. ']]' => 1 ] ) + [ '[['. $kwNew. 'taken]]' => 'Vergeben' ] );
+\Nino\Filesystem::mutate( $kwApp, '/text/fr_FR.php', static fn( array $content ): array => $content + [ '[['. $kwNew. 'taken]]' => 'Pris' ] );
+$kwTaken = kwBytes( $kwApp );
+[ $status, $body ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiRename' ], [ 'key' => KW_SOME, 'newKey' => $kwNew. 'taken' ] );
+check( 'a rename to a name that stands in a file that holds the old name as well is a 409, and no file is written - the texts under the name are not merged with the old key\'s', $status === 409 && ( $body['code'] ?? '' ) === 'keys_exists' && kwBytes( $kwApp ) === $kwTaken );
+
+// States that no failure of a request leaves are a name that is taken, and are answered 409 with nothing written
+$kwKx = $kwNew. 'kx';
+$kwAdd = static function( string $file, array $pairs ) use ( &$kwApp ): void {
+	\Nino\Filesystem::mutate( $kwApp, $file, static fn( array $content ): array => $content + $pairs );
+};
+$kwCollides = static function( string $what, callable $setup, string $method, array $data ) use ( &$kwApp, $kwSnap ): void {
+
+	kwRestore( $kwApp, $kwSnap );
+	$setup();
+	$was = kwBytes( $kwApp );
+	[ $status, $body ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, $method ], $data );
+	check( $what. ' is a 409, and no file is written', $status === 409 && ( $body['code'] ?? '' ) === 'keys_exists' && kwBytes( $kwApp ) === $was );
+};
+$kwCollides( 'a rename to a name that has a line of the blacklist and a format of its own, which a rename that failed never leaves', static function() use ( $kwAdd, $kwKx, $kwNew ): void {
+	$kwAdd( '/text/en_US.php', [ '[['. $kwKx. ']]' => 'X-en' ] );
+	$kwAdd( '/text/fr_FR.php', [ '[['. $kwKx. ']]' => 'X-fr' ] );
+	$kwAdd( '/text/de_DE.php', [ '[['. $kwNew. 'taken]]' => '<p>Eigen</p>' ] );
+	\Nino\Filesystem::mutate( $GLOBALS['kwApp'], '/text/meta.php', static fn( array $meta ): array => $meta + [ $kwNew. 'taken' => [ 'format' => 'blocks' ] ] );
+}, 'apiRename', [ 'key' => $kwKx, 'newKey' => $kwNew. 'taken' ] );
+$kwCollides( 'a rename to a name that stands in a file after one that still has the old name only', static function() use ( $kwAdd, $kwKx, $kwNew ): void {
+	$kwAdd( '/text/de_DE.php', [ '[['. $kwKx. ']]' => 'X-de' ] );
+	$kwAdd( '/text/en_US.php', [ '[['. $kwNew. 'taken]]' => 'Eigen' ] );
+	$kwAdd( '/text/fr_FR.php', [ '[['. $kwKx. ']]' => 'X-fr' ] );
+}, 'apiRename', [ 'key' => $kwKx, 'newKey' => $kwNew. 'taken' ] );
+$kwCollides( 'a rename of a key that is one text for each language to a name that is one text for all languages and stands in a language as well', static function() use ( $kwAdd, $kwKx, $kwNew ): void {
+	$kwAdd( '/text/en_US.php', [ '[['. $kwKx. ']]' => 'X-en' ] );
+	$kwAdd( '/text/fr_FR.php', [ '[['. $kwKx. ']]' => 'X-fr' ] );
+	$kwAdd( '/text/de_DE.php', [ '[['. $kwNew. 'taken]]' => 'Eigen' ] );
+	$kwAdd( '/text/global.php', [ '[['. $kwNew. 'taken]]' => 'Global' ] );
+}, 'apiRename', [ 'key' => $kwKx, 'newKey' => $kwNew. 'taken' ] );
+$kwCollides( 'a create of a key that stands in every language, with a format posted - the format of a key that exists is not written -', static function() use ( $kwAdd, $kwNew ): void {
+	$kwAdd( '/text/de_DE.php', [ '[['. $kwNew. 'taken]]' => 'Neu' ] );
+	$kwAdd( '/text/en_US.php', [ '[['. $kwNew. 'taken]]' => '' ] );
+	$kwAdd( '/text/fr_FR.php', [ '[['. $kwNew. 'taken]]' => '' ] );
+}, 'apiCreate', [ 'key' => $kwNew. 'taken', 'value' => 'Neu', 'format' => 'plain' ] );
+$kwCollides( 'a create of a key that stands in a language with another text', static function() use ( $kwAdd, $kwNew ): void {
+	$kwAdd( '/text/de_DE.php', [ '[['. $kwNew. 'taken]]' => 'Anderes' ] );
+}, 'apiCreate', [ 'key' => $kwNew. 'taken', 'value' => 'Neu' ] );
+$kwCollides( 'a create of a key for every language that stands in global.php', static function() use ( $kwAdd, $kwNew ): void {
+	$kwAdd( '/text/global.php', [ '[['. $kwNew. 'taken]]' => 'Neu' ] );
+}, 'apiCreate', [ 'key' => $kwNew. 'taken', 'value' => 'Neu' ] );
+
+// A name that has a line of the blacklist or an entry of meta.php is taken, with no text holding it: a retired key and a left-over entry
+$kwRetire = static function( bool $listed ) use ( $kwNew ): void {
+	\Nino\Filesystem::mutate( $GLOBALS['kwApp'], '/text/meta.php', static fn( array $meta ): array => $meta + [ $kwNew. 'taken' => [ 'format' => 'blocks' ] ] );
+
+	if( $listed === true )
+		\Nino\Filesystem::mutate( $GLOBALS['kwApp'], '/text/blacklist.php', static fn( array $list ): array => array_merge( $list, [ $kwNew. 'taken' ] ) );
+};
+$kwCollides( 'a rename onto a retired name - a line of the blacklist and an entry of meta.php, no text', static fn() => $kwRetire( true ), 'apiRename', [ 'key' => KW_NAME, 'newKey' => $kwNew. 'taken' ] );
+$kwCollides( 'a rename onto a name that only meta.php has an entry of', static fn() => $kwRetire( false ), 'apiRename', [ 'key' => KW_NAME, 'newKey' => $kwNew. 'taken' ] );
+kwRestore( $kwApp, $kwSnap );
+$kwRetire( true );
+[ $deleted ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiDelete' ], [ 'key' => $kwNew. 'taken' ] );
+[ $renamed ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiRename' ], [ 'key' => KW_NAME, 'newKey' => $kwNew. 'taken' ] );
+check( 'the retired key is deleted - its line and its entry go - and the rename onto the name is then written', $deleted === 200 && $renamed === 200 && ( \Nino\Text::entry( $kwApp, $kwNew. 'taken' )['values']['de_DE'] ?? null ) === 'Firma' );
+
+// A scan whose third row fails with the give-back failing names the files of the row that stands first, then the one it could not give back, and counts the rows that stand - the one that was left empty is not one of them
+kwRestore( $kwApp, $kwSnap );
+$kwLogs = count( kwLog( $kwApp ) );
+$kwScan = kwRequest( $kwApp, 'apiScanApply', [ 'rows' => [ [ 'key' => '/template/page-home/hero/other', 'ignore' => true ], [ 'key' => '/template/page-home/hero/missing', 'value' => '' ], [ 'key' => '/template/page-home/hero/third', 'value' => 'Dritte' ] ] ], 'first', 3 );
+check( 'a scan whose third row fails at its second file and cannot give back its first names the files of the row that stands, then the one that was not given back, and counts one row that stands',
+	( $kwScan['body']['written'] ?? null ) === [ '/text/blacklist.php', '/text/de_DE.php' ] && ( $kwScan['body']['params'] ?? null ) === [ '/text/blacklist.php, /text/de_DE.php' ]
+	&& str_ends_with( kwLog( $kwApp )[$kwLogs] ?? '', 'Apply Text Scan: 1 key(s) reviewed (incomplete: /text/blacklist.php, /text/de_DE.php)' ) );
+
+// A callback of the step that throws - a language file that does not parse where the step reads it to write it - lets every lock go, and the files written before it are given back as far as they can be: the give-back stops at the first that cannot
+kwRestore( $kwApp, $kwSnap );
+$kwBroken = ninoSandboxDir( $kwApp ). '/private/text/fr_FR.php';
+$kwWrites = 0;
+$kwBefore = kwBytes( $kwApp );
+FaultFs::on( [ 'rename' => static function( string $to ) use ( &$kwWrites, $kwBroken ): bool {
+
+	if( preg_match( '#/private/text/[A-Za-z_]+\.php$#', $to ) !== 1 )
+		return false;
+
+	// global.php, de_DE.php, en_US.php are written; the file of the language after them is broken as the third lands, and the first give-back fails
+	if( ++$kwWrites === 3 )
+		file_put_contents( $kwBroken, '<?php return [ ' );
+
+	return $kwWrites === 4;
+} ] );
+$kwThrown = null;
+
+try {
+	ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiSave' ], [ 'key' => KW_LOC, 'global' => true, 'blacklisted' => true, 'format' => 'plain', 'maxlength' => 90 ] );
+}
+catch( \Throwable $kwThrown ) {
+}
+
+FaultFs::off();
+clearstatcache();
+$kwNow = kwBytes( $kwApp );
+check( 'a step whose callback throws gives its writes back from the last and stops at the first that cannot be given back - the files before it stay as written - and holds no lock',
+	$kwThrown instanceof \ParseError && $kwNow['/text/global.php'] !== $kwBefore['/text/global.php'] && $kwNow['/text/de_DE.php'] !== $kwBefore['/text/de_DE.php'] && array_filter( KW_FILES, static fn( string $path ): bool => \Nino\Filesystem::isLocked( $kwApp, $path ) === true ) === [] );
+
+// A language file in a form of its own that does not hold the key is left as it is: a delete does not rewrite it
+kwRestore( $kwApp, $kwSnap );
+$kwOdd = ninoSandboxDir( $kwApp ). '/private/text/en_US.php';
+$kwEn = (array) ( include $kwOdd );
+file_put_contents( $kwOdd, "<?php\nreturn [ ". implode( ', ', array_map( static fn( string $key, string $text ): string => var_export( $key, true ). '=>'. var_export( $text, true ), array_keys( $kwEn ), $kwEn ) ). " ];\n" );
+$kwOddBytes = (string) file_get_contents( $kwOdd );
+[ $status ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiDelete' ], [ 'key' => KW_SOME ] );
+clearstatcache();
+check( 'a delete leaves a language file that does not hold the key as it is, in whatever form it is written in', $status === 200 && (string) file_get_contents( $kwOdd ) === $kwOddBytes && isset( \Nino\Text::entry( $kwApp, KW_SOME )['values'] ) === false );
+
+\Nino\Filesystem::removeDir( ninoSandboxDir( $kwApp ) );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $kwApp ). '-snap' );
 
 echo "\n";
 

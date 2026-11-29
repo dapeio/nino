@@ -3167,6 +3167,111 @@ const SCAN = { missing : [
 	check( 'Forward walks the same way again, to the dialog over the record over the table', states() === [ renameAddress( K3 ), true, true, false ].join() );
 }
 
+// --- a request that could not be written, and one that could not be taken back --------------------------------------------------------------------------------------
+
+{
+	const UNRESTORED = { error : 'could not be written and not be given back', code : 'keys_unrestored', params : [ '/text/en_US.php, /text/de_DE.php' ], written : [ '/text/en_US.php', '/text/de_DE.php' ], unwritten : [ '/text/fr_FR.php' ] };
+	const INCOMPLETE = { error : 'could not be written', code : 'keys_incomplete', params : [ '/text/fr_FR.php' ], written : [], unwritten : [ '/text/de_DE.php', '/text/en_US.php', '/text/fr_FR.php' ] };
+	const SAID_UNRESTORED = F('/_admin/error/keys_unrestored','/text/en_US.php, /text/de_DE.php');
+	const SAID_INCOMPLETE = F('/_admin/error/keys_incomplete','/text/fr_FR.php');
+
+	// delete
+	{
+		const k = keysRecord( PAGE, K1 );
+		const d = k.record();
+
+		k.handle.refuse.delete = [ { status : 500, body : INCOMPLETE } ];
+		const listed = lastList( k );
+		fire( k.button( d, DELETE() ), 'click' );
+		k.answerAsk( DELETE() );
+		check( 'a delete that could not be written says it in the words of its code, in the line of the bar, and reads nothing: nothing was written', k.lineText( d ) === SAID_INCOMPLETE && lastList( k ) === listed && k.touches.length === 0 && k.row( K1 ) !== undefined );
+
+		k.handle.refuse.delete = [ { status : 500, body : UNRESTORED } ];
+		fire( k.button( d, DELETE() ), 'click' );
+		k.answerAsk( DELETE() );
+		check( 'a delete that could not be taken back says that, tells the shell the texts were written and reads the keys once', k.lineText( d ) === SAID_UNRESTORED && lastList( k ) === listed + 1 && k.touches.join() === 'texts' );
+	}
+
+	// rename
+	{
+		const k = keysRecord( PAGE, K3 );
+
+		fire( k.button( k.record(), RENAME() ), 'click' );
+		const r = k.dialog();
+		const name = findAll( r, el => el.id === 'keys-form-name' )[0];
+		typeKey( name, 'heading-2' );
+		k.handle.refuse.rename = [ { status : 500, body : INCOMPLETE } ];
+		const listed = lastList( k );
+		fire( k.button( r, W('/_admin/keys/confirm/rename-title') ), 'click' );
+		k.answerAsk( W('/_admin/keys/confirm/rename-title') );
+		check( 'a rename that could not be written says it in the words of its code, reads nothing and tells the shell nothing', allText( r ).indexOf( SAID_INCOMPLETE ) !== -1 && lastList( k ) === listed && k.touches.length === 0 && k.dialog() === r );
+
+		k.handle.refuse.rename = [ { status : 500, body : UNRESTORED } ];
+		fire( k.button( r, W('/_admin/keys/confirm/rename-title') ), 'click' );
+		k.answerAsk( W('/_admin/keys/confirm/rename-title') );
+		check( 'a rename that could not be taken back says that, tells the shell the texts were written and reads the keys once', allText( r ).indexOf( SAID_UNRESTORED ) !== -1 && lastList( k ) === listed + 1 && k.touches.join() === 'texts' );
+	}
+
+	// create
+	{
+		const k = keysShown();
+
+		fire( k.newButton(), 'click' );
+		const d = k.record();
+		typeKey( idIn( d, 'keys-form-category' ), 'company' );
+		typeKey( idIn( d, 'keys-form-part' ), 'general' );
+		typeKey( idIn( d, 'keys-form-name' ), 'fresh-name' );
+		k.handle.refuse.create = [ { status : 500, body : INCOMPLETE } ];
+		const listed = lastList( k );
+		k.save( d );
+		check( 'a key that could not be written says it in the words of its code, reads nothing and tells the shell nothing; the form stays as it was typed', k.lineText( d ) === SAID_INCOMPLETE && lastList( k ) === listed && k.touches.length === 0 && k.record() === d && idIn( d, 'keys-form-name' ).value === 'fresh-name' );
+
+		k.handle.refuse.create = [ { status : 500, body : UNRESTORED } ];
+		k.save( d );
+		check( 'a key that could not be taken back says that, tells the shell the texts were written and reads the keys once', k.lineText( d ) === SAID_UNRESTORED && lastList( k ) === listed + 1 && k.touches.join() === 'texts' && k.record() === d );
+	}
+
+	// save
+	{
+		const k = keysRecord( PAGE, K1 );
+		const d = k.record();
+
+		choose( k.format( d ), 'lines' );
+		k.handle.refuse.save = [ { key : K1, status : 500, body : INCOMPLETE } ];
+		k.save( d );
+		check( 'a save of the shape that could not be written is said in the words of its code at the controls of the shape, and tells the shell nothing', allText( k.record() ).indexOf( SAID_INCOMPLETE ) !== -1 && k.touches.length === 0 );
+
+		k.handle.refuse.save = [ { key : K1, status : 500, body : UNRESTORED } ];
+		const read = lastList( k );
+		k.save( k.record() );
+		check( 'a save of the shape that could not be taken back says that, tells the shell the texts were written and reads the keys once, with the one reading the save makes', allText( k.record() ).indexOf( SAID_UNRESTORED ) !== -1 && lastList( k ) === read + 1 && k.touches.join() === 'texts' );
+	}
+
+	// the scan
+	{
+		const k = keysShown();
+		k.handle.scan = SCAN;
+		fire( k.scanButton(), 'click' );
+		const rows = byClass( k.form, 'admin-keys-scan-row' );
+		typeKey( tag( rows[0], 'input' ).find( i => i.type === 'text' ), 'Eine Überschrift' );
+
+		k.handle.refuse.scanapply = [ { status : 500, body : INCOMPLETE } ];
+		const listed = lastList( k );
+		fire( tag( k.form, 'form' )[0], 'submit' );
+		check( 'a scan that could not be written says it in the words of its code, reads nothing and tells the shell nothing; the form stays', allText( k.form ).indexOf( SAID_INCOMPLETE ) !== -1 && lastList( k ) === listed && k.touches.length === 0 && k.panel._scanning === true );
+
+		k.handle.refuse.scanapply = [ { status : 500, body : UNRESTORED } ];
+		fire( tag( k.form, 'form' )[0], 'submit' );
+		check( 'a scan that could not be taken back says that, tells the shell the texts were written and reads the keys once', allText( k.form ).indexOf( SAID_UNRESTORED ) !== -1 && lastList( k ) === listed + 1 && k.touches.join() === 'texts' );
+
+		// a row that failed after earlier rows were written: those stand
+		k.touches.length = 0;
+		k.handle.refuse.scanapply = [ { status : 500, body : Object.assign( {}, INCOMPLETE, { created : 1, ignored : 0, skipped : 0, written : [ '/text/de_DE.php', '/text/en_US.php', '/text/fr_FR.php' ], unwritten : [ '/text/blacklist.php' ] } ) } ];
+		fire( tag( k.form, 'form' )[0], 'submit' );
+		check( 'a scan that failed at a row after the rows before it were written tells the shell the texts were written, though its code is the one of a request that could be given back', k.touches.join() === 'texts' );
+	}
+}
+
 // --- the words --------------------------------------------------------------------------------------------------------------------------------------------
 
 {

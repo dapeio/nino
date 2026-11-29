@@ -13,6 +13,7 @@ declare(strict_types=1);
  */
 
 require __DIR__. '/harness.php';
+require __DIR__. '/fixtures/faultfs.php';
 
 $appData = ninoSandbox( 'data-put' );
 $sandbox = ninoSandboxDir( $appData );
@@ -81,6 +82,116 @@ check( 'a key whose format meta.php sets is cleaned by that one, whatever format
 $keys = \Nino\Text::values( $appData, '/template/page-x' );
 check( 'values() answers the keys below a namespace in every language, and not a key that only begins alike', array_keys( $keys ) === [ '/template/page-x/hero/alt', '/template/page-x/hero/other', '/template/page-x/hero/plain', '/template/page-x/hero/rich', $key ]
 	&& $keys[$key] === [ 'de_DE' => 'Titel', 'en_US' => 'Title' ] && \Nino\Text::values( $appData, '/template/page' ) === [] && \Nino\Text::values( $appData, '/template/../x' ) === [] && \Nino\Text::values( $appData, '' ) === [] );
+
+// A file that cannot be written ends the call: what it wrote before is given back, file by file, and the answer is null
+$failOn = static function( array $files, ?callable $meanwhile = null ): void {
+
+	$hits = 0;
+
+	FaultFs::on( [ 'rename' => static function( string $to ) use ( $files, $meanwhile, &$hits ): bool {
+
+		if( preg_match( '#/private(/text/[A-Za-z_]+\.php)$#', $to, $path ) !== 1 || in_array( $path[1], $files, true ) === false )
+			return false;
+
+		// A writer that comes in between: once, when the first file fails
+		if( $meanwhile !== null && ++$hits === 1 )
+			$meanwhile();
+
+		return true;
+	} ] );
+};
+$set = [ '/template/page-z/hero/new' => [ 'de_DE' => 'Neu', 'en_US' => 'New' ] ];
+$drop = [ '/template/page-y/a/b' ];
+$stands = $snapshot();
+
+ninoWarnings();
+$failOn( [ '/text/meta.php' ] );
+$answer = \Nino\Text::put( $appData, $set, $drop );
+FaultFs::off();
+check( 'a call whose meta.php cannot be written answers null, and the files it wrote before - the language files - are as they were, byte for byte', $answer === null && $snapshot() === $stands && ninoWarnings() === [] );
+
+$failOn( [ '/text/en_US.php' ] );
+$answer = \Nino\Text::put( $appData, $set, $drop );
+FaultFs::off();
+check( 'a call whose second language file cannot be written answers null and gives back the first, byte for byte', $answer === null && $snapshot() === $stands );
+
+$answer = \Nino\Text::put( $appData, $set, $drop );
+check( 'the same call with the files to be had is written, and answers what stood there', is_array( $answer ) === true && $answer['/template/page-y/a/b'] === [ 'de_DE' => 'Y' ] && $read( 'text/de_DE.php' )['[[/template/page-z/hero/new]]'] === 'Neu' && isset( $read( 'text/meta.php' )['/template/page-y/a/b'] ) === false );
+\Nino\Text::put( $appData, [ '/template/page-y/a/b' => [ 'de_DE' => 'Y' ] ], [ '/template/page-z/hero/new' ] );
+\Nino\Filesystem::mutate( $appData, '/text/meta.php', static fn( array $meta ): array => $meta + [ '/template/page-y/a/b' => [ 'format' => 'lines' ] ] );
+$stands = $snapshot();
+
+// Another writer lands in the file that was written, between the write and the give back: its key stays, and so does what the call did not write
+$foreign = static function() use ( $sandbox ): void {
+	$held = (array) ( include $sandbox. '/private/text/de_DE.php' );
+	file_put_contents( $sandbox. '/private/text/de_DE.php', '<?php return '. var_export( $held + [ '[[/template/page-x/hero/foreign]]' => 'Fremd' ], true ). ';' );
+};
+$failOn( [ '/text/en_US.php' ], $foreign );
+$answer = \Nino\Text::put( $appData, $set, $drop );
+FaultFs::off();
+$kept = $read( 'text/de_DE.php' );
+check( 'a writer that landed in the first file before it was given back keeps its key, and the call takes back its own: the key it set is gone, the one it removed is back', $answer === null && ( $kept['[[/template/page-x/hero/foreign]]'] ?? null ) === 'Fremd'
+	&& isset( $kept['[[/template/page-z/hero/new]]'] ) === false && ( $kept['[[/template/page-y/a/b]]'] ?? null ) === 'Y' && $read( 'text/en_US.php' ) === ( include $sandbox. '/private/text/en_US.php' ) && array_key_exists( '[[/template/page-z/hero/new]]', $read( 'text/en_US.php' ) ) === false );
+\Nino\Text::put( $appData, [], [ '/template/page-x/hero/foreign' ] );
+
+// A file that is not given back is named in the log
+ninoWarnings();
+$renames = 0;
+FaultFs::on( [ 'rename' => static function( string $to ) use ( &$renames ): bool {
+	return preg_match( '#/private/text/[A-Za-z_]+\.php$#', $to ) === 1 && ++$renames > 1;
+} ] );
+$answer = \Nino\Text::put( $appData, $set, $drop );
+FaultFs::off();
+$warnings = ninoWarnings();
+check( 'a file that cannot be given back is named in a warning, and the call answers null', $answer === null && count( $warnings ) === 1 && str_contains( $warnings[0], '/text/de_DE.php' ) );
+\Nino\Text::put( $appData, [ '/template/page-y/a/b' => [ 'de_DE' => 'Y' ] ], [ '/template/page-z/hero/new' ] );
+
+// A give-back that fails goes on with the files before it: put writes each file's set and drop together, so what is left half written is the
+// less the more is given back. The third file cannot be written and the give-back of the second fails; the first is given back all the same
+$appData['/nino/locales/available'] = [ 'de_DE', 'en_US', 'fr_FR' ];
+foreach( [ 'de_DE', 'en_US', 'fr_FR' ] as $language )
+	\Nino\Filesystem::mutate( $appData, '/text/'. $language. '.php', static fn( array $content ): array => $content + [ '[[/template/page-w/a/dropped]]' => 'Weg '. $language ] );
+$stands = $snapshot();
+$renames = 0;
+ninoWarnings();
+FaultFs::on( [ 'rename' => static function( string $to ) use ( &$renames ): bool {
+	return preg_match( '#/private/text/[A-Za-z_]+\.php$#', $to ) === 1 && ++$renames >= 3 && $renames <= 4;
+} ] );
+$answer = \Nino\Text::put( $appData, [ '/template/page-w/a/made' => [ 'de_DE' => 'Neu' ] ], [ '/template/page-w/a/dropped' ] );
+FaultFs::off();
+$warnings = ninoWarnings();
+$after = $snapshot();
+check( 'a put whose third file cannot be written and whose give-back of the second fails answers null, gives the first file back and names the second alone as not given back',
+	$answer === null && $after[0] === $stands[0] && $after[1] !== $stands[1] && count( $warnings ) === 1 && str_contains( $warnings[0], '/text/en_US.php' ) && str_contains( $warnings[0], '/text/de_DE.php' ) === false );
+@unlink( $sandbox. '/private/text/fr_FR.php' );
+foreach( [ 'de_DE', 'en_US' ] as $language )
+	\Nino\Filesystem::putFileContent( $appData, '/text/'. $language. '.php', array_diff_key( (array) $read( 'text/'. $language. '.php' ), [ '[[/template/page-w/a/dropped]]' => 1, '[[/template/page-w/a/made]]' => 1 ] ) );
+$appData['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
+unset( $appData['./nino/locales/text'] );
+
+// A file the call made is taken away where a later file cannot be written - and not where another writer has put a key of its own in it meanwhile
+$appData['/nino/locales/available'] = [ 'de_DE', 'en_US', 'fr_FR' ];
+$made = $sandbox. '/private/text/fr_FR.php';
+\Nino\Filesystem::mutate( $appData, '/text/global.php', static fn( array $content ): array => $content + [ '[[/project/company/general/gone]]' => 'Weg' ] );
+$stands = $snapshot();
+$newKey = [ '/template/page-z/hero/made' => [ 'de_DE' => 'Neu' ] ];
+
+$failOn( [ '/text/global.php' ] );
+$answer = \Nino\Text::put( $appData, $newKey, [ '/project/company/general/gone' ] );
+FaultFs::off();
+clearstatcache();
+check( 'a language file that the call made and a later file that cannot be written: the answer is null, the made file is gone and the files that were there are as they were', $answer === null && is_file( $made ) === false && $snapshot() === $stands );
+
+$failOn( [ '/text/global.php' ], static function() use ( $made ): void {
+	file_put_contents( $made, '<?php return '. var_export( [ '[[/template/page-x/hero/foreign]]' => 'Fremd' ], true ). ';' );
+} );
+$answer = \Nino\Text::put( $appData, $newKey, [ '/project/company/general/gone' ] );
+FaultFs::off();
+clearstatcache();
+check( 'a key that another writer put in the made file meanwhile keeps the file: it holds that key alone, the call\'s own is taken out', $answer === null && is_file( $made ) === true && (array) ( include $made ) === [ '[[/template/page-x/hero/foreign]]' => 'Fremd' ] && $snapshot() === $stands );
+@unlink( $made );
+$appData['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
+\Nino\Filesystem::mutate( $appData, '/text/global.php', static fn( array $content ): array => array_diff_key( $content, [ '[[/project/company/general/gone]]' => 1 ] ) );
 
 echo "\nImages::putSlot() and dropSlot()\n";
 

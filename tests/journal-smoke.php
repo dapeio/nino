@@ -297,6 +297,33 @@ $journal = [];
 $ok = \Nino\Journal::edit( $appData, $journal, '/text/global.php', static fn( array $state ): array => [], true );
 check( 'a file that is empty after the change and is asked to go is no file, and the journal says it is gone', $ok === true && is_file( $real( '/text/global.php' ) ) === false && $journal['/text/global.php']['after'] === null );
 $put( '/text/en_US.php', [ '[[/a/b/c/one]]' => '1' ] );
+// unwind() stops where undo() goes on: the files written before the one that cannot be given back stay as the step wrote them
+$put( '/text/de_DE.php', [ '[[/a/b/c/one]]' => '1' ] );
+$put( '/text/en_US.php', [ '[[/a/b/c/one]]' => 'one' ] );
+$put( '/text/blacklist.php', [ '/a/b/c/x' ] );
+$was = [ '/text/de_DE.php' => $bytes( '/text/de_DE.php' ), '/text/en_US.php' => $bytes( '/text/en_US.php' ), '/text/blacklist.php' => $bytes( '/text/blacklist.php' ) ];
+$journal = [];
+
+foreach( array_keys( $was ) as $path )
+	\Nino\Journal::edit( $appData, $journal, $path, static fn( array $s ): array => $path === '/text/blacklist.php' ? [ '/a/b/c/y' ] : [ '[[/a/b/c/two]]' => '2' ] );
+
+$written = [ '/text/de_DE.php' => $bytes( '/text/de_DE.php' ), '/text/en_US.php' => $bytes( '/text/en_US.php' ) ];
+$block( '/text/en_US.php' );
+$lost = \Nino\Journal::unwind( $appData, $journal );
+$unblock( '/text/en_US.php' );
+check( 'unwind() gives back the last write, stops at the file whose lock cannot be had and leaves the ones written before it as the step wrote them: it answers that path and the paths before it, in the order they were written',
+	$lost === [ '/text/de_DE.php', '/text/en_US.php' ] && $bytes( '/text/blacklist.php' ) === $was['/text/blacklist.php'] && $bytes( '/text/en_US.php' ) === $written['/text/en_US.php'] && $bytes( '/text/de_DE.php' ) === $written['/text/de_DE.php'] && $held() === [] );
+$lost = \Nino\Journal::unwind( $appData, $journal );
+check( '...and with every lock to be had it gives back all of it and answers nothing', $lost === [] && $bytes( '/text/de_DE.php' ) === $was['/text/de_DE.php'] && $bytes( '/text/en_US.php' ) === $was['/text/en_US.php'] );
+$journal = [];
+foreach( array_keys( $was ) as $path )
+	\Nino\Journal::edit( $appData, $journal, $path, static fn( array $s ): array => $path === '/text/blacklist.php' ? [ '/a/b/c/y' ] : [ '[[/a/b/c/two]]' => '2' ] );
+$block( '/text/blacklist.php' );
+$lost = \Nino\Journal::unwind( $appData, $journal );
+$unblock( '/text/blacklist.php' );
+check( '...where the last write cannot be given back none is: every path stays as written', $lost === [ '/text/de_DE.php', '/text/en_US.php', '/text/blacklist.php' ] && $bytes( '/text/de_DE.php' ) !== $was['/text/de_DE.php'] && $bytes( '/text/en_US.php' ) !== $was['/text/en_US.php'] );
+$reset();
+
 $journal = [];
 \Nino\Journal::edit( $appData, $journal, '/text/en_US.php', static fn( array $state ): array => [] );
 check( 'a file that is empty after the change and is not asked to go stays, empty', $bytes( '/text/en_US.php' ) === $dump( [] ) );

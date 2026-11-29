@@ -179,6 +179,37 @@
 		},
 
 		/**
+		 *	A request failed and could not be taken back in every file (keys_unrestored), or a scan failed at a row after others were written: the files hold
+		 *	part of what it did. The shell is told the texts were written, and the keys
+		 *	are read once more - the list shows what the files hold - unless the request is followed by that reading anyway. Any other failure wrote nothing
+		 *
+		 *	@param		{Object|null}	response			What the server answered
+		 *	@param		{boolean}		reload				Whether the keys are read here
+		 *
+		 *	@return		void
+		 */
+		_unrestored : function( response, reload ) {
+
+			const keys = Nino.admin.keys;
+
+			// Not given back: the files hold part of it. A scan that failed at a row after others were written says so as well, with the files of the
+			// rows that stand
+			if( response === null || typeof response !== 'object' || ( response.code !== 'keys_unrestored' && ( Array.isArray( response.written ) === false || response.written.length === 0 ) ) )
+				return;
+
+			keys._wrote( [ 'texts' ] );
+
+			if( reload === false )
+				return;
+
+			keys._load( function( status ) {
+
+				if( status === 200 && keys._directory !== null && keys._model.rows[keys._group] !== undefined )
+					keys._directory.setRows( keys._rows( keys._group ), { keep : true } );
+			} );
+		},
+
+		/**
 		 *	Ask the server for the keys and what the form of a new key offers, and sort them into rows. Where the
 		 *	answer is a failure nothing is changed
 		 *
@@ -1821,6 +1852,7 @@
 
 						refused.shape = true;
 						say[named === 'format' ? 'format' : ( named === 'maxlength' ? 'limit' : 'shape' )] = sentence;
+						keys._unrestored( response, false );
 					}
 					else {
 						written.shape = true;
@@ -2062,8 +2094,10 @@
 
 					keys._apiCall( 'delete', { key : key }, function( status, response ) {
 
-						if( status !== 200 || response === null )
+						if( status !== 200 || response === null ) {
+							keys._unrestored( response, true );
 							return done( false, { error : Nino.adminUi.api.errorText( status, response, '/_admin/common/error/delete' ) } );
+						}
 
 						keys._wrote( [ 'texts' ] );
 
@@ -2467,6 +2501,8 @@
 						input.focus();
 					}
 
+					keys._unrestored( response, true );
+
 					return done( false, { error : Nino.adminUi.api.errorText( status, response, '/_admin/common/error/save' ) } );
 				}
 
@@ -2664,6 +2700,8 @@
 										name.focus();
 										return;
 									}
+
+									keys._unrestored( response, true );
 
 									return ctl.fail( null, sentence );
 								}
@@ -3099,6 +3137,9 @@
 				if( status !== 200 || response === null ) {
 					if( line !== null )
 						line.error( status, response, '/_admin/common/error/save' );
+
+					// The rows before the one that failed stand, and so may part of that one
+					keys._unrestored( response, true );
 					report( false );
 					return;
 				}

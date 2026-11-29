@@ -310,6 +310,28 @@ namespace Nino {
 		}
 
 		/**
+		 *	Give back what the journal holds, the last write first, and stop at the first entry that cannot be given back: the files
+		 *	before it stay as the step wrote them. What stays of a step that could not be given back is then a prefix of its writes -
+		 *	a step whose writes are ordered so that every prefix of them loses nothing loses nothing here - where undo(), which goes
+		 *	on with the earlier entries, leaves any selection of them
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$journal			See edit()
+		 *
+		 *	@return 	array<int, string>	No path where everything was given back; else the path that could not be given back and every path written before it, in the order they were written
+		 */
+		public static function unwind( array &$appData, array $journal ): array {
+
+			$paths = self::paths( $journal );
+
+			foreach( array_reverse( $journal, true ) as $path => $entry )
+				if( self::undo( $appData, [ $path => $entry ] ) !== [] )
+					return array_slice( $paths, 0, (int) array_search( (string) $path, $paths, true ) + 1 );
+
+			return [];
+		}
+
+		/**
 		 *	The paths a journal has written, in the order they were written
 		 *
 		 *	@param		array 		$journal			See edit()

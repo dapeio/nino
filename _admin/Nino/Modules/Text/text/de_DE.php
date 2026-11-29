@@ -46,6 +46,8 @@ return [
 	'[[/_admin/error/keys_format]]'	=> 'Dieses Format gibt es nicht. Zur Wahl stehen automatisch, reiner Text, formatiert, Zeilenumbrüche sowie Absätze und Listen.',
 	'[[/_admin/error/keys_limit]]'	=> 'Das Limit muss eine ganze Zahl von 1 bis %d sein.',
 	'[[/_admin/error/keys_limit_short]]'	=> 'Der Schlüssel enthält schon einen Text mit %d Zeichen. Kürze ihn zuerst oder wähle ein höheres Limit.',
+	'[[/_admin/error/keys_incomplete]]'	=> '%s konnte nicht geschrieben werden. Die Änderung wurde zurückgenommen: jede Datei ist so, wie sie vor der Anfrage war.',
+	'[[/_admin/error/keys_unrestored]]'	=> 'Die Änderung ist fehlgeschlagen und ließ sich nicht überall zurücknehmen: %s. Diese Dateien enthalten einen Teil davon - prüfe sie oder sende dieselbe Änderung noch einmal.',
 	'[[/_admin/text/scope/update]]'	=> 'Werte ändern',
 	'[[/_admin/text/empty]]'	=> 'Noch keine Texte.',
 	'[[/_admin/text/label/search]]'	=> 'Texte durchsuchen',

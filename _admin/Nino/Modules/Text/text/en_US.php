@@ -46,6 +46,8 @@ return [
 	'[[/_admin/error/keys_format]]'	=> 'This format does not exist. Choose automatic, plain text, formatted, line breaks, or paragraphs and lists.',
 	'[[/_admin/error/keys_limit]]'	=> 'The limit has to be a whole number from 1 to %d.',
 	'[[/_admin/error/keys_limit_short]]'	=> 'The key already holds a text of %d characters. Shorten it first, or choose a higher limit.',
+	'[[/_admin/error/keys_incomplete]]'	=> '%s could not be written. The change was taken back: every file is as it was before the request.',
+	'[[/_admin/error/keys_unrestored]]'	=> 'The change failed and could not be taken back everywhere: %s. These files hold part of it - check them, or send the same change once more.',
 	'[[/_admin/text/scope/update]]'	=> 'Change values',
 	'[[/_admin/text/empty]]'	=> 'No texts yet.',
 	'[[/_admin/text/label/search]]'	=> 'Search the texts',

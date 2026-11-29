@@ -20,8 +20,9 @@ namespace Nino\Modules\Text {
 	 *												edit/rename/delete them (the blacklist only hides a key
 	 *												from the Text panel, not from here). Converting a key between global
 	 *												and per-locale, or renaming it, migrates its current
-	 *												value(s) rather than discarding them - see _convertShape()/
-	 *												apiRename().
+	 *												value(s) rather than discarding them - see _reshaped()/
+	 *												apiRename(). Every request that writes several files is all of it
+	 *												or none of it - see _step().
 	 *
 	 *	@package					Dape/Nino
 	 *	@author						David Perchermeier <mail@dape.io>
@@ -237,7 +238,7 @@ namespace Nino\Modules\Text {
 		 *	Create a brand new key with an initial value - global.php gets
 		 *	one value, or the locale files get the starting value in the
 		 *	language the person works in and nothing in the others, depending
-		 *	on $isGlobal (see _writeKey()). A caller that knows the languages -
+		 *	on $isGlobal (see _keyTexts()). A caller that knows the languages -
 		 *	the Builder - posts 'values' beside 'value': { locale: text, ... },
 		 *	an empty text allowed, each language named gets its text and the
 		 *	others none. Every language named has a text file.
@@ -247,6 +248,12 @@ namespace Nino\Modules\Text {
 		 *	\Nino\Text::isGrammarKey()): the server decides that, whatever the
 		 *	form sent. A key the system writes by itself, /_nino/..., is not
 		 *	created by hand
+		 *
+		 *	All of it or none of it (see _step()). A request that is sent once more
+		 *	after a failure that could not be given back finishes the key where
+		 *	every file that holds it comes first in the order the files are
+		 *	written in and holds the text this request writes there; any other
+		 *	key of the name is a 409
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -280,23 +287,103 @@ namespace Nino\Modules\Text {
 				return;
 			}
 
-			if( \Nino\Text::entry( $appData, $key ) !== null ) {
+			// The early refusal, from what this request has read before it holds any lock; the decision is made once more under them
+			if( \Nino\Text::entry( $appData, $key ) !== null && self::_resumes( $appData, $key, $isGlobal, $value, $format, $values ) === false ) {
 				\Nino\Http::fail( $request, 409, 'key already exists', 'keys_exists', [ $key ], 'key' );
 				return;
 			}
 
-			self::_writeKey( $appData, $key, $isGlobal, $value, $format, $values );
+			$values = $isGlobal === true ? null : ( $values ?? [ \Nino\Admin\Admin::contentLocale( $appData ) => $value ] );
 
-			// A format that was chosen is remembered; one that was only
-			// detected is not, it follows the value
-			if( is_string( $format ) === true )
-				\Nino\Text::setMeta( $appData, $key, $format, null );
+			$done = self::_step( $appData, $request, 'keys/create', $isGlobal === true ? [] : self::_createLocales( $appData, $values ), static function( array &$appData ) use ( $key, $isGlobal, $value, $format, $values ): array {
 
-			\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $key ] );
+				$steps = self::_resumes( $appData, $key, $isGlobal, $value, $format, $values );
+
+				if( $steps === false )
+					return [ 'refuse' => [ 409, 'key already exists', 'keys_exists', [ $key ], 'key' ] ];
+
+				return [ 'steps' => $steps ];
+			} );
+
+			if( $done === true )
+				\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $key ] );
 		}
 
 		/**
-		 *	Write one key's starting value - into global.php once, or into the
+		 *	What a request to create a key has to write, on what the files hold: every file that does not hold the key with the
+		 *	text of the request, in the order the request writes them - the texts, then the format that was chosen. A key that is
+		 *	there is a key to finish where the files that hold it come first in that order and hold the text this request writes
+		 *	in each, and a request that has nothing left to write on it is a key that exists
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key					A key that passed \Nino\Text::isGrammarKey()
+		 *	@param		bool			$isGlobal			Whether it lives in global.php
+		 *	@param		string		$value				The starting value
+		 *	@param		string|null	$format			The format it is kept in, null to read it from the value
+		 *	@param		array|null	$values				The text of each language, null for $value in the working language alone
+		 *
+		 *	@return 	array|false							Virtual path => content to write, false for a key that is there and no key to finish
+		 */
+		private static function _resumes( array &$appData, string $key, bool $isGlobal, string $value, ?string $format, ?array $values ): array|false {
+
+			$bracket = '[['. $key. ']]';
+			$texts 	 = self::_keyTexts( $appData, $key, $isGlobal, $value, $format, $isGlobal === true ? null : ( $values ?? [ \Nino\Admin\Admin::contentLocale( $appData ) => $value ] ) );
+			$held 	 = [];
+			$steps 	 = [];
+			$gap 		 = false;
+			$fits 	 = true;
+
+			foreach( array_merge( [ '/text/global.php' ], self::_languageFiles( $appData ) ) as $file )
+				if( array_key_exists( $bracket, self::_fresh( $appData, $file ) ) === true )
+					$held[] = $file;
+
+			foreach( $texts as $file => $text ) {
+
+				$content = self::_fresh( $appData, $file );
+
+				if( array_key_exists( $bracket, $content ) === true ) {
+
+					// A file that holds the key after one that does not, or holds another text, is no start of this request's own
+					if( $gap === true || $content[$bracket] !== $text )
+						$fits = false;
+
+					continue;
+				}
+
+				$gap = true;
+				$content[$bracket] = $text;
+				$steps[$file] = $content;
+			}
+
+			$texted = $steps !== [];
+
+			// A format that was chosen is remembered; one that was only detected is not, it follows the value
+			if( is_string( $format ) === true )
+				$steps += self::_listings( $appData, $key, null, [ 'format' => $format, 'maxlength' => null ] );
+
+			if( $held === [] )
+				return $steps;
+
+			// A key that stands in every file of the request is a key that exists, whatever format is posted: a request that
+			// failed leaves the texts it wrote before the format, and a format that was lost with it is not put on a key that is
+			// there. Only a text still to be written is a request to finish
+			return $fits === true && count( array_intersect( $held, array_keys( $texts ) ) ) === count( $held ) && $texted === true ? $steps : false;
+		}
+
+		/**
+		 *	The languages a key is created in: the languages of the site and the ones the request names
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$values				locale => text
+		 *
+		 *	@return 	array
+		 */
+		private static function _createLocales( array &$appData, array $values ): array {
+			return array_values( array_unique( array_merge( \Nino\Locales::getAvailableLocales( $appData ), array_keys( $values ) ) ) );
+		}
+
+		/**
+		 *	One key's starting value, file by file, in the order it is written - into global.php once, or into the
 		 *	locale files: the value in the working language (see
 		 *	\Nino\Admin\Admin::contentLocale()) and an empty text in every other
 		 *	language of the site. A page then shows the text of the native language
@@ -314,44 +401,27 @@ namespace Nino\Modules\Text {
 		 *	@param		bool			$isGlobal			Whether it lives in global.php
 		 *	@param		string		$value				The starting value
 		 *	@param		string|null	$format			The format it is kept in, null to read it from the value
-		 *	@param		array|null	$values				The text of each language, null for $value in the working language alone
+		 *	@param		array|null	$values				The text of each language, null where it is global
 		 *
-		 *	@return 	void
+		 *	@return 	array										Virtual path => the text the file gets, through the whitelist of the format
 		 */
-		private static function _writeKey( array &$appData, string $key, bool $isGlobal, string $value, ?string $format = null, ?array $values = null ): void {
+		private static function _keyTexts( array &$appData, string $key, bool $isGlobal, string $value, ?string $format, ?array $values ): array {
 
-			$bracketKey = '[['. $key. ']]';
-
-			if( $isGlobal === true ) {
-
-				// Like any value saved from the workbench: through the format's
-				// whitelist, with the shortcodes taken out. It used to be stored
-				// as it came, which is the one road into a text file that skipped
-				// \Nino\Text::sanitizeValue()
-				$value = \Nino\Text::sanitizeValue( $value, $format ?? \Nino\Html::detectFormat( $value ) );
-
-				\Nino\Filesystem::mutate( $appData, '/text/global.php', function( array $global ) use ( $bracketKey, $value ): array {
-					$global[$bracketKey] = $value;
-					return $global;
-				} );
-				return;
-			}
+			if( $isGlobal === true )
+				// Like any value saved from the workbench: through the format's whitelist, with the shortcodes taken out
+				return [ '/text/global.php' => \Nino\Text::sanitizeValue( $value, $format ?? \Nino\Html::detectFormat( $value ) ) ];
 
 			$values ??= [ \Nino\Admin\Admin::contentLocale( $appData ) => $value ];
 			$format ??= \Nino\Html::detectFormat( implode( ' ', $values ) );
+			$texts 	= [];
 
 			// Each language's text through the whitelist as well. A language the site
 			// does not serve gets the key where a text is named for it, and the
 			// languages of the site always
-			foreach( array_unique( array_merge( \Nino\Locales::getAvailableLocales( $appData ), array_keys( $values ) ) ) as $locale ) {
+			foreach( self::_createLocales( $appData, $values ) as $locale )
+				$texts['/text/'. $locale. '.php'] = \Nino\Text::sanitizeValue( $values[$locale] ?? '', $format );
 
-				$text = \Nino\Text::sanitizeValue( $values[$locale] ?? '', $format );
-
-				\Nino\Filesystem::mutate( $appData, '/text/'. $locale. '.php', function( array $localeData ) use ( $bracketKey, $text ): array {
-					$localeData[$bracketKey] = $text;
-					return $localeData;
-				} );
-			}
+			return $texts;
 		}
 
 		/**
@@ -475,6 +545,266 @@ namespace Nino\Modules\Text {
 		}
 
 		/**
+		 *	One step of the Keys tab that writes several files, all of it or none of it. Every file the step reads or writes is locked
+		 *	first, in the order of \Nino\Journal::order(), and what the step decides - that a key is there, that a name is free, the
+		 *	shape a key has - it decides on what the files hold with those locks held. Each file is then written once, with the lock kept,
+		 *	in the order the decision names; the first one that cannot be written ends the step, and what was written is given back, the last
+		 *	write first, until a file cannot be given back: the files before it stay as they were written, so that what is left is a prefix
+		 *	of the writes, and the writes are ordered so that no prefix loses a text.
+		 *	The locks are let go when the step is over, whichever way it ends
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		string		$action				The dispatched action, for the line of the log
+		 *	@param		array 		$locales			Languages whose text file is locked and may be made, besides the ones that have one
+		 *	@param		callable	$decide				function( array &$appData ): array - [ 'refuse' => the arguments of \Nino\Http::fail() after the request ] or [ 'steps' => virtual path => the content it is to hold, in the order they are written ]
+		 *
+		 *	@return 	bool										True where every file is written; false where the request is answered with a refusal or a failure
+		 */
+		private static function _step( array &$appData, array &$request, string $action, array $locales, callable $decide ): bool {
+
+			// A file that is made is made beside its siblings
+			\Nino\Filesystem::forceDir( $appData, '/text' );
+
+			$taken = self::_lock( $appData, $locales );
+
+			if( is_string( $taken ) === true ) {
+				self::_failed( $appData, $request, $action, $taken, [], [ $taken ] );
+				return false;
+			}
+
+			try {
+
+				$plan = $decide( $appData );
+
+				if( isset( $plan['refuse'] ) === true ) {
+					\Nino\Http::fail( $request, ...$plan['refuse'] );
+					return false;
+				}
+
+				$steps 		= self::_changing( $appData, $plan['steps'] );
+				$journal 	= [];
+				$failed 	= self::_write( $appData, $steps, $journal );
+
+				if( $failed === null )
+					return true;
+
+				self::_failed( $appData, $request, $action, $failed, \Nino\Journal::unwind( $appData, $journal ), array_keys( $steps ) );
+
+				return false;
+			}
+			finally {
+				\Nino\Journal::unlock( $appData, $taken );
+			}
+		}
+
+		/**
+		 *	The files of a step that are to change: a file that holds what it is to be written with is left alone
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$steps				Virtual path => the content it is to hold
+		 *
+		 *	@return 	array
+		 */
+		private static function _changing( array &$appData, array $steps ): array {
+			return array_filter( $steps, static fn( array $content, string $path ): bool => self::_fresh( $appData, $path ) !== $content, ARRAY_FILTER_USE_BOTH );
+		}
+
+		/**
+		 *	Write the files of a step, each once with its lock kept, in the order they stand in. The first that cannot be written
+		 *	ends it; what was written is left in $journal for the caller to give back
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$steps				Virtual path => the content it is to hold
+		 *	@param		array 		&$journal			(reference) What \Nino\Journal::edit() noted
+		 *
+		 *	@return 	string|null							The path that could not be written, null where all were
+		 */
+		private static function _write( array &$appData, array $steps, array &$journal ): ?string {
+
+			try {
+
+				foreach( $steps as $path => $content )
+					if( \Nino\Journal::edit( $appData, $journal, (string) $path, static fn(): array => $content, false, true ) === false )
+						return (string) $path;
+			}
+			catch( \Throwable $failure ) {
+
+				\Nino\Journal::unwind( $appData, $journal );
+
+				throw $failure;
+			}
+
+			return null;
+		}
+
+		/**
+		 *	The locks of a step: global.php, the blacklist, meta.php and the file of every language that has one or is named, all of
+		 *	them or none. Every writer of the tab asks for meta.php - a save that only hides a key too, which then fails where the lock
+		 *	cannot be had - but the scan, which never writes it. The languages are read once more with the locks held: a file that
+		 *	was made while the locks were taken is a language the step has to lock as well, so the locks are let go and taken anew
+		 *	with it. Four rounds
+		 *	are as many as a language file can be made in while one request waits for its locks - a language is made by hand or by the
+		 *	Language panel, once; after the fourth the locks that are held stand, and a file made after them is read and not locked
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$locales			Languages besides the ones that have a text file
+		 *	@param		bool			$meta					Whether meta.php is locked: every step but the scan
+		 *
+		 *	@return 	array|string						What \Nino\Journal::lock() took, or the path whose lock could not be had
+		 */
+		private static function _lock( array &$appData, array $locales, bool $meta = true ): array|string {
+
+			for( $round = 0; ; $round++ ) {
+
+				$files = self::_files( $appData, $locales, $meta );
+				$taken = \Nino\Journal::lock( $appData, $files );
+
+				if( is_string( $taken ) === true || $round >= 4 || array_diff( self::_files( $appData, $locales, $meta ), $files ) === [] )
+					return $taken;
+
+				\Nino\Journal::unlock( $appData, $taken );
+			}
+		}
+
+		/**
+		 *	The files a step locks
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$locales			Languages besides the ones that have a text file
+		 *	@param		bool			$meta					Whether meta.php is one of them
+		 *
+		 *	@return 	array
+		 */
+		private static function _files( array &$appData, array $locales, bool $meta ): array {
+
+			$files = array_merge( [ '/text/global.php', '/text/blacklist.php' ], $meta === true ? [ \Nino\Text::META_PATH ] : [] );
+
+			foreach( array_unique( array_merge( \Nino\Locales::getTextLocales( $appData ), $locales ) ) as $locale )
+				$files[] = '/text/'. $locale. '.php';
+
+			return $files;
+		}
+
+		/**
+		 *	The text file of every language that has one, in the order of \Nino\Locales::getTextLocales()
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										Virtual paths
+		 */
+		private static function _languageFiles( array &$appData ): array {
+			return array_map( static fn( string $locale ): string => '/text/'. $locale. '.php', \Nino\Locales::getTextLocales( $appData ) );
+		}
+
+		/**
+		 *	A file of the project as it is on the disk, as an array: what a step decides on
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$path					A virtual path
+		 *
+		 *	@return 	array
+		 */
+		private static function _fresh( array &$appData, string $path ): array {
+
+			$content = \Nino\Journal::read( $appData, $path, [] );
+
+			return is_array( $content ) === true ? $content : [];
+		}
+
+		/**
+		 *	Whether a text file, the blacklist or meta.php holds a key
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key
+		 *
+		 *	@return 	bool
+		 */
+		private static function _known( array &$appData, string $key ): bool {
+			return \Nino\Text::entry( $appData, $key ) !== null || isset( \Nino\Text::blacklist( $appData )[$key] ) === true || array_key_exists( $key, self::_fresh( $appData, \Nino\Text::META_PATH ) ) === true;
+		}
+
+		/**
+		 *	The changes a step makes to the blacklist and to meta.php for a key, in that order, as the files are to be written: only
+		 *	the one that is to change is in the answer
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key
+		 *	@param		bool|null	$blacklisted	Whether it is to be listed, null for as it is
+		 *	@param		array|null	$changes			What \Nino\Text::metaChanged() is asked for, null for none
+		 *	@param		bool			$metaFirst		Whether meta.php is written before the blacklist
+		 *
+		 *	@return 	array										Virtual path => content
+		 */
+		private static function _listings( array &$appData, string $key, ?bool $blacklisted, ?array $changes, bool $metaFirst = false ): array {
+
+			$steps = [];
+			$list  = $blacklisted === null ? null : \Nino\Text::blacklistChanged( self::_fresh( $appData, '/text/blacklist.php' ), $key, $blacklisted );
+			$meta  = $changes === null ? null : \Nino\Text::metaChanged( self::_fresh( $appData, \Nino\Text::META_PATH ), $key, $changes );
+
+			if( $metaFirst === true && $meta !== null )
+				$steps[\Nino\Text::META_PATH] = $meta;
+
+			if( $list !== null )
+				$steps['/text/blacklist.php'] = $list;
+
+			if( $metaFirst === false && $meta !== null )
+				$steps[\Nino\Text::META_PATH] = $meta;
+
+			return $steps;
+		}
+
+		/**
+		 *	Answer a step that could not be written: where no file holds part of the request, nothing is changed (500, keys_incomplete,
+		 *	and no line of the log); where a file could not be given back or earlier rows of the request stand, the files that hold part
+		 *	of it are named (500, keys_unrestored, a warning for the files that could not be given back, and a line of the log, which is the
+		 *	only trace of a request that changed files and said so with an error: handlePost() logs an answer that is 200 alone)
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		string		$action				The dispatched action
+		 *	@param		string		$failed				The path that could not be written or locked
+		 *	@param		array 		$lost					The paths that could not be given back
+		 *	@param		array 		$planned			The paths the step was to write
+		 *	@param		array 		$done					Paths of earlier steps of the request that stand
+		 *	@param		array 		$extra				More fields of the answer
+		 *	@param		string|null	$line					The line of the log, null for the one of the action
+		 *
+		 *	@return 	void
+		 */
+		private static function _failed( array &$appData, array &$request, string $action, string $failed, array $lost, array $planned, array $done = [], array $extra = [], ?string $line = null ): void {
+
+			// What holds part of the request: the files of the rows that stand and the files that could not be given back
+			$written = array_values( array_unique( array_merge( $done, $lost ) ) );
+
+			if( $written === [] )
+				\Nino\Http::fail( $request, 500, 'could not be written', 'keys_incomplete', [ $failed ] );
+			else {
+
+				if( $lost !== [] )
+					trigger_error( 'Text keys: "'. $action. '" failed and could not give back '. implode( ', ', $lost ), E_USER_WARNING );
+
+				\Nino\Http::fail( $request, 500, 'could not be written and not be given back', 'keys_unrestored', [ implode( ', ', $written ) ] );
+			}
+
+			$request['/nino/http/response']['body'] += $extra + [ 'written' => $written, 'unwritten' => array_values( array_diff( $planned, $lost ) ) ];
+
+			if( $written === [] )
+				return;
+
+			$data = \Nino\Admin\Admin::postData();
+			$user = \Nino\Auth::getCurrentUser( $appData );
+			$line ??= self::log( $action, $data );
+
+			if( $line === '' )
+				$line = 'Edit Text Key '. \Nino\Admin\Admin::postString( $data, 'key' );
+
+			if( $user !== false )
+				\Nino\Admin\Admin::record( $appData, $user['mail'], $line. ' (incomplete: '. implode( ', ', $written ). ')' );
+		}
+
+
+		/**
 		 *	Whether a key is one of the system's: /_nino/..., named after a page's Element-URI or a language's code, and /_admin/..., the
 		 *	words of the workbench. The code that reads one asks for its name and its shape, and only its value is edited
 		 *
@@ -512,13 +842,18 @@ namespace Nino\Modules\Text {
 		 *	int, null or '' for automatic) are optional: a request that leaves
 		 *	one out leaves it as it is, so a caller that changes only the shape
 		 *	sends neither. A format that is set converts every stored value to it
-		 *	(see _convertFormat()); 'auto' only forgets the choice, the values
+		 *	(see _reshaped()); 'auto' only forgets the choice, the values
 		 *	stay as they are. A limit below the longest text the key holds is
 		 *	refused: the editor would cut the text at it on the next keystroke.
 		 *	A key of the system (see _isSystem()) keeps its shape: a request that
 		 *	changes whether it is global, or leaves it another format than it has
 		 *	(plain is always allowed for a /_nino/webpage/ key), is
 		 *	refused with 400 and keys_system, and nothing is written
+		 *
+		 *	The shape is decided on the key as the files hold it under the locks of
+		 *	the step (see _step()): a save that leaves a key the shape it has
+		 *	writes no language file, and one that changes it writes the target
+		 *	before the source (see _reshaped()). All of it or none of it
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -582,16 +917,28 @@ namespace Nino\Modules\Text {
 				}
 			}
 
-			if( $entry !== null && $entry['global'] !== $isGlobal )
-				self::_convertShape( $appData, $key, $entry, $isGlobal );
+			// The early refusals above were made on what this request read before it held any lock; every one that depends on the
+			// key's files is made once more under them, and the writes are composed from what they hold
+			$done = self::_step( $appData, $request, 'keys/save', [], static function( array &$appData ) use ( $key, $isGlobal, $blacklisted, $formatPosted, $limitPosted, $format, $limit ): array {
 
-			if( $entry !== null && $format !== null && $format !== $entry['format'] )
-				self::_convertFormat( $appData, $key, $isGlobal, $format );
+				$entry = \Nino\Text::entry( $appData, $key );
 
-			if( $formatPosted === true || $limitPosted === true ) {
+				if( $entry === null && self::_isBlacklistOnly( $appData, $key ) === false )
+					return [ 'refuse' => [ 404, 'unknown key' ] ];
 
-				// What the request leaves out stays as the file has it - decided
-				// under the file's own lock, not from a read made before it
+				if( self::_isSystem( $key ) === true && self::_reshapes( $appData, $key, $entry, $isGlobal, $formatPosted, $format ) === true )
+					return [ 'refuse' => [ 400, 'the shape of a key of the system is not changed', 'keys_system', [ $key ], 'key' ] ];
+
+				if( $limit !== null && $entry !== null ) {
+
+					$longest = 0;
+					foreach( $entry['values'] as $value )
+						$longest = max( $longest, \Nino\Text::visibleLength( (string) $value ) );
+
+					if( $limit < $longest )
+						return [ 'refuse' => [ 400, 'limit below the current text', 'keys_limit_short', [ $longest ], 'maxlength' ] ];
+				}
+
 				$changes = [];
 
 				if( $formatPosted === true )
@@ -600,15 +947,14 @@ namespace Nino\Modules\Text {
 				if( $limitPosted === true )
 					$changes['maxlength'] = $limit;
 
-				if( \Nino\Text::updateMeta( $appData, $key, $changes ) === false ) {
-					\Nino\Http::fail( $request, 500, 'could not save the format' );
-					return;
-				}
-			}
+				// The texts first, then meta.php, then the blacklist
+				$steps = $entry === null ? [] : self::_reshaped( $appData, $key, $entry, $isGlobal, $format );
 
-			\Nino\Text::setBlacklisted( $appData, $key, $blacklisted );
+				return [ 'steps' => $steps + self::_listings( $appData, $key, $blacklisted, $changes === [] ? null : $changes, true ) ];
+			} );
 
-			\Nino\Http::ok( $request );
+			if( $done === true )
+				\Nino\Http::ok( $request );
 		}
 
 		/**
@@ -651,43 +997,6 @@ namespace Nino\Modules\Text {
 		}
 
 		/**
-		 *	Bring a key's stored value(s) into a format, after somebody chose
-		 *	it: through \Nino\Text::sanitizeValue(), so a value that went from
-		 *	paragraphs to plain text keeps its words and its lines, and one that
-		 *	went from plain text to line breaks gets its newlines as <br>.
-		 *	Same migrate-don't-discard reasoning as _convertShape(), and one lock
-		 *	per file the same way
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		string		$key
-		 *	@param		bool			$isGlobal			Where the key lives now
-		 *	@param		string		$format				One of \Nino\Html::FORMATS
-		 *
-		 *	@return 	void
-		 */
-		private static function _convertFormat( array &$appData, string $key, bool $isGlobal, string $format ): void {
-
-			$bracketKey = '[['. $key. ']]';
-			$files 			= $isGlobal === true ? [ '/text/global.php' ] : array_map( fn( string $locale ): string => '/text/'. $locale. '.php', \Nino\Locales::getTextLocales( $appData ) );
-
-			foreach( $files as $file )
-				\Nino\Filesystem::mutate( $appData, $file, function( array $content ) use ( $bracketKey, $format ): ?array {
-
-					if( is_scalar( $content[$bracketKey] ?? null ) === false )
-						return null;
-
-					$value = \Nino\Text::sanitizeValue( (string) $content[$bracketKey], $format );
-
-					if( $value === (string) $content[$bracketKey] )
-						return null;
-
-					$content[$bracketKey] = $value;
-
-					return $content;
-				} );
-		}
-
-		/**
 		 *	Save several keys' values in one request - see \Nino\Text::saveBatch().
 		 *	Unlike the Text panel, a blacklisted key is still a valid save target here -
 		 *	blacklist only hides a key from the Text panel, not from this one. A text
@@ -722,6 +1031,16 @@ namespace Nino\Modules\Text {
 		 *	only its value is editable. Every other key, however it is formed,
 		 *	can be renamed to one that follows the grammar
 		 *
+		 *	All of it or none of it (see _step()), and the name is free or the
+		 *	rename is a 409 on what the files hold under the locks: a name that a
+		 *	text holds, and a name that has a line of the blacklist or an entry of
+		 *	meta.php, are taken. A request that
+		 *	is sent once more after a failure that could not be given back finishes
+		 *	the rename where the new name stands in the files that come first in
+		 *	the order they are written in and the old name in all the others, in
+		 *	one shape; a blacklist line or a format left under the old name once
+		 *	every text has moved is no such state and answers 409
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
 		 *
@@ -746,17 +1065,15 @@ namespace Nino\Modules\Text {
 				return;
 			}
 
-			$entry 			= \Nino\Text::entry( $appData, $key );
-			$valueless 	= ( $entry === null && self::_isBlacklistOnly( $appData, $key ) === true );
-
-			if( $entry === null && $valueless === false ) {
+			// The early refusal, from what this request has read before it holds any lock; the decision is made once more under them
+			if( self::_known( $appData, $key ) === false ) {
 				\Nino\Http::fail( $request, 404, 'unknown key' );
 				return;
 			}
 
 			// Renaming a key to the name it already has is the no-op the
 			// collision check below already treats it as - but it has to
-			// return before the mutate further down, whose "write the new
+			// return before any write, whose "write the new
 			// key, unset the old one" pair collapses into a plain delete
 			// when both brackets are the same string. This tab's own
 			// assets/keys.js guards it in the ui (see _renameKey()); the
@@ -768,55 +1085,96 @@ namespace Nino\Modules\Text {
 				return;
 			}
 
-			if( \Nino\Text::entry( $appData, $newKey ) !== null ) {
-				\Nino\Http::fail( $request, 409, 'key already exists', 'keys_exists', [ $newKey ], 'newKey' );
-				return;
-			}
+			$done = self::_step( $appData, $request, 'keys/rename', [], static function( array &$appData ) use ( $key, $newKey ): array {
 
-			// A retired key is only a line in the blacklist: moving it is the
-			// whole rename. Writing through the locale files as below would
-			// create the empty key in every one of them, which is the opposite
-			// of what retiring it meant
-			if( $valueless === true ) {
-				\Nino\Text::setBlacklisted( $appData, $key, false );
-				\Nino\Text::setBlacklisted( $appData, $newKey, true );
-				\Nino\Text::moveMeta( $appData, $key, $newKey );
+				$entry 	= \Nino\Text::entry( $appData, $key );
+				$taken 	= \Nino\Text::entry( $appData, $newKey );
+				$list 	= self::_fresh( $appData, '/text/blacklist.php' );
+				$meta 	= self::_fresh( $appData, \Nino\Text::META_PATH );
+
+				if( $entry === null && in_array( $key, $list, true ) === false && array_key_exists( $key, $meta ) === false )
+					return [ 'refuse' => [ 404, 'unknown key' ] ];
+
+				$exists = [ 'refuse' => [ 409, 'key already exists', 'keys_exists', [ $newKey ], 'newKey' ] ];
+
+				// A name that has a line of the blacklist or an entry of meta.php is taken, though no text holds it: the retired key or the
+				// left-over entry is deleted first, and a rename that failed never leaves either under the new name
+				if( in_array( $newKey, $list, true ) === true || array_key_exists( $newKey, $meta ) === true )
+					return $exists;
+				$steps 	= [];
+
+				// A key with no text, which only the blacklist or meta.php holds: moving the lines is the whole rename. Writing
+				// through the locale files as below would create the empty key in every one of them, which is the opposite of
+				// what retiring it meant
+				if( $entry === null && $taken !== null )
+					return $exists;
+
+				if( $entry !== null ) {
+
+					$old 		= '[['. $key. ']]';
+					$new 		= '[['. $newKey. ']]';
+					$files 	= $entry['global'] === true ? [ '/text/global.php' ] : self::_languageFiles( $appData );
+					$moved 	= [];
+
+					if( $taken !== null ) {
+
+						// A rename that could not be given back leaves the new name in the files that come first and the old one in the
+						// rest: this request moves what is left. Any other file that holds the new name is a name that is taken
+						$gap 		= false;
+
+						$resume = $entry['global'] === false && $taken['global'] === false;
+
+						foreach( $files as $file ) {
+
+							$content = self::_fresh( $appData, $file );
+
+							if( array_key_exists( $new, $content ) === false )
+								$gap = true;
+							else if( array_key_exists( $old, $content ) === false && $gap === false )
+								$moved[] = $file;
+							else
+								$resume = false;
+						}
+
+						if( $resume === false || $moved === [] )
+							return $exists;
+					}
+
+					foreach( array_diff( $files, $moved ) as $file ) {
+
+						$content = self::_fresh( $appData, $file );
+						$content[$new] = $content[$old] ?? '';
+						unset( $content[$old] );
+						$steps[$file] = $content;
+					}
+				}
+
+				// The blacklist: the old line out and the new one in, in one write
+				$listed = \Nino\Text::blacklistChanged( $list, $key, false );
+
+				if( $listed !== null )
+					$steps['/text/blacklist.php'] = \Nino\Text::blacklistChanged( $listed, $newKey, true ) ?? $listed;
+
+				$moves = \Nino\Text::metaMoved( $meta, $key, $newKey );
+
+				if( $moves !== null )
+					$steps[\Nino\Text::META_PATH] = $moves;
+
+				return [ 'steps' => $steps ];
+			} );
+
+			if( $done === true )
 				\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $newKey ] );
-				return;
-			}
-
-			$oldBracket = '[['. $key. ']]';
-			$newBracket = '[['. $newKey. ']]';
-
-			if( $entry['global'] === true ) {
-				\Nino\Filesystem::mutate( $appData, '/text/global.php', function( array $global ) use ( $oldBracket, $newBracket ): array {
-					$global[$newBracket] = $global[$oldBracket] ?? '';
-					unset( $global[$oldBracket] );
-					return $global;
-				} );
-			} else {
-				foreach( \Nino\Locales::getTextLocales( $appData ) as $locale )
-					\Nino\Filesystem::mutate( $appData, '/text/'. $locale. '.php', function( array $localeData ) use ( $oldBracket, $newBracket ): array {
-						$localeData[$newBracket] = $localeData[$oldBracket] ?? '';
-						unset( $localeData[$oldBracket] );
-						return $localeData;
-					} );
-			}
-
-			if( $entry['blacklisted'] === true ) {
-				\Nino\Text::setBlacklisted( $appData, $key, false );
-				\Nino\Text::setBlacklisted( $appData, $newKey, true );
-			}
-
-			\Nino\Text::moveMeta( $appData, $key, $newKey );
-
-			\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $newKey ] );
 		}
 
 		/**
 		 *	Delete a key entirely - its value(s) from global.php or every
-		 *	locale file, and its blacklist entry if any. A key of the system
-		 *	(see _isSystem()) is not deleted: 400, keys_system, nothing written
+		 *	locale file, its blacklist entry if any and its format and limit. A
+		 *	key that only the blacklist or meta.php still holds is deleted as well.
+		 *	A key of the system (see _isSystem()) is not deleted: 400, keys_system,
+		 *	nothing written. All of it or none of it (see _step()): where a file
+		 *	cannot be written the files written before it are given back, and a
+		 *	second request finishes what a failed give back left
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -836,64 +1194,66 @@ namespace Nino\Modules\Text {
 				return;
 			}
 
-			$entry = \Nino\Text::entry( $appData, $key );
-
-			// Nothing but a blacklist line to remove - and removing it is a
-			// real deletion here, since the scan will offer the key again the
-			// next time a template still asks for it
-			if( $entry === null ) {
-
-				if( self::_isBlacklistOnly( $appData, $key ) === false ) {
-					\Nino\Http::fail( $request, 404, 'unknown key' );
-					return;
-				}
-
-				\Nino\Text::setBlacklisted( $appData, $key, false );
-				\Nino\Text::setMeta( $appData, $key, null, null );
-				\Nino\Http::ok( $request );
+			// The early refusal, from what this request has read before it holds any lock; the decision is made once more under them
+			if( self::_known( $appData, $key ) === false ) {
+				\Nino\Http::fail( $request, 404, 'unknown key' );
 				return;
 			}
 
-			$bracketKey = '[['. $key. ']]';
+			$done = self::_step( $appData, $request, 'keys/delete', [], static function( array &$appData ) use ( $key ): array {
 
-			if( $entry['global'] === true ) {
-				\Nino\Filesystem::mutate( $appData, '/text/global.php', function( array $global ) use ( $bracketKey ): array {
-					unset( $global[$bracketKey] );
-					return $global;
-				} );
-			} else {
-				foreach( \Nino\Locales::getTextLocales( $appData ) as $locale )
-					\Nino\Filesystem::mutate( $appData, '/text/'. $locale. '.php', function( array $localeData ) use ( $bracketKey ): array {
-						unset( $localeData[$bracketKey] );
-						return $localeData;
-					} );
-			}
+				if( self::_known( $appData, $key ) === false )
+					return [ 'refuse' => [ 404, 'unknown key' ] ];
 
-			if( $entry['blacklisted'] === true )
-				\Nino\Text::setBlacklisted( $appData, $key, false );
+				$entry 		= \Nino\Text::entry( $appData, $key );
+				$bracket 	= '[['. $key. ']]';
+				$steps 		= [];
 
-			\Nino\Text::setMeta( $appData, $key, null, null );
+				// The files in the order they are written: global.php or every language, then the blacklist, then meta.php
+				foreach( $entry === null ? [] : ( $entry['global'] === true ? [ '/text/global.php' ] : self::_languageFiles( $appData ) ) as $file ) {
 
-			\Nino\Http::ok( $request );
+					$content = self::_fresh( $appData, $file );
+
+					if( array_key_exists( $bracket, $content ) === true ) {
+						unset( $content[$bracket] );
+						$steps[$file] = $content;
+					}
+				}
+
+				return [ 'steps' => $steps + self::_listings( $appData, $key, false, [ 'format' => null, 'maxlength' => null ] ) ];
+			} );
+
+			if( $done === true )
+				\Nino\Http::ok( $request );
 		}
 
 		/**
-		 *	Move a key's current value(s) between global.php and every
-		 *	locale file - see apiSave()'s docblock for the exact migration
+		 *	What a save writes to the files of a key that is there: its value(s) moved between global.php and every locale file, and
+		 *	brought into the format that was chosen - see apiSave()'s docblock for the exact migration. The target of a move is
+		 *	written before its source, so that every file the step has written when it fails leaves the text where it was: to
+		 *	global.php the value is written first and the copies in the languages go after it, to the languages every copy is
+		 *	written first and the one in global.php goes last; the copies in the languages that hold no text go before the ones that hold one. A save that leaves a key the shape it has never writes a language file
+		 *	for it: a key that a page's address is - in global.php and in each language - reads as one text for every language
+		 *
+		 *	A format that is chosen converts every stored value to it (through \Nino\Text::sanitizeValue(), so a value that went from
+		 *	paragraphs to plain text keeps its words and its lines, and one that went from plain text to line breaks gets its newlines
+		 *	as <br>), where the format differs from the one the key had; 'auto' only forgets the choice, the values stay as they are
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$key
-		 *	@param		array 		$entry					This key's current entry (see \Nino\Text::entries())
-		 *	@param		bool			$toGlobal				Target shape
+		 *	@param		array 		$entry				This key's current entry (see \Nino\Text::entries())
+		 *	@param		bool			$isGlobal			Where the key is to live
+		 *	@param		string|null	$format				The format it is chosen to have, null for none
 		 *
-		 *	@return 	void
+		 *	@return 	array										Virtual path => content
 		 */
-		private static function _convertShape( array &$appData, string $key, array $entry, bool $toGlobal ): void {
+		private static function _reshaped( array &$appData, string $key, array $entry, bool $isGlobal, ?string $format ): array {
 
-			$bracketKey = '[['. $key. ']]';
-			$locales 		= \Nino\Locales::getTextLocales( $appData );
+			$bracket 	= '[['. $key. ']]';
+			$convert 	= $format !== null && $format !== $entry['format'];
+			$steps 		= [];
 
-			if( $toGlobal === true ) {
+			if( $entry['global'] !== $isGlobal && $isGlobal === true ) {
 
 				/*	Empty is nothing to keep, not the thing to keep. '??' only
 					steps aside for a null, and a locale file that carries this
@@ -913,32 +1273,65 @@ namespace Nino\Modules\Text {
 				if( $value === '' )
 					$value = array_values( array_filter( $entry['values'], fn( $v ) => $v !== null && $v !== '' ) )[0] ?? '';
 
-				foreach( $locales as $locale )
-					\Nino\Filesystem::mutate( $appData, '/text/'. $locale. '.php', function( array $localeData ) use ( $bracketKey ): array {
-						unset( $localeData[$bracketKey] );
-						return $localeData;
-					} );
+				$global = self::_fresh( $appData, '/text/global.php' );
+				$global[$bracket] = $convert === true ? \Nino\Text::sanitizeValue( (string) $value, $format ) : $value;
+				$steps['/text/global.php'] = $global;
 
-				\Nino\Filesystem::mutate( $appData, '/text/global.php', function( array $global ) use ( $bracketKey, $value ): array {
-					$global[$bracketKey] = $value;
-					return $global;
-				} );
+				// The copies that say nothing go first: a language file with an empty text for the key shows nothing where global.php
+				// has the text - and not the text of another language either - so it must not be there when the step stops half way
+				$copies = [ 0 => [], 1 => [] ];
 
-			} else {
+				foreach( self::_languageFiles( $appData ) as $file ) {
+
+					$content = self::_fresh( $appData, $file );
+
+					if( array_key_exists( $bracket, $content ) === true ) {
+						$copy = $content[$bracket];
+						unset( $content[$bracket] );
+						$copies[is_scalar( $copy ) === true && trim( (string) $copy ) !== '' ? 1 : 0][$file] = $content;
+					}
+				}
+
+				$steps += $copies[0] + $copies[1];
+			}
+			else if( $entry['global'] !== $isGlobal ) {
 
 				$value = $entry['values']['*'] ?? '';
 
-				\Nino\Filesystem::mutate( $appData, '/text/global.php', function( array $global ) use ( $bracketKey ): array {
-					unset( $global[$bracketKey] );
-					return $global;
-				} );
+				if( $convert === true )
+					$value = \Nino\Text::sanitizeValue( (string) $value, $format );
 
-				foreach( $locales as $locale )
-					\Nino\Filesystem::mutate( $appData, '/text/'. $locale. '.php', function( array $localeData ) use ( $bracketKey, $value ): array {
-						$localeData[$bracketKey] = $value;
-						return $localeData;
-					} );
+				foreach( self::_languageFiles( $appData ) as $file ) {
+
+					$content = self::_fresh( $appData, $file );
+					$content[$bracket] = $value;
+					$steps[$file] = $content;
+				}
+
+				$global = self::_fresh( $appData, '/text/global.php' );
+				unset( $global[$bracket] );
+				$steps['/text/global.php'] = $global;
 			}
+			else if( $convert === true ) {
+
+				foreach( $isGlobal === true ? [ '/text/global.php' ] : self::_languageFiles( $appData ) as $file ) {
+
+					$content = self::_fresh( $appData, $file );
+
+					if( is_scalar( $content[$bracket] ?? null ) === false )
+						continue;
+
+					$value = \Nino\Text::sanitizeValue( (string) $content[$bracket], $format );
+
+					if( $value === (string) $content[$bracket] )
+						continue;
+
+					$content[$bracket] = $value;
+					$steps[$file] = $content;
+				}
+			}
+
+			return $steps;
 		}
 
 		/**
@@ -1017,7 +1410,7 @@ namespace Nino\Modules\Text {
 
 			// The language the values are written in comes with the request, as the
 			// language of each value does in the other writers of the workbench; a
-			// request that names none leaves it to _writeKey()
+			// request that names none leaves it to _keyTexts()
 			$locale = array_key_exists( 'locale', $data ) === true ? \Nino\Admin\Admin::postString( $data, 'locale' ) : null;
 
 			if( $locale !== null && in_array( $locale, \Nino\Locales::getTextLocales( $appData ), true ) === false ) {
@@ -1025,41 +1418,80 @@ namespace Nino\Modules\Text {
 				return;
 			}
 
-			$missing = [];
-			foreach( self::_scanMissing( $appData ) as $entry )
-				$missing[$entry['key']] = $entry['kind'];
+			$counts = [ 'created' => 0, 'ignored' => 0, 'skipped' => 0 ];
 
-			$created = 0;
-			$ignored = 0;
-			$skipped = 0;
+			// One set of locks for every row; each row is a step of its own, given back where it fails, and the rows before it stand
+			$taken = self::_lock( $appData, \Nino\Locales::getAvailableLocales( $appData ), false );
 
-			foreach( $rows as $row ) {
-
-				$key = is_array( $row ) === true ? (string) ( $row['key'] ?? '' ) : '';
-
-				if( isset( $missing[$key] ) === false || $missing[$key] === 'system' )
-					continue;
-
-				if( ( $row['ignore'] ?? false ) === true ) {
-					\Nino\Text::setBlacklisted( $appData, $key, true );
-					$ignored++;
-					continue;
-				}
-
-				// Trimmed, because a value of nothing but spaces is the same
-				// "I have not decided yet" an empty field is
-				$value = trim( (string) ( $row['value'] ?? '' ) );
-
-				if( $value === '' || $missing[$key] !== 'create' ) {
-					$skipped++;
-					continue;
-				}
-
-				self::_writeKey( $appData, $key, false, $value, null, $locale === null ? null : [ $locale => $value ] );
-				$created++;
+			if( is_string( $taken ) === true ) {
+				self::_failed( $appData, $request, 'keys/scanapply', $taken, [], [ $taken ], [], $counts );
+				return;
 			}
 
-			\Nino\Http::ok( $request, [ 'created' => $created, 'ignored' => $ignored, 'skipped' => $skipped ] );
+			try {
+
+				$missing = [];
+				foreach( self::_scanMissing( $appData ) as $entry )
+					$missing[$entry['key']] = $entry['kind'];
+
+				$standing = [];
+
+				foreach( $rows as $row ) {
+
+					$key = is_array( $row ) === true ? (string) ( $row['key'] ?? '' ) : '';
+
+					if( isset( $missing[$key] ) === false || $missing[$key] === 'system' )
+						continue;
+
+					if( ( $row['ignore'] ?? false ) === true ) {
+
+						$list = \Nino\Text::blacklistChanged( self::_fresh( $appData, '/text/blacklist.php' ), $key, true );
+						$steps = $list === null ? [] : [ '/text/blacklist.php' => $list ];
+						$kind = 'ignored';
+					}
+					else {
+
+						// Trimmed, because a value of nothing but spaces is the same
+						// "I have not decided yet" an empty field is
+						$value = trim( (string) ( $row['value'] ?? '' ) );
+
+						if( $value === '' || $missing[$key] !== 'create' ) {
+							$counts['skipped']++;
+							continue;
+						}
+
+						$steps = [];
+
+						foreach( self::_keyTexts( $appData, $key, false, $value, null, $locale === null ? null : [ $locale => $value ] ) as $file => $text ) {
+
+							$content = self::_fresh( $appData, $file );
+							$content['[['. $key. ']]'] = $text;
+							$steps[$file] = $content;
+						}
+
+						$kind = 'created';
+					}
+
+					$steps 		= self::_changing( $appData, $steps );
+					$journal 	= [];
+					$failed 	= self::_write( $appData, $steps, $journal );
+
+					if( $failed !== null ) {
+
+						self::_failed( $appData, $request, 'keys/scanapply', $failed, \Nino\Journal::unwind( $appData, $journal ), array_keys( $steps ), $standing, $counts, 'Apply Text Scan: '. ( $counts['created'] + $counts['ignored'] ). ' key(s) reviewed' );
+
+						return;
+					}
+
+					$counts[$kind]++;
+					$standing = array_values( array_unique( array_merge( $standing, array_keys( $steps ) ) ) );
+				}
+			}
+			finally {
+				\Nino\Journal::unlock( $appData, $taken );
+			}
+
+			\Nino\Http::ok( $request, $counts );
 		}
 
 		/**

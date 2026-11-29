@@ -258,26 +258,45 @@ namespace Nino {
 
 			$written = \Nino\Filesystem::mutate( $appData, self::META_PATH, function( mixed $meta ) use ( $key, $changes, &$unchanged ): ?array {
 
-				$meta 		= is_array( $meta ) === true ? $meta : [];
-				$settings = array_merge( is_array( $meta[$key] ?? null ) === true ? $meta[$key] : [], $changes );
-				$entry 		= array_filter( [ 'format' => $settings['format'] ?? null, 'maxlength' => $settings['maxlength'] ?? null ], fn( mixed $setting ) => $setting !== null );
+				$new = self::metaChanged( is_array( $meta ) === true ? $meta : [], $key, $changes );
 
 				// Nothing to write: mutate() reads a null as "abort", which is
 				// not a failure here
-				if( $entry === [] ? array_key_exists( $key, $meta ) === false : ( $meta[$key] ?? null ) === $entry ) {
+				if( $new === null )
 					$unchanged = true;
-					return null;
-				}
 
-				if( $entry === [] )
-					unset( $meta[$key] );
-				else
-					$meta[$key] = $entry;
-
-				return $meta;
+				return $new;
 			} );
 
 			return $written === true || $unchanged === true;
+		}
+
+		/**
+		 *	The content of meta.php after some of one key's settings changed, as the file holds it: $changes names the ones to set
+		 *	('format', 'maxlength'), null takes one away, a setting it leaves out stays, and an entry left with neither is dropped.
+		 *	What updateMeta() writes and what a step that writes several files composes, from one function
+		 *
+		 *	@param		array 		$meta					What meta.php holds
+		 *	@param		string		$key					A key without brackets
+		 *	@param		array 		$changes			[ 'format' => ..., 'maxlength' => ... ], each a valid value or null
+		 *
+		 *	@return 	array|null								The new content, null where the file is as asked already
+		 */
+		public static function metaChanged( array $meta, string $key, array $changes ): ?array {
+
+			$changes 	= array_intersect_key( $changes, [ 'format' => 1, 'maxlength' => 1 ] );
+			$settings = array_merge( is_array( $meta[$key] ?? null ) === true ? $meta[$key] : [], $changes );
+			$entry 		= array_filter( [ 'format' => $settings['format'] ?? null, 'maxlength' => $settings['maxlength'] ?? null ], fn( mixed $setting ) => $setting !== null );
+
+			if( $entry === [] ? array_key_exists( $key, $meta ) === false : ( $meta[$key] ?? null ) === $entry )
+				return null;
+
+			if( $entry === [] )
+				unset( $meta[$key] );
+			else
+				$meta[$key] = $entry;
+
+			return $meta;
 		}
 
 		// Give a key's settings to its new name in /text/meta.php: one
@@ -290,18 +309,35 @@ namespace Nino {
 
 			$written = \Nino\Filesystem::mutate( $appData, self::META_PATH, function( mixed $meta ) use ( $key, $newKey, &$unchanged ): ?array {
 
-				if( is_array( $meta ) === false || array_key_exists( $key, $meta ) === false ) {
+				$new = self::metaMoved( is_array( $meta ) === true ? $meta : [], $key, $newKey );
+
+				if( $new === null )
 					$unchanged = true;
-					return null;
-				}
 
-				$meta[$newKey] = $meta[$key];
-				unset( $meta[$key] );
-
-				return $meta;
+				return $new;
 			} );
 
 			return $written === true || $unchanged === true;
+		}
+
+		/**
+		 *	The content of meta.php with the settings of a key under its new name
+		 *
+		 *	@param		array 		$meta					What meta.php holds
+		 *	@param		string		$key					A key without brackets
+		 *	@param		string		$newKey				Its new name
+		 *
+		 *	@return 	array|null								The new content, null for a key without settings
+		 */
+		public static function metaMoved( array $meta, string $key, string $newKey ): ?array {
+
+			if( array_key_exists( $key, $meta ) === false )
+				return null;
+
+			$meta[$newKey] = $meta[$key];
+			unset( $meta[$key] );
+
+			return $meta;
 		}
 
 		/**
@@ -441,21 +477,38 @@ namespace Nino {
 
 			$written = \Nino\Filesystem::mutate( $appData, '/text/blacklist.php', function( array $list ) use ( $key, $blacklisted, &$unchanged ): ?array {
 
-				$has = in_array( $key, $list, true );
+				$new = self::blacklistChanged( $list, $key, $blacklisted );
 
-				if( $blacklisted === true && $has === false )
-					$list[] = $key;
-				else if( $blacklisted === false && $has === true )
-					$list = array_values( array_diff( $list, [ $key ] ) );
-				else {
+				if( $new === null )
 					$unchanged = true;
-					return null;
-				}
 
-				return $list;
+				return $new;
 			} );
 
 			return $written === true || $unchanged === true;
+		}
+
+		/**
+		 *	The content of blacklist.php with one key listed or not
+		 *
+		 *	@param		array 		$list					What blacklist.php holds
+		 *	@param		string		$key					A key without brackets
+		 *	@param		bool			$blacklisted	Whether it is to be listed
+		 *
+		 *	@return 	array|null								The new list, null where it is as asked already
+		 */
+		public static function blacklistChanged( array $list, string $key, bool $blacklisted ): ?array {
+
+			$has = in_array( $key, $list, true );
+
+			if( $blacklisted === true && $has === false )
+				$list[] = $key;
+			else if( $blacklisted === false && $has === true )
+				$list = array_values( array_diff( $list, [ $key ] ) );
+			else
+				return null;
+
+			return $list;
 		}
 
 		// Save several keys' values in one request, batched per target file
@@ -465,6 +518,16 @@ namespace Nino {
 		// concurrently would race (each reads the file before the other's
 		// write lands, so one update gets silently lost) - batching removes
 		// the race entirely by construction.
+		//
+		// What is written is decided with the locks of global.php and of every
+		// language file held: the files are read from the disk once they are
+		// locked, and an item is written only where the file holds its key (the
+		// first text of a language where another language file does). A key
+		// that the entries show in a file and the file lacks under the lock,
+		// or that global.php holds under it, is not written back and says
+		// 'changed' - with a stamp or without one, forced or not -, a key no
+		// file holds says 'unknown key'. A lock that cannot be had fails every
+		// item that was to be written, as 'could not be written'.
 		//
 		// A per-item failure (unknown/blacklisted key, invalid locale)
 		// doesn't fail the whole call - it's reported per key in the
@@ -522,6 +585,7 @@ namespace Nino {
 			$fileChanges = [];
 			$fileKeys 	= [];
 			$fileWas 		= [];
+			$fileHeld 	= [];
 			$refused 		= [];
 			$conflicts 	= [];
 			$wrote 			= [];
@@ -613,6 +677,10 @@ namespace Nino {
 				$fileChanges[$file]['[['. $key. ']]'] = $value;
 				$fileKeys[$file][] = $key;
 
+				// What the entry held when the batch was read, to be told from what the file holds under the lock: a text the file had
+				// and lacks under the lock is a key that was removed or moved meanwhile
+				$fileHeld[$file]['[['. $key. ']]'] = [ 'global' => $entry['global'], 'had' => ( $entry['values'][$where] ?? null ) !== null ];
+
 				if( array_key_exists( 'was', $item ) === true && ( $item['force'] ?? false ) !== true )
 					$fileWas[$file]['[['. $key. ']]'] = (string) $item['was'];
 
@@ -622,36 +690,103 @@ namespace Nino {
 				$after[$key][$where] = $value;
 			}
 
-			foreach( $fileChanges as $file => $changes ) {
+			// Every file of the texts is locked before one is read or written, in the order of \Nino\Journal::order(), and what is decided of
+			// an item is decided on what the files hold with those locks held: a key that a writer of the Keys tab moved or removed
+			// has been moved or removed in every file or in none. A lock that cannot be had fails every item that was to be written
+			$taken = [];
+			$fresh 	 = [];
+			$locked  = array_merge( [ '/text/global.php' ], array_map( static fn( string $locale ): string => '/text/'. $locale. '.php', \Nino\Locales::getTextLocales( $appData ) ) );
 
-				$changed = [];
+			if( $fileChanges !== [] ) {
 
-				$written = \Nino\Filesystem::mutate( $appData, $file, function( array $content ) use ( $changes, $fileWas, $file, &$changed ): ?array {
+				$taken = \Nino\Journal::lock( $appData, $locked );
 
-					// What the editor read is compared with what the file holds now, under the lock
-					foreach( $fileWas[$file] ?? [] as $bracket => $was )
-						if( (string) ( is_scalar( $content[$bracket] ?? null ) === true ? $content[$bracket] : '' ) !== $was ) {
-							$changed[$bracket] = true;
-							unset( $changes[$bracket] );
+				if( is_string( $taken ) === true ) {
+
+					foreach( $fileKeys as $keys )
+						foreach( $keys as $key )
+							$results[$key] = [ 'ok' => false, 'error' => 'could not be written' ];
+
+					$fileChanges 	= [];
+					$taken 				= [];
+				}
+			}
+
+			try {
+
+				// Read with the locks held, inside the try: a file that does not parse lets the locks go with the request's error
+				foreach( $fileChanges === [] ? [] : $locked as $path ) {
+					$read = \Nino\Journal::read( $appData, $path, [] );
+					$fresh[$path] = is_array( $read ) === true ? $read : [];
+				}
+
+				foreach( $fileChanges as $file => $changes ) {
+
+					$changed = [];
+					$unknown = [];
+
+					$written = \Nino\Filesystem::mutate( $appData, $file, function( array $content ) use ( $changes, $fileWas, $fileHeld, $fresh, $file, &$changed, &$unknown ): ?array {
+
+						foreach( $changes as $bracket => $text ) {
+
+							// What the editor read is compared with what the file holds under the lock
+							if( isset( $fileWas[$file][$bracket] ) === true && (string) ( is_scalar( $content[$bracket] ?? null ) === true ? $content[$bracket] : '' ) !== $fileWas[$file][$bracket] ) {
+								$changed[$bracket] = true;
+								unset( $changes[$bracket] );
+								continue;
+							}
+
+							if( array_key_exists( $bracket, $content ) === true )
+								continue;
+
+							// The file does not hold the key, and the entry read it there: a key that has been moved - to global.php, or to
+							// another name - or removed since. It is not written, with a stamp or without, forced or not: a text put in
+							// a file that lacks the key would bring a key back that is gone, or shadow the one global.php holds
+							if( $fileHeld[$file][$bracket]['global'] === true || $fileHeld[$file][$bracket]['had'] === true || array_key_exists( $bracket, $fresh['/text/global.php'] ?? [] ) === true ) {
+								$changed[$bracket] = true;
+								unset( $changes[$bracket] );
+								continue;
+							}
+
+							// A first text of a language is written where another language still holds the key
+							$elsewhere = false;
+
+							foreach( $fresh as $other => $held )
+								if( $other !== '/text/global.php' && $other !== $file && array_key_exists( $bracket, $held ) === true )
+									$elsewhere = true;
+
+							if( $elsewhere === false ) {
+								$unknown[$bracket] = true;
+								unset( $changes[$bracket] );
+							}
 						}
 
-					return $changes === [] ? null : array_merge( $content, $changes );
-				} );
+						return $changes === [] ? null : array_merge( $content, $changes );
+					} );
 
-				foreach( $fileKeys[$file] as $key ) {
+					foreach( $fileKeys[$file] as $key ) {
 
-					if( isset( $changed['[['. $key. ']]'] ) === true ) {
-						$results[$key] = [ 'ok' => false, 'error' => 'changed' ];
-						continue;
+						if( isset( $changed['[['. $key. ']]'] ) === true ) {
+							$results[$key] = [ 'ok' => false, 'error' => 'changed' ];
+							continue;
+						}
+
+						if( isset( $unknown['[['. $key. ']]'] ) === true ) {
+							$results[$key] = [ 'ok' => false, 'error' => 'unknown key' ];
+							continue;
+						}
+
+						// mutate() says whether the file was written: a key destined
+						// for a file whose write did not happen (lock failure, disk
+						// full) is not 'ok'. A file where every key was left as it
+						// was has no write to fail
+						if( $written === false && count( $changed ) + count( $unknown ) < count( $fileChanges[$file] ) )
+							$results[$key] = [ 'ok' => false, 'error' => 'could not be written' ];
 					}
-
-					// mutate()'s result was previously discarded - every key
-					// destined for this file was reported 'ok' even if the write
-					// itself (lock failure, disk full) never happened. A file where
-					// every key was left as it was has no write to fail
-					if( $written === false && count( $changed ) < count( $changes ) )
-						$results[$key] = [ 'ok' => false, 'error' => 'could not be written' ];
 				}
+			}
+			finally {
+				\Nino\Journal::unlock( $appData, $taken );
 			}
 
 			// A key one of whose languages was refused says so, whatever another language of it answered
@@ -711,7 +846,7 @@ namespace Nino {
 		 *	@param		array			$drop					[ '/template/page-x/hero/old' ]
 		 *	@param		array			$formats			[ key => plain, inline, lines or blocks ] - what the component that reads a key says of it
 		 *
-		 *	@return 	array|null								What stood there before, key => language => text - null where there was none, '*' for a global key that was removed - for every key set or removed; null where nothing was done or a file could not be written (a file written before it stays)
+		 *	@return 	array|null								What stood there before, key => language => text - null where there was none, '*' for a global key that was removed - for every key set or removed; null where nothing was done or a file could not be written: what the call wrote before it is given back, and a file that cannot be given back is named in the log
 		 */
 		public static function put( array &$appData, array $set, array $drop = [], array $formats = [] ): ?array {
 
@@ -756,18 +891,18 @@ namespace Nino {
 					$removals[$file][] = '[['. $key. ']]';
 
 			$before = [];
+			$journal = [];
 
+			// One file after the other, each under its own lock (a request that holds one of them is waited for, and none is held while
+			// the next is asked for): what is written is noted, so that a file that cannot be written gives back the ones before it
 			foreach( array_unique( array_merge( array_keys( $changes ), array_keys( $removals ) ) ) as $file ) {
 
 				$locale = basename( $file, '.php' ) === 'global' ? '*' : basename( $file, '.php' );
 				$put = $changes[$file] ?? [];
 				$gone = $removals[$file] ?? [];
 
-				$unchanged = false;
+				$written = \Nino\Journal::edit( $appData, $journal, $file, static function( array $content ) use ( $put, $gone, $locale, &$before ): ?array {
 
-				$written = \Nino\Filesystem::mutate( $appData, $file, static function( mixed $content ) use ( $put, $gone, $locale, &$before, &$unchanged ): ?array {
-
-					$content = is_array( $content ) === true ? $content : [];
 					$changed = false;
 
 					foreach( array_merge( array_keys( $put ), $gone ) as $bracket ) {
@@ -791,28 +926,51 @@ namespace Nino {
 							$changed = true;
 						}
 
-					$unchanged = $changed === false;
-
+					// A file the step has nothing to change in is an abort of the mutation, and as it should be
 					return $changed === true ? $content : null;
 				} );
 
-				// A file the step has nothing to change in is an abort of the mutation, and as it should be
-				if( $written === false && $unchanged === false )
-					return null;
+				if( $written === false )
+					return self::_putFailed( $appData, $journal );
 			}
 
 			if( $drop !== [] ) {
 
-				\Nino\Filesystem::mutate( $appData, self::META_PATH, static function( mixed $meta ) use ( $drop ): ?array {
+				$written = \Nino\Journal::edit( $appData, $journal, self::META_PATH, static function( array $meta ) use ( $drop ): ?array {
 
-					if( is_array( $meta ) === false || array_intersect_key( $meta, array_flip( $drop ) ) === [] )
+					if( array_intersect_key( $meta, array_flip( $drop ) ) === [] )
 						return null;
 
 					return array_diff_key( $meta, array_flip( $drop ) );
 				} );
+
+				if( $written === false )
+					return self::_putFailed( $appData, $journal );
 			}
 
 			return $before;
+		}
+
+		/**
+		 *	The end of a put() that could not write a file: what it wrote is given back, and a file that cannot be given back is named
+		 *	in the log
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$journal			What \Nino\Journal::edit() noted
+		 *
+		 *	@return 	null
+		 */
+		private static function _putFailed( array &$appData, array $journal ): null {
+
+			// Where the writers of the Keys tab stop at the first file that cannot be given back, put goes on: it writes each file's
+			// set and drop together, so that no order of its files makes a prefix of them safe to leave, and what stays half written
+			// is the less the more is given back
+			$lost = \Nino\Journal::undo( $appData, $journal );
+
+			if( $lost !== [] )
+				trigger_error( 'Text::put(): a file could not be written and the files '. implode( ', ', $lost ). ' could not be given back', E_USER_WARNING );
+
+			return null;
 		}
 
 		/**
