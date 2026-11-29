@@ -83,6 +83,8 @@
 		_stamps					: {},
 		// A save wrote and the keys could not be read again: the record says so and offers Reload
 		_stale					: false,
+		// What a rename left that still names the old key, said once over the record of the new key
+		_notice					: '',
 		// The key whose rename dialog is open, the dialog, whether it was opened as an entry of the history of its own, and what is to be done once the history is
 		// back at the record of the key (the rename is done and the record follows the new key)
 		_renaming				: null,
@@ -530,6 +532,7 @@
 				keys._release();
 
 			keys._group = group;
+			keys._dropListNotice();
 
 			if( group === null ) {
 
@@ -1421,6 +1424,11 @@
 			keys._view = view;
 			keys._ctx = ctx;
 
+			// What a rename left that still names the old key is said at the top of the record of the new key, which _finishRename() opens and then forgets it
+			if( keys._notice !== '' ) {
+				wrap.insertBefore( Nino.adminUi.notice( keys._notice ), wrap.firstChild );
+			}
+
 			// The record puts the focus in the first line or box of the form; the editor of a rich text is neither, so it is given the focus once the record is drawn
 			if( view.fields.length > 0 && view.fields[0].handle.readonly !== true && /^(INPUT|TEXTAREA)$/.test( view.fields[0].handle.control.tagName ) === false )
 				wn.setTimeout( function() {
@@ -2066,6 +2074,73 @@
 		},
 
 		/**
+		 *	What a rename or a delete left that still names the key and is not changed by it, as one line: the templates, the roles and the accounts, as
+		 *	Keys::apiRename() and Keys::apiDelete() report them. The kind `accounts` is how many accounts there are, which a person who may not manage
+		 *	users is given and no mails
+		 *
+		 *	@param		{Array}		references		[ { kind, name, field } ]
+		 *	@param		{string}	what					'renamed' or 'deleted'
+		 *
+		 *	@return		{string}									'' when nothing is left
+		 */
+		_referenceNotice : function( references, what ) {
+
+			if( Array.isArray( references ) === false || references.length === 0 )
+				return '';
+
+			const items = references.map( function( reference ) {
+
+				// One account is worded in the singular
+				const kind = reference.kind === 'accounts' && String( reference.name ) === '1' ? 'accounts-one' : reference.kind;
+
+				return Nino.adminUi.format( Nino.content.getText('/_admin/keys/reference/'+ kind ), reference.name );
+			} );
+
+			return Nino.adminUi.format( Nino.content.getText('/_admin/keys/notice/'+ what ), items.join(', ') );
+		},
+
+		/**
+		 *	Say what a delete left behind once, over the table of the row, or over the list where the row is gone with its last key
+		 *
+		 *	@param		{string}	text					'' for nothing
+		 *
+		 *	@return		void
+		 */
+		_listNotice : function( text ) {
+
+			const keys = Nino.admin.keys;
+			const list = dc.getElementById('keys-list');
+
+			// The table has its own place for it, and an empty text takes away what a delete before it said
+			if( keys._directory !== null ) {
+				keys._directory.notice( text );
+				return;
+			}
+
+			if( text === '' || list === null )
+				return;
+
+			const note = Nino.adminUi.notice( text );
+
+			note.id = 'keys-list-notice';
+			list.insertBefore( note, list.firstChild );
+		},
+
+		/**
+		 *	Take away what a delete said over the list: it is said once, and the list that is drawn is a new one
+		 *
+		 *	@return		void
+		 */
+		_dropListNotice : function() {
+
+			const old = dc.getElementById('keys-list-notice');
+
+			if( old !== null )
+				old.remove();
+		},
+
+
+		/**
 		 *	Delete a key entirely, after the question of its weight, and draw the table without it - or the list, where it was the last of the row. A refusal stands in
 		 *	the line of the record's bar
 		 *
@@ -2101,6 +2176,8 @@
 
 						keys._wrote( [ 'texts' ] );
 
+						const left = keys._referenceNotice( response.references, 'deleted' );
+
 						keys._load( function( loadStatus, loadResponse ) {
 
 							// The key is gone: where the keys cannot be read again the model is made without it
@@ -2114,12 +2191,14 @@
 
 								// The last key of the row: the list is what is behind the record
 								keys._level( null );
+								keys._listNotice( left );
 								return done( true );
 							}
 
 							if( keys._directory !== null )
 								keys._directory.setRows( keys._rows( keys._group ), { keep : true } );
 
+							keys._listNotice( left );
 							done( true );
 						} );
 					} );
@@ -2706,7 +2785,7 @@
 									return ctl.fail( null, sentence );
 								}
 
-								keys._renamed( key, target, ctl );
+								keys._renamed( key, target, ctl, response.references );
 							} );
 						},
 					} );
@@ -2731,14 +2810,17 @@
 		 *	@param		{string}		key
 		 *	@param		{string}		target
 		 *	@param		{Object}		ctl						The control of the dialog
+		 *	@param		{Array}		references		What still names the old key, as the server says (see _referenceNotice())
 		 *
 		 *	@return		void
 		 */
-		_renamed : function( key, target, ctl ) {
+		_renamed : function( key, target, ctl, references ) {
 
 			const keys = Nino.admin.keys;
 
 			keys._wrote( target.indexOf('/template/') === 0 || key.indexOf('/template/') === 0 ? [ 'texts', 'templates' ] : [ 'texts' ] );
+
+			const notice = keys._referenceNotice( references, 'renamed' );
 
 			keys._load( function( status, response ) {
 
@@ -2755,7 +2837,7 @@
 
 				const group = keys._model.rowOf[target];
 
-				keys._afterRename = { key : target, group : group === undefined ? keys._group : group, pushed : keys._renamePushed };
+				keys._afterRename = { key : target, group : group === undefined ? keys._group : group, pushed : keys._renamePushed, notice : notice };
 				ctl.close();
 
 				const router = Nino.admin.router;
@@ -2795,7 +2877,9 @@
 			Nino.adminUi.showLevel( 'keys-form', { focus : false } );
 
 			// The record shows the new key where it stands: no new entry of the history
+			keys._notice = after.notice;
 			keys._record.open( after.key, {} );
+			keys._notice = '';
 			keys._address();
 		},
 

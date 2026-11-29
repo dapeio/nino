@@ -1621,9 +1621,10 @@ function keysPage( response, options ) {
 			return [ 200, { results : results } ];
 		}
 
+		// What still names the key, where a test says so: the answer of a server that has nothing to say has no such field
 		if( name === 'delete' ) {
 			response.keys = response.keys.filter( e => e.key !== payload.key );
-			return [ 200, {} ];
+			return [ 200, handle.references === undefined ? {} : { ok : true, references : handle.references } ];
 		}
 
 		if( name === 'create' ) {
@@ -1633,7 +1634,7 @@ function keysPage( response, options ) {
 
 		if( name === 'rename' ) {
 			entry( payload.key ).key = payload.newKey;
-			return [ 200, { ok : true, key : payload.newKey } ];
+			return [ 200, Object.assign( { ok : true, key : payload.newKey }, handle.references === undefined ? {} : { references : handle.references } ) ];
 		}
 
 		return [ 200, { created : 1, ignored : 1, skipped : 1 } ];
@@ -2671,6 +2672,71 @@ const DELETE = () => W('/_admin/keys/confirm/delete-title');
 }
 
 {
+	// What still names a key that was deleted, said once over the table, in the words of each kind
+	const left = [ { kind : 'account', name : 'ann@example.com', field : K1 }, { kind : 'role', name : 'editor', field : K1 }, { kind : 'template', name : 'page-services.tpl', field : K1 } ];
+	const noticeOf = k => byClass( k.form, 'nino-admin-notice' ).map( n => n.textContent );
+	const line = ( kind, name ) => F( '/_admin/keys/reference/'+ kind, name );
+	const k = keysRecord( PAGE, K1 );
+
+	k.handle.references = left;
+	fire( k.button( k.record(), DELETE() ), 'click' );
+	k.answerAsk( DELETE() );
+	check( 'a delete that left something that names the key says what, once, over the table: each kind in its own words, in the order the server gave them',
+		k.record() === null && noticeOf( k ).join() === F( '/_admin/keys/notice/deleted', [ line( 'account', 'ann@example.com' ), line( 'role', 'editor' ), line( 'template', 'page-services.tpl' ) ].join(', ') ) );
+	k.openRow( K2 );
+	check( '...and opening a record takes it away', noticeOf( k ).length === 0 && k.record() !== null );
+
+	const counted = keysRecord( PAGE, K1 );
+	counted.handle.references = [ { kind : 'accounts', name : '3', field : K1 } ];
+	fire( counted.button( counted.record(), DELETE() ), 'click' );
+	counted.answerAsk( DELETE() );
+	check( 'accounts that are told as a number are worded as a number of accounts', noticeOf( counted ).join() === F( '/_admin/keys/notice/deleted', F( '/_admin/keys/reference/accounts', '3' ) ) && noticeOf( counted )[0].indexOf( '3' ) !== -1 );
+
+	const single = keysRecord( PAGE, K1 );
+	single.handle.references = [ { kind : 'accounts', name : '1', field : K1 } ];
+	fire( single.button( single.record(), DELETE() ), 'click' );
+	single.answerAsk( DELETE() );
+	check( 'one account is worded in the singular, a number above one in the plural', noticeOf( single ).join() === F( '/_admin/keys/notice/deleted', F( '/_admin/keys/reference/accounts-one', '1' ) ) && W('/_admin/keys/reference/accounts-one') !== W('/_admin/keys/reference/accounts') && W('/_admin/keys/reference/accounts-one').indexOf('%s') !== -1 );
+
+	// A mail that is made of digits is a mail, and is not read as a number
+	const digits = keysRecord( PAGE, K1 );
+	digits.handle.references = [ { kind : 'account', name : '12345', field : K1 } ];
+	fire( digits.button( digits.record(), DELETE() ), 'click' );
+	digits.answerAsk( DELETE() );
+	check( 'an account whose mail is made of digits is worded as an account', noticeOf( digits ).join() === F( '/_admin/keys/notice/deleted', F( '/_admin/keys/reference/account', '12345' ) ) );
+
+	// A delete that leaves nothing takes away what the delete before it said over the same table
+	const later = keysRecord( PAGE, K1 );
+	later.handle.references = [ { kind : 'role', name : 'editor', field : K1 } ];
+	fire( later.button( later.record(), DELETE() ), 'click' );
+	later.answerAsk( DELETE() );
+	const said = noticeOf( later ).length;
+	later.handle.references = [];
+	// A record opened by an address or by the arrows of the record does not pass the table's own open, which would take the notice away
+	later.panel._record.open( K2, {} );
+	fire( later.button( later.record(), DELETE() ), 'click' );
+	later.answerAsk( DELETE() );
+	check( 'a delete that left nothing says nothing: the notice of the delete before it is gone from the table', said === 1 && later.row( K2 ) === undefined && noticeOf( later ).length === 0 );
+
+	const odd = keysRecord( PAGE, K1 );
+	odd.handle.references = 'a text';
+	fire( odd.button( odd.record(), DELETE() ), 'click' );
+	odd.answerAsk( DELETE() );
+	check( 'a list that is no list says nothing, and the delete is as it was', odd.record() === null && odd.row( K1 ) === undefined && noticeOf( odd ).length === 0 );
+
+	const none = keysRecord( PAGE, K1 );
+	none.handle.references = [];
+	fire( none.button( none.record(), DELETE() ), 'click' );
+	none.answerAsk( DELETE() );
+	check( 'a delete that left nothing says nothing over the table', none.record() === null && none.row( K1 ) === undefined && noticeOf( none ).length === 0 );
+
+	const bare = keysRecord( PAGE, K1 );
+	fire( bare.button( bare.record(), DELETE() ), 'click' );
+	bare.answerAsk( DELETE() );
+	check( 'an answer with no list - the mocks of every other check - says nothing either, and the delete is as it was', bare.record() === null && bare.row( K1 ) === undefined && noticeOf( bare ).length === 0 && bare.told.at(-1) === W('/_admin/common/msg/deleted') );
+}
+
+{
 	// the last key of a row: the list is what is behind the record
 	const response = keysResponse();
 	response.keys.push( textEntry( '/project/shop/solo/name', { de_DE : 'Einzig', en_US : 'Only' } ) );
@@ -2679,6 +2745,34 @@ const DELETE = () => W('/_admin/keys/confirm/delete-title');
 	fire( k.button( k.record(), DELETE() ), 'click' );
 	k.answerAsk( DELETE() );
 	check( 'a delete that leaves the row without a key shows the list, which has no such row any more, at the address of the list', k.record() === null && has( k.list, 'admin-hidden' ) === false && has( k.form, 'admin-hidden' ) === true && k.listRow( 'project/shop' ) === undefined && k.hash() === '#text/keys' );
+}
+
+{
+	// the last key of a row: what the delete left is said once, over the list, which is drawn new when a row is opened and the way back is taken
+	const response = keysResponse();
+	response.keys.push( textEntry( '/project/shop/solo/name', { de_DE : 'Einzig', en_US : 'Only' } ) );
+	const k = keysRecord( 'project/shop', '/project/shop/solo/name', response );
+	const noticeOf = () => byClass( k.list, 'nino-admin-notice' ).map( n => n.textContent );
+
+	k.handle.references = [ { kind : 'role', name : 'editor', field : '/project/shop/solo/name' } ];
+	fire( k.button( k.record(), DELETE() ), 'click' );
+	k.answerAsk( DELETE() );
+	check( 'a delete of the last key of a row says what it left over the list, at the top of it, in the words of the kind', k.listRow( 'project/shop' ) === undefined && noticeOf().join() === F( '/_admin/keys/notice/deleted', F( '/_admin/keys/reference/role', 'editor' ) ) && k.list.children[0].id === 'keys-list-notice' );
+	fire( k.linkOf( PAGE ), 'click', { target : k.linkOf( PAGE ) } );
+	fire( byClass( k.form, 'nino-admin-back-link' )[0], 'click' );
+	check( '...and it is said once: a row opened and the way back taken draw the list without it', has( k.list, 'admin-hidden' ) === false && noticeOf().length === 0 );
+}
+
+{
+	// the last key of a row, with nothing left that names it: no box over the list
+	const response = keysResponse();
+	response.keys.push( textEntry( '/project/shop/solo/name', { de_DE : 'Einzig', en_US : 'Only' } ) );
+	const k = keysRecord( 'project/shop', '/project/shop/solo/name', response );
+
+	k.handle.references = [];
+	fire( k.button( k.record(), DELETE() ), 'click' );
+	k.answerAsk( DELETE() );
+	check( 'a delete of the last key of a row that left nothing draws no notice over the list', k.listRow( 'project/shop' ) === undefined && byClass( k.list, 'nino-admin-notice' ).length === 0 && k.list.children[0].id !== 'keys-list-notice' );
 }
 
 {
@@ -2765,6 +2859,42 @@ const RENAMED = '/template/page-services/item-1/heading-2';
 	const index = k.h.index();
 	k.close( k.record() );
 	check( 'the cross takes the one entry of the record off the history, as it does for a key that was not renamed - no address of the old key is left behind', k.record() === null && k.hash() === keyAddress( PAGE ) && k.h.index() === index - 1 );
+}
+
+{
+	// What still names the old key is said once, at the top of the record of the new key
+	const rename = references => {
+		const k = keysRecord( PAGE, K3 );
+
+		if( references !== undefined )
+			k.handle.references = references;
+
+		fire( k.button( k.record(), RENAME() ), 'click' );
+		const r = k.dialog();
+		typeKey( findAll( r, el => el.id === 'keys-form-name' )[0], 'heading-2' );
+		fire( k.button( r, W('/_admin/keys/confirm/rename-title') ), 'click' );
+		k.answerAsk( W('/_admin/keys/confirm/rename-title') );
+		k.back();
+
+		return k;
+	};
+	const noticeOf = k => byClass( k.record(), 'nino-admin-notice' ).map( n => n.textContent );
+	const line = ( kind, name ) => F( '/_admin/keys/reference/'+ kind, name );
+
+	const k = rename( [ { kind : 'role', name : 'editor', field : K3 }, { kind : 'template', name : 'page-services.tpl', field : K3 }, { kind : 'uncovered', name : 'writer', field : K3 }, { kind : 'accounts', name : '2', field : K3 } ] );
+	check( 'a rename that left something that names the old key says what, once, at the top of the record of the new key - each kind in its own words, the accounts as a number of accounts',
+		k.record() !== null && k.subtitleOf( k.record() ) === RENAMED && noticeOf( k ).join() === F( '/_admin/keys/notice/renamed', [ line( 'role', 'editor' ), line( 'template', 'page-services.tpl' ), line( 'uncovered', 'writer' ), F( '/_admin/keys/reference/accounts', '2' ) ].join(', ') ) );
+	const at = findAll( k.record(), el => el.id === 'keys-record' )[0];
+	check( '...the notice is the first thing in the record, above its fields', at !== undefined && has( at.children[0], 'nino-admin-notice' ) === true );
+	k.close( k.record() );
+	k.openRow( RENAMED );
+	check( '...and not where the record is opened once more', k.record() !== null && noticeOf( k ).length === 0 );
+
+	const none = rename( [] );
+	check( 'a rename that left nothing says nothing', none.record() !== null && none.subtitleOf( none.record() ) === RENAMED && noticeOf( none ).length === 0 );
+
+	const bare = rename();
+	check( 'an answer with no list - the mocks of every other check - says nothing either', bare.record() !== null && bare.subtitleOf( bare.record() ) === RENAMED && noticeOf( bare ).length === 0 );
 }
 
 {

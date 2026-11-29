@@ -1041,6 +1041,8 @@ namespace Nino\Modules\Text {
 		 *	one shape; a blacklist line or a format left under the old name once
 		 *	every text has moved is no such state and answers 409
 		 *
+		 *	The answer lists what still names the old key and is not changed - see _report()
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
 		 *
@@ -1081,7 +1083,7 @@ namespace Nino\Modules\Text {
 			// direct post drops the value from every locale file and still
 			// answers 200
 			if( $newKey === $key ) {
-				\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $newKey ] );
+				\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $newKey, 'references' => [] ] );
 				return;
 			}
 
@@ -1164,7 +1166,7 @@ namespace Nino\Modules\Text {
 			} );
 
 			if( $done === true )
-				\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $newKey ] );
+				\Nino\Http::ok( $request, [ 'ok' => true, 'key' => $newKey, 'references' => self::_report( $appData, $key, $newKey ) ] );
 		}
 
 		/**
@@ -1174,7 +1176,8 @@ namespace Nino\Modules\Text {
 		 *	A key of the system (see _isSystem()) is not deleted: 400, keys_system,
 		 *	nothing written. All of it or none of it (see _step()): where a file
 		 *	cannot be written the files written before it are given back, and a
-		 *	second request finishes what a failed give back left
+		 *	second request finishes what a failed give back left. The answer lists
+		 *	what still names the key and is not changed - see _report()
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -1224,7 +1227,7 @@ namespace Nino\Modules\Text {
 			} );
 
 			if( $done === true )
-				\Nino\Http::ok( $request );
+				\Nino\Http::ok( $request, [ 'ok' => true, 'references' => self::_report( $appData, $key, null ) ] );
 		}
 
 		/**
@@ -1569,30 +1572,14 @@ namespace Nino\Modules\Text {
 			$found 	= [];
 			$usedIn = [];
 
-			foreach( glob( \Nino\Filesystem::path( $appData, '/templates' ). '/*.tpl' ) ?: [] as $file ) {
+			foreach( self::_reads( $appData ) as $file => $reads ) {
 
-				// A directory that is called x.tpl is no template
-				$content = is_file( $file ) === true ? file_get_contents( $file ) : false;
-				if( $content === false || preg_match_all( '/\[\[([^\[\]]+)\]\]/', $content, $matches ) === false )
-					continue;
+				$category = \Nino\Modules\Template::category( $file );
 
-				$category = \Nino\Modules\Template::category( basename( $file ) );
-
-				// What the template names as the text of a component reads as a
-				// fill does: the key it asks for, to be known or to be missing
-				$read = $matches[1];
-				foreach( \Nino\Components::sources( $appData, $content, (string) $category ) as $component )
-					if( in_array( $component['kind'], [ 'text', 'link' ], true ) === true )
-						$read[] = $component['source'];
-
-				foreach( array_unique( $read ) as $key ) {
-
-					// Not a key at all: a placeholder the template's own shortcode fills
-					if( str_starts_with( $key, '/' ) === false )
-						continue;
+				foreach( $reads as $key ) {
 
 					if( isset( $known[$key] ) === false ) {
-						$found[$key][] = basename( $file );
+						$found[$key][] = $file;
 						continue;
 					}
 
@@ -1602,7 +1589,7 @@ namespace Nino\Modules\Text {
 					// created and no day after, so this is a note and no more
 					if( $alsoUsed === true && isset( $stored[$key] ) === true
 						&& preg_match( '#^/template/([^/]+)/#', $key, $owner ) === 1 && $owner[1] !== 'common' && $owner[1] !== $category )
-						$usedIn[$key][] = basename( $file );
+						$usedIn[$key][] = $file;
 				}
 			}
 
@@ -1619,6 +1606,132 @@ namespace Nino\Modules\Text {
 				'missing' 	=> array_map( fn( $key, $files ) => self::_scanRow( (string) $key, $files, $runtimeUris ), array_keys( $found ), array_values( $found ) ),
 				'alsoUsed' 	=> array_map( fn( $key, $files ) => [ 'key' => (string) $key, 'files' => $files ], array_keys( $usedIn ), array_values( $usedIn ) ),
 			];
+		}
+
+		/**
+		 *	The keys every template of the project reads: as a textfill, and as the source of a component whose value is a text
+		 *	or the address of a link. Only a key that begins with a slash is one: [[name]] in mail-user.tpl is a placeholder the code
+		 *	of the template's own shortcode fills in. The scan and the report of what still names a key ask the same extraction
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										File name of the template => [ key, ... ], each key once, in the order the template reads them
+		 */
+		private static function _reads( array &$appData ): array {
+
+			$reads = [];
+
+			foreach( glob( \Nino\Filesystem::path( $appData, '/templates' ). '/*.tpl' ) ?: [] as $file ) {
+
+				// A directory that is called x.tpl is no template
+				$content = is_file( $file ) === true ? file_get_contents( $file ) : false;
+				if( $content === false || preg_match_all( '/\[\[([^\[\]]+)\]\]/', $content, $matches ) === false )
+					continue;
+
+				// What the template names as the text of a component reads as a
+				// fill does: the key it asks for, to be known or to be missing
+				$read = $matches[1];
+				foreach( \Nino\Components::sources( $appData, $content, (string) \Nino\Modules\Template::category( basename( $file ) ) ) as $component )
+					if( in_array( $component['kind'], [ 'text', 'link' ], true ) === true )
+						$read[] = $component['source'];
+
+				$reads[basename( $file )] = array_values( array_filter( array_unique( $read ), static fn( string $key ): bool => str_starts_with( $key, '/' ) ) );
+			}
+
+			return $reads;
+		}
+
+		/**
+		 *	The report of what still names a key, for the answer of a request that has written: it cannot fail that request. Whatever
+		 *	goes wrong while it is gathered, the answer is the answer of the write that stands, with nothing named
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key					The key that was renamed or deleted
+		 *	@param		string|null	$newKey				The new name of a rename, null for a delete
+		 *
+		 *	@return 	array										See _references()
+		 */
+		private static function _report( array &$appData, string $key, ?string $newKey ): array {
+
+			try {
+				return self::_references( $appData, $key, $newKey );
+			}
+			catch( \Nino\Failure $failure ) {
+				throw $failure;
+			}
+			catch( \Throwable ) {
+				return [];
+			}
+		}
+
+		/**
+		 *	What still names a key that was renamed or deleted, and is not changed by it: the templates that read it, the roles and the accounts
+		 *	whose rights hold the right to change it - a right that is left behind and attaches to any key made under that name later - and,
+		 *	for a rename, the roles whose rights covered the old key and do not cover the new one. Roles and
+		 *	accounts are read as they are, nothing of them is written. Where the Users module is not there no role and no account is named.
+		 *	The names of the accounts are the mails, which only a holder of the right to manage users sees: anyone else is told how many there are
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key					The key that was renamed or deleted
+		 *	@param		string|null	$newKey				The new name of a rename, null for a delete
+		 *
+		 *	@return 	array										[ [ 'kind' => 'template'|'role'|'account'|'accounts'|'uncovered', 'name' => ..., 'field' => $key ], ... ], by kind and name; 'accounts' is the number of accounts, for anyone who may not see their mails
+		 */
+		private static function _references( array &$appData, string $key, ?string $newKey ): array {
+
+			$references = [];
+
+			foreach( self::_reads( $appData ) as $file => $reads )
+				if( in_array( $key, $reads, true ) === true )
+					$references[] = [ 'kind' => 'template', 'name' => (string) $file, 'field' => $key ];
+
+			if( class_exists( '\\Nino\\Modules\\Users\\Roles' ) === true ) {
+
+				$grant 	= Admin::UPDATE_PERM. $key;
+				$reach 	= $newKey === null ? null : Admin::UPDATE_PERM. $newKey;
+				$exact 	= [];
+
+				foreach( \Nino\Modules\Users\Roles::all( $appData ) as $id => $role ) {
+
+					if( in_array( $grant, $role['perms'], true ) === true ) {
+						$exact[(string) $id] = true;
+						$references[] = [ 'kind' => 'role', 'name' => (string) $id, 'field' => $key ];
+					}
+				}
+
+				// A wildcard of a role that reaches the old key and not the new one leaves the role without the key it renamed. No test
+				// whether the role is described for this panel is needed: a role that is not described holds the right of a key only
+				// through /_admin/text/*, /_admin/* or /*, and those reach every new key as well
+				if( $reach !== null )
+					foreach( \Nino\Modules\Users\Roles::all( $appData ) as $id => $role )
+						if( isset( $exact[(string) $id] ) === false && \Nino\Auth::holds( $role['perms'], $grant ) === true && \Nino\Auth::holds( $role['perms'], $reach ) === false )
+							$references[] = [ 'kind' => 'uncovered', 'name' => (string) $id, 'field' => $key ];
+
+				// The accounts' own rights; the rights of a role are the role's
+				$mails = [];
+
+				foreach( array_keys( is_array( $appData['/nino/auth/user'] ?? null ) === true ? $appData['/nino/auth/user'] : [] ) as $mail ) {
+
+					// A record that is no array - written by hand - is no account to read
+					if( is_array( $appData['/nino/auth/user'][$mail] ) === false )
+						continue;
+
+					$user = \Nino\Auth::getUser( $appData, (string) $mail );
+
+					if( $user !== false && in_array( $grant, is_array( $user['perms'] ?? null ) === true ? $user['perms'] : [], true ) === true )
+						$mails[] = (string) $mail;
+				}
+
+				if( $mails !== [] && \Nino\Auth::checkPermission( $appData, \Nino\Modules\Users\Admin::MANAGE_PERM ) === true )
+					foreach( $mails as $mail )
+						$references[] = [ 'kind' => 'account', 'name' => $mail, 'field' => $key ];
+				else if( $mails !== [] )
+					$references[] = [ 'kind' => 'accounts', 'name' => (string) count( $mails ), 'field' => $key ];
+			}
+
+			usort( $references, static fn( array $one, array $other ): int => [ $one['kind'], $one['name'] ] <=> [ $other['kind'], $other['name'] ] );
+
+			return $references;
 		}
 
 		/**

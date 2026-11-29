@@ -2712,7 +2712,12 @@ function kwMatrix( array &$app, string $snap, string $label, string $method, arr
 		if( $bytes !== $before[$path] )
 			$changed[$path] = $bytes;
 
-	check( $label. ': a request that works answers and writes what it always did', $clean['status'] === $base['status'] && $clean['body'] === $base['body'] && $changed === $base['changed'] && $clean['warnings'] === [] && $clean['held'] === [] );
+	// A rename and a delete answer the list of what still names the key, here none: the rest of the answer is what it always was
+	$answer = $clean['body'];
+	if( in_array( $method, [ 'apiRename', 'apiDelete' ], true ) === true && is_array( $answer ) === true && ( $answer['references'] ?? null ) === [] )
+		unset( $answer['references'] );
+
+	check( $label. ': a request that works answers and writes what it always did', $clean['status'] === $base['status'] && $answer === $base['body'] && $changed === $base['changed'] && $clean['warnings'] === [] && $clean['held'] === [] );
 
 	$order = $clean['order'];
 	$modes = [];
@@ -3064,6 +3069,192 @@ check( 'a delete leaves a language file that does not hold the key as it is, in 
 
 \Nino\Filesystem::removeDir( ninoSandboxDir( $kwApp ) );
 \Nino\Filesystem::removeDir( ninoSandboxDir( $kwApp ). '-snap' );
+
+// --- Text Keys: what still names a key that was renamed or deleted -----------------------------------------------
+
+echo "Text Keys - a rename and a delete name the templates, roles and accounts that still name the key, and change none of them\n";
+
+$rfApp = kwWorld( 'text-keys-references' );
+
+// The templates name texts as the source of the components of the test feature, which the register knows
+$rfApp['/nino/modules'] = [ '\\Nino\\Modules\\Kit' ];
+\Nino\Features::registerComponents( $rfApp );
+$rfOld = KW_NAME;
+$rfNew = '/project/company/other/name';
+$rfRight = \Nino\Modules\Text\Admin::UPDATE_PERM;
+$rfKey = \Nino\Modules\Text\Keys::MANAGE_PERM;
+
+// What is named, as one line each: the kind and the name
+$rfNames = static fn( mixed $body ): array => array_map( static fn( array $reference ): string => $reference['kind']. ':'. $reference['name'], is_array( $body ) === true ? ( $body['references'] ?? [] ) : [] );
+$rfCall = static function( string $mail, string $method, array $data ) use ( &$rfApp ): array {
+
+	if( ( \Nino\Auth::getCurrentUser( $rfApp )['mail'] ?? '' ) !== $mail )
+		\Nino\Auth::loginUser( $rfApp, $mail, 'correct horse battery staple' );
+
+	return ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, $method ], $data );
+};
+// The sign-in writes the account's record: what a request is held to is the file after it
+$rfAs = static function( string $mail ) use ( &$rfApp ): void {
+	if( ( \Nino\Auth::getCurrentUser( $rfApp )['mail'] ?? '' ) !== $mail )
+		\Nino\Auth::loginUser( $rfApp, $mail, 'correct horse battery staple' );
+};
+$rfConfig = static fn(): string => (string) file_get_contents( ninoSandboxDir( $rfApp ). '/private/config.php' );
+
+// Roles: one that holds the old key exactly, a wildcard that reaches the old and the new key, one that reaches the old only, one that is described
+// for another key, the door of the panel, full access, the whole scope of the panel, and a right of another panel
+$rfApp['/nino/auth/roles'] = [
+	'zeta-exact' 	=> [ 'label' => 'Zeta', 'perms' => [ $rfRight. $rfOld ] ],
+	'exact' 		=> [ 'label' => 'Exact', 'perms' => [ $rfRight. $rfOld ] ],
+	'both' 			=> [ 'label' => 'Both', 'perms' => [ $rfRight. '/project/company/*' ] ],
+	'oldonly' 	=> [ 'label' => 'Old only', 'perms' => [ $rfRight. '/project/company/general/*' ] ],
+	'sibling' 	=> [ 'label' => 'Sibling', 'perms' => [ $rfRight. KW_LOC ] ],
+	'door' 			=> [ 'label' => 'Door', 'perms' => [ \Nino\Modules\Text\Admin::MANAGE_PERM ] ],
+	'all' 			=> [ 'label' => 'All', 'perms' => [ '/*' ] ],
+	'scope' 		=> [ 'label' => 'Scope', 'perms' => [ '/_admin/text/*' ] ],
+	'other' 		=> [ 'label' => 'Other', 'perms' => [ '/_admin/images/manage' ] ],
+	'alpha-exact' => [ 'label' => 'Alpha', 'perms' => [ $rfRight. $rfOld ] ],
+];
+\Nino\AppData::writeContentData( $rfApp, [ '/nino/auth/roles' ] );
+
+ninoUser( $rfApp, 'keysonly@example.com', [ $rfKey ] );
+\Nino\Auth::insertUser( $rfApp, 'exact2@example.com', 'correct horse battery staple', [ $rfRight. $rfOld, '/_admin/images/manage' ] );
+\Nino\Auth::insertUser( $rfApp, 'exact1@example.com', 'correct horse battery staple', [ $rfRight. $rfOld ] );
+\Nino\Auth::insertUser( $rfApp, '12345', 'correct horse battery staple', [ $rfRight. $rfOld ] );
+\Nino\Auth::insertUser( $rfApp, 'member@example.com', 'correct horse battery staple', [], 'exact' );
+\Nino\Auth::insertUser( $rfApp, 'wild@example.com', 'correct horse battery staple', [ $rfRight. '/project/company/general/*' ] );
+\Nino\Auth::insertUser( $rfApp, 'users@example.com', 'correct horse battery staple', [ $rfKey, \Nino\Modules\Users\Admin::MANAGE_PERM ] );
+
+check( 'the world has the roles and the accounts it is asked about in config.php', ( ( include ninoSandboxDir( $rfApp ). '/private/config.php' )['/nino/auth/roles'] ?? [] ) === $rfApp['/nino/auth/roles']
+	&& isset( ( include ninoSandboxDir( $rfApp ). '/private/config.php' )['/nino/auth/user']['exact2@example.com'] ) === true );
+
+// The templates: a fill, the source of a component by ~name and a component that is given the key
+\Nino\Filesystem::putFileContent( $rfApp, '/templates/page-reffill.tpl', "<p>[[/template/page-refcomp/intro/title]]</p>\n<p>[[/template/page-reffill/own/line]]</p>\n" );
+\Nino\Filesystem::putFileContent( $rfApp, '/templates/page-refcomp.tpl', "[band-wrap id=\"intro\"][band-row][band-col]\n	[band-title ~title]\n[/band-col][/band-row][/band-wrap]\n" );
+\Nino\Filesystem::putFileContent( $rfApp, '/templates/page-reftext.tpl', "[prose /template/page-refcomp/intro/title]\n" );
+$rfTemplateKey = '/template/page-refcomp/intro/title';
+
+// What keys/scan answers for these templates is what it answers on the base, byte for byte
+[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiScan' ] );
+check( 'keys/scan answers for these templates what it answered before the report was added, byte for byte', $status === 200 && json_encode( $body ) === '{"missing":[{"key":"\/template\/page-home\/hero\/missing","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-home\/hero\/other","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-home\/hero\/third","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-news\/a\/b","files":["page-news.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-refcomp\/intro\/title","files":["page-refcomp.tpl","page-reffill.tpl","page-reftext.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-reffill\/own\/line","files":["page-reffill.tpl"],"kind":"create","writer":null,"hint":null,"owner":null}],"alsoUsed":[]}' );
+
+// Two more worlds of templates: one that reads a key twice - as a fill twice and as the source of a component -, and one with a comment, a placeholder
+// that is no key, a component source by name and an escaped mark
+\Nino\Filesystem::putFileContent( $rfApp, '/templates/page-refmulti.tpl', "[[/template/page-refcomp/intro/title]] [[/template/page-refcomp/intro/title]]\n[prose /template/page-refcomp/intro/title]\n" );
+[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiScan' ] );
+check( 'keys/scan answers for a template that reads one key three times what it answered before the report was added, byte for byte, with the template once', $status === 200 && json_encode( $body ) === '{"missing":[{"key":"\/template\/page-home\/hero\/missing","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-home\/hero\/other","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-home\/hero\/third","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-news\/a\/b","files":["page-news.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-refcomp\/intro\/title","files":["page-refcomp.tpl","page-reffill.tpl","page-refmulti.tpl","page-reftext.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-reffill\/own\/line","files":["page-reffill.tpl"],"kind":"create","writer":null,"hint":null,"owner":null}],"alsoUsed":[]}' );
+\Nino\Filesystem::putFileContent( $rfApp, '/templates/page-refnote.tpl', "<!-- nino:template-name Note -->\n<p>[[placeholder]]</p>\n[band-wrap id=\"intro\"][band-row][band-col][prose ~intro-text][/band-col][/band-row][/band-wrap]\n<p>\\[[/template/page-refnote/escaped/line]]</p>\n" );
+[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiScan' ] );
+check( 'keys/scan answers for a template with a comment, a placeholder, a source by name and an escaped mark what it answered before the report was added, byte for byte', $status === 200 && json_encode( $body ) === '{"missing":[{"key":"\/template\/page-home\/hero\/missing","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-home\/hero\/other","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-home\/hero\/third","files":["page-home.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-news\/a\/b","files":["page-news.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-refcomp\/intro\/title","files":["page-refcomp.tpl","page-reffill.tpl","page-refmulti.tpl","page-reftext.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-reffill\/own\/line","files":["page-reffill.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-refnote\/escaped\/line","files":["page-refnote.tpl"],"kind":"create","writer":null,"hint":null,"owner":null},{"key":"\/template\/page-refnote\/intro\/intro-text","files":["page-refnote.tpl"],"kind":"create","writer":null,"hint":null,"owner":null}],"alsoUsed":[]}' );
+
+[ $status ] = ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiCreate' ], [ 'key' => $rfTemplateKey, 'value' => 'Title' ] );
+check( 'the key the templates read is made', $status === 200 );
+$rfSnap = kwSnapshot( $rfApp );
+
+echo "...rights\n";
+
+$rfAs( 'dev@example.com' );
+$was = $rfConfig();
+[ $status, $body ] = $rfCall( 'dev@example.com', 'apiRename', [ 'key' => $rfOld, 'newKey' => $rfNew ] );
+check( 'a rename answers by a holder of the right to manage users: the roles that hold the old key exactly, the accounts that hold it exactly with their mails - one made of digits is a mail like the others -, each kind sorted by name though they were made in another order, and the roles whose wildcard stops short of the new key - and no other role',
+	$status === 200 && ( $body['ok'] ?? false ) === true && ( $body['key'] ?? '' ) === $rfNew && $rfNames( $body ) === [ 'account:12345', 'account:exact1@example.com', 'account:exact2@example.com', 'role:alpha-exact', 'role:exact', 'role:zeta-exact', 'uncovered:oldonly' ] );
+check( '...each entry names the old key as its field, and the answer has nothing besides ok, key and references', array_unique( array_column( $body['references'], 'field' ) ) === [ $rfOld ] && array_keys( $body ) === [ 'ok', 'key', 'references' ] );
+check( '...a role that reaches both keys, one described for another key, the door of the panel, full access, the scope of the panel and a right of another panel are not named, nor an account that holds the right through a role', array_intersect( $rfNames( $body ), [ 'role:both', 'uncovered:both', 'role:sibling', 'uncovered:sibling', 'role:door', 'uncovered:door', 'role:all', 'role:scope', 'uncovered:other', 'account:member@example.com', 'account:wild@example.com' ] ) === [] );
+check( '...and no role and no account is written: config.php is as it was', $rfConfig() === $was );
+
+kwRestore( $rfApp, $rfSnap );
+[ $status, $body ] = $rfCall( 'keysonly@example.com', 'apiRename', [ 'key' => $rfOld, 'newKey' => $rfNew ] );
+check( 'a holder of the right to manage keys who may not manage users is told the roles by their ids, sorted by name within their kind, and how many accounts there are, as one entry of the kind accounts, and no mail anywhere in the answer',
+	$status === 200 && $rfNames( $body ) === [ 'accounts:3', 'role:alpha-exact', 'role:exact', 'role:zeta-exact', 'uncovered:oldonly' ] && str_contains( json_encode( $body ), '@example.com' ) === false );
+check( '...a count is a number of accounts that is above zero, and the entry names the old key as its field like every other', $body['references'][0]['kind'] === 'accounts' && $body['references'][0]['name'] === '3' && array_unique( array_column( $body['references'], 'field' ) ) === [ $rfOld ] );
+
+kwRestore( $rfApp, $rfSnap );
+$rfAs( 'users@example.com' );
+$was = $rfConfig();
+[ $status, $body ] = $rfCall( 'users@example.com', 'apiDelete', [ 'key' => $rfOld ] );
+check( 'a delete names the roles and the accounts that hold the key exactly, and no role whose wildcard stops short of anything', $status === 200 && ( $body['ok'] ?? false ) === true && array_keys( $body ) === [ 'ok', 'references' ]
+	&& $rfNames( $body ) === [ 'account:12345', 'account:exact1@example.com', 'account:exact2@example.com', 'role:alpha-exact', 'role:exact', 'role:zeta-exact' ] );
+check( '...with no change of config.php', $rfConfig() === $was );
+
+[ $status ] = $rfCall( 'users@example.com', 'apiCreate', [ 'key' => $rfOld, 'value' => 'Firma' ] );
+[ $status, $body ] = $rfCall( 'keysonly@example.com', 'apiDelete', [ 'key' => $rfOld ] );
+check( 'the same name made anew after a delete is named on its next delete, too: the right was left behind and attaches to it', $status === 200 && $rfNames( $body ) === [ 'accounts:3', 'role:alpha-exact', 'role:exact', 'role:zeta-exact' ] );
+
+kwRestore( $rfApp, $rfSnap );
+[ $status, $body ] = $rfCall( 'dev@example.com', 'apiRename', [ 'key' => KW_LOC, 'newKey' => '/project/company/general/motto-new' ] );
+check( 'a rename inside the wildcard of a role leaves that role out, and names the role that holds the key exactly', $status === 200 && $rfNames( $body ) === [ 'role:sibling' ] );
+
+[ $status, $body ] = $rfCall( 'dev@example.com', 'apiDelete', [ 'key' => KW_SOME ] );
+check( 'a key that nothing names answers an empty list, and the field is there', $status === 200 && array_key_exists( 'references', $body ) === true && $body['references'] === [] );
+
+[ $status, $body ] = $rfCall( 'dev@example.com', 'apiRename', [ 'key' => KW_GLO, 'newKey' => KW_GLO ] );
+check( 'a rename to the name the key has answers an empty list', $status === 200 && ( $body['references'] ?? null ) === [] );
+
+echo "...a report that cannot fail a write that stands\n";
+
+// A record of an account that is no array, as one written by hand: the rest is named, the write stands and has its line of the log
+$rfPost = static function( string $action, array $data ) use ( &$rfApp ): array {
+	[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Admin\Admin::class, 'handlePost' ], $data, $action );
+	return [ $status, $body ];
+};
+foreach( [ 'keys/rename' => [ 'key' => $rfOld, 'newKey' => $rfNew ], 'keys/delete' => [ 'key' => $rfOld ] ] as $action => $data ) {
+	kwRestore( $rfApp, $rfSnap );
+	$rfAs( 'dev@example.com' );
+	$rfApp['/nino/auth/user']['junk@example.com'] = 'x';
+	$logged = count( kwLog( $rfApp ) );
+	[ $status, $body ] = $rfPost( $action, $data );
+	check( $action. ' with a record of an account that is no array is 200, names the others, and has its line of the log', $status === 200 && in_array( 'role:exact', $rfNames( $body ), true ) === true && in_array( 'account:exact1@example.com', $rfNames( $body ), true ) === true
+		&& str_contains( json_encode( $body ), 'junk' ) === false && count( kwLog( $rfApp ) ) === $logged + 1 );
+	unset( $rfApp['/nino/auth/user']['junk@example.com'] );
+}
+
+// Whatever a reader throws while the report is gathered, the write that stands is answered as a success, with nothing named, and has its line of the log
+$rfRoles = $rfApp['/nino/auth/roles'];
+foreach( [ 'keys/rename' => [ 'key' => $rfOld, 'newKey' => $rfNew ], 'keys/delete' => [ 'key' => $rfOld ] ] as $action => $data ) {
+	kwRestore( $rfApp, $rfSnap );
+	$rfAs( 'dev@example.com' );
+	$logged = count( kwLog( $rfApp ) );
+	$rfApp['/nino/auth/roles'] = new class implements \IteratorAggregate { public function getIterator(): \Iterator { throw new \RuntimeException( 'a reader that throws' ); } };
+	[ $status, $body ] = $rfPost( $action, $data );
+	$rfApp['/nino/auth/roles'] = $rfRoles;
+	check( $action. ' whose report throws is 200 with an empty list, the texts are written and the log has its line', $status === 200 && ( $body['references'] ?? null ) === [] && \Nino\Text::entry( $rfApp, $rfOld ) === null && count( kwLog( $rfApp ) ) === $logged + 1 );
+}
+
+echo "...templates\n";
+
+kwRestore( $rfApp, $rfSnap );
+[ $status, $body ] = $rfCall( 'dev@example.com', 'apiRename', [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ] );
+check( 'a rename names every template that reads the old key: as a fill, as the source ~name of a component and as the source of a component - once each, though one reads it three times, and with the old key as the field of each', $status === 200 && array_unique( array_column( $body['references'], 'field' ) ) === [ $rfTemplateKey ]
+	&& $rfNames( $body ) === [ 'template:page-refcomp.tpl', 'template:page-reffill.tpl', 'template:page-refmulti.tpl', 'template:page-reftext.tpl' ] );
+
+kwRestore( $rfApp, $rfSnap );
+[ $status, $body ] = $rfCall( 'dev@example.com', 'apiDelete', [ 'key' => $rfTemplateKey ] );
+$rfTemplates = array_column( $body['references'] ?? [], 'name' );
+[ , $scan ] = ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiScan' ] );
+check( 'a delete names exactly the templates that keys/scan lists for the key it left without a text', $status === 200 && $rfTemplates !== [] && array_column( $scan['missing'], 'files', 'key' )[$rfTemplateKey] === $rfTemplates
+	&& array_unique( array_column( $body['references'], 'kind' ) ) === [ 'template' ] );
+
+echo "...a refusal\n";
+
+kwRestore( $rfApp, $rfSnap );
+$was = kwBytes( $rfApp );
+foreach( [ 'a key that is not there' => [ 'apiDelete', [ 'key' => '/project/company/general/nowhere' ], 404 ], 'a name that is taken' => [ 'apiRename', [ 'key' => $rfOld, 'newKey' => KW_LOC ], 409 ],
+	'a key of the system' => [ 'apiDelete', [ 'key' => KW_PAGE ], 400 ], 'a new name that is no key' => [ 'apiRename', [ 'key' => $rfOld, 'newKey' => 'no key' ], 400 ] ] as $what => [ $method, $data, $code ] ) {
+	[ $status, $body ] = $rfCall( 'dev@example.com', $method, $data );
+	check( $what. ' is refused with '. $code. ' and no references', $status === $code && is_array( $body ) === true && array_key_exists( 'references', $body ) === false && kwBytes( $rfApp ) === $was );
+}
+
+foreach( [ 'apiRename' => [ 'key' => $rfOld, 'newKey' => $rfNew ], 'apiDelete' => [ 'key' => $rfOld ] ] as $method => $data ) {
+	$failed = kwRequest( $rfApp, $method, $data, 'write', 1 );
+	check( $method. ' that could not write is a 500 with the code of it and no references, and nothing is written', $failed['status'] === 500 && ( $failed['body']['code'] ?? '' ) === 'keys_incomplete' && array_key_exists( 'references', $failed['body'] ) === false && kwBytes( $rfApp ) === $was );
+}
+
+foreach( [ 'apiRename' => [ 'key' => $rfOld, 'newKey' => $rfNew ], 'apiDelete' => [ 'key' => $rfOld ] ] as $method => $data ) {
+	[ $status, $body ] = $rfCall( 'exact1@example.com', $method, $data );
+	check( $method. ' by an account that holds a right to this key and not the right to manage keys is 403, and says nothing of what names the key', $status === 403 && array_key_exists( 'references', is_array( $body ) === true ? $body : [] ) === false && kwBytes( $rfApp ) === $was );
+}
+
+\Nino\Filesystem::removeDir( ninoSandboxDir( $rfApp ) );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $rfApp ). '-snap' );
 
 echo "\n";
 
