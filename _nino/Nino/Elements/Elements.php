@@ -861,6 +861,30 @@ namespace Nino {
 		}
 
 		/**
+		 *	The title of a type as the workbench shows it, in the language of the request: the text
+		 *	/_admin/elements/type/<type>/title where it has one (a language without a text of its own
+		 *	takes the text of another, see \Nino\Html::getFills(), the way the hint of a type is read),
+		 *	else the 'title' the type file stores, else the name of the type. A stored 'title' that is
+		 *	no text (a hand-written array) and a text of white space alone count as none
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The bare name of the type (eg. "services")
+		 *
+		 *	@return 	string
+		 */
+		static public function typeTitle( array &$appData, string $type ): string {
+
+			$text = trim( \Nino\Html::renderTextfill( $appData, '/_admin/elements/type/'. $type. '/title' ) );
+
+			if( $text !== '' )
+				return $text;
+
+			$stored = self::typeData( $appData, $type )['title'] ?? null;
+
+			return ( is_string( $stored ) === true && trim( $stored ) !== '' ) ? $stored : $type;
+		}
+
+		/**
 		 *	Whether the signed-in account may add an element of a type. These are the scoped rights of the
 		 *	workbench's panel (see SCOPE); with no account signed in nothing narrows them
 		 *

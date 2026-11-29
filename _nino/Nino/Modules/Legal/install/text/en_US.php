@@ -22,6 +22,8 @@ return [
 	'[[/_admin/elements/field/privacy/order]]'	=> 'Position (lower first, empty last)',
 	'[[/_admin/elements/field/privacy/hidden]]'	=> 'Hide on the website',
 
+	'[[/_admin/elements/type/legal/title]]'	=> 'Imprint',
+	'[[/_admin/elements/type/privacy/title]]'	=> 'Privacy policy',
 	'[[/_admin/elements/type/legal/hint]]'	=> 'A starting point, not legal advice: have these texts checked by a qualified person before publication and adapt them to this website. The operator is responsible for them.',
 	'[[/_admin/elements/type/privacy/hint]]'	=> 'A starting point, not legal advice: have these texts checked by a qualified person before publication and adapt them to this website. The operator is responsible for them.',
 ];

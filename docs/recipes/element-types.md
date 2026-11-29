@@ -140,6 +140,8 @@ field meanwhile ([Two windows](../features.md#elements-two-windows)).
 `insertElement()`, `updateElement()` and `deleteElement()` check none of that and
 are for code that needs no such checks.
 
+The `title` of a type file is a string. The workbench shows the text `/_admin/elements/type/<type>/title` of the project in the language of the workbench in its place where there is one (`\Nino\Elements::typeTitle()`), the way it shows the text `/_admin/elements/type/<type>/hint` as the hint of the type; a language without that text takes the text of another language, and without any text the `title` of the file is shown, else the name of the type. A `title` that is no string counts as none.
+
 ## Complete type file
 
 An installable `services.php` can contain:

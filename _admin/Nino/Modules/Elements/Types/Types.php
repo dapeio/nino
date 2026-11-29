@@ -113,6 +113,19 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
+		 *	The 'title' a type file stores, which the form edits: the name of the type where the file has
+		 *	none or a value that is no text (a hand-written array), so no script is handed anything else
+		 *
+		 *	@param		array 		$typeData			The type file
+		 *	@param		string		$typeUri			The bare name of the type
+		 *
+		 *	@return 	string
+		 */
+		private static function _storedTitle( array $typeData, string $typeUri ): string {
+			return is_string( $typeData['title'] ?? null ) === true ? $typeData['title'] : $typeUri;
+		}
+
+		/**
 		 *	Every element type with its title and field count, sorted by
 		 *	uri - what apiList() answers
 		 *
@@ -129,7 +142,7 @@ namespace Nino\Modules\Elements {
 
 				$types[] = [
 					'uri' 				=> $typeUri,
-					'title' 			=> $typeData['title'] ?? $typeUri,
+					'title' 			=> \Nino\Elements::typeTitle( $appData, $typeUri ),
 					'fieldCount' 	=> count( $typeData['model'] ?? [] ),
 				];
 			}
@@ -189,7 +202,7 @@ namespace Nino\Modules\Elements {
 
 			\Nino\Http::ok( $request, [
 				'uri' 					=> $typeUri,
-				'title' 				=> $typeData['title'] ?? $typeUri,
+				'title' 				=> self::_storedTitle( $typeData, $typeUri ),
 				'model' 				=> $typeData['model'] ?? [],
 				// The uri form of the type: named by whoever adds an element, or
 				// numbered by the type itself. 'next' is what the following
@@ -590,7 +603,7 @@ namespace Nino\Modules\Elements {
 
 			\Nino\Http::ok( $request, [
 				'uri' 					=> $typeUri,
-				'title' 				=> $resultTypeData['title'],
+				'title' 				=> self::_storedTitle( $resultTypeData, $typeUri ),
 				'model' 				=> $resultTypeData['model'],
 				'autoincrement' => \Nino\Elements::readAutoincrement( $resultTypeData ) !== null,
 				'renamed' 			=> $renames,

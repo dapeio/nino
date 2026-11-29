@@ -122,7 +122,7 @@ return [
 	'[[/_admin/types/label/uri]]'				=> 'Identifier',
 	'[[/_admin/types/help/uri]]'					=> 'The name of the type: the address of its elements and its file elements/<identifier>.php. Lowercase letters, digits, hyphens and underscores, starting with a letter. It cannot be changed afterwards.',
 	'[[/_admin/types/label/title]]'			=> 'Title',
-	'[[/_admin/types/help/title]]'				=> 'The name editors see for the type and its elements.',
+	'[[/_admin/types/help/title]]'				=> 'The name editors see for the type and its elements. The text /_admin/elements/type/<identifier>/title of the project goes before it, in each language.',
 	'[[/_admin/types/label/uris]]'			=> 'Element URIs',
 	'[[/_admin/types/label/numbering]]'	=> 'Number the elements',
 	'[[/_admin/types/help/numbering]]'	=> 'The element form stops asking for an element URI and assigns the next number instead – %s. Numbers are never reused, so deleting an element does not free its URI for the next one. Existing elements keep the URIs they have; the numbering starts past the highest number the type already uses.',

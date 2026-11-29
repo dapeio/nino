@@ -137,7 +137,7 @@ namespace Nino\Modules\Elements {
 				// element would get instead of a text field
 				$types[] = [
 					'type' 					=> $type,
-					'title' 				=> $typeData['title'] ?? $type,
+					'title' 				=> \Nino\Elements::typeTitle( $appData, $type ),
 					// How many elements the type holds: the second line of its row
 					'count' 				=> count( \Nino\Elements::queryElements( $appData, '/'. $type, [], '*', [] ) ),
 					'model' 				=> self::_labelled( $appData, $typeData['model'] ?? [] ),
@@ -197,10 +197,9 @@ namespace Nino\Modules\Elements {
 
 			$counts = [];
 			foreach( self::types( $appData ) as $type ) {
-				$typeData = self::typeData( $appData, $type );
 				$counts[] = [
 					'type' 	=> $type,
-					'title' => $typeData['title'] ?? $type,
+					'title' => \Nino\Elements::typeTitle( $appData, $type ),
 					'count' => count( \Nino\Elements::queryElements( $appData, '/'. $type, [], '*', [] ) ),
 				];
 			}
@@ -711,7 +710,7 @@ namespace Nino\Modules\Elements {
 
 				$areas[] = [
 					'id' 			=> $type,
-					'label' 	=> (string) ( $typeData['title'] ?? $type ),
+					'label' 	=> \Nino\Elements::typeTitle( $appData, $type ),
 					'perm' 		=> self::SCOPE. $type. '/*',
 					'actions' => [
 						[ 'id' => 'insert', 'label' => '/_admin/elements/scope/insert', 'perm' => self::SCOPE. $type. '/insert' ],

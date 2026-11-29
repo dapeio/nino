@@ -22,6 +22,8 @@ return [
 	'[[/_admin/elements/field/privacy/order]]'	=> 'Position (kleinere zuerst, leer ans Ende)',
 	'[[/_admin/elements/field/privacy/hidden]]'	=> 'Auf der Website ausblenden',
 
+	'[[/_admin/elements/type/legal/title]]'	=> 'Impressum',
+	'[[/_admin/elements/type/privacy/title]]'	=> 'Datenschutzerklärung',
 	'[[/_admin/elements/type/legal/hint]]'	=> 'Ausgangspunkt, keine Rechtsberatung: Lass diese Texte vor der Veröffentlichung fachkundig prüfen und passe sie an diese Website an. Verantwortlich für sie ist der Betreiber.',
 	'[[/_admin/elements/type/privacy/hint]]'	=> 'Ausgangspunkt, keine Rechtsberatung: Lass diese Texte vor der Veröffentlichung fachkundig prüfen und passe sie an diese Website an. Verantwortlich für sie ist der Betreiber.',
 ];

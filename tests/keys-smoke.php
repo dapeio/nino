@@ -46,7 +46,7 @@ const KEYS_SYSTEM_LOCALE 		= '#^/_nino/locale/[a-z]{2}_[A-Z]{2}/name$#';
 // Elements panel's words for its two types, which are the workbench's and sit on
 // the unit's blacklist
 const KEYS_LEGAL_PAGES 	= '#^/_nino/webpage/legal/(imprint|privacy)/(name|title|description)$#';
-const KEYS_LEGAL_ADMIN 	= '#^/_admin/elements/(field/(legal|privacy)/(title|text|order|hidden)|type/(legal|privacy)/hint)$#';
+const KEYS_LEGAL_ADMIN 	= '#^/_admin/elements/(field/(legal|privacy)/(title|text|order|hidden)|type/(legal|privacy)/(title|hint))$#';
 
 // The one key of a feature a page unit delivers: the page of the tests with a
 // newsletter form shows the label the Newsletter feature ships for

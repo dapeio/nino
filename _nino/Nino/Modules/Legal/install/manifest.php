@@ -36,6 +36,8 @@
 		'/_admin/elements/field/privacy/text',
 		'/_admin/elements/field/privacy/order',
 		'/_admin/elements/field/privacy/hidden',
+		'/_admin/elements/type/legal/title',
+		'/_admin/elements/type/privacy/title',
 		'/_admin/elements/type/legal/hint',
 		'/_admin/elements/type/privacy/hint',
 	],

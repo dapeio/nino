@@ -161,9 +161,13 @@ check( 'every placeholder in the unit is a key below the prefixes the module rep
 
 $unitText = include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/en_US.php';
 check( 'the unit delivers the page details of both pages and the words of the Elements panel, and blacklists the latter', isset( $unitText['[[/_nino/webpage/legal/imprint/name]]'], $unitText['[[/_nino/webpage/legal/privacy/title]]'], $unitText['[[/_admin/elements/type/legal/hint]]'] )
-	&& count( array_filter( $manifest['blacklist'], static fn( string $key ): bool => str_starts_with( $key, '/_admin/elements/' ) ) ) === count( $manifest['blacklist'] ) && count( $manifest['blacklist'] ) === 10 );
+	&& count( array_filter( $manifest['blacklist'], static fn( string $key ): bool => str_starts_with( $key, '/_admin/elements/' ) ) ) === count( $manifest['blacklist'] ) && count( $manifest['blacklist'] ) === 12 );
 check( 'the notice to operators is a sentence of the unit - no legal advice - in both languages', str_contains( $unitText['[[/_admin/elements/type/privacy/hint]]'], 'not legal advice' )
 	&& str_contains( ( include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/de_DE.php' )['[[/_admin/elements/type/privacy/hint]]'], 'keine Rechtsberatung' ) );
+$unitTitles = [ 'en_US' => [ 'legal' => 'Imprint', 'privacy' => 'Privacy policy' ], 'de_DE' => [ 'legal' => 'Impressum', 'privacy' => 'Datenschutzerklärung' ] ];
+foreach( $unitTitles as $unitLocale => $unitTypes )
+	foreach( $unitTypes as $unitType => $unitTitle )
+		check( 'the unit delivers the title of the type '. $unitType. ' in '. $unitLocale. ' and blacklists the key', ( include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/'. $unitLocale. '.php' )['[[/_admin/elements/type/'. $unitType. '/title]]'] === $unitTitle && in_array( '/_admin/elements/type/'. $unitType. '/title', $manifest['blacklist'], true ) === true );
 
 echo "\n";
 

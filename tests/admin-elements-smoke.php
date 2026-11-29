@@ -2020,6 +2020,114 @@ check( '...the account described in detail has the one field, and no insert, no 
 \Nino\Auth::logoutUser( $appData );
 check( 'with no account signed in the panel refuses the types and the function narrows nothing', liveBytes( $appData, 'elements/types', [] )[0] === 401 && \Nino\Elements::rights( $appData, 'apitype' )['insert'] === true && \Nino\Elements::rights( $appData, 'apitype' )['delete'] === true && in_array( false, \Nino\Elements::rights( $appData, 'apitype' )['update'], true ) === false );
 
+// --- The title of an element type: the project's text in the language of the request, else the stored title, else the name -------
+
+echo "\nTitle of an element type - /_admin/elements/type/<type>/title in the language of the request\n";
+
+ninoUser( $appData, 'titles@example.com', [ '/*' ] );
+
+$titleTypes = [
+	'tt-both' 			=> [ 'title' => 'Leistungen' ],
+	'tt-stored' 		=> [ 'title' => 'Nur gespeichert' ],
+	'tt-name' 			=> [],
+	'tt-en' 				=> [ 'title' => 'Nur Englisch gespeichert' ],
+	'tt-blank' 			=> [ 'title' => 'Gespeichert' ],
+	'tt-empty' 			=> [ 'title' => ' ' ],
+	'tt-array' 			=> [ 'title' => [ 'de_DE' => 'Von Hand' ] ],
+	'tt-array-text' => [ 'title' => [ 'de_DE' => 'Von Hand' ] ],
+];
+
+foreach( $titleTypes as $titleType => $titleFile )
+	\Nino\Filesystem::putFileContent( $appData, '/elements/'. $titleType. '.php', $titleFile + [ 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ] ], '*' => [ '*' => [] ] ] );
+
+$titleTexts = [
+	'en_US' => [
+		'[[/_admin/elements/type/tt-both/title]]' 			=> 'Services',
+		'[[/_admin/elements/type/tt-en/title]]' 				=> 'Only English',
+		'[[/_admin/elements/type/tt-blank/title]]' 			=> '   ',
+		'[[/_admin/elements/type/tt-array-text/title]]' => 'Array text',
+	],
+	'de_DE' => [
+		'[[/_admin/elements/type/tt-both/title]]' => 'Dienste',
+	],
+];
+
+foreach( $titleTexts as $titleLocale => $titleText )
+	\Nino\Filesystem::putFileContent( $appData, '/text/'. $titleLocale. '.php', array_merge( \Nino\Filesystem::getFileContent( $appData, '/text/'. $titleLocale. '.php', [] ), $titleText ) );
+
+/** One POST /_admin as a request of its own in a language: what a request keeps of the texts and files is forgotten, the answer decoded */
+$askTitles = static function( string $locale, string $action, array $data = [] ) use ( &$appData ): array {
+
+	unset( $appData['./nino/elements/cache'], $appData['./nino/filesystem/cache'], $appData['./nino/locales/text'], $appData['./nino/html/filecache'] );
+	\Nino\Locales::useLocale( $appData, $locale );
+
+	[ $status, $bytes ] = liveBytes( $appData, $action, $data );
+
+	return [ $status, json_decode( $bytes, true ) ?? [] ];
+};
+
+/** The titles an answer gives the types of this block: type => title */
+$pickTitles = static function( array $rows, string $key, string $label ): array {
+
+	$picked = [];
+
+	foreach( $rows as $row )
+		if( is_array( $row ) === true && str_starts_with( (string) ( $row[$key] ?? '' ), 'tt-' ) === true )
+			$picked[$row[$key]] = $row[$label] ?? null;
+
+	ksort( $picked );
+
+	return $picked;
+};
+
+$expectedTitles = [
+	'en_US' => [ 'tt-array' => 'tt-array', 'tt-array-text' => 'Array text', 'tt-blank' => 'Gespeichert', 'tt-both' => 'Services', 'tt-empty' => 'tt-empty', 'tt-en' => 'Only English', 'tt-name' => 'tt-name', 'tt-stored' => 'Nur gespeichert' ],
+	// A text of English alone is shown in German as well (the fallback of the languages), not the stored title: the way the hint is read
+	'de_DE' => [ 'tt-array' => 'tt-array', 'tt-array-text' => 'Array text', 'tt-blank' => 'Gespeichert', 'tt-both' => 'Dienste', 'tt-empty' => 'tt-empty', 'tt-en' => 'Only English', 'tt-name' => 'tt-name', 'tt-stored' => 'Nur gespeichert' ],
+];
+
+ninoWarnings();
+
+foreach( $expectedTitles as $titleLocale => $expectedTitle ) {
+
+	[ $status, $body ] = $askTitles( $titleLocale, 'elements/types' );
+	check( 'elements/types names a type by its text in '. $titleLocale. ', else its stored title, else its name; a stored title that is no text or only blanks and a text of blanks count as none', $status === 200 && $pickTitles( $body['types'] ?? [], 'type', 'title' ) === $expectedTitle );
+
+	[ $status, $body ] = $askTitles( $titleLocale, 'dashboard/summary' );
+	check( 'the Dashboard counts a type under that title in '. $titleLocale, $status === 200 && $pickTitles( $body['elements'] ?? [], 'type', 'title' ) === $expectedTitle );
+
+	[ $status, $body ] = $askTitles( $titleLocale, 'roles/list' );
+	$areas = [];
+	foreach( $body['scopes'] ?? [] as $scope )
+		foreach( $scope['areas'] ?? [] as $area )
+			$areas[] = $area;
+	check( 'the scopes of a role name a type by it in '. $titleLocale, $status === 200 && $pickTitles( $areas, 'id', 'label' ) === $expectedTitle );
+
+	[ $status, $body ] = $askTitles( $titleLocale, 'types/list' );
+	check( 'the list of the Element Types tab shows it in '. $titleLocale, $status === 200 && $pickTitles( $body['types'] ?? [], 'uri', 'title' ) === $expectedTitle );
+}
+
+check( 'no reader of the title raised a warning, a stored title that is an array included', ninoWarnings() === [] );
+
+// The form edits the file: the stored title comes back whatever the text says, a stored title that is no text as the name of the type
+[ $status, $body ] = $askTitles( 'en_US', 'types/get', [ 'uri' => 'tt-both' ] );
+check( 'types/get answers the stored title, not the text', $status === 200 && ( $body['title'] ?? null ) === 'Leistungen' );
+[ $status, $body ] = $askTitles( 'en_US', 'types/get', [ 'uri' => 'tt-array' ] );
+check( 'types/get answers the name of the type for a stored title that is no text, and no warning', $status === 200 && ( $body['title'] ?? null ) === 'tt-array' && ninoWarnings() === [] );
+
+// A save writes the title the form sends to the file and touches no text
+$titleFile = \Nino\Filesystem::path( $appData, '/elements/tt-both.php' );
+$titleTextBytes = [ (string) file_get_contents( \Nino\Filesystem::path( $appData, '/text/en_US.php' ) ), (string) file_get_contents( \Nino\Filesystem::path( $appData, '/text/de_DE.php' ) ) ];
+$titleBefore = \Nino\Filesystem::getFileContent( $appData, '/elements/tt-both.php', [] );
+[ $status, $body ] = $askTitles( 'en_US', 'types/save', [ 'uri' => 'tt-both', 'title' => 'Geschrieben', 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ] ] ] );
+$titleAfter = \Nino\Filesystem::getFileContent( $appData, '/elements/tt-both.php', [] );
+check( 'types/save writes the title the form sent and answers it, and the type file changes in its title alone', $status === 200 && ( $body['title'] ?? null ) === 'Geschrieben' && ( $titleAfter['title'] ?? null ) === 'Geschrieben' && array_diff_key( $titleAfter, [ 'title' => 1 ] ) === array_diff_key( $titleBefore, [ 'title' => 1 ] ) );
+check( '...the texts of the project are as they were, byte for byte', $titleTextBytes === [ (string) file_get_contents( \Nino\Filesystem::path( $appData, '/text/en_US.php' ) ), (string) file_get_contents( \Nino\Filesystem::path( $appData, '/text/de_DE.php' ) ) ] );
+[ , $body ] = $askTitles( 'en_US', 'elements/types' );
+check( '...and the text still goes before the saved title', ( $pickTitles( $body['types'] ?? [], 'type', 'title' )['tt-both'] ?? null ) === 'Services' );
+[ $status, $body ] = $askTitles( 'en_US', 'types/save', [ 'uri' => 'tt-array', 'title' => '', 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ] ] ] );
+check( 'types/save of a type whose stored title is no text answers a text, and no warning', $status === 200 && is_string( $body['title'] ?? null ) === true && ninoWarnings() === [] );
+
 echo "\n";
 
 ninoDone( $appData );

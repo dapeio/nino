@@ -122,7 +122,7 @@ return [
 	'[[/_admin/types/label/uri]]'				=> 'Kennung',
 	'[[/_admin/types/help/uri]]'					=> 'Der Name des Typs: die Adresse seiner Elemente und seine Datei elements/<Kennung>.php. Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche, am Anfang ein Buchstabe. Er lässt sich danach nicht mehr ändern.',
 	'[[/_admin/types/label/title]]'			=> 'Titel',
-	'[[/_admin/types/help/title]]'				=> 'Der Name, den Redakteure für den Typ und seine Elemente sehen.',
+	'[[/_admin/types/help/title]]'				=> 'Der Name, den Redakteure für den Typ und seine Elemente sehen. Der Text /_admin/elements/type/<Bezeichner>/title des Projekts geht vor, je Sprache.',
 	'[[/_admin/types/label/uris]]'			=> 'Element-URIs',
 	'[[/_admin/types/label/numbering]]'	=> 'Elemente nummerieren',
 	'[[/_admin/types/help/numbering]]'	=> 'Das Elementformular fragt nicht mehr nach einer Element-URI, sondern vergibt die nächste Nummer – %s. Nummern werden nie wiederverwendet; ein gelöschtes Element gibt seine URI nicht für das nächste frei. Vorhandene Elemente behalten ihre URIs; die Nummerierung beginnt hinter der höchsten Nummer, die der Typ schon verwendet.',
