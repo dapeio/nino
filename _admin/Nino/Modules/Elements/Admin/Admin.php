@@ -768,8 +768,16 @@ namespace Nino\Modules\Elements {
 			$isNew 		= ( $data['isNew'] ?? false ) === true;
 			$fields 	= is_array( $data['fields'] ?? null ) ? $data['fields'] : [];
 
+			// The values the form was drawn from and the one decision to write over what another window stored:
+			// two keys beside 'fields', handed on as they came - the shape is \Nino\Elements::save()'s to judge
+			$options = [ 'new' => $isNew ];
+
+			foreach( [ 'was', 'force' ] as $option )
+				if( array_key_exists( $option, $data ) === true )
+					$options[$option] = $data[$option];
+
 			// Every check, in its order, is \Nino\Elements::save()'s
-			$result = \Nino\Elements::save( $appData, $type, $uri, $locale, $fields, [ 'new' => $isNew ] );
+			$result = \Nino\Elements::save( $appData, $type, $uri, $locale, $fields, $options );
 
 			if( $result['ok'] === false ) {
 				self::_fail( $request, $result );
@@ -818,6 +826,10 @@ namespace Nino\Modules\Elements {
 
 			if( $refusal['fields'] !== [] )
 				$request['/nino/http/response']['body']['fields'] = $refusal['fields'];
+
+			// What the fields a save found changed hold in the file: the form's next stamp. Only that refusal has it
+			if( isset( $refusal['stored'] ) === true )
+				$request['/nino/http/response']['body']['stored'] = $refusal['stored'];
 		}
 
 		/**

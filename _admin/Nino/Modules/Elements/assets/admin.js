@@ -70,6 +70,11 @@
 		_locale					: null,
 		// What the form's controls held when they were drawn or last saved, as compared strings: the uri, then every field
 		_baseline				: { uri : null, fields : {} },
+		// What the server held of each field on screen when its control was drawn or the field was last saved, key => value:
+		// what a save of an element that exists sends as 'was' for the fields it writes. Never the control and never its
+		// compare() - the editor of a html field sanitises, an empty select shows its first option, numbers and lists are
+		// parsed - and not _globalValues either, which every save refreshes
+		_stamp					: {},
 		// The form is a copy nobody has saved (see _duplicate()): it holds the languages the original has
 		_copy						: false,
 		// The field of every key on screen, by key: { el, controls, read(), empty(), compare(), error( text ), focus() }
@@ -2205,8 +2210,12 @@
 					if( item === null || typeof item !== 'object' || typeof item.field !== 'string' || typeof item.error !== 'string' || item.error === '' )
 						return;
 
-					// The words of the workbench for a code it knows, the callback's own sentence otherwise
-					const known = typeof item.code === 'string' && /^[a-z][a-z0-9_-]*$/.test( item.code ) === true ? Nino.content.getText( '/_admin/error/'+ item.code ) : '';
+					// The words of the workbench for a code it knows, the callback's own sentence otherwise. A field is told
+					// "changed" in a word of its own: the sentence of the code names the fields (%s) and is read by the line of
+					// the bar, with the params, while this one is read as it stands
+					const known = typeof item.code === 'string' && /^[a-z][a-z0-9_-]*$/.test( item.code ) === true
+						? Nino.content.getText( item.code === 'elements_changed' ? '/_admin/elements/error/changed' : '/_admin/error/'+ item.code )
+						: '';
 
 					named.push( { key : item.field, text : known !== '' ? known : item.error } );
 				} );
@@ -2230,6 +2239,18 @@
 		_destroyHtmlEditors : function() {
 			Object.keys( Nino.admin.elements._htmlEditors ).forEach( function( key ) { Nino.admin.elements._htmlEditors[key].destroy() } );
 			Nino.admin.elements._htmlEditors = {};
+		},
+
+		/**
+		 *	A value of the server as the stamp of a field keeps it: a copy, which nothing that is typed or parsed later can
+		 *	change, and null for a field the server has no value of
+		 *
+		 *	@param		{*}		value
+		 *
+		 *	@return		{*}
+		 */
+		_stampOf : function( value ) {
+			return value === undefined || value === null ? null : JSON.parse( JSON.stringify( value ) );
 		},
 
 		/**
@@ -2451,6 +2472,7 @@
 
 			elements._destroyHtmlEditors();
 			elements._fields = {};
+			elements._stamp = {};
 
 			const wrap = dc.getElementById('elements-form');
 			wrap.innerHTML = '';
@@ -2500,6 +2522,7 @@
 					form.appendChild( elements._hiddenUri() );
 
 				elements._globalKeys.forEach( function( key ) {
+					elements._stamp[key] = elements._stampOf( elements._globalValues[key] );
 					elements._fields[key] = elements._makeField( key, elements._currentModel[key], elements._globalValues[key] ?? null );
 					globalWrap.appendChild( elements._fields[key].el );
 				} );
@@ -2517,6 +2540,7 @@
 				localeWrap.appendChild( Nino.adminUi.el( 'legend', '', Nino.adminUi.format( Nino.content.getText('/_admin/elements/label/language'), Nino.adminUi.localeName( locale ) ) ) );
 
 				elements._localeKeys.forEach( function( key ) {
+					elements._stamp[key] = elements._stampOf( values[key] );
 					elements._fields[key] = elements._makeField( key, elements._currentModel[key], values[key] ?? null );
 					localeWrap.appendChild( elements._fields[key].el );
 				} );
@@ -2822,6 +2846,12 @@
 
 			const failed = function( status, response, created ) {
 
+				// Another window changed fields this save sent: what they hold in the file is what the next save is compared with,
+				// so a second Save is the person's decision to write over exactly that, and a third change in between is a
+				// conflict once more. The form keeps what was typed
+				if( status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_changed' && response.stored !== null && typeof response.stored === 'object' )
+					Object.keys( response.stored ).forEach( function( key ) { elements._stamp[key] = elements._stampOf( response.stored[key] ) } );
+
 				// The first request may already have created the element before a later language failed. Reflect that
 				// durable state immediately so a retry updates the element rather than attempting a second insert
 				if( created === true ) {
@@ -2892,7 +2922,16 @@
 				} );
 			};
 
-			elements._apiCall( 'save', { type : type, uri : uri, locale : locale, isNew : wasNew, fields : fields }, function( status, response ) {
+			const payload = { type : type, uri : uri, locale : locale, isNew : wasNew, fields : fields };
+
+			// What each field to be written held when it was drawn: the server then refuses what another window changed
+			// since. A new element and a copy have nothing the server held to compare with
+			if( wasNew === false ) {
+				payload.was = {};
+				Object.keys( fields ).forEach( function( key ) { payload.was[key] = elements._stamp[key] ?? null } );
+			}
+
+			elements._apiCall( 'save', payload, function( status, response ) {
 
 				if( status !== 200 || response === null ) {
 					failed( status, response, false );
@@ -2919,6 +2958,12 @@
 				}
 
 				take( response, locale );
+
+				// The stamp moves for the fields this save sent, to what the server holds of them after this save. Not for the others:
+				// take() has just refreshed _globalValues for every key, and a field that was not sent still shows what it
+				// was drawn from - if another window changed it meanwhile, the stamp stays what the control was drawn from,
+				// so that the next edit of it is compared with that and not written over without a word
+				Object.keys( fields ).forEach( function( key ) { elements._stamp[key] = elements._stampOf( response.element[key] ) } );
 
 				// A number field that was sent empty comes back with the model's default where it has one, so its control
 				// shows what the server holds before the baseline is taken

@@ -134,6 +134,9 @@ workbench, calls `\Nino\Elements::save()` and `remove()`: they make every check
 of the Elements panel - the uri, the language, the rights of the account per
 type and field, the html, the image rule, the values - and answer an array with
 a code at every refusal ([Elements from a feature](../features.md#elements-from-a-feature)).
+A caller that read the element first sends the values it read as the option
+`was`, and a save is refused with `elements_changed` where another window wrote the
+field meanwhile ([Two windows](../features.md#elements-two-windows)).
 `insertElement()`, `updateElement()` and `deleteElement()` check none of that and
 are for code that needs no such checks.
 

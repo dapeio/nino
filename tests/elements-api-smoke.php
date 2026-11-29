@@ -94,6 +94,44 @@ function warning( array &$appData, mixed &$data ): void {
 	trigger_error( 'a callback that warns', E_USER_WARNING );
 }
 
+/** The refusal of a save that found fields changed since they were read: the seven keys and, on this refusal alone, what the fields hold in the file */
+function changedRefusal( array $stored ): array {
+
+	$names = implode( ', ', array_keys( $stored ) );
+
+	return refusal( 409, 'changed since it was read: '. $names, 'elements_changed', [ $names ], (string) array_key_first( $stored ), array_map( static fn( string|int $key ): array => [ 'field' => (string) $key, 'error' => 'changed since it was read', 'code' => 'elements_changed' ], array_keys( $stored ) ) ) + [ 'stored' => $stored ];
+}
+
+/** A field callback that changes the value it is handed: it answers nothing, since what a callback answers replaces what the next one is handed */
+function stampUpper( array &$appData, mixed &$data ): void {
+	$data['cb'] = strtoupper( (string) $data['cb'] );
+}
+
+/** A field callback that moves the element it is handed to another uri */
+function stampMove( array &$appData, mixed &$data ): void {
+	if( $data['mv'] === 'move' )
+		$data['.uri'] = $data['.uri']. '-moved';
+}
+
+/** A callback of the update of the type that writes a field nobody sent, where $stampBump says so */
+function stampBump( array &$appData, mixed &$data ): void {
+
+	if( ( $GLOBALS['stampBump'] ?? false ) === true )
+		$data['*'][ basename( (string) \Nino\Elements::writing( $appData )['uri'] ) ]['count'] = 99;
+}
+
+function stampCommitted( array &$appData, mixed &$data ): void {
+	$GLOBALS['stampCommitted'] = ( $GLOBALS['stampCommitted'] ?? 0 ) + 1;
+}
+
+/** An app data as another request finds it: what this one read of the elements and of the type files is not in it */
+function stampWindow( array $app ): array {
+
+	unset( $app['./nino/elements/cache'], $app['./nino/filesystem/cache'] );
+
+	return $app;
+}
+
 /** Puts a directory in the place of the type file while the write that is called for runs: the write is then refused by the file system whoever the process is */
 function swapTypeFile( array &$appData, mixed &$data ): void {
 
@@ -161,6 +199,7 @@ foreach( [
 	'described'	=> [ '/_admin/elements/manage', '/_admin/elements/news/update/title' ],
 	'blanket'		=> [ '/_admin/elements/manage', '/_admin/elements/*' ],
 	'onetype'		=> [ '/_admin/elements/manage', '/_admin/elements/news/*' ],
+	'stamper'		=> [ '/_admin/elements/manage', '/_admin/elements/stamp/update/title' ],
 	'inserter'	=> [ '/_admin/elements/manage', '/_admin/elements/shots/insert' ],
 	'deleter'		=> [ '/_admin/elements/manage', '/_admin/elements/shots/delete' ],
 ] as $local => $perms )
@@ -606,6 +645,338 @@ check( 'updateElement() of such a type: false and one notice', $result === false
 check( '...no veto was asked, no lock file was made and the type file is as it was', $asked === [] && ( glob( $sandbox. '/private/data/.locks/*.lock' ) ?: [] ) === $locksBefore && (string) file_get_contents( $typeFile ) === $newsBefore );
 foreach( [ '/nino/elements/delete/NEWS', '/nino/elements/NEWS/insert', '/nino/elements/NEWS/update' ] as $hook )
 	unset( $app['./nino/callbacks'][$hook] );
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+echo "save() - two windows: the stamp of what was read, compared under the lock of the type file\n";
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+\Nino\Callbacks::registerCallback( $app, '/probe/stampcb', 'stampUpper' );
+\Nino\Callbacks::registerCallback( $app, '/probe/stampmove', 'stampMove' );
+\Nino\Callbacks::registerCallback( $app, '/nino/elements/stamp/update', 'stampBump' );
+\Nino\Callbacks::registerCallback( $app, '/nino/elements/committed', 'stampCommitted' );
+
+caught( static function() use ( &$app ): mixed { return \Nino\Elements::insertElementType( $app, '/stamp', [
+	'title'	=> [ 'type' => 'string', 'required' => true ],
+	'count'	=> [ 'type' => 'integer' ],
+	'price'	=> [ 'type' => 'double' ],
+	'flag'	=> [ 'type' => 'boolean' ],
+	'tags'	=> [ 'type' => 'array' ],
+	'str'		=> [ 'type' => 'string' ],
+	'refs'	=> [ 'type' => 'element', 'elementType' => 'stamp', 'multiple' => 3 ],
+	'rich'	=> [ 'type' => 'string', 'html' => true ],
+	'level'	=> [ 'type' => 'integer', 'default' => 5 ],
+	'note'	=> [ 'type' => 'string', 'locale' => true ],
+	'cb'		=> [ 'type' => 'string', 'callbacks' => [ '/probe/stampcb' ] ],
+	'mv'		=> [ 'type' => 'string', 'callbacks' => [ '/probe/stampmove' ] ],
+] ); } );
+$stampFile = $sandbox. '/private/elements/stamp.php';
+$typeBytes = static fn(): string => (string) file_get_contents( $GLOBALS['stampFile'] );
+$stampGet = static function( string $uri, string $locale ) use ( &$app ): mixed {
+	$window = stampWindow( $app );
+	return \Nino\Elements::getElement( $window, '/stamp/'. $uri, $locale );
+};
+$stampRead = static function( string $uri ) use ( &$app ): array {
+	$window = stampWindow( $app );
+	return \Nino\Elements::read( $window, 'stamp', $uri );
+};
+$stampSave = static fn( array $window, string $uri, array $fields, array $options, string $locale = 'de_DE' ): array => \Nino\Elements::save( $window, 'stamp', $uri, $locale, $fields, $options );
+
+// Each pin has an element of its own. Two windows are two app data that each read it: what one writes is not in the cache of the other
+$made = [];
+foreach( [ 'e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'e7' ] as $uri )
+	$made[$uri] = \Nino\Elements::insertElement( $app, '/stamp/'. $uri, [ 'title' => 'T '. $uri, 'count' => 1, 'note' => 'N '. $uri ], 'de_DE' ) !== false;
+check( 'the elements of the pins are there', in_array( false, $made, true ) === false );
+
+$a = $app;
+$b = $app;
+$readA = \Nino\Elements::read( $a, 'stamp', 'e1' );
+$readB = \Nino\Elements::read( $b, 'stamp', 'e1' );
+check( 'two windows read the same element', $readA['global']['title'] === 'T e1' && $readB === $readA );
+
+$GLOBALS['stampCommitted'] = 0;
+$first = $stampSave( $a, 'e1', [ 'title' => 'By A' ], [ 'was' => [ 'title' => 'T e1' ] ] );
+$afterFirst = $typeBytes();
+check( 'the first window saves a field with the stamp it read: ok, the element as saved, committed fired once', $first['ok'] === true && $first['element']['title'] === 'By A' && $GLOBALS['stampCommitted'] === 1 );
+
+$second = $stampSave( $b, 'e1', [ 'title' => 'By B' ], [ 'was' => [ 'title' => 'T e1' ] ] );
+check( 'the second window saves the same field with the stamp it read: 409 elements_changed, the field named in the sentence and params, the first one\'s value as stored', $second === changedRefusal( [ 'title' => 'By A' ] ) );
+check( '...the type file is as the first save left it, byte for byte, and committed did not fire', $typeBytes() === $afterFirst && $GLOBALS['stampCommitted'] === 1 );
+check( '...the refusal has the seven keys of every refusal and stored besides; the answer of a save has no stored', array_keys( $second ) === [ 'ok', 'status', 'error', 'code', 'params', 'field', 'fields', 'stored' ] && array_key_exists( 'stored', $first ) === false );
+
+$bothA = $stampSave( $a, 'e2', [ 'title' => 'A2', 'count' => 7 ], [ 'was' => [ 'title' => 'T e2', 'count' => 1 ] ] );
+$bothB = \Nino\Elements::save( $b, 'stamp', 'e2', 'de_DE', [ 'count' => 8, 'note' => 'n8', 'title' => 'B2' ], [ 'was' => [ 'title' => 'T e2', 'count' => 1, 'note' => 'N e2', 'ignored' => 'x' ] ] );
+check( 'two fields changed: both are named, in the order of the fields of the save, with params as one string; a field that is as it was read is not named', $bothA['ok'] === true && $bothB === changedRefusal( [ 'count' => 7, 'title' => 'A2' ] ) && ( $stampGet( 'e2', 'de_DE' )['note'] ?? null ) === 'N e2' );
+
+// the same field of a language, and the global field from two language screens
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+$stampSave( $a, 'e3', [ 'note' => 'Notiz A' ], [ 'was' => [ 'note' => 'N e3' ] ] );
+check( 'the same field of one language from two windows: 409, the value of the first window as stored', $stampSave( $b, 'e3', [ 'note' => 'Notiz B' ], [ 'was' => [ 'note' => 'N e3' ] ] ) === changedRefusal( [ 'note' => 'Notiz A' ] ) );
+$stampSave( $a, 'e3', [ 'title' => 'From de' ], [ 'was' => [ 'title' => 'T e3' ] ] );
+check( 'a global field saved from the screens of two languages: 409 - the stamp is of the element, not of the language', $stampSave( $b, 'e3', [ 'title' => 'From en' ], [ 'was' => [ 'title' => 'T e3' ] ], 'en_US' ) === changedRefusal( [ 'title' => 'From de' ] ) );
+
+// what does not clash, clashes with nothing
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+$one = $stampSave( $a, 'e4', [ 'title' => 'A4' ], [ 'was' => [ 'title' => 'T e4' ] ] );
+$two = $stampSave( $b, 'e4', [ 'count' => 4 ], [ 'was' => [ 'count' => 1 ] ] );
+$seen = $stampGet( 'e4', 'de_DE' );
+check( 'two windows write two global fields: both are stored', $one['ok'] === true && $two['ok'] === true && $seen['title'] === 'A4' && $seen['count'] === 4 );
+$three = $stampSave( $a, 'e4', [ 'count' => 5 ], [ 'was' => [ 'count' => 4 ] ] );
+$four = $stampSave( $b, 'e4', [ 'note' => 'B4' ], [ 'was' => [ 'note' => 'N e4' ] ] );
+$seen = $stampGet( 'e4', 'de_DE' );
+check( '...a global field and a field of a language: both are stored', $three['ok'] === true && $four['ok'] === true && $seen['count'] === 5 && $seen['note'] === 'B4' );
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+$five = $stampSave( $a, 'e4', [ 'note' => 'Note de' ], [ 'was' => [ 'note' => 'B4' ] ] );
+$six = $stampSave( $b, 'e4', [ 'note' => 'Note en' ], [ 'was' => [ 'note' => null ] ], 'en_US' );
+check( '...the same field in two languages: both are stored, the language that has no bucket yet is stamped with null', $five['ok'] === true && $six['ok'] === true && ( $stampGet( 'e4', 'en_US' )['note'] ?? null ) === 'Note en' && ( $stampGet( 'e4', 'de_DE' )['note'] ?? null ) === 'Note de' );
+
+// force leaves the comparison out of one save, and nothing else
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+$stampSave( $a, 'e5', [ 'title' => 'A5' ], [ 'was' => [ 'title' => 'T e5' ] ] );
+$GLOBALS['stampCommitted'] = 0;
+$forced = $stampSave( $b, 'e5', [ 'title' => 'B5' ], [ 'was' => [ 'title' => 'T e5' ], 'force' => true ] );
+check( 'a stale stamp with force: written, committed fires', $forced['ok'] === true && $forced['element']['title'] === 'B5' && $GLOBALS['stampCommitted'] === 1 );
+$bare = $stampSave( stampWindow( $app ), 'e5', [ 'title' => 'C5' ], [ 'force' => true ] );
+check( 'force with no stamp: written', $bare['ok'] === true && $bare['element']['title'] === 'C5' );
+check( 'force leaves out the comparison and no other check: a value of the wrong type is refused', $stampSave( stampWindow( $app ), 'e5', [ 'count' => 'abc' ], [ 'was' => [ 'count' => 99 ], 'force' => true ] ) === refusal( 400, 'Wrong var type \'count\' in \'/stamp/e5\'. \'integer\' required, \'string\' given.', 'elements_wrong_type', [ 'count' ], 'count' ) );
+signIn( $app, 'stamper' );
+check( '...and so is a field the account may not write', $stampSave( stampWindow( $app ), 'e5', [ 'count' => 3 ], [ 'was' => [ 'count' => 99 ], 'force' => true ] ) === refusal( 403, 'not allowed to change the field(s) count', 'elements_fields_not_allowed', [ 'count' ], 'count' ) );
+check( '...and an element that is none', $stampSave( stampWindow( $app ), 'nobody', [ 'title' => 'X' ], [ 'force' => true ] ) === refusal( 400, 'Element \'/stamp/nobody\' does not exist.', 'elements_unknown' ) );
+
+// an account described for one field: the stamp of that field works, a field it may not write is refused as it was, and shows nothing
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+$stampSave( $a, 'e5', [ 'title' => 'A5b' ], [ 'was' => [ 'title' => 'C5' ] ] );
+check( 'an account described for one field: the stamp of that field is compared', $stampSave( $b, 'e5', [ 'title' => 'B5b' ], [ 'was' => [ 'title' => 'C5' ] ] ) === changedRefusal( [ 'title' => 'A5b' ] ) );
+$denied = $stampSave( $b, 'e5', [ 'title' => 'B5c', 'count' => 3 ], [ 'was' => [ 'title' => 'C5', 'count' => 1 ] ] );
+check( '...a field it may not write is 403 as it is with no stamp, the rights are asked first, and nothing of the other field is said: no stored', $denied === refusal( 403, 'not allowed to change the field(s) count', 'elements_fields_not_allowed', [ 'count' ], 'count' ) && array_key_exists( 'stored', $denied ) === false );
+signIn( $app, 'admin' );
+
+// the element was deleted meanwhile: a write must not make a partial element of what is left
+\Nino\Elements::insertElement( $app, '/stamp/gone1', [ 'title' => 'G1', 'count' => 1 ], 'de_DE' );
+\Nino\Elements::insertElement( $app, '/stamp/gone2', [ 'title' => 'G2', 'count' => 1 ], 'de_DE' );
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+\Nino\Elements::read( $a, 'stamp', 'gone1' );
+\Nino\Elements::read( $a, 'stamp', 'gone2' );
+\Nino\Elements::remove( $b, 'stamp', 'gone1' );
+\Nino\Elements::remove( $b, 'stamp', 'gone2' );
+$goneBytes = $typeBytes();
+$GLOBALS['stampCommitted'] = 0;
+check( 'the element was deleted by another window, this one has read it: a save with a stamp is elements_unknown', $stampSave( $a, 'gone1', [ 'count' => 3 ], [ 'was' => [ 'count' => 1 ] ] ) === refusal( 400, 'Element \'/stamp/gone1\' does not exist.', 'elements_unknown' ) );
+check( '...and one with no stamp', $stampSave( $a, 'gone2', [ 'count' => 3 ], [] ) === refusal( 400, 'Element \'/stamp/gone2\' does not exist.', 'elements_unknown' ) );
+check( '...nothing is made of what is left: the type file is as it was, byte for byte, no element is there and committed did not fire', $typeBytes() === $goneBytes && $stampGet( 'gone1', 'de_DE' ) === false && $stampGet( 'gone2', 'de_DE' ) === false && $GLOBALS['stampCommitted'] === 0 );
+
+// the element was moved by a field callback of the other window's save
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+\Nino\Elements::read( $b, 'stamp', 'e6' );
+$moved = $stampSave( $a, 'e6', [ 'mv' => 'move' ], [ 'was' => [ 'mv' => null ] ] );
+$movedBytes = $typeBytes();
+check( 'a field callback of one save moves the element', $moved['ok'] === true && $moved['element']['.uri'] === '/stamp/e6-moved' );
+check( '...the other window, which has read it, is told it does not exist - with a stamp and with none - and nothing is written', $stampSave( $b, 'e6', [ 'title' => 'X' ], [ 'was' => [ 'title' => 'T e6' ] ] ) === refusal( 400, 'Element \'/stamp/e6\' does not exist.', 'elements_unknown' ) && $stampSave( $b, 'e6', [ 'title' => 'X' ], [] ) === refusal( 400, 'Element \'/stamp/e6\' does not exist.', 'elements_unknown' ) && $typeBytes() === $movedBytes );
+
+// no false conflict: each with the stamp read() gave and nothing changed in between
+$hand = \Nino\Filesystem::getFileContent( $app, '/elements/stamp.php', [] );
+$hand['*']['hand']  = [ 'title' => 'Hand', 'flag' => 1, 'price' => 5.0, 'count' => '7', 'tags' => [], 'refs' => [ 1 => '/stamp/e1' ], 'rich' => 'Plain' ];
+$hand['de_DE']['hand'] = [ 'note' => '' ];
+$hand['*']['hand2'] = [ 'title' => 'Hand 2', 'flag' => 1 ];
+$hand['*']['hand3'] = [ 'title' => 'Hand 3', 'price' => 5.0 ];
+\Nino\Filesystem::putFileContent( $app, '/elements/stamp.php', $hand );
+$readHand = $stampRead( 'hand' );
+// what the workbench's tab holds: the bytes of the read, as json, decoded
+$tab = json_decode( (string) json_encode( $readHand ), true );
+check( 'an element written by hand reads as the kernel shows it: a yes of 1 is true, a double stored whole, a number as text, an empty list', $readHand['global']['flag'] === true && $readHand['global']['price'] === 5.0 && $readHand['global']['count'] === '7' && $readHand['global']['tags'] === [] && $readHand['global']['level'] === 5 && $readHand['locales']['en_US']['note'] === null );
+foreach( [
+	'a double stored whole (the tab holds 5)'												=> [ 'hand', 'price', 5, 6.5, 'de_DE' ],
+	'a double stored whole (the tab holds 5.0)'											=> [ 'hand3', 'price', 5.0, 7.5, 'de_DE' ],
+	'a yes written by hand as 1 (the read says true)'								=> [ 'hand', 'flag', $tab['global']['flag'], false, 'de_DE' ],
+	'a number written by hand as text'															=> [ 'hand', 'count', $tab['global']['count'], 8, 'de_DE' ],
+	'a value stored as the empty text, stamped with null'						=> [ 'hand', 'note', null, 'Da', 'de_DE' ],
+	'a value that is absent, stamped with the empty text'						=> [ 'e2', 'note', '', 'Da', 'en_US' ],
+	'a language that has no bucket yet, stamped with null'					=> [ 'e3', 'note', $tab['locales']['en_US']['note'], 'Da2', 'en_US' ],
+	'a default value (the tab holds 5)'															=> [ 'hand', 'level', $tab['global']['level'], 6, 'de_DE' ],
+	'an empty list that is stored as one, stamped with null'				=> [ 'hand', 'tags', null, [ 'a' ], 'de_DE' ],
+	'a list of references with a gap in its keys'										=> [ 'hand', 'refs', $tab['global']['refs'], [ '/stamp/e1', '/stamp/e2' ], 'de_DE' ],
+	'a text that is the same as it is stored'												=> [ 'hand', 'rich', 'Plain', 'Other', 'de_DE' ],
+] as $what => [ $uri, $field, $was, $value, $locale ] ) {
+	$answer = $stampSave( stampWindow( $app ), $uri, [ $field => $value ], [ 'was' => [ $field => $was ] ], $locale );
+	check( 'no false conflict: '. $what, $answer['ok'] === true );
+}
+$hand2 = $stampSave( stampWindow( $app ), 'hand2', [ 'title' => 'Hand 2b' ], [ 'was' => [ 'title' => 'Hand 2' ] ] );
+check( 'the stamp taken from the answer of the own save before, a yes of 1 in it: the next save of that field is no conflict', $hand2['ok'] === true && $hand2['element']['flag'] === 1 && $stampSave( stampWindow( $app ), 'hand2', [ 'flag' => false ], [ 'was' => [ 'flag' => $hand2['element']['flag'] ] ] )['ok'] === true );
+
+// html is sanitised on save: the stamp is the stored form, which the answer gives
+$typed = '<script>x</script><b>y</b>';
+$html = $stampSave( stampWindow( $app ), 'e7', [ 'rich' => $typed ], [ 'was' => [ 'rich' => null ] ] );
+check( 'html: the first save is no conflict, the answer holds the sanitised form', $html['ok'] === true && $html['element']['rich'] !== $typed );
+check( '...the stamp of the next save is that form: no conflict; the typed form is the stamp of nobody', $stampSave( stampWindow( $app ), 'e7', [ 'rich' => '<b>z</b>' ], [ 'was' => [ 'rich' => $html['element']['rich'] ] ] )['ok'] === true && ( $stampSave( stampWindow( $app ), 'e7', [ 'rich' => 'w' ], [ 'was' => [ 'rich' => $typed ] ] )['code'] ?? '' ) === 'elements_changed' );
+
+// a callback of a field changed the value on the first save; one of the update wrote a field nobody sent
+\Nino\Elements::insertElement( $app, '/stamp/cb1', [ 'title' => 'Cb', 'count' => 1 ], 'de_DE' );
+$saved = $stampSave( stampWindow( $app ), 'cb1', [ 'cb' => 'abc' ], [ 'was' => [ 'cb' => null ] ] );
+check( 'a callback of a field changes the value on the first save: the answer holds the changed value', $saved['ok'] === true && $saved['element']['cb'] === 'ABC' );
+check( '...the next save, stamped with the answer\'s value: ok', $stampSave( stampWindow( $app ), 'cb1', [ 'cb' => 'def' ], [ 'was' => [ 'cb' => 'ABC' ] ] )['ok'] === true );
+check( '...stamped with the value that was typed: 409, the stored one named', $stampSave( stampWindow( $app ), 'cb1', [ 'cb' => 'ghi' ], [ 'was' => [ 'cb' => 'def' ] ] ) === changedRefusal( [ 'cb' => 'DEF' ] ) );
+
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+\Nino\Elements::read( $b, 'stamp', 'cb1' );
+$GLOBALS['stampBump'] = true;
+$bumped = $stampSave( $a, 'cb1', [ 'title' => 'Cb2' ], [ 'was' => [ 'title' => 'Cb' ] ] );
+$GLOBALS['stampBump'] = false;
+check( 'a callback of the update writes a field the save did not send', $bumped['ok'] === true && $bumped['element']['count'] === 99 );
+check( '...a later save of that field with the stamp read before: 409 with what the callback wrote', $stampSave( $b, 'cb1', [ 'count' => 2 ], [ 'was' => [ 'count' => 1 ] ] ) === changedRefusal( [ 'count' => 99 ] ) );
+
+// the shape of the options, before anything is locked
+$shape = refusal( 400, 'the option was is a list of the values that were read and the option force is true or false', 'elements_stamp_invalid' );
+$typeBefore = $typeBytes();
+$GLOBALS['stampCommitted'] = 0;
+foreach( [ 'was as a string' => [ 'was' => 'title' ], 'was as null' => [ 'was' => null ], 'force as 1' => [ 'force' => 1 ], 'force as the string true' => [ 'force' => 'true' ], 'force as null' => [ 'force' => null ], 'a good was and a force that is no boolean' => [ 'was' => [ 'title' => 'x' ], 'force' => 'yes' ] ] as $what => $options )
+	check( 'the options with '. $what. ': 400 elements_stamp_invalid, nothing is written', $stampSave( stampWindow( $app ), 'e1', [ 'title' => 'Z' ], $options ) === $shape && $typeBytes() === $typeBefore && $GLOBALS['stampCommitted'] === 0 );
+check( '...it is a check of the shape and comes after the type, the uri and the language', $stampSave( stampWindow( $app ), 'e1', [ 'title' => 'Z' ], [ 'was' => 'x' ], 'fr_FR' ) === refusal( 400, 'invalid type, uri or locale', 'elements_locale_invalid' ) );
+$window = stampWindow( $app );
+check( 'a was with a new element is ignored: the twin is elements_exists', \Nino\Elements::save( $window, 'stamp', 'e1', 'de_DE', [ 'title' => 'Twin' ], [ 'new' => true, 'was' => [ 'title' => 'nothing it was' ] ] ) === refusal( 400, 'Element \'/stamp/e1\' already exists.', 'elements_exists' ) );
+check( '...and a new element with one is made', \Nino\Elements::save( $window, 'stamp', 'brandnew', 'de_DE', [ 'title' => 'New' ], [ 'new' => true, 'was' => [ 'title' => 'whatever' ] ] )['ok'] === true );
+
+// no stamp: every caller of today, the last one wins
+$a = stampWindow( $app );
+$b = stampWindow( $app );
+$stampSave( $a, 'e1', [ 'title' => 'Last A' ], [] );
+$last = $stampSave( $b, 'e1', [ 'title' => 'Last B' ], [] );
+check( 'with no stamp the two windows are as they were: the last save is stored, nobody is told', $last['ok'] === true && ( $stampGet( 'e1', 'de_DE' )['title'] ?? null ) === 'Last B' );
+check( '...a field of the save without an entry in was is not compared: only the count is named, and the title is not written', $stampSave( stampWindow( $app ), 'e1', [ 'title' => 'Open', 'count' => 3 ], [ 'was' => [ 'count' => 5 ] ] ) === changedRefusal( [ 'count' => 1 ] ) && $stampGet( 'e1', 'de_DE' )['title'] === 'Last B' );
+check( '...an entry of was that is no field of the save is ignored', $stampSave( stampWindow( $app ), 'e1', [ 'title' => 'Open' ], [ 'was' => [ 'note' => 'never read' ] ] )['ok'] === true );
+
+// the stamp through the panel: what is answered goes through json and a browser and comes back as the next stamp
+/** What a browser makes of a value the panel answered: json with the bytes that are no UTF-8 replaced, the keys of an object that are whole numbers ascending and first, a whole number of 2^53 or more a float */
+function viaBrowser( mixed $value ): mixed {
+
+	$value = json_decode( (string) json_encode( $value, JSON_INVALID_UTF8_SUBSTITUTE ), true );
+
+	$walk = static function( mixed $item ) use ( &$walk ): mixed {
+
+		if( is_int( $item ) === true && abs( $item ) >= 9007199254740992 )
+			return (float) $item;
+
+		if( is_array( $item ) === false )
+			return $item;
+
+		$item = array_map( $walk, $item );
+
+		if( array_is_list( $item ) === true )
+			return $item;
+
+		$whole = [];
+		$other = [];
+		foreach( $item as $key => $entry )
+			if( is_int( $key ) === true && $key >= 0 )
+				$whole[$key] = $entry;
+			else
+				$other[$key] = $entry;
+		ksort( $whole );
+
+		return $whole + $other;
+	};
+
+	return $walk( $value );
+}
+
+$putShape = static function( string $uri, string $field, mixed $value ) use ( &$app ): void {
+
+	$file = \Nino\Filesystem::getFileContent( $app, '/elements/stamp.php', [] );
+	$file['*'][$uri] = [ 'title' => 'Shape' ] + ( $value === null ? [] : [ $field => $value ] );
+	\Nino\Filesystem::putFileContent( $app, '/elements/stamp.php', $file );
+};
+$shapes = [
+	'a text with a byte that is no UTF-8'													=> [ 'str', "caf\xe9", 'neu', 'anders' ],
+	'a whole number of 2^53 + 1'																	=> [ 'count', 9007199254740993, 8, 9 ],
+	'the largest whole number'																		=> [ 'count', PHP_INT_MAX, 8, 9 ],
+	'an array whose keys are not ascending'												=> [ 'tags', [ 2 => 'c', 0 => 'a' ], [ 'z' ], [ 'y' ] ],
+	'an array whose whole-number keys come after a text key'			=> [ 'tags', [ 'b' => 1, '1' => 2 ], [ 'z' ], [ 'y' ] ],
+	'a list of references whose keys are not ascending'						=> [ 'refs', [ 1 => '/stamp/e2', 0 => '/stamp/e1' ], [ '/stamp/e3' ], [ '/stamp/e2' ] ],
+	'a list of references with a gap in its keys'									=> [ 'refs', [ 1 => '/stamp/e2' ], [ '/stamp/e3' ], [ '/stamp/e2', '/stamp/e3' ] ],
+	'an array that holds a whole number of 2^53 + 1'								=> [ 'tags', [ 9007199254740993 ], [ 'z' ], [ 'y' ] ],
+	'a map that holds the largest whole number'										=> [ 'tags', [ 'id' => PHP_INT_MAX ], [ 'z' ], [ 'y' ] ],
+	'a list that holds a map whose keys are not ascending'				=> [ 'tags', [ 'x', [ 2 => 'c', 0 => 'a' ] ], [ 'z' ], [ 'y' ] ],
+	'an array that holds a byte that is no UTF-8'									=> [ 'tags', [ 'one', "caf\xe9" ], [ 'z' ], [ 'y' ] ],
+];
+foreach( $shapes as $what => [ $field, $stored, $new, $other ] ) {
+
+	$putShape( 'shape', $field, $stored );
+	$read = $stampRead( 'shape' )['global'][$field];
+	$saved = $stampSave( stampWindow( $app ), 'shape', [ $field => $new ], [ 'was' => [ $field => viaBrowser( $read ) ] ] );
+	check( 'the panel\'s round trip, '. $what. ': the stamp of read() is no conflict when nothing changed', $saved['ok'] === true );
+
+	$putShape( 'shape', $field, $stored );
+	$stale = stampWindow( $app );
+	$stampSave( stampWindow( $app ), 'shape', [ $field => $other ], [] );
+	$refused = $stampSave( $stale, 'shape', [ $field => $new ], [ 'was' => [ $field => viaBrowser( $read ) ] ] );
+	check( '...it is a conflict when another window changed the field', ( $refused['code'] ?? '' ) === 'elements_changed' && $refused['field'] === $field );
+	check( '...the stored of that refusal, through the panel, is a stamp that is no conflict', $stampSave( stampWindow( $app ), 'shape', [ $field => $new ], [ 'was' => [ $field => viaBrowser( $refused['stored'][$field] ) ] ] )['ok'] === true );
+
+	$putShape( 'shape', $field, $stored );
+	$answer = $stampSave( stampWindow( $app ), 'shape', [ $field => $new ], [] );
+	check( '...the answer of a save, through the panel, is a stamp that is no conflict', $answer['ok'] === true && $stampSave( stampWindow( $app ), 'shape', [ $field => $other ], [ 'was' => [ $field => viaBrowser( $answer['element'][$field] ) ] ] )['ok'] === true );
+}
+
+// values json cannot carry are compared as what they are: one that is the same is no conflict, one that differs is
+$nan = [ 'inf' => [ [ INF ], [ -INF ], [ INF ] ], 'depth' => [ array_reduce( range( 1, 600 ), static fn( $inner ) => [ $inner ], 'a' ), array_reduce( range( 1, 600 ), static fn( $inner ) => [ $inner ], 'b' ), array_reduce( range( 1, 600 ), static fn( $inner ) => [ $inner ], 'a' ) ] ];
+foreach( $nan as $what => [ $stored, $other, $same ] ) {
+	$putShape( 'nojson', 'tags', $stored );
+	check( 'a value json fails on ('. $what. '): the same value as the stamp is no conflict', $stampSave( stampWindow( $app ), 'nojson', [ 'tags' => [ 'z' ] ], [ 'was' => [ 'tags' => $same ] ] )['ok'] === true );
+	$putShape( 'nojson', 'tags', $stored );
+	check( '...another such value is a conflict', ( $stampSave( stampWindow( $app ), 'nojson', [ 'tags' => [ 'z' ] ], [ 'was' => [ 'tags' => $other ] ] )['code'] ?? '' ) === 'elements_changed' );
+}
+
+// a refusal under the lock leaves no stale element in the cache of the request
+$putShape( 'cached', 'str', 'Held' );
+$window = stampWindow( $app );
+\Nino\Elements::read( $window, 'stamp', 'cached' );
+$stampSave( stampWindow( $app ), 'cached', [ 'str' => 'Other' ], [] );
+$refused = \Nino\Elements::save( $window, 'stamp', 'cached', 'de_DE', [ 'str' => 'Mine' ], [ 'was' => [ 'str' => 'Held' ] ] );
+check( 'after a 409 a read() of the same request shows what the file holds, as the refusal said', $refused === changedRefusal( [ 'str' => 'Other' ] ) && \Nino\Elements::read( $window, 'stamp', 'cached' )['global']['str'] === 'Other' );
+check( '...and a save stamped with it is ok', \Nino\Elements::save( $window, 'stamp', 'cached', 'de_DE', [ 'str' => 'Mine' ], [ 'was' => [ 'str' => 'Other' ] ] )['ok'] === true );
+$window = stampWindow( $app );
+\Nino\Elements::read( $window, 'stamp', 'cached' );
+$remover = stampWindow( $app );
+\Nino\Elements::remove( $remover, 'stamp', 'cached' );
+check( 'after elements_unknown found under the lock a read() of the same request says the element is not there', \Nino\Elements::save( $window, 'stamp', 'cached', 'de_DE', [ 'str' => 'Late' ], [] ) === refusal( 400, 'Element \'/stamp/cached\' does not exist.', 'elements_unknown' ) && \Nino\Elements::read( $window, 'stamp', 'cached' )['code'] === 'elements_unknown' );
+
+// whether the element is there: one rule before the lock and under it, the one the plain writers always had
+@mkdir( $sandbox. '/private/text', 0777, true );
+file_put_contents( $sandbox. '/private/text/fr_FR.php', '<?php return [];' );
+$file = \Nino\Filesystem::getFileContent( $app, '/elements/stamp.php', [] );
+$file['*']['nul'] = null;
+$file['fr_FR']['frOnly'] = [ 'note' => 'fr' ];
+$file['de_DE']['m2'] = [ 'note' => 'de' ];
+$file['fr_FR']['m2'] = [ 'note' => 'fr' ];
+\Nino\Filesystem::putFileContent( $app, '/elements/stamp.php', $file );
+[ $written ] = caught( static function() use ( $app ): mixed { $window = stampWindow( $app ); return \Nino\Elements::updateElement( $window, '/stamp/nul', [ 'title' => 'N' ], 'de_DE' ); } );
+check( 'an element whose entry is null is an element for updateElement(), as it is for the older writers: written', is_array( $written ) === true && $written['title'] === 'N' );
+[ $written ] = caught( static function() use ( $app ): mixed { $window = stampWindow( $app ); return \Nino\Elements::updateElement( $window, '/stamp/frOnly', [ 'note' => 'N' ], 'fr_FR' ); } );
+check( 'an element held only in the bucket of a language the site does not serve is one for the language it is held in: written', is_array( $written ) === true && $written['note'] === 'N' );
+check( 'the save of the element whose entry is null: ok, with a stamp as well', $stampSave( stampWindow( $app ), 'nul', [ 'title' => 'N2' ], [ 'was' => [ 'title' => 'N' ] ] )['ok'] === true );
+$window = stampWindow( $app );
+\Nino\Elements::read( $window, 'stamp', 'm2' );
+$remover = stampWindow( $app );
+\Nino\Elements::deleteElement( $remover, '/stamp/m2', 'de_DE' );
+$m2Bytes = $typeBytes();
+check( 'a language of an element is deleted and another is left that the site does not serve: the window that read it saves, and is told the element is not there - the rule of the older writers answers the same for a fresh request - and nothing is made of it', $stampSave( $window, 'm2', [ 'title' => 'Late' ], [] ) === refusal( 400, 'Element \'/stamp/m2\' does not exist.', 'elements_unknown' ) && $typeBytes() === $m2Bytes );
+
+// a stamp of a key the model lacks, the value a global field is read with, and a stamp of another shape than the field
+check( 'a stamp for a key the model does not have is no comparison: ok', $stampSave( stampWindow( $app ), 'e1', [ 'nosuch' => 'x' ], [ 'was' => [ 'nosuch' => 'a' ] ] )['ok'] === true );
+$file = \Nino\Filesystem::getFileContent( $app, '/elements/stamp.php', [] );
+$file['*']['holders'] = [ 'title' => 'Global' ];
+$file['en_US']['holders'] = [ 'title' => 'From en' ];
+\Nino\Filesystem::putFileContent( $app, '/elements/stamp.php', $file );
+check( 'a global value is the one read() shows: the last language of the site that holds the element wins, whatever language the save is for', $stampRead( 'holders' )['global']['title'] === 'From en' && $stampSave( stampWindow( $app ), 'holders', [ 'count' => 1 ], [ 'was' => [ 'title' => 'From en' ] ] )['ok'] === true
+	&& $stampSave( stampWindow( $app ), 'holders', [ 'title' => 'X' ], [ 'was' => [ 'title' => 'Global' ] ] ) === changedRefusal( [ 'title' => 'From en' ] ) );
+check( 'a stamp of another shape than its field is a conflict, not a failure: a list for a text, a text for a number', ( $stampSave( stampWindow( $app ), 'e1', [ 'title' => 'X' ], [ 'was' => [ 'title' => [ 'a' ] ] ] )['code'] ?? '' ) === 'elements_changed'
+	&& ( $stampSave( stampWindow( $app ), 'e1', [ 'count' => 2 ], [ 'was' => [ 'count' => 'abc' ] ] )['code'] ?? '' ) === 'elements_changed' );
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 echo "no writer's notice reaches the caller, and the shell stays out\n";

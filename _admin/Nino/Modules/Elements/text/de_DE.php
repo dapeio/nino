@@ -53,6 +53,7 @@ return [
 	'[[/_admin/elements/error/load]]'			=> 'Laden fehlgeschlagen.',
 	'[[/_admin/elements/error/fields]]'		=> 'Bitte die markierten Felder prüfen.',
 	'[[/_admin/elements/error/taken]]'	=> '%s ist schon vergeben.',
+	'[[/_admin/elements/error/changed]]'	=> 'Seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert.',
 	'[[/_admin/elements/label/search-types]]'	=> 'Elementtypen suchen',
 	'[[/_admin/elements/error/invalid]]'	=> '%s ist ungültig: %s.',
 	'[[/_admin/elements/expect/uri]]'			=> 'Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche, am Anfang ein Buchstabe oder eine Ziffer',
@@ -201,4 +202,6 @@ return [
 	'[[/_admin/error/elements_insert_not_allowed]]'	=> 'Dein Konto darf Elemente dieses Typs nicht anlegen.',
 	'[[/_admin/error/elements_delete_not_allowed]]'	=> 'Dein Konto darf Elemente dieses Typs nicht löschen.',
 	'[[/_admin/error/elements_vetoed]]'	=> 'Die Änderung wurde abgelehnt und ist nicht gemacht worden.',
+	'[[/_admin/error/elements_changed]]'	=> 'Seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert: %s. Speichere noch einmal, um Deine Eingabe darüber zu schreiben, oder lade das Element neu.',
+	'[[/_admin/error/elements_stamp_invalid]]'	=> 'Die Werte, mit denen das Formular geöffnet wurde, ließen sich nicht lesen.',
 ];

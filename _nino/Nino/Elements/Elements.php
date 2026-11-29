@@ -486,6 +486,26 @@ namespace Nino {
 		// is left of a deleted element, not an element
 		static public function updateElement( array &$appData, string $uri, array $data, string $locale = '' ): mixed {
 
+			$changed = null;
+
+			return self::_update( $appData, $uri, $data, $locale, null, $changed );
+		}
+
+		/**
+		 *	The update of updateElement(), which takes no stamp, and of save(), which hands the one its caller
+		 *	read the element with. The stamp is compared under the lock of the type file (see _writeElementData())
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$uri					The element, '/<type>/<slug>'
+		 *	@param		array 		$data					field => value
+		 *	@param		string		$locale
+		 *	@param		array|null	$stamp				field => the value the caller read, for the fields to be compared; null for no comparison
+		 *	@param		array|null	&$changed			(reference) Set to field => the value the locked file holds, where a field differs from the stamp
+		 *
+		 *	@return 	mixed
+		 */
+		static private function _update( array &$appData, string $uri, array $data, string $locale, ?array $stamp, ?array &$changed ): mixed {
+
 			self::_forgetRefused( $appData );
 
 			if( self::_noLeadingSlash( $uri ) === true )
@@ -494,22 +514,16 @@ namespace Nino {
 			if( self::_unknownTypeSpelling( $appData, $uri ) === true )
 				return false;
 
+			// The cache of the request first, then the type file by the rule the write asks under its lock as well
 			$element = \Nino\Elements::getElement( $appData, $uri, $locale );
 
-			if( $element === false ) {
-
-				$typeData		= self::getElementFile( $appData, self::getElementTypeFromUri( $uri ) );
-				$elementUri	= self::getElementUriFromUri( $uri );
-
-				foreach( array_merge( [ '*' ], \Nino\Locales::getAvailableLocales( $appData ) ) as $bucket )
-					if( is_array( $typeData ) === true && is_array( $typeData[$bucket] ?? null ) === true && array_key_exists( $elementUri, $typeData[$bucket] ) === true )
-						$element = true;
-			}
+			if( $element === false && self::_exists( $appData, self::getElementFile( $appData, self::getElementTypeFromUri( $uri ) ), self::getElementUriFromUri( $uri ), $locale ) === true )
+				$element = true;
 
 			if( $element === false )
 				return ! trigger_error( 'Element \''. $uri. '\' does not exist.' );
 
-			return self::_writeElementData( $appData, $uri, $data, $locale, true );
+			return self::_writeElementData( $appData, $uri, $data, $locale, true, $stamp, $changed );
 		}
 
 		// Update an element
@@ -1005,17 +1019,21 @@ namespace Nino {
 		 *	     new element a slug of letters, digits,
 		 *	     hyphens and underscores								400 'invalid type, uri or locale'	elements_uri_invalid
 		 *	  3. the locale is one of the site's						400 'invalid type, uri or locale'	elements_locale_invalid
-		 *	  4. a new element: the scoped insert right		403 'not allowed to add elements of this type'	elements_insert_not_allowed
-		 *	  5. every posted field: the scoped update
+		 *	  4. the option 'was' is an array and the option
+		 *	     'force' a boolean, where they are there			400 'the option was ...'	elements_stamp_invalid
+		 *	  5. a new element: the scoped insert right		403 'not allowed to add elements of this type'	elements_insert_not_allowed
+		 *	  6. every posted field: the scoped update
 		 *	     right, all named at once; a posted key
 		 *	     the model does not have is asked too						403 'not allowed to change the field(s) ...'	elements_fields_not_allowed
-		 *	  6. an image field holds no name but its own		400 'an image is set by uploading it: ...'	elements_image_upload
-		 *	  7. the html of a field with 'html' is sanitised, which refuses nothing
-		 *	  8. the write of insertElement() or updateElement(), whose notices are caught and are the answer,
+		 *	  7. an image field holds no name but its own		400 'an image is set by uploading it: ...'	elements_image_upload
+		 *	  8. the html of a field with 'html' is sanitised, which refuses nothing
+		 *	  9. the write of insertElement() or updateElement(), whose notices are caught and are the answer,
 		 *	     in this order: whether the element exists (elements_unknown for an update of one that does not,
 		 *	     elements_exists for an insert of one that does), the lock of the type file (elements_save_failed),
-		 *	     the callbacks of the model's fields, whose false is elements_vetoed with "Callback '...' returns
-		 *	     an error." before any value is judged - a required key that is emptied included -, then the
+		 *	     for an update that the element is in the file as locked (elements_unknown), and the stamp (409
+		 *	     elements_changed, see below), the callbacks of the model's fields, whose false is
+		 *	     elements_vetoed with "Callback '...' returns an error." before any value is judged - a
+		 *	     required key that is emptied included -, then the
 		 *	     values, field by field in the model's order, the first that fails answering (a required key
 		 *	     that is missing or empty: elements_missing_key; a value of the wrong type: elements_wrong_type;
 		 *	     one that is not allowed: elements_value_refused; a reference rule: elements_reference, with the
@@ -1027,6 +1045,23 @@ namespace Nino {
 		 *	The result decides, not the notices: a writer that returned the element is ok, whatever a callback
 		 *	said on the way.
 		 *
+		 *	Two windows that read an element and save it: the options 'was' and 'force' say what the second
+		 *	one is to find. 'was' is [ field => the value read() (or the answer of a save) gave ] for the fields the
+		 *	caller is about to write; one save is one language, so a global field is compared with the global value
+		 *	and a field of a language with the value of $locale. A key of 'was' that is not in $fields is ignored, a
+		 *	field of $fields with no entry in 'was' is not compared, and no 'was' is no comparison. The comparison
+		 *	is made under the lock of the type file, against the file as locked and before a callback of the type
+		 *	has run; a field whose value is another than it was read is a refusal, 409 elements_changed, and
+		 *	nothing is written: 'params' holds the fields as one string, in the order of $fields, 'field' the first,
+		 *	'fields' one entry [ 'field' =>, 'error' =>, 'code' => ] for each, and 'stored' - on this refusal alone -
+		 *	[ field => the value the file holds, as read() shows it ]. A value is the same where it reads the same:
+		 *	nothing and '' for text, a date or a picture; nothing and false for a yes or no; 5 and 5.0; nothing and
+		 *	an empty list. 'force' => true leaves the comparison out of this one save and every other check stays.
+		 *	A 'was' that is no array or a 'force' that is no boolean is 400 elements_stamp_invalid, before anything
+		 *	is locked and before the rights are asked; with 'new' => true a valid 'was' is ignored. An update of an
+		 *	element that the locked file does not hold is elements_unknown with a stamp and without. The image uploads
+		 *	of the panel and the older writers take no stamp
+		 *
 		 *	A refusal is [ 'ok' => false, 'status' => int, 'error' => string, 'code' => string, 'params' => array,
 		 *	'field' => string, 'fields' => array ]. 'code' is the callback's own for a refusal of a callback, and
 		 *	'' where the callback gave none (refuse() without a code) or where the refusal holds several
@@ -1037,7 +1072,7 @@ namespace Nino {
 		 *	@param		string		$uri					The element's name within the type, one segment; '' for an insert into a numbered type
 		 *	@param		string		$locale				The language the fields of a language are written in
 		 *	@param		array 		$fields				field => value; only these keys are written
-		 *	@param		array 		$options			'new' => bool: an insert (default: an update); only the boolean true is an insert, 'true' or 1 is an update
+		 *	@param		array 		$options			'new' => bool: an insert (default: an update); only the boolean true is an insert, 'true' or 1 is an update. 'was' => array: the values as they were read, 'force' => bool: save without comparing them (see above)
 		 *
 		 *	@return 	array							[ 'ok' => true, 'element' => the element as saved, 'nextUri' => the uri a numbered type assigns next, '' for another ], or a refusal
 		 */
@@ -1060,6 +1095,11 @@ namespace Nino {
 
 			if( \Nino\Locales::verifyLocale( $appData, $locale ) === false )
 				return self::_refusal( 400, 'invalid type, uri or locale', 'elements_locale_invalid' );
+
+			// The stamp's options are shape checks like the ones above: refused before anything is locked, and
+			// refused with 'force' as well - it leaves the comparison out and no other check
+			if( ( array_key_exists( 'was', $options ) === true && is_array( $options['was'] ) === false ) || ( array_key_exists( 'force', $options ) === true && is_bool( $options['force'] ) === false ) )
+				return self::_refusal( 400, 'the option was is a list of the values that were read and the option force is true or false', 'elements_stamp_invalid' );
 
 			if( $isNew === true && self::mayInsert( $appData, $type ) === false )
 				return self::_refusal( 403, 'not allowed to add elements of this type', 'elements_insert_not_allowed' );
@@ -1094,8 +1134,23 @@ namespace Nino {
 				if( is_string( $value ) === true && ( $model[$key]['html'] ?? false ) === true )
 					$fields[$key] = \Nino\Html::sanitizeHtml( $value, \Nino\Html::fieldFormat( $model[$key] ) );
 
+			// What the caller read, for the fields it is about to write and has a value of: compared under the
+			// lock of the type file by the write, which is where nobody else can write between look and write.
+			// An insert is decided by "exists" under that lock and takes none
+			$stamp = null;
+
+			if( $isNew === false && ( $options['force'] ?? false ) !== true && isset( $options['was'] ) === true ) {
+
+				$stamp = [];
+
+				foreach( $fields as $key => $value )
+					if( array_key_exists( $key, $options['was'] ) === true )
+						$stamp[$key] = $options['was'][$key];
+			}
+
 			// The writers say why they refuse in a notice; it is caught here and becomes the answer
 			$errorMsg = null;
+			$changed	= null;
 			// What php raises under an '@' is masked by error_reporting() and is no notice of the writer
 			set_error_handler( function( int $errno, string $errstr ) use ( &$errorMsg ): bool {
 				if( ( error_reporting() & $errno ) !== 0 )
@@ -1106,13 +1161,25 @@ namespace Nino {
 			try {
 				$result = ( $isNew === true )
 					? self::insertElement( $appData, '/'. $type. '/'. $uri, $fields, $locale )
-					: self::updateElement( $appData, '/'. $type. '/'. $uri, $fields, $locale );
+					: self::_update( $appData, '/'. $type. '/'. $uri, $fields, $locale, $stamp, $changed );
 			}
 			finally {
 				restore_error_handler();
 			}
 
 			if( is_array( $result ) === false ) {
+
+				// Nothing was written, no callback of the type has run and no committed hook has fired. The
+				// refusal is the only one that carries more than the seven keys: what the fields hold in the file
+				if( $changed !== null ) {
+
+					$names = implode( ', ', array_map( 'strval', array_keys( $changed ) ) );
+
+					return self::_refusal( 409, 'changed since it was read: '. $names, 'elements_changed', [ $names ], (string) array_key_first( $changed ), array_map(
+						fn( string|int $key ): array => [ 'field' => (string) $key, 'error' => 'changed since it was read', 'code' => 'elements_changed' ],
+						array_keys( $changed )
+					) ) + [ 'stored' => $changed ];
+				}
 
 				$refusal = self::refusal( $appData, $model );
 
@@ -2098,8 +2165,184 @@ namespace Nino {
 			return in_array( $type, [ 'date', 'datetime', 'image', 'element' ], true ) ? 'string' : $type;
 		}
 
+		/**
+		 *	Whether an element is there, by the one rule updateElement() asks before the lock and the write asks
+		 *	under it: getElement() answers it for the language - its bucket or the global one '*' holds an entry, '*' as
+		 *	the language asks every bucket - or the global bucket or the bucket of a language of the site has a key of
+		 *	its name, a null entry included. A bucket of a language the site does not serve counts only for that language
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		mixed			$typeData			The type file as it was read, false for none
+		 *	@param		string		$elementUri		The element's name in the file
+		 *	@param		string		$locale				The language the write is for
+		 *
+		 *	@return 	bool
+		 */
+		static private function _exists( array &$appData, mixed $typeData, string $elementUri, string $locale ): bool {
+
+			if( is_array( $typeData ) === false )
+				return false;
+
+			$locale = self::_locale( $appData, $locale );
+
+			if( $locale === '*' ) {
+				foreach( $typeData as $bucket => $entries )
+					if( $bucket !== 'model' && is_array( $entries ) === true && isset( $entries[$elementUri] ) === true )
+						return true;
+			}
+			elseif( isset( $typeData[$locale][$elementUri] ) === true || isset( $typeData['*'][$elementUri] ) === true )
+				return true;
+
+			foreach( array_merge( [ '*' ], \Nino\Locales::getAvailableLocales( $appData ) ) as $bucket )
+				if( is_array( $typeData[$bucket] ?? null ) === true && array_key_exists( $elementUri, $typeData[$bucket] ) === true )
+					return true;
+
+			return false;
+		}
+
+		/**
+		 *	The languages of the site that hold an element in a type file in hand - the rule read() has for
+		 *	"the element is there": its global bucket '*' or the bucket of the language. A bucket of a language
+		 *	the site does not serve is no element
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array			$typeData			The type file as it was read
+		 *	@param		string		$elementUri		The element's name in the file
+		 *
+		 *	@return 	array							The languages in the order read() walks them; empty for an element that is not there
+		 */
+		static private function _holders( array &$appData, array $typeData, string $elementUri ): array {
+
+			$held = [];
+
+			foreach( \Nino\Locales::getAvailableLocales( $appData ) as $locale )
+				if( isset( $typeData[$locale][$elementUri] ) === true || isset( $typeData['*'][$elementUri] ) === true )
+					$held[] = $locale;
+
+			return $held;
+		}
+
+		/**
+		 *	The fields of a stamp whose value in the type file is not the one the caller read. Both sides go
+		 *	through _stampValue(); a field the model does not have is not compared - nothing of it is written. The
+		 *	value of a field of a language is the one of the language that is written, a global one is the one
+		 *	read() answers: the last language that holds the element wins, as it does there
+		 *
+		 *	@param		array			$typeData			The type file as the lock found it
+		 *	@param		array			$held					The languages that hold the element (_holders())
+		 *	@param		string		$locale				The language the save is for
+		 *	@param		string		$uri					The element, '/<type>/<slug>'
+		 *	@param		array 		$stamp				field => the value the caller read
+		 *
+		 *	@return 	array|null						field => the value the file holds, as read() shows it, in the order of the stamp; null where every field is as it was read
+		 */
+		static private function _stampChanged( array $typeData, array $held, string $locale, string $uri, array $stamp ): ?array {
+
+			$elementUri = self::getElementUriFromUri( $uri );
+			$model			= is_array( $typeData['model'] ?? null ) === true ? $typeData['model'] : [];
+			$ofLocale		= self::_combine( $typeData, $locale, $elementUri, $uri );
+			// An element whose entry is null (or that only a language the site does not serve holds) has no language to read a global field in
+			$ofGlobal		= $held === [] ? $ofLocale : self::_combine( $typeData, (string) end( $held ), $elementUri, $uri );
+			$changed		= [];
+
+			foreach( $stamp as $key => $was ) {
+
+				$key = (string) $key;
+
+				if( is_array( $model[$key] ?? null ) === false )
+					continue;
+
+				$inFile = self::_shown( $model[$key], ( ( $model[$key]['locale'] ?? false ) === true ? $ofLocale : $ofGlobal )[$key] ?? null );
+
+				if( self::_stampValue( $model[$key], $was ) !== self::_stampValue( $model[$key], $inFile ) )
+					$changed[$key] = $inFile;
+			}
+
+			return $changed === [] ? null : $changed;
+		}
+
+		/**
+		 *	One value of a field in the form two values of it are compared in: what a field holds as read() shows
+		 *	it and what a caller read are equal where this answers the same. Each rule is what was measured of a
+		 *	value that nobody changed, as the workbench's form gets it back - a get answered as json, held by a
+		 *	browser, posted back as json - and as the save's own answer gives it:
+		 *
+		 *	  boolean				the hand-written 1 of a file reads true (_shown()) and comes back from the save's answer as 1
+		 *	  integer, double	a double stored whole (5.0) comes back from json as 5; a number written by hand as text ('7') is read as it is;
+		 *										a whole number of 2^53 or more is a float in a browser, so both sides are compared as one
+		 *	  array, list			an empty list is stored as nothing; the keys of an object that are whole numbers come back ascending and
+		 *										before the others, so the keys are sorted as text on both sides; a text that is no UTF-8 is answered
+		 *										with the replacement character, so both sides are compared in that form
+		 *	  any other				a value that is not there reads null where the form holds '' - and html is compared as it is stored, since the save sanitises it and answers the sanitised form
+		 *
+		 *	A number that is not one (written by hand as text) is compared as the text it is, and a value of an
+		 *	other shape than its field has as its json
+		 *
+		 *	@param		array 		$field				The field's definition in the model
+		 *	@param		mixed			$value				The value, as read() shows it or as the caller read it
+		 *
+		 *	@return 	mixed							Something to compare with ===
+		 */
+		static private function _stampValue( array $field, mixed $value ): mixed {
+
+			$type = (string) ( $field['type'] ?? '' );
+
+			if( $type === 'boolean' )
+				return self::_shown( $field, $value ) === true;
+
+			if( ( $type === 'integer' || $type === 'double' ) && ( is_int( $value ) === true || is_float( $value ) === true || ( is_string( $value ) === true && is_numeric( $value ) === true ) ) ) {
+
+				$number = $value + 0;
+
+				// 5 and 5.0 are one number; a whole one below 2^53 is an integer, so that comparing keeps every digit of it,
+				// and from 2^53 on a browser has only a float, which is what both sides are
+				if( abs( $number ) >= 9007199254740992.0 )
+					return (float) $number;
+
+				return is_float( $number ) === true && floor( $number ) === $number ? (int) $number : $number;
+			}
+
+			if( $value === null )
+				return ( $type === 'array' || self::isMultiElement( $field ) === true ) ? '[]' : '';
+
+			if( is_string( $value ) === true && ( $type !== 'array' && self::isMultiElement( $field ) === false ) ) {
+
+				// Invalid bytes are what the answer of the panel replaces: the same replacement on both sides
+				return mb_check_encoding( $value, 'UTF-8' ) === true ? $value : (string) json_decode( (string) json_encode( $value, JSON_INVALID_UTF8_SUBSTITUTE ) );
+			}
+
+			if( is_array( $value ) === true )
+				$value = self::_sorted( $value );
+
+			$json = json_encode( $value, JSON_INVALID_UTF8_SUBSTITUTE );
+
+			return $json === false ? serialize( $value ) : $json;
+		}
+
+		/**
+		 *	An array with the keys of it and of every array in it in one order, as text: a browser puts the keys of an
+		 *	object that are whole numbers first and ascending, so what comes back is not the order that went out
+		 *
+		 *	@param		array 		$value
+		 *
+		 *	@return 	array
+		 */
+		static private function _sorted( array $value ): array {
+
+			foreach( $value as $key => $item )
+				if( is_array( $item ) === true )
+					$value[$key] = self::_sorted( $item );
+				// A whole number of 2^53 or more is a float in a browser, in an array as it is in a field of its own
+				elseif( is_int( $item ) === true && abs( $item ) >= 9007199254740992 )
+					$value[$key] = (float) $item;
+
+			ksort( $value, SORT_STRING );
+
+			return $value;
+		}
+
 		// Write element data into file content
-		static private function _writeElementData( array &$appData, string $uri, array $data, string $locale, bool $update = false ): mixed {
+		static private function _writeElementData( array &$appData, string $uri, array $data, string $locale, bool $update = false, ?array $stamp = null, ?array &$changed = null ): mixed {
 
 			// Verify locale
 			$locale = self::_locale( $appData, $locale );
@@ -2133,7 +2376,7 @@ namespace Nino {
 			// names the element rather than the '/type/' it was asked for
 			$writtenUri = $uri;
 
-			$success = \Nino\Filesystem::mutate( $appData, $typeFile, function( mixed $typeData, array &$appData ) use ( $uri, $data, $locale, $typeUri, $update, &$outcome, &$resultData, &$writtenUri ): mixed {
+			$success = \Nino\Filesystem::mutate( $appData, $typeFile, function( mixed $typeData, array &$appData ) use ( $uri, $data, $locale, $typeUri, $update, $stamp, &$changed, &$outcome, &$resultData, &$writtenUri ): mixed {
 
 				if( is_array( $typeData ) === false )
 					return null;
@@ -2141,6 +2384,34 @@ namespace Nino {
 				// The file as the lock found it: the callback of the write is
 				// told what the element held before
 				$stored = $typeData;
+
+				// An update is of an element the locked file holds: the look before the lock
+				// went to the cache of the request, which a request that deleted or moved
+				// the element meanwhile has not changed here, and a write without this
+				// would make a partial element of what is left. Then the stamp, against
+				// the file as locked and before any callback has run
+				if( $update === true ) {
+
+					if( self::_exists( $appData, $typeData, self::getElementUriFromUri( $uri ), $locale ) === false ) {
+						trigger_error( 'Element \''. $uri. '\' does not exist.' );
+						$outcome = 'error';
+						// What this request read of the element is what the lock found gone
+						unset( $appData['./nino/elements/cache'] );
+						return null;
+					}
+
+					if( $stamp !== null ) {
+
+						$changed = self::_stampChanged( $typeData, self::_holders( $appData, $typeData, self::getElementUriFromUri( $uri ) ), $locale, $uri, $stamp );
+
+						if( $changed !== null ) {
+							$outcome = 'changed';
+							// A read of this request after the refusal shows what the lock found
+							unset( $appData['./nino/elements/cache'] );
+							return null;
+						}
+					}
+				}
 
 				// A numbered type assigns the uri itself: insert into '/gallery/'
 				// - the type with an empty slug - and the next number is
@@ -2447,7 +2718,7 @@ namespace Nino {
 			if( $outcome === 'notfound' )
 				return ! trigger_error( 'Element type \''. $typeUri. '\' does not exist.' );
 
-			if( $outcome === 'error' )
+			if( $outcome === 'error' || $outcome === 'changed' )
 				return false;
 
 			if( $outcome === 'veto' )

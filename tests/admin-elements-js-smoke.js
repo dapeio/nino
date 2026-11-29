@@ -354,6 +354,8 @@ check( 'a changed element sends the fields that were changed - the ones every la
 	&& requests[0].payload.locale === 'de_DE' && requests[0].payload.isNew === false && JSON.stringify( requests[0].payload.fields ) === JSON.stringify( fixture.edit.de_DE )
 	&& Object.keys( fixture.same.de_DE ).join() === Object.keys( fixture.edit.de_DE ).join() );
 check( '...a switch that was turned off is sent as false, never as nothing', requests[0].payload.fields.featured === false );
+check( '...and beside the fields what the server held of each of them when the form was drawn - the same keys, as a list of the values the controls were drawn from', JSON.stringify( Object.keys( requests[0].payload.was ) ) === JSON.stringify( Object.keys( requests[0].payload.fields ) )
+	&& JSON.stringify( requests[0].payload.was ) === JSON.stringify( { stock : 4, active : false, featured : true, title : 'Hammer' } ) && 'force' in requests[0].payload === false );
 check( '...the controls are shut while it is on its way', findAll( form, function( el ) { return el.tagName === 'INPUT' && el.type !== 'hidden' } ).every( function( el ) { return el.disabled === true } ) );
 
 answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/hammer' }, fixture.stored.global, fixture.stored.locales.de_DE, fixture.edit.de_DE ), nextUri : '' } );
@@ -471,6 +473,7 @@ type( datum('title'), 'Säge' );
 type( datum('price'), '3' );
 save();
 check( 'a new element is inserted, with its uri, in the language on screen', requests.length === 1 && requests[0].payload.isNew === true && requests[0].payload.uri === 'saw' && requests[0].payload.locale === 'de_DE' && requests[0].payload.fields.title === 'Säge' );
+check( '...with no stamp: there is nothing the server held of an element that is not there', 'was' in requests[0].payload === false && 'force' in requests[0].payload === false );
 answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/saw' }, { price : 3 }, { title : 'Säge' } ), nextUri : '' } );
 check( '...and gets its address: the form is drawn again as the form of an element that exists, with Delete, at the address of the new element', written.at(-1) === '["elements","roundtrip","saw"]' && danger() !== undefined && datum('.uri') === undefined
 	&& toasts.length === 1 && primary().textContent === text('/_admin/common/label/save') && active === primary() );
@@ -501,6 +504,7 @@ check( 'the copy is the one thing that writes more than the language on screen: 
 answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/hammer-copy' }, fixture.stored.global, fixture.stored.locales.de_DE ), nextUri : '' } );
 check( '...the second language is an update of the element that exists now, with the fields of that language only', requests.length === 2 && requests[1].payload.isNew === false && requests[1].payload.locale === 'en_US' && requests[1].payload.uri === 'hammer-copy'
 	&& JSON.stringify( Object.keys( requests[1].payload.fields ).sort() ) === JSON.stringify( [ 'body', 'summary', 'title' ] ) );
+check( '...the copy and the languages written after it send no stamp, as every insert', requests.length === 2 && 'was' in requests[0].payload === false && 'was' in requests[1].payload === false );
 answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/hammer-copy' }, fixture.stored.global, { title : 'Hammer' } ), nextUri : '' } );
 check( '...and then the person stays in the form, which is no copy any more', toasts.length === 1 && panel._copy === false && danger() !== undefined );
 
@@ -786,6 +790,73 @@ answer( 200, { global : stored().global, locales : stored().locales, raw : {} } 
 settle();
 check( '...once it is open the element @new is the element on the form, with the address it was opened at: a save writes THAT element and makes no second one', panel._currentUri === '@new' && panel._isNew === false
 	&& written.at(-1) === JSON.stringify( [ 'elements', 'roundtrip', '@new' ] ) );
+
+// --- two windows: what was read is sent as the stamp, and is moved by what a save of the field wrote ---------------------
+
+panel._selectType( 'roundtrip', MODEL, 'Round trip' );
+answer( 200, { columns : COLUMNS, elements : [ { uri : 'win', label : 'Win', values : {}, from : {} } ] } );
+forget();
+panel._visit( 'win' );
+const winStored = stored();
+// the server holds no category of it, and the html in the form it keeps it in
+winStored.global.category = null;
+winStored.locales.de_DE.body = '<p>Stored form.</p>';
+answer( 200, { global : winStored.global, locales : winStored.locales, raw : {} } );
+settle();
+type( datum('price'), '9.5' );
+type( datum('category'), 'books' );
+editors.at(-1).value = '<p>Typed form.</p>';
+forget();
+panel._save();
+check( 'the stamp of a field is what the server held, never what its control holds: the number as a number, a select the server holds nothing of as null, the html in its stored form and not the one typed', requests.length === 1
+	&& Object.keys( requests[0].payload.fields ).join() === 'price,category,body' && requests[0].payload.fields.price === 9.5 && requests[0].payload.fields.body === '<p>Typed form.</p>'
+	&& Object.keys( requests[0].payload.was ).join() === 'price,category,body' && requests[0].payload.was.price === 9 && requests[0].payload.was.category === null && requests[0].payload.was.body === '<p>Stored form.</p>' );
+// the save went well, and another window changed the stock meanwhile: the answer of the save shows it
+answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/win' }, winStored.global, { price : 9.5, category : 'books', stock : 77 }, winStored.locales.de_DE, { body : '<p>Typed form.</p>' } ), nextUri : '' } );
+type( datum('stock'), '8' );
+type( datum('price'), '11' );
+forget();
+panel._save();
+check( 'after a save the stamp has moved for the fields that save sent and for no other: the price is what the answer said, the stock is what its control was drawn from - though the answer showed another window\'s 77', requests.length === 1
+	&& Object.keys( requests[0].payload.was ).join() === 'price,stock' && requests[0].payload.was.price === 9.5 && requests[0].payload.was.stock === 4 );
+answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/win' }, winStored.global, { price : 11, category : 'books', stock : 8 }, winStored.locales.de_DE, { body : '<p>Typed form.</p>' } ), nextUri : '' } );
+
+// another window changed the price meanwhile: the server refuses with what it holds
+type( datum('price'), '12' );
+const ended = [];
+forget();
+panel._save( function( ok ) { ended.push( ok ) } );
+check( 'a save of a field that was changed meanwhile is sent with the stamp of it', requests.length === 1 && requests[0].payload.fields.price === 12 && requests[0].payload.was.price === 11 );
+answer( 409, { error : 'changed since it was read: price', code : 'elements_changed', params : [ 'price' ], field : 'price', fields : [ { field : 'price', error : 'changed since it was read', code : 'elements_changed' } ], stored : { price : 20 } } );
+check( 'a 409 elements_changed says its sentence in the line of the bar, with the fields in it, and asks nothing: no dialog is opened', ended.join() === 'false' && questions.length === 0 && toasts.length === 0
+	&& lineState().dataset.state === 'error' && lineState().textContent === Nino.adminUi.format( text('/_admin/error/elements_changed'), 'price' ) );
+check( '...the changed field is marked in the word of its own, which says it without the fields, and takes the focus', sentences().length === 1 && sentences()[0].textContent === text('/_admin/elements/error/changed') && text('/_admin/elements/error/changed').indexOf('%s') === -1
+	&& datum('price').attributes['aria-invalid'] === 'true' && active === datum('price') );
+check( '...the form keeps what was typed, is open and holds unsaved input', datum('price').value === '12' && datum('price').disabled === false && panel.isDirty() === true );
+check( '...in German as well: the word of the field is there and says it without the fields', ( moduleDe['/_admin/elements/error/changed'] || '' ) !== '' && moduleDe['/_admin/elements/error/changed'].indexOf('%s') === -1 );
+
+// a second Save is the decision to write over what the other window stored: it is compared with that, and a third change in between is a conflict once more
+forget();
+panel._save( function( ok ) { ended.push( ok ) } );
+check( 'the next save of the field is sent with what the refusal said the server holds, never with the force', requests.length === 1 && requests[0].payload.fields.price === 12 && requests[0].payload.was.price === 20 && 'force' in requests[0].payload === false );
+answer( 409, { error : 'changed since it was read: price', code : 'elements_changed', params : [ 'price' ], field : 'price', fields : [ { field : 'price', error : 'changed since it was read', code : 'elements_changed' } ], stored : { price : 21 } } );
+forget();
+panel._save( function( ok ) { ended.push( ok ) } );
+check( 'a third change in between is a conflict once more, and the stamp is what that one stored', ended.join() === 'false,false' && requests[0].payload.was.price === 21 );
+answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/win' }, winStored.global, { price : 12, category : 'books', stock : 8 }, winStored.locales.de_DE, { body : '<p>Typed form.</p>' } ), nextUri : '' } );
+check( 'the save that is not refused ends in done( true ), says it was saved and leaves no sentence at a field', ended.join() === 'false,false,true' && toasts.length === 1 && sentences().length === 0 );
+
+// the stamp of a form that is redrawn is what its controls are drawn from
+forget();
+workLocale.current = 'en_US';
+panel._followLocale( 'en_US' );
+workLocale.current = 'de_DE';
+panel._followLocale( 'de_DE' );
+type( datum('stock'), '9' );
+forget();
+panel._save();
+check( 'a form that is redrawn takes its stamps from what it is drawn from: the stock the form shows', requests.length === 1 && requests[0].payload.was.stock === 8 );
+answer( 200, { element : Object.assign( { '.uri' : '/roundtrip/win' }, winStored.global, { stock : 9 }, winStored.locales.de_DE ), nextUri : '' } );
 
 // --- text is text ---------------------------------------------------------------------------------------
 

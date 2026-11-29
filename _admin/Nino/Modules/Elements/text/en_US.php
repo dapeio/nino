@@ -53,6 +53,7 @@ return [
 	'[[/_admin/elements/error/load]]'			=> 'Failed to load.',
 	'[[/_admin/elements/error/fields]]'		=> 'Check the marked fields.',
 	'[[/_admin/elements/error/taken]]'	=> '%s is already taken.',
+	'[[/_admin/elements/error/changed]]'	=> 'Changed by another tab or another person since you opened it.',
 	'[[/_admin/elements/label/search-types]]'	=> 'Search element types',
 	'[[/_admin/elements/error/invalid]]'	=> '%s is not valid: %s.',
 	'[[/_admin/elements/expect/uri]]'			=> 'lowercase letters, digits, hyphens and underscores, starting with a letter or a digit',
@@ -201,4 +202,6 @@ return [
 	'[[/_admin/error/elements_insert_not_allowed]]'	=> 'Your account may not add elements of this type.',
 	'[[/_admin/error/elements_delete_not_allowed]]'	=> 'Your account may not delete elements of this type.',
 	'[[/_admin/error/elements_vetoed]]'	=> 'The change was refused and has not been made.',
+	'[[/_admin/error/elements_changed]]'	=> 'Changed by another tab or another person since you opened it: %s. Save once more to write what you entered over it, or reload the element.',
+	'[[/_admin/error/elements_stamp_invalid]]'	=> 'The values the form was opened with could not be read.',
 ];

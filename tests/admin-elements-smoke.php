@@ -1807,6 +1807,64 @@ foreach( [ 'the string "true"' => 'true', 'the number 1' => 1, 'a missing key' =
 	check( '...of one that is there: an update, 200', $status === 200 && ( json_decode( $bytes, true )['element']['title'] ?? null ) === 'Flag' );
 }
 \Nino\Elements::updateElement( $appData, '/apitype/first', [ 'title' => 'First' ], 'de_DE' );
+
+// Two windows of the form: each read the element, each saves the field it changed with the value it read it with (the key 'was' beside
+// 'fields'), and the second is told when the first has written the same field. The windows are two posts that go on from what the first
+// get answered; the file is what both of them share
+$stampCommitted = 0;
+\Nino\Callbacks::registerCallback( $appData, '/nino/elements/committed', static function( array &$appData, mixed &$data ) use ( &$stampCommitted ): void {
+	$stampCommitted++;
+} );
+$typeFileBytes = static fn(): string => (string) file_get_contents( ninoSandboxDir( $appData ). '/private/elements/apitype.php' );
+$logLines = static fn(): int => count( \Nino\Modules\Logs\Admin::recentLines( $appData, 500 ) );
+\Nino\Elements::insertElement( $appData, '/apitype/win', [ 'title' => 'Read', 'count' => 1 ], 'de_DE' );
+\Nino\Elements::insertElement( $appData, '/apitype/win2', [ 'title' => 'Read 2', 'count' => 1 ], 'de_DE' );
+
+[ $status, $bytes ] = liveBytes( $appData, 'elements/get', [ 'type' => 'apitype', 'uri' => 'win' ] );
+$tabA = json_decode( $bytes, true );
+$tabB = json_decode( $bytes, true );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win', 'locale' => 'de_DE', 'fields' => [ 'title' => 'By A' ], 'was' => [ 'title' => $tabA['global']['title'] ] ] );
+$afterA = $typeFileBytes();
+$committedAfterA = $stampCommitted;
+$linesAfterA = $logLines();
+check( 'POST save of the first window, with the value it read the field with: 200, the element, no stored', $status === 200 && array_keys( json_decode( $bytes, true ) ) === [ 'element', 'nextUri' ] && $committedAfterA > 0 );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win', 'locale' => 'de_DE', 'fields' => [ 'title' => 'By B' ], 'was' => [ 'title' => $tabB['global']['title'] ] ] );
+check( 'POST save of the second window with the value it read: 409, the sentence, the code, the field and the fields, and what the first window stored', $status === 409 && $bytes === bytesOf( [ 'error' => 'changed since it was read: title', 'code' => 'elements_changed', 'params' => [ 'title' ], 'field' => 'title', 'fields' => [ [ 'field' => 'title', 'error' => 'changed since it was read', 'code' => 'elements_changed' ] ], 'stored' => [ 'title' => 'By A' ] ] ) );
+check( '...the type file is as the first save left it, byte for byte, committed did not fire and the activity log has no line for the refused save', $typeFileBytes() === $afterA && $stampCommitted === $committedAfterA && $logLines() === $linesAfterA );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win', 'locale' => 'de_DE', 'fields' => [ 'title' => 'By B' ], 'was' => [ 'title' => 'By A' ] ] );
+check( '...the second save with what the refusal said is stored: 200', $status === 200 && ( json_decode( $bytes, true )['element']['title'] ?? null ) === 'By B' && $stampCommitted > $committedAfterA && $logLines() > $linesAfterA );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win', 'locale' => 'de_DE', 'fields' => [ 'title' => 'By C' ], 'was' => [ 'title' => $tabA['global']['title'] ], 'force' => true ] );
+check( 'POST save with an old value and force: 200, written over', $status === 200 && ( json_decode( $bytes, true )['element']['title'] ?? null ) === 'By C' );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win', 'locale' => 'de_DE', 'fields' => [ 'title' => 'By D' ] ] );
+check( 'POST save with no was: 200, the last one wins as every caller of today has it', $status === 200 && ( json_decode( $bytes, true )['element']['title'] ?? null ) === 'By D' );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win', 'locale' => 'de_DE', 'fields' => [ 'title' => 'By E', 'count' => 3 ], 'was' => [ 'title' => 'By D' ] ] );
+check( 'POST save with a was for one of its two fields: the other is not compared, 200', $status === 200 && ( json_decode( $bytes, true )['element']['count'] ?? null ) === 3 );
+$invalid = bytesOf( [ 'error' => 'the option was is a list of the values that were read and the option force is true or false', 'code' => 'elements_stamp_invalid' ] );
+$beforeInvalid = $typeFileBytes();
+foreach( [ 'was as a string' => [ 'was' => 'By D' ], 'force as a string' => [ 'was' => [ 'title' => 'x' ], 'force' => 'true' ], 'force as a number' => [ 'force' => 1 ] ] as $what => $extra ) {
+	[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win', 'locale' => 'de_DE', 'fields' => [ 'title' => 'Never' ] ] + $extra );
+	check( 'POST save with '. $what. ': 400 elements_stamp_invalid and nothing is written', $status === 400 && $bytes === $invalid && $typeFileBytes() === $beforeInvalid );
+}
+
+// The element was deleted by another request, and this one has read it: nothing is made of what is left
+[ $status, $bytes ] = liveBytes( $appData, 'elements/get', [ 'type' => 'apitype', 'uri' => 'win2' ] );
+$other = $appData;
+\Nino\Elements::remove( $other, 'apitype', 'win2' );
+$goneBytes = $typeFileBytes();
+foreach( [ 'a stamp' => [ 'was' => [ 'count' => 1 ] ], 'no stamp' => [] ] as $what => $extra ) {
+	[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win2', 'locale' => 'de_DE', 'fields' => [ 'count' => 5 ] ] + $extra );
+	check( 'POST save of an element another request deleted, with '. $what. ': 400 elements_unknown, nothing is made, the file is as it was', $status === 400 && $bytes === bytesOf( [ 'error' => 'Element \'/apitype/win2\' does not exist.', 'code' => 'elements_unknown' ] ) && $typeFileBytes() === $goneBytes && \Nino\Elements::getElement( $other, '/apitype/win2', 'de_DE' ) === false );
+}
+
+// An account described for one field: the stamp of that field works, and a field it may not write is 403 with no word of what it holds
+\Nino\Elements::insertElement( $appData, '/apitype/win3', [ 'title' => 'Read 3', 'count' => 1 ], 'de_DE' );
+ninoUser( $appData, 'api-described@example.com', [ '/_admin/elements/manage', '/_admin/elements/apitype/update/title' ] );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win3', 'locale' => 'de_DE', 'fields' => [ 'title' => 'Other window' ], 'was' => [ 'title' => 'Read 3' ] ] );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win3', 'locale' => 'de_DE', 'fields' => [ 'title' => 'Mine' ], 'was' => [ 'title' => 'Read 3' ] ] );
+check( 'POST save of an account described for the field, with a stale stamp of it: 409 with the value stored', $status === 409 && ( json_decode( $bytes, true )['stored'] ?? null ) === [ 'title' => 'Other window' ] );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win3', 'locale' => 'de_DE', 'fields' => [ 'title' => 'Mine', 'count' => 9 ], 'was' => [ 'title' => 'Read 3', 'count' => 1 ] ] );
+check( '...a field it may not write beside it: 403 as with no stamp, and no stored in the answer', $status === 403 && $bytes === bytesOf( [ 'error' => 'not allowed to change the field(s) count', 'code' => 'elements_fields_not_allowed', 'params' => [ 'count' ], 'field' => 'count' ] ) );
+ninoUser( $appData, 'api-admin@example.com', [ '/*' ] );
 ninoUser( $appData, 'api-described@example.com', [ '/_admin/elements/manage', '/_admin/elements/apitype/update/title' ] );
 
 // Accounts that hold exactly one of the rights of a type: the one that adds may not delete, the one that deletes may not add
