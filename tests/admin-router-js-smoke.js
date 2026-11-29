@@ -224,9 +224,6 @@ console.log( 'Back links and rows' );
 		check( file+ ': a level opened from a list is pushed, never replaced, and the state syncs are not', script.split( 'router.go(' ).length > 2 );
 	} );
 
-	// A state sync - the address made true to what is saved - replaces the entry it is on
-	const elements = source('_admin/Nino/Modules/Elements/assets/admin.js');
-	check( 'saving a new element writes its uri over the \'new\' entry instead of adding one', ( elements.match( /router\.set\( 'elements', \[ type, elements\._currentUri \] \)/g ) || [] ).length === 2 );
 }
 
 done();

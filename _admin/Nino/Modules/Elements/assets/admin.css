@@ -5,7 +5,8 @@
  *	Modules\Elements		Element data and the types behind it
  *	admin.css								What the module's /_admin panel needs beyond the design
  *													system in _admin/assets/style.css: the lock of a field an
- *													account may read and not write, and the arrangement of the
+ *													account may read and not write in the record of an element
+ *													(the root of what the record draws is #elements-form), and the arrangement of the
  *													cards of the Element Types tab - the properties of a field
  *													side by side, the buttons that move it at the end of its
  *													card. Bundled while the module is there (see the panel's
@@ -38,17 +39,6 @@
 
 #elements-form .admin-field-readonly .nino-admin-richtext-toolbar {
 	display: none;
-}
-
-/* The bar of a form that shows a language holds the name, the identifier, the two steps and the badge of the language: where it
-   is too narrow for them they go into a second line, and the page never scrolls sideways */
-#elements-form .nino-admin-contextbar {
-	flex-wrap: wrap;
-}
-
-#elements-form .nino-admin-contextbar-name {
-	flex-wrap: wrap;
-	min-width: 0;
 }
 
 /* The button that takes a picture away is as wide as its words, under the picture, not a bar over the field */

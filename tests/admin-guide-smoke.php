@@ -519,7 +519,7 @@ $listed = [
 	'_nino/Nino/Modules/Form/assets/admin.js'				=> 'adminUi.directory(',
 	'_admin/Nino/Modules/Images/assets/admin.js'		=> 'adminUi.directory(',
 	'_admin/Nino/Modules/Images/assets/slots.js'		=> 'adminUi.directory(',
-	'_admin/Nino/Modules/Elements/assets/admin.js'	=> 'adminUi.table(',
+	'_admin/Nino/Modules/Elements/assets/admin.js'	=> 'adminUi.directory(',
 	'_admin/Nino/Modules/Elements/assets/types.js'	=> 'adminUi.list(',
 ];
 
@@ -604,6 +604,9 @@ $guideForms = [
 	'_admin/Nino/Modules/Features/assets/admin.js',
 ];
 
+// The form of the record is made by the block of the record: the script of the elements draws none of its own, and is held by what else applies to a form
+$formOfTheRecord = [ '_admin/Nino/Modules/Elements/assets/admin.js' ];
+
 /*	The comments of a script that stand at the beginning of a line: a script that writes the string '/*' (the permission of full access) is no comment	*/
 $comments = static function( string $source ): string {
 	return (string) preg_replace( '~^[ \t]*/\*.*?\*/~ms', '', $source );
@@ -619,7 +622,7 @@ foreach( $guideForms as $script ) {
 	$forms	= substr_count( $source, "createElement('form')" );
 
 	// A form that the browser checks speaks in its own language, and a field that is built by hand is none of the blocks
-	if( $forms < 1 || substr_count( $source, '.noValidate = true' ) !== $forms || preg_match( "/createElement\(\s*'(label|input|select|textarea|button)'\s*\)/", $source ) === 1 )
+	if( ( $forms < 1 && in_array( $script, $formOfTheRecord, true ) === false ) || substr_count( $source, '.noValidate = true' ) !== $forms || preg_match( "/createElement\(\s*'(label|input|select|textarea|button)'\s*\)/", $source ) === 1 )
 		$handmade[] = $script;
 
 	if( str_contains( $source, 'adminUi.fieldError(' ) === false || str_contains( $source, 'adminUi.clearFieldErrors(' ) === false )
@@ -789,7 +792,8 @@ foreach( $barred as $script ) {
 check( 'the forms and lists that have gone over draw their bar with actionBar()'. ( $withoutBar === [] ? '' : ' - not '. implode( ', ', $withoutBar ) ), $withoutBar === [] );
 $unchecked = [];
 
-foreach( [ '_admin/Nino/Modules/Config/assets/admin.js', '_nino/Nino/Modules/Maintenance/assets/admin.js', '_admin/Nino/Modules/Language/assets/admin.js', '_admin/Nino/Modules/Language/assets/translations.js', '_admin/Nino/Modules/Images/assets/slots.js', '_admin/Nino/Modules/Images/assets/favicon.js', '_admin/Nino/Modules/Elements/assets/admin.js', '_admin/Nino/Modules/Elements/assets/types.js' ] as $script ) {
+foreach( [ '_admin/Nino/Modules/Config/assets/admin.js', '_nino/Nino/Modules/Maintenance/assets/admin.js', '_admin/Nino/Modules/Language/assets/admin.js', '_admin/Nino/Modules/Language/assets/translations.js', '_admin/Nino/Modules/Images/assets/slots.js', '_admin/Nino/Modules/Images/assets/favicon.js', '_admin/Nino/Modules/Elements/assets/types.js' ] as $script ) {
+	// The Elements script has no form to say it of: the record that holds its fields is novalidate (pinned with the record), and the script checks its fields itself
 	if( str_contains( $bare( $read( $script ) ), 'noValidate = true' ) === false )
 		$unchecked[] = $script;
 }
@@ -957,12 +961,13 @@ check( 'the stylesheet of the Favicon tab is named by its tab, and names type, w
 
 // --- the Elements panel and the Element Types tab are built of the blocks, and every view has an address ------------------------------
 
-/*	The two scripts are held by the lists above (bar, list, form, no open sentence, novalidate). What is held here is what is theirs alone: the
+/*	The two scripts are held by the lists above (bar, list, no hand-built control, errors at the field, no open sentence; novalidate for the Element Types
+	tab - the form of an element is the record's). What is held here is what is theirs alone: the
 	block that draws each kind of field, no language switch of their own - the language is the workbench's and the form follows it -, no
 	control of the browser's own kind, no character for an icon, an address for every view that is written, linked to and asked about
 	before it is left, and no stylesheet that restyles a block. Held by structure - the call of the block, never a word	*/
 $elementsPanel = [
-	'_admin/Nino/Modules/Elements/assets/admin.js'	=> [ 'adminUi.switchField(', 'adminUi.selectField(', 'adminUi.textareaField(', 'adminUi.codeField(', 'adminUi.fileField(', 'adminUi.dateTime(', 'adminUi.stringList(', 'adminUi.elementList(', 'adminUi.accordion(', 'adminUi.fillsButton(', 'adminUi.localeBadge(', 'adminUi.contextBar(', 'adminUi.table(', 'adminUi.confirm(' ],
+	'_admin/Nino/Modules/Elements/assets/admin.js'	=> [ 'adminUi.switchField(', 'adminUi.selectField(', 'adminUi.textareaField(', 'adminUi.codeField(', 'adminUi.fileField(', 'adminUi.dateTime(', 'adminUi.stringList(', 'adminUi.elementList(', 'adminUi.accordion(', 'adminUi.fillsButton(', 'adminUi.localeBadge(', 'adminUi.contextBar(', 'adminUi.directory(', 'adminUi.record(', 'adminUi.confirm(' ],
 	'_admin/Nino/Modules/Elements/assets/types.js'	=> [ 'adminUi.selectField(', 'adminUi.checklist(', 'adminUi.numberField(', 'adminUi.switchField(', 'adminUi.iconButton(', 'adminUi.formDialog(', 'adminUi.confirm(', 'adminUi.fieldHelp(', 'adminUi.sectionTitle(' ],
 ];
 

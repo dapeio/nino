@@ -1874,6 +1874,58 @@ check( 'POST delete: 200 and {"ok": true}', $status === 200 && $bytes === "{\n  
 [ $status, $bytes ] = liveBytes( $appData, 'elements/delete', [ 'type' => 'apitype', 'uri' => 'second' ] );
 check( 'POST delete of an element that is gone: 200 all the same', $status === 200 && $bytes === "{\n    \"ok\": true\n}" );
 
+// The list of a type: what it always answered, and with 'full' what elements/get answers for each element as well - so that the record of the
+// panel opens from the row and steps from one element to the next without a request
+\Nino\Elements::insertElement( $appData, '/apitype/listed', [ 'title' => 'Listed', 'body' => 'Gelistet', 'count' => 2 ], 'de_DE' );
+\Nino\Elements::updateElement( $appData, '/apitype/listed', [ 'body' => 'Listed body' ], 'en_US' );
+
+[ $status, $bytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'locale' => 'de_DE' ] );
+$plainList = json_decode( $bytes, true );
+check( 'POST list without full: 200, the columns and the rows of the panel - a uri, a label, the cells and where a cell was taken from - and nothing else', $status === 200 && array_keys( $plainList ) === [ 'columns', 'elements' ] && count( $plainList['elements'] ) === 2
+	&& array_unique( array_map( static fn( array $row ): string => implode( ',', array_keys( $row ) ), $plainList['elements'] ) ) === [ 'uri,label,values,from' ] );
+
+foreach( [ [ 'full set to a word' => 'yes' ], [ 'full set to 1' => 1 ], [ 'full set to false' => false ] ] as $odd ) {
+	[ $status, $oddBytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'locale' => 'de_DE', 'full' => reset( $odd ) ] );
+	check( 'POST list with '. key( $odd ). ': the answer without full, byte for byte', $status === 200 && $oddBytes === $bytes );
+}
+
+[ $status, $fullBytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'locale' => 'de_DE', 'full' => true ] );
+$fullList = json_decode( $fullBytes, true );
+check( 'POST list with full: 200, the same columns and rows, and each row adds its global values and the values of every language - no buckets and no stamps of pictures, which elements/get reads when they are needed', $status === 200 && $fullList['columns'] === $plainList['columns'] && count( $fullList['elements'] ) === 2
+	&& array_unique( array_map( static fn( array $row ): string => implode( ',', array_keys( $row ) ), $fullList['elements'] ) ) === [ 'uri,label,values,from,global,locales' ] );
+check( '...and every row without those two is the row of the answer without full', array_map( static fn( array $row ): array => array_intersect_key( $row, array_flip( [ 'uri', 'label', 'values', 'from' ] ) ), $fullList['elements'] ) === $plainList['elements'] );
+
+foreach( $fullList['elements'] as $row ) {
+	[ , $getBytes ] = liveBytes( $appData, 'elements/get', [ 'type' => 'apitype', 'uri' => $row['uri'] ] );
+	$got = json_decode( $getBytes, true );
+	check( '...and the two of '. $row['uri']. ' are what elements/get answers for it: the same values', array_intersect_key( $row, array_flip( [ 'global', 'locales' ] ) ) === array_intersect_key( $got, array_flip( [ 'global', 'locales' ] ) ) && isset( $got['raw'], $got['images'] ) );
+}
+
+[ $status, $oneBytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'locale' => 'de_DE', 'full' => true, 'uri' => 'listed' ] );
+$one = json_decode( $oneBytes, true );
+check( 'POST list with a uri: the row of that element alone, as the whole list has it', $status === 200 && $one['columns'] === $fullList['columns'] && $one['elements'] === [ $fullList['elements'][1] ] && $fullList['elements'][1]['uri'] === 'listed' );
+[ , $oneBytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'locale' => 'de_DE', 'uri' => 'listed' ] );
+check( '...and without full the row without the two', json_decode( $oneBytes, true )['elements'] === [ $plainList['elements'][1] ] );
+[ $status, $noneBytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'full' => true, 'uri' => 'ghost' ] );
+check( 'POST list with the uri of an element nobody holds: 200 and no row', $status === 200 && json_decode( $noneBytes, true )['elements'] === [] );
+$listedCells = $fullList['elements'][1];
+check( '...the cells of a row are of the language asked for, the stored values of every language are in the row all the same', $listedCells['values']['body'] === 'Gelistet' && ( $listedCells['locales']['en_US']['body'] ?? null ) === 'Listed body' && ( $listedCells['locales']['de_DE']['body'] ?? null ) === 'Gelistet' );
+[ , $enBytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'locale' => 'en_US', 'full' => true ] );
+check( '...and the cells follow the language, the values of the row do not', json_decode( $enBytes, true )['elements'][1]['values']['body'] === 'Listed body' && json_decode( $enBytes, true )['elements'][1]['locales'] === $listedCells['locales'] );
+foreach( [ [ 'a list' => [ 'x' ] ], [ 'a number' => 5 ], [ 'an object' => [ 'a' => 1 ] ], [ 'null' => null ] ] as $odd ) {
+	[ $status, $oddBytes ] = liveBytes( $appData, 'elements/list', [ 'type' => 'apitype', 'full' => true, 'uri' => reset( $odd ) ] );
+	check( 'POST list with a uri that is '. key( $odd ). ': 400 with elements_uri_invalid, and no rows', $status === 400 && $oddBytes === bytesOf( [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_uri_invalid' ] ) );
+}
+
+// The list answers what the panel's door lets through: an account without the permission is refused, plain, with full and with a uri
+ninoUser( $appData, 'api-nodoor@example.com', [ '/_admin/text/manage' ] );
+foreach( [ 'plain' => [ 'type' => 'apitype' ], 'full' => [ 'type' => 'apitype', 'full' => true ], 'with a uri' => [ 'type' => 'apitype', 'full' => true, 'uri' => 'listed' ] ] as $what => $data ) {
+	[ $status, $refusedBytes ] = liveBytes( $appData, 'elements/list', $data );
+	check( 'POST list ('. $what. ') by an account without the door of the panel: 403, and no element in the answer', $status === 403 && str_contains( $refusedBytes, '"elements"' ) === false );
+}
+ninoUser( $appData, 'api-admin@example.com', [ '/*' ] );
+\Nino\Elements::remove( $appData, 'apitype', 'listed' );
+
 // The scoped rights refuse in the function, and the panel says what it says
 ninoUser( $appData, 'api-described@example.com', [ '/_admin/elements/manage', '/_admin/elements/apitype/update/title' ] );
 foreach( [

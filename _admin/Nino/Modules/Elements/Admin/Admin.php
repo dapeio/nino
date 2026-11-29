@@ -78,10 +78,10 @@ namespace Nino\Modules\Elements {
 			return self::MANAGE_PERM;
 		}
 
-		// Drill-down: types -> element list -> edit form, each level hiding
-		// its parent (see assets/admin.js)
+		// Drill-down: types -> the elements of a type. One element is the record that opens over the
+		// elements of its type (see assets/admin.js)
 		public static function panes(): array {
-			return [ 'elements-types', 'elements-list', 'elements-form' ];
+			return [ 'elements-types', 'elements-list' ];
 		}
 
 		public static function assets(): array {
@@ -210,6 +210,13 @@ namespace Nino\Modules\Elements {
 		/**
 		 *	List all elements of a type
 		 *
+		 *	The option 'full' (true) gives every row the values elements/get answers for its element as well - 'global' and
+		 *	'locales' - so that the panel opens an element from its row and steps from one to the next with no request. The
+		 *	buckets it is stored in ('raw') and the stamps of its pictures ('images') are left out: they are read with
+		 *	elements/get when they are needed. Without 'full' the answer is what it always was. The option 'uri' (a text)
+		 *	narrows the answer to the row of that element, as the whole list has it: what the panel asks for after it wrote
+		 *	one. A uri nobody holds answers no row; one that is no text is elements_uri_invalid (400)
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
 		 *
@@ -230,6 +237,14 @@ namespace Nino\Modules\Elements {
 			$typeData = self::typeData( $appData, $type );
 			$model = $typeData['model'] ?? [];
 			$locale = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'locale' );
+			$full 	= ( \Nino\Admin\Admin::postData()['full'] ?? false ) === true;
+
+			if( array_key_exists( 'uri', \Nino\Admin\Admin::postData() ) === true && is_string( \Nino\Admin\Admin::postData()['uri'] ) === false ) {
+				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_uri_invalid' );
+				return;
+			}
+
+			$only 	= \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'uri' );
 
 			// The table view reads one translation at a time: global fields plus
 			// the picked locale's. Every element is listed, whichever languages
@@ -260,6 +275,9 @@ namespace Nino\Modules\Elements {
 				$uri 		= basename( $element['.uri'] ?? '' );
 				$values = [];
 				$from 	= [];
+
+				if( $only !== '' && $uri !== $only )
+					continue;
 
 				if( $picked === true ) {
 
@@ -302,12 +320,22 @@ namespace Nino\Modules\Elements {
 				foreach( $columns as $key )
 					$values[$key] = $element[$key] ?? null;
 
-				$elements[] = [
+				$row = [
 					'uri' 		=> $uri,
 					'label' 	=> self::label( $element, $uri ),
 					'values' 	=> $values,
 					'from' 		=> (object) $from,
 				];
+
+				if( $full === true ) {
+
+					$read = \Nino\Elements::read( $appData, $type, $uri );
+
+					if( $read['ok'] === true )
+						$row += [ 'global' => $read['global'], 'locales' => $read['locales'] ];
+				}
+
+				$elements[] = $row;
 			}
 
 			\Nino\Http::ok( $request, [

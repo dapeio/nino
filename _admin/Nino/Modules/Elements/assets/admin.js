@@ -1,5 +1,3 @@
-
-
 /**
  *	Nino										A compact filesystembased php framework
  *	Modules									Optional modules
@@ -9,24 +7,38 @@
  *													title and its model - is the Types tab of this same pane
  *													(see assets/types.js), behind a permission of its own.
  *
+ *													The types are a list; the elements of a type are the standard
+ *													directory of the workbench (Nino.adminUi.directory()) and ONE
+ *													element is edited in the record over it (Nino.adminUi.record()):
+ *													the large dialog with the element's name in its head, the steps
+ *													to the previous and the next element, and its bar at the foot.
+ *													The server answers the elements of a type once, each row with
+ *													the values of its element ('full' of elements/list), so that
+ *													the record is drawn from its row and a step shows the next element
+ *													at once. What the list leaves out - the stamps of the pictures,
+ *													the buckets it is stored in - is read with elements/get when it is
+ *													needed.
+ *
  *													Every view has an address that survives a reload: the
  *													types (#elements), the elements of a type
  *													(#elements/elements/<type>), one element
  *													(#elements/elements/<type>/<uri>)
  *													and a new one (#elements/elements/<type>/@new - an at sign no
  *													element name has, so that an element called new keeps its
- *													own address). A form shows the language the whole workbench
+ *													own address). A record shows the language the whole workbench
  *													edits content in (Nino.admin.workLocale) and no other: it
- *													draws again when that moves - the shell has asked about its
+ *													draws once more when that moves - the shell has asked about its
  *													unsaved input first - and a save writes the language on
  *													screen, so that no field is ever written into a language it
  *													is not shown in. The one exception is the copy of an element,
  *													which carries every language the original has.
  *
- *													A save leaves the person in the form and says so as a toast;
- *													a new element gets its address when it is created. The form
+ *													A save leaves the person in the record and says so in its bar;
+ *													a new element gets its address when it is created. The record
  *													checks itself (novalidate): what is wrong - here or in the
- *													answer of the server - is said at its field.
+ *													answer of the server - is said at its field. An element that
+ *													another tab or person changed since it was read is a question
+ *													(overwrite or reload), for a save, a deletion and a picture alike.
  *
  *	@package								Dape/Nino
  *	@author									David Perchermeier <mail@dape.io>
@@ -61,68 +73,79 @@
 		_currentModel		: null,
 		_globalKeys			: [],
 		_localeKeys			: [],
+		// The level on screen: 'types' (the picker) or 'list' (the elements of the current type, with the record over them)
+		_level					: 'types',
+		// The element of the record that is open: its uri, whether it is being made, and what the server holds of it - the
+		// global values, the values of every language and the buckets it is stored in - which are the objects of its row
 		_currentUri			: null,
 		_isNew					: false,
-		// What the server holds of the open element: the global values, and the values of every language it has text in
 		_globalValues		: {},
 		_localeValues		: {},
-		// The language the form on screen shows - and the only one a save writes (see _formLocale())
+		// The language the record on screen shows - and the only one a save writes (see _formLocale())
 		_locale					: null,
-		// What the form's controls held when they were drawn or last saved, as compared strings: the uri, then every field
+		// What the record's controls held when they were drawn or last saved, as compared strings: the uri, then every field
 		_baseline				: { uri : null, fields : {} },
 		// What the server held of each field on screen when its control was drawn or the field was last saved, key => value:
 		// what a save of an element that exists sends as 'was' for the fields it writes. Never the control and never its
 		// compare() - the editor of a html field sanitises, an empty select shows its first option, numbers and lists are
 		// parsed - and not _globalValues either, which every save refreshes
 		_stamp					: {},
-		// The form is a copy nobody has saved (see _duplicate()): it holds the languages the original has
+		// The form is a copy nobody has saved (see _blankRow()): it holds the languages the original has
 		_copy						: false,
 		// The field of every key on screen, by key: { el, controls, read(), empty(), compare(), error( text ), focus() }
 		_fields					: {},
-		// The status line of the bar of the form on screen, and the bar itself
-		_status					: null,
-		_bar						: null,
-		// The open type's elements as the list last showed them, [ { uri,
-		// label } ] in the list's order - what the form's previous/next step
-		// through. Refilled with every list the server sends (see
-		// _renderList()), dropped with the type
-		_elements				: [],
+		// The rows of the open type, as the directory shows them: { '.uri', '.from', '.element', <column> : value } - the
+		// cells of the language the list was read in, and the element itself (see _row())
+		_rows						: [],
+		// The fields a cell can show, in model order, as the server's list named them
+		_columns				: [],
+		// The directory of the elements of the open type, the record over it, and the room the directory stands in
+		_directory			: null,
+		_record					: null,
+		_mount					: null,
+		// The bar of the list: the way back, the name of the type and the badge of the language
+		_listBar				: null,
+		// What the body of the record on screen was given and keeps: the context of the record, and the view of its fields
+		_ctx						: null,
+		_view						: null,
+		// The element a form that makes an entry is the copy of: the uri, and whether the copy was asked for by the row of the directory
+		_copying				: null,
+		_copyNow				: false,
 		// The translation the list's cells show - the workbench's content
-		// locale at the time the list was read, so a form that left asks for a new reading
+		// locale at the time the list was read, so a record that left asks for a new reading
 		_listLocale			: '',
+		// Whether the rows were read while the address that is being followed was written
+		_listFresh			: false,
+		// How many writes of this tab were sent or answered: a list that was asked before a write and comes after it is read once more
+		_writes					: 0,
+		// Counts what the person did that an answer on its way must not write over: an address followed, an element opened or made
+		_turn						: 0,
 		_htmlEditors		: {},
 		// Referenced type uri -> [ { uri, label } ], the choices an element
-		// field's select offers. Refilled on every form open rather than
-		// cached across them: adding an element to the referenced type has to
-		// show up in the very next form that points at it
+		// field's select offers. Read when a type is opened, and kept true for
+		// the open type itself as its elements are made, renamed and deleted
+		// (see _syncReferences()), so that adding an element to a type that
+		// refers to itself shows up in the very next record
 		_referenceOptions	: {},
-		_pendingUri			: undefined,
-
 		// Whether a list of the current type is on its way (elements/list): what an address names is looked for in it when it arrives
 		_listLoading		: false,
 		// The buckets the open element is stored in ('*' and one per locale),
-		// as apiGet() sent them - read-only, for the raw drawer at the foot of
-		// the form
-		_raw						: {},
-		// The stamp of every picture of the open element, as elements/get answered it: { global : { key : stamp }, locales : { locale : { key : stamp } } }.
+		// as the list sent them - read-only, for the raw drawer at the foot of
+		// the record
+		// The stamp of every picture of the open element, as the list answered it: { global : { key : stamp }, locales : { locale : { key : stamp } } }.
 		// What an upload or a removal sends, and what the server answers it with; empty where the answer had none
 		_imageStamps		: {},
-		// What the next delete of the open element sends as 'was': null for what the server held when the form was opened,
-		// after a refusal the element as the server held it when it refused
-		_deleteWas			: null,
-		// The control that opened the form that is open: Back returns the focus to it
-		_opener					: null,
 		_loading				: false,
-		_saving					: false,
 		// One sequence counter per level of the drill-down. A response that
 		// arrives after its level was left - or after invalidate() dropped the
 		// cache - renders a type that is no longer the open one, so every
 		// callback checks the counter it started with
 		_typesRequest		: 0,
 		_listRequest		: 0,
-		_formRequest		: 0,
 		_ready					: false,
 		DEFAULT_MAXLENGTH : 2000,
+		// How many lines a card of the directory has under 40 rem at most (the guide: a card with more is a record)
+		CARD_LINES : 5,
 		// How many types a list shows before it has a search of its own (the guide: from 12 entries on)
 		TYPES_SEARCH_FROM : 12,
 
@@ -175,54 +198,62 @@
 		 *
 		 *	Where the hash names this panel, the hash wins: a step through the
 		 *	browser's history changes the address and nothing else, so the level
-		 *	it names is shown - and leaving a form that holds unsaved input asks
-		 *	first, as its back link does. A hash that names another panel (a
-		 *	click on the rail, a Dashboard tile aside) leaves the level in memory
-		 *	as it is
+		 *	it names is shown - the record of an element opens, steps and closes
+		 *	by it - and leaving a record that holds unsaved input asks first. A
+		 *	hash that names another panel (a click on the rail, a Dashboard tile
+		 *	aside) leaves the level in memory as it is
 		 *
 		 *	@return		void
 		 */
 		showCurrent : function() {
 
-			if( Nino.admin.elements._ready === false ) {
-				Nino.admin.elements.init();
+			const elements = Nino.admin.elements;
+
+			if( elements._ready === false ) {
+				elements.init();
 				return;
 			}
 
+			elements._listFresh = false;
+			++elements._turn;
+
 			const hash = Nino.admin.router.current();
-			if( hash.panel === 'elements' && Nino.admin.elements._follow( hash.parts ) === true )
+			if( hash.panel === 'elements' && elements._follow( hash.parts ) === true )
 				return;
 
-			Nino.admin.elements._showLevel();
+			elements._showLevel();
 		},
 
 		/**
-		 *	Show the level this panel is on, and write it into the address
+		 *	Show the level this panel is on, and write it into the address: the elements of a type with the address of the
+		 *	record that is open over them, or the types. The elements are read once more where the list was read in
+		 *	another language than the one the workbench edits content in
 		 *
 		 *	@return		void
 		 */
 		_showLevel : function() {
 
-			if( Nino.admin.elements._currentType === null )
-				return Nino.admin.elements._showTypes();
+			const elements = Nino.admin.elements;
 
-			if( dc.getElementById('elements-form').classList.contains('admin-hidden') === false )
-				return Nino.admin.elements._showFormView();
+			if( elements._level !== 'list' || elements._currentType === null || elements._directory === null )
+				return elements._showTypes();
 
-			if( dc.getElementById('elements-list').classList.contains('admin-hidden') === false )
-				return Nino.admin.elements._showList();
+			if( elements._listLoading === false && elements._record.isOpen() === false && elements._listLocale !== elements._workingLocale( '' ) )
+				elements._loadRows( true );
 
-			Nino.admin.elements._showTypes();
+			Nino.admin.router.set( 'elements', elements._parts() );
+			Nino.adminUi.showLevel( 'elements-list', { focus : false } );
 		},
 
 		/**
 		 *	Move to the level the hash names, if it is not the one on screen: the
-		 *	type picker, a type's list or one element's form ('@new' for a blank
-		 *	one). A type the picker does not know is the picker. A level of
-		 *	another type, or one that needs the list first, is loaded the way a
-		 *	reload restores it (_selectType() with the element waiting in
-		 *	_pendingUri). Leaving a form with unsaved input asks first (see
-		 *	Nino.admin.router.leave()); while a save runs the screen stays as it is
+		 *	type picker, or the elements of a type. A type the picker does not know
+		 *	is the picker. Within the type the record reads the address itself: the
+		 *	element it names opens - '@new' for a blank one -, a step to another
+		 *	element is shown, the address of the type closes it. Another type, or
+		 *	the picker, closes the record first; a record with unsaved input asks
+		 *	(see Nino.admin.router.leave()). A list that is on its way opens what
+		 *	the address names when it arrives
 		 *
 		 *	@param		{Array}		parts					The hash behind the panel's name
 		 *
@@ -230,112 +261,100 @@
 		 */
 		_follow : function( parts ) {
 
-			// The screen stays as it is, and so does the history: the step that
-			// brought the address here is taken back (see Nino.admin.router)
-			if( Nino.admin.elements._saving === true ) {
-				if( typeof Nino.admin.router.refuse === 'function' )
-					Nino.admin.router.refuse();
-				return false;
+			const elements = Nino.admin.elements;
+			const type = parts.length === 0 ? undefined : elements._types.find( function( t ) { return t.type === parts[0] } );
+			const open = elements._record !== null && elements._record.isOpen() === true;
+
+			if( type === undefined ) {
+
+				if( elements._level === 'types' )
+					return false;
+
+				elements._leave( open, function() {
+					elements._dropRequests();
+					elements._showTypes();
+				} );
+
+				return true;
 			}
 
-			const current = Nino.admin.elements._currentType;
-			const form = current !== null && dc.getElementById('elements-form').classList.contains('admin-hidden') === false;
-			const list = current !== null && dc.getElementById('elements-list').classList.contains('admin-hidden') === false;
+			if( elements._level !== 'list' || type.type !== elements._currentType ) {
 
-			const type = parts.length === 0 ? undefined : Nino.admin.elements._types.find( function( t ) { return t.type === parts[0] } );
-			const uri = type === undefined || parts.length < 2 ? undefined : parts[1];
+				elements._leave( open, function() {
+					elements._dropRequests();
+					elements._selectType( type.type, type.model, type.title );
+				} );
 
-			// The form of a new element is the word @new; an element whose uri reads @new is an element and has the key %40new
-			const isNew = uri !== undefined && Nino.admin.router.isWord( parts, 1, 'new' ) === true;
-
-			if( type === undefined ? ( form === false && list === false ) : ( uri === undefined
-				? ( list === true && current === type.type )
-				: ( form === true && current === type.type && ( isNew === true ? Nino.admin.elements._isNew === true : ( Nino.admin.elements._isNew === false && Nino.admin.elements._currentUri === uri ) ) ) ) ) {
-
-				// Already on the level the address names - but a request for a
-				// deeper one may still be on its way (an element opened from the
-				// list, a list loading from the picker, and then Back): its
-				// answer must not draw the form or the list over this level
-				Nino.admin.elements._dropRequests( uri === undefined, type === undefined );
-				return false;
+				return true;
 			}
 
-			Nino.admin.router.leave( [ 'elements' ], form, function() {
+			// The answer of the list opens what the address names
+			if( elements._listLoading === true || elements._record === null )
+				return true;
 
-				// What was asked for before this move is not what the person
-				// asked for last. A level that opens something takes its own
-				// request id (_openForm(), _selectType()); one that only shows
-				// a level retires the ones still in flight
-				Nino.admin.elements._dropRequests( uri === undefined, type === undefined );
-
-				if( type === undefined ) {
-					Nino.admin.elements._destroyHtmlEditors();
-					Nino.admin.elements._showTypes();
-					return;
-				}
-
-				if( current === type.type && uri !== undefined ) {
-					Nino.admin.elements._openAt( isNew === true ? null : uri );
-					return;
-				}
-
-				if( current === type.type && form === true ) {
-					Nino.admin.elements._destroyHtmlEditors();
-					Nino.admin.elements._showList();
-					// The form shows the language of the workbench, which may have moved since the list was read
-					if( Nino.admin.elements._listLocale !== Nino.admin.elements._workingLocale( '' ) )
-						Nino.admin.elements._refreshList();
-					return;
-				}
-
-				Nino.admin.elements._pendingUri = isNew === true ? null : uri;
-				Nino.admin.elements._selectType( type.type, type.model, type.title );
-			}, Nino.admin.elements._showLevel );
-
-			return true;
+			return elements._record.follow();
 		},
 
 		/**
-		 *	Let the answer of a request that is still on its way fall away: it
-		 *	compares its id with the counter and finds it moved. Used when the
-		 *	level it would draw is not the one the address names any more
+		 *	The address of what is on screen, behind the panel's name: the type, and the element the record is open on - the word
+		 *	of a new one while it is being made
 		 *
-		 *	@param		{boolean}		form			A form (elements/get) is not wanted any more
-		 *	@param		{boolean}		list			A list (elements/list) is not wanted any more either - the picker is the target
-		 *
-		 *	@return		void
+		 *	@return		{Array}
 		 */
-		_dropRequests : function( form, list ) {
+		_parts : function() {
 
-			// What an address asked for while the list was on its way is not what the address names now: it is not opened from the list that comes
-			if( form === true ) {
-				++Nino.admin.elements._formRequest;
-				Nino.admin.elements._pendingUri = undefined;
-			}
+			const elements = Nino.admin.elements;
+			const parts = [ elements._currentType ];
 
-			if( list === true ) {
-				++Nino.admin.elements._listRequest;
-				Nino.admin.elements._listLoading = false;
-			}
+			if( elements._record === null || elements._record.isOpen() === false )
+				return parts;
+
+			if( elements._record.creating() === true )
+				parts.push( Nino.admin.router.word('new') );
+			else if( elements._record.key() !== null )
+				parts.push( elements._record.key() );
+
+			return parts;
 		},
 
 		/**
-		 *	Open an element - or a blank one - the way a person does, from the
-		 *	list or the form's previous and next: the step is one Back returns to
+		 *	Leave the elements of the type on screen for another level, after the shell has asked about the unsaved input of
+		 *	the record that is open. The record goes without a trace in the history: its address is put back to its own
+		 *	directory's, which it reads as the way out
 		 *
-		 *	@param		{string|null}	uri			Element uri, or null for a new one
-		 *	@param		{Element}			[opener]	The control that was pressed, which Back gives the focus to
+		 *	@param		{boolean}		open					A record is open
+		 *	@param		{Function}	proceed				Shows the level the address names
 		 *
 		 *	@return		void
 		 */
-		_visit : function( uri, opener ) {
+		_leave : function( open, proceed ) {
 
-			if( Nino.admin.elements._saving === true )
-				return;
+			const elements = Nino.admin.elements;
 
-			Nino.admin.elements._opener = opener ?? null;
-			Nino.admin.router.go( 'elements', [ Nino.admin.elements._currentType, uri === null ? Nino.admin.router.word('new') : uri ] );
-			Nino.admin.elements._openForm( uri, undefined, true );
+			Nino.admin.router.leave( [ 'elements' ], open, function() {
+
+				if( open === true && elements._record.isOpen() === true ) {
+
+					const wanted = Nino.admin.router.current().parts;
+
+					Nino.admin.router.set( 'elements', [ elements._currentType ] );
+					elements._record.follow();
+					Nino.admin.router.set( 'elements', wanted );
+				}
+
+				proceed();
+			}, elements._showLevel );
+		},
+
+		/**
+		 *	Let the answer of a list that is still on its way fall away: it compares its id with the counter and finds it
+		 *	moved. Used when the level it would draw is not the one the address names any more
+		 *
+		 *	@return		void
+		 */
+		_dropRequests : function() {
+			++Nino.admin.elements._listRequest;
+			Nino.admin.elements._listLoading = false;
 		},
 
 		/**
@@ -361,19 +380,17 @@
 		 */
 		invalidate : function() {
 
-			// Any types/list/get response still in flight belongs to the state
-			// being dropped here. The guards those callbacks check are reset
-			// below, but bump the counters too, exactly as _selectType() does,
+			// Any types/list response still in flight belongs to the state being dropped here. The guards
+			// those callbacks check are reset below, but bump the counters too, exactly as _selectType() does,
 			// in case the same type is picked again before they arrive
 			++Nino.admin.elements._typesRequest;
 			++Nino.admin.elements._listRequest;
-			++Nino.admin.elements._formRequest;
 
-			Nino.admin.elements._destroyHtmlEditors();
+			Nino.admin.elements._release();
 
 			Nino.admin.elements._loading					= false;
 			Nino.admin.elements._ready						= false;
-			Nino.admin.elements._saving					= false;
+			Nino.admin.elements._level						= 'types';
 			Nino.admin.elements._currentType 			= null;
 			Nino.admin.elements._currentTypeTitle	= null;
 			Nino.admin.elements._currentModel			= null;
@@ -383,11 +400,11 @@
 			Nino.admin.elements._isNew						= false;
 			Nino.admin.elements._globalValues			= {};
 			Nino.admin.elements._localeValues			= {};
-			Nino.admin.elements._raw							= {};
 			Nino.admin.elements._imageStamps			= {};
-			Nino.admin.elements._elements					= [];
+			Nino.admin.elements._rows							= [];
+			Nino.admin.elements._columns					= [];
+			Nino.admin.elements._directory				= null;
 			Nino.admin.elements._referenceOptions	= {};
-			Nino.admin.elements._pendingUri				= undefined;
 			Nino.admin.elements._listLoading			= false;
 			Nino.admin.elements._types						= [];
 			Nino.admin.elements._fields						= {};
@@ -396,13 +413,10 @@
 			if( dc.getElementById('elements-types') === null )
 				return;
 
-			// The rendered list and form belong to the model that just changed -
-			// left standing, showCurrent() would flash them before init()'s
-			// response replaces the picker behind them. The picker itself stays:
-			// init() re-renders it from the answer, and clearing it here would
-			// only show an empty pane in the meantime
+			// The rendered list belongs to the model that just changed - left standing, showCurrent() would flash
+			// it before init()'s response replaces the picker behind it. The picker itself stays: init()
+			// re-renders it from the answer, and clearing it here would only show an empty pane in the meantime
 			dc.getElementById('elements-list').innerHTML = '';
-			dc.getElementById('elements-form').innerHTML = '';
 			Nino.admin.elements._showTypes();
 		},
 
@@ -425,8 +439,7 @@
 			if( type === undefined )
 				return false;
 
-			// undefined: no element named; null: the form of a new one; a string: the uri of an element
-			Nino.admin.elements._pendingUri = hash.parts.length < 2 ? undefined : ( Nino.admin.router.isWord( hash.parts, 1, 'new' ) === true ? null : hash.parts[1] );
+			// What the address says of an element, the record opens once the elements are drawn
 			Nino.admin.elements._selectType( type.type, type.model, type.title );
 			return true;
 		},
@@ -448,6 +461,55 @@
 		 */
 		_apiCall : function( endpoint, payload, callback, extra ) {
 			Nino.adminUi.api.call( 'elements/'+ endpoint, payload, callback, extra );
+		},
+
+		/**
+		 *	Call an elements/* action that writes - save, delete, uploadimage, removeimage - and count it where it leaves and where it
+		 *	is answered (see _readList())
+		 *
+		 *	@param		{string}		endpoint
+		 *	@param		{Object}		payload
+		 *	@param		{Function}	callback			Called with ( status, body )
+		 *	@param		{Object}		[extra]
+		 *
+		 *	@return		void
+		 */
+		_write : function( endpoint, payload, callback, extra ) {
+
+			const elements = Nino.admin.elements;
+
+			++elements._writes;
+
+			elements._apiCall( endpoint, payload, function( status, response ) {
+				++elements._writes;
+				callback( status, response );
+			}, extra );
+		},
+
+		/**
+		 *	Read a list of elements. An answer of a list whose request was sent before a write of this tab, and that comes after it,
+		 *	holds what the server held before the write: it is never taken as it is, the list is asked for once more - the one rule for every
+		 *	list the panel reads
+		 *
+		 *	@param		{Object}		payload
+		 *	@param		{Function}	done					Called with ( status, response ) of the list that was read after the last write
+		 *
+		 *	@return		void
+		 */
+		_readList : function( payload, done ) {
+
+			const elements = Nino.admin.elements;
+			const writes = elements._writes;
+
+			elements._apiCall( 'list', payload, function( status, response ) {
+
+				if( status === 200 && writes !== elements._writes ) {
+					elements._readList( payload, done );
+					return;
+				}
+
+				done( status, response );
+			} );
 		},
 
 		/**
@@ -479,6 +541,7 @@
 		 *	@return		void
 		 */
 		_showTypes : function( opener ) {
+			Nino.admin.elements._level = 'types';
 			Nino.admin.router.set( 'elements', [] );
 
 			if( opener === undefined )
@@ -523,22 +586,10 @@
 		 *	@return		void
 		 */
 		_showList : function( opener ) {
-			Nino.admin.router.set( 'elements', [ Nino.admin.elements._currentType ] );
-
 			if( opener === undefined )
 				Nino.adminUi.showLevel( 'elements-list', { focus : false } );
 			else
 				Nino.adminUi.backTo( 'elements-list', opener );
-		},
-
-		/**
-		 *	@param		{boolean}	[opened]	The person opened it: the focus goes into the form
-		 *
-		 *	@return		void
-		 */
-		_showFormView : function( opened ) {
-			Nino.admin.router.set( 'elements', [ Nino.admin.elements._currentType, Nino.admin.elements._isNew ? Nino.admin.router.word('new') : Nino.admin.elements._currentUri ] );
-			Nino.adminUi.showLevel( 'elements-form', opened === true ? {} : { focus : false } );
 		},
 
 		/**
@@ -555,33 +606,6 @@
 			const row = Array.from( dc.getElementById('elements-types').querySelectorAll('li') ).find( function( li ) { return li.dataset.row === type } );
 
 			return row === undefined ? null : row.querySelector('.nino-admin-row-open');
-		},
-
-		/**
-		 *	The row of an element as the list is drawn now - a row of the table, an
-		 *	entry of the plain list: the list is drawn again after a save, and the
-		 *	row that was pressed is gone with the old drawing
-		 *
-		 *	@param		{string|null}	uri
-		 *
-		 *	@return		{Element|null}
-		 */
-		_rowOf : function( uri ) {
-			return Array.from( dc.getElementById('elements-list').querySelectorAll('tr, li') ).find( function( row ) { return row.dataset.row === uri } ) ?? null;
-		},
-
-		/**
-		 *	The control Back returns the focus to from the form that is open: the
-		 *	row of its element, and for a blank form the button that adds one
-		 *
-		 *	@return		{Element|null}
-		 */
-		_backTarget : function() {
-
-			if( Nino.admin.elements._isNew === false && Nino.admin.elements._currentUri !== null )
-				return Nino.admin.elements._rowOf( Nino.admin.elements._currentUri );
-
-			return dc.getElementById('elements-list').querySelector('.nino-admin-btn-primary');
 		},
 
 		/**
@@ -722,73 +746,8 @@
 		},
 
 		/**
-		 *	The elements before and after the open one, in the list's order:
-		 *	null at either end, both null for a new element or for one the
-		 *	list does not hold (yet)
-		 *
-		 *	@return		{Object}								{ prev, next } - uris or null
-		 */
-		_neighbours : function() {
-			const none = { prev : null, next : null };
-			if( Nino.admin.elements._isNew === true || Nino.admin.elements._currentUri === null )
-				return none;
-			const uris = Nino.admin.elements._elements.map( function( element ) { return element.uri } );
-			const at = uris.indexOf( Nino.admin.elements._currentUri );
-			if( at === -1 )
-				return none;
-			return { prev : uris[at - 1] ?? null, next : uris[at + 1] ?? null };
-		},
-
-		/**
-		 *	Previous/next for the form's context bar: one icon button each, stepping
-		 *	through the type's elements as the list orders them without going
-		 *	back to it, disabled at either end. Like the back link, stepping
-		 *	away asks first when the form holds input nobody has saved
-		 *
-		 *	@return		{Array<Element>}
-		 */
-		_stepButtons : function() {
-
-			return [ [ 'prev', 'chevron-left' ], [ 'next', 'chevron-right' ] ].map( function( pair ) {
-
-				const btn = Nino.adminUi.iconButton( pair[1], Nino.content.getText( '/_admin/elements/label/'+ pair[0] ), function() {
-					if( btn.dataset.uri === '' )
-						return;
-					Nino.admin.elements._guard( function() { Nino.admin.elements._visit( btn.dataset.uri, btn ) } );
-				} );
-
-				btn.dataset.nav = pair[0];
-				btn.dataset.uri = '';
-				btn.disabled = true;
-
-				return btn;
-			} );
-		},
-
-		/**
-		 *	Set the two step buttons of the form on screen to the elements next to the
-		 *	open one. The list is re-read after every save, so a form open on one of
-		 *	them follows the fresh order - a just created element included
-		 *
-		 *	@return		void
-		 */
-		_paintSteps : function() {
-
-			const form = dc.getElementById('elements-form');
-			const neighbours = Nino.admin.elements._neighbours();
-
-			if( form === null )
-				return;
-
-			form.querySelectorAll('[data-nav]').forEach( function( btn ) {
-				const uri = neighbours[btn.dataset.nav] ?? null;
-				btn.dataset.uri = uri ?? '';
-				btn.disabled = uri === null || Nino.admin.elements._saving === true;
-			} );
-		},
-
-		/**
-		 *	Select a type and load its element list
+		 *	Select a type and load its elements - each with everything it holds - and draw them as the directory of the
+		 *	type. What the address says of an element, the record opens once they are drawn
 		 *
 		 *	@param		{string}	type					Type name
 		 *	@param		{Object}	model					Type model
@@ -799,135 +758,336 @@
 		 */
 		_selectType : function( type, model, title, opened ) {
 
-			if( Nino.admin.elements._saving === true )
-				return;
+			const elements = Nino.admin.elements;
+			const requestId = ++elements._listRequest;
 
-			const requestId = ++Nino.admin.elements._listRequest;
-			++Nino.admin.elements._formRequest; // invalidate an element still loading
-			Nino.admin.elements._listLoading = true;
-			Nino.admin.elements._currentType 			= type;
-			Nino.admin.elements._currentTypeTitle	= title;
-			Nino.admin.elements._currentModel			= model;
-			Nino.admin.elements._elements					= [];
-			Nino.admin.elements._globalKeys		= Object.keys( model ).filter( function( key ) { return ( model[key].locale ?? false ) !== true } );
-			Nino.admin.elements._localeKeys		= Object.keys( model ).filter( function( key ) { return ( model[key].locale ?? false ) === true } );
+			elements._listLoading = true;
+			elements._level = 'list';
+			elements._currentType 			= type;
+			elements._currentTypeTitle	= title;
+			elements._currentModel			= model;
+			elements._rows							= [];
+			elements._globalKeys		= Object.keys( model ).filter( function( key ) { return ( model[key].locale ?? false ) !== true } );
+			elements._localeKeys		= Object.keys( model ).filter( function( key ) { return ( model[key].locale ?? false ) === true } );
 
-			Nino.admin.elements._destroyHtmlEditors();
-			dc.getElementById('elements-form').innerHTML = '';
+			elements._release();
 
-			Nino.admin.elements._apiCall( 'list', { type : type, locale : Nino.admin.elements._workingLocale( '' ) }, function( status, response ) {
-				if( requestId !== Nino.admin.elements._listRequest || type !== Nino.admin.elements._currentType )
+			elements._readList( { type : type, locale : elements._workingLocale( '' ), full : true }, function( status, response ) {
+
+				if( requestId !== elements._listRequest || type !== elements._currentType )
 					return;
-				Nino.admin.elements._listLoading = false;
-				// Shown as well as written: this runs while the type picker is the
-				// visible level, so the pane the message lands in is still hidden
-				// - exactly as _openForm()'s own error path handles it below
+
+				// Shown as well as written: this runs while the type picker is the visible level, so the pane the
+				// message lands in is still hidden
 				if( status !== 200 || response === null ) {
-					Nino.admin.elements._showError( dc.getElementById('elements-list'), status, response );
-					Nino.admin.elements._showList();
+					elements._listLoading = false;
+					elements._frame();
+					Nino.adminUi.showError( elements._mount, status, response, '/_admin/elements/error/load' );
+					elements._showList();
 					return;
 				}
-				Nino.admin.elements._renderList( response.elements, response.columns ?? [] );
-				Nino.admin.elements._showList( opened === true ? null : undefined );
 
-				Nino.admin.elements._openPending();
+				elements._take( response );
+
+				elements._loadReferenceOptions( function() {
+
+					if( requestId !== elements._listRequest || type !== elements._currentType )
+						return;
+
+					elements._listLoading = false;
+					elements._listFresh = true;
+					elements._draw();
+					elements._showList( opened === true ? null : undefined );
+					elements._record.follow();
+				} );
 			} );
 		},
 
 		/**
-		 *	Open what an address names in the current type: the blank form, or an element. An element the
-		 *	list does not hold is looked for in the list once more - it may have been made since the list was
-		 *	read, by another window or another person - and only the list that was read just now says it is
-		 *	not there, with the box that says so. A list that is still on its way is waited for
+		 *	Take the answer of a list in: the fields a cell can show and the rows
 		 *
-		 *	@param		{string|null}	uri						An element's uri, null for the form of a new one
+		 *	@param		{Object}		response			What elements/list answered with 'full'
 		 *
 		 *	@return		void
 		 */
-		_openAt : function( uri ) {
+		_take : function( response ) {
 
 			const elements = Nino.admin.elements;
 
-			if( uri === null || ( elements._listLoading === false && elements._holds( uri ) === true ) )
-				return elements._openForm( uri );
+			elements._columns = Array.isArray( response.columns ) ? response.columns : [];
 
-			elements._pendingUri = uri;
+			// The row of the element the record is open on stays the row it is: the record, its save and its stamps read and write that very
+			// object, so a list that is read once more brings it the cells of the language and nothing else
+			const open = elements._record !== null && elements._record.isOpen() === true ? elements._record.key() : null;
+			const held = open === null ? null : elements._find( open );
 
-			if( elements._listLoading === false )
-				elements._refreshList();
+			elements._rows = ( response.elements ?? [] ).map( function( element ) {
+
+				const fresh = elements._row( element );
+
+				if( held === null || fresh['.uri'] !== open )
+					return fresh;
+
+				elements._cells( held, fresh );
+
+				return held;
+			} );
+
+			// An element the record is open on that the list does not hold is gone for the list; the record keeps its row until it is closed
+			if( held !== null && elements._rows.indexOf( held ) === -1 && ( response.elements ?? [] ).length > 0 )
+				elements._rows.push( held );
+
+			elements._listLocale = elements._workingLocale( '' );
+			elements._syncReferences();
 		},
 
 		/**
-		 *	Whether the list of the current type, as it was read, has the element
+		 *	An element as the server sent it, with the parts every record reads as objects: PHP answers an empty array for
+		 *	what holds nothing, which JSON writes as a list
 		 *
-		 *	@param		{string}	uri
+		 *	@param		{Object}		element				{ uri, label, values, from, global, locales, raw, images }
 		 *
-		 *	@return		{boolean}
+		 *	@return		{Object}											The same element
 		 */
-		_holds : function( uri ) {
-			return Nino.admin.elements._elements.some( function( element ) { return element.uri === uri } );
+		_shape : function( element ) {
+
+			const object = function( value ) { return value !== null && typeof value === 'object' && Array.isArray( value ) === false ? value : {} };
+
+			element.values 	= object( element.values );
+			element.from 		= object( element.from );
+			element.global 	= object( element.global );
+			element.locales = object( element.locales );
+			element.raw 		= object( element.raw );
+			element.images 	= object( element.images );
+			element.images.global 	= object( element.images.global );
+			element.images.locales	= object( element.images.locales );
+
+			Object.keys( element.locales ).forEach( function( code ) { element.locales[code] = object( element.locales[code] ) } );
+
+			return element;
 		},
 
 		/**
-		 *	What the address asked for while the list was on its way is opened now that the list is here: the
-		 *	form of a new element, an element the list has, or - for one it has not - the box that says it is not
-		 *	there. The element is not asked for: the list is the answer, and it was read after the address
+		 *	The row of an element: what the directory shows of it - its uri and the cells, under keys no model field can carry -
+		 *	and the element itself, which the record reads
+		 *
+		 *	@param		{Object}		element				One element of the list
+		 *
+		 *	@return		{Object}
+		 */
+		_row : function( element ) {
+
+			Nino.admin.elements._shape( element );
+
+			return Object.assign( { '.uri' : element.uri, '.from' : element.from, '.element' : element }, element.values );
+		},
+
+		/**
+		 *	The row of an element of the open type
+		 *
+		 *	@param		{string}		uri
+		 *
+		 *	@return		{Object|null}
+		 */
+		_find : function( uri ) {
+			return Nino.admin.elements._rows.find( function( row ) { return row['.uri'] === uri } ) ?? null;
+		},
+
+		/**
+		 *	The choices a reference field of the open type that points at the type itself offers are its elements as the rows
+		 *	hold them: an element made, renamed or deleted here is among them in the very next record
 		 *
 		 *	@return		void
 		 */
-		_openPending : function() {
+		_syncReferences : function() {
 
 			const elements = Nino.admin.elements;
-			const pending = elements._pendingUri;
+			const model = elements._currentModel ?? {};
+			const type = elements._currentType;
 
-			elements._pendingUri = undefined;
-
-			if( pending === undefined )
+			if( Object.keys( model ).some( function( key ) { return model[key].type === 'element' && model[key].elementType === type } ) === false )
 				return;
 
-			if( pending === null || elements._holds( pending ) === true )
-				return elements._openForm( pending );
-
-			// An element that was on its way to being opened is not the one the address names now
-			++elements._formRequest;
-			elements._showMissing( pending, false );
+			elements._referenceOptions[type] = elements._rows.map( function( row ) { return { uri : row['.uri'], label : row['.element'].label } } );
 		},
 
 		/**
-		 *	Read the current type's list again - after a save, or when the
-		 *	workbench's content locale moved on since the list was read, or because an
-		 *	address names an element the list has not - and draw it, leaving whatever is
-		 *	on screen alone if the answer is late. What an address asked for is opened
-		 *	from the list that comes
+		 *	Read the elements of the open type once more - when the workbench's content language moved on since the list
+		 *	was read, or because an address names an element the rows do not hold - and put them where the directory
+		 *	stands: its search, its sort and its page are what the person chose, and a record that is open stays
+		 *
+		 *	@param		{boolean}		quiet				The list on screen stays as it is where the answer does not come
+		 *	@param		{Function}	[then]			Called once the rows are in; left out, the record follows the address
+		 *	@param		{Function}	[failed]		Called with ( status, response ) where the rows could not be read
 		 *
 		 *	@return		void
 		 */
-		_refreshList : function() {
+		_loadRows : function( quiet, then, failed ) {
 
-			const type = Nino.admin.elements._currentType;
-			const requestId = ++Nino.admin.elements._listRequest;
+			const elements = Nino.admin.elements;
+			const type = elements._currentType;
+			const requestId = ++elements._listRequest;
 
-			Nino.admin.elements._listLoading = true;
+			elements._listLoading = true;
 
-			Nino.admin.elements._apiCall( 'list', { type : type, locale : Nino.admin.elements._workingLocale( '' ) }, function( status, response ) {
+			elements._readList( { type : type, locale : elements._workingLocale( '' ), full : true }, function( status, response ) {
 
-				if( requestId !== Nino.admin.elements._listRequest || type !== Nino.admin.elements._currentType )
+				if( requestId !== elements._listRequest || type !== elements._currentType )
 					return;
 
-				Nino.admin.elements._listLoading = false;
+				elements._listLoading = false;
 
-				// A list that could not be read says nothing of the element: the server is asked for it
 				if( status !== 200 || response === null ) {
-					const asked = Nino.admin.elements._pendingUri;
-					Nino.admin.elements._pendingUri = undefined;
-					if( asked !== undefined )
-						Nino.admin.elements._openForm( asked );
+
+					if( quiet === false && elements._directory !== null )
+						elements._directory.fail( status, response, '/_admin/elements/error/load' );
+
+					if( typeof failed === 'function' )
+						failed( status, response );
+
 					return;
 				}
 
-				Nino.admin.elements._renderList( response.elements, response.columns ?? [] );
-				Nino.admin.elements._openPending();
+				elements._take( response );
+				elements._listFresh = true;
+				elements._directory.setRows( elements._rows, { keep : true } );
+				elements._paintListBadge();
+
+				if( typeof then === 'function' )
+					then();
+				else
+					elements._record.follow();
 			} );
+		},
+
+		/**
+		 *	Put the cells a list read of an element - the fields of the language, where each came from, the label - into the row
+		 *	that is in the directory
+		 *
+		 *	@param		{Object}		row						The row that stays
+		 *	@param		{Object}		fresh					The row the list answered
+		 *
+		 *	@return		void
+		 */
+		_cells : function( row, fresh ) {
+
+			Object.keys( row ).filter( function( key ) { return key.charAt( 0 ) !== '.' } ).forEach( function( key ) { delete row[key] } );
+			Object.keys( fresh ).filter( function( key ) { return key.charAt( 0 ) !== '.' } ).forEach( function( key ) { row[key] = fresh[key] } );
+
+			row['.from'] = fresh['.from'];
+			row['.element'].label = fresh['.element'].label;
+		},
+
+		/**
+		 *	Take the row of one element as the server holds it - its cells, its label and its values - into the row that is
+		 *	in the directory, after the element was written. The objects the record on screen reads are kept and their contents
+		 *	are what the server holds: the values a later delete is compared with are those, never what was read before the
+		 *	write. The stamps of the pictures and the buckets are not in a list: the answers of the picture requests and of
+		 *	elements/get carry them
+		 *
+		 *	@param		{string}		uri
+		 *
+		 *	@return		void
+		 */
+		_pull : function( uri ) {
+
+			const elements = Nino.admin.elements;
+			const type = elements._currentType;
+
+			elements._readList( { type : type, locale : elements._workingLocale( '' ), full : true, uri : uri }, function( status, response ) {
+
+				if( status !== 200 || response === null || type !== elements._currentType || Array.isArray( response.elements ) === false || response.elements.length !== 1 )
+					return;
+
+				const row = elements._find( uri );
+
+				if( row === null || elements._directory === null )
+					return;
+
+				const fresh = elements._row( response.elements[0] );
+				const element = row['.element'];
+
+				elements._cells( row, fresh );
+
+				// What is stored changed with the write: the drawer reads the buckets once more - at once where it is open, else when it is opened
+				row['.rawLoaded'] = false;
+
+				if( elements._view !== null && elements._view.key === uri && elements._view.rawOpen === true )
+					elements._view.rawRead();
+
+				elements._replace( element.global, fresh['.element'].global );
+				Object.keys( element.locales ).filter( function( code ) { return fresh['.element'].locales[code] === undefined } ).forEach( function( code ) {
+					// A language the server holds nothing of is not the element's - but one the record keeps as unsaved input is not taken away
+					if( ( row['.owed'] ?? {} )[code] === undefined )
+						delete element.locales[code];
+				} );
+				Object.keys( fresh['.element'].locales ).forEach( function( code ) {
+					element.locales[code] = element.locales[code] ?? {};
+					elements._replace( element.locales[code], fresh['.element'].locales[code] );
+				} );
+
+				elements._syncReferences();
+				elements._directory.update( elements._rows, uri );
+			} );
+		},
+
+		/**
+		 *	What this tab knows of the values of an element: what its record was drawn from, and what this tab wrote of it since - the
+		 *	truth a delete is compared with, as a save is compared with the stamps of the fields it writes. What another tab wrote of a
+		 *	field this tab did not show is never in it. Without a record drawn, the row as the list gave it
+		 *
+		 *	@param		{Object}		element				The element of a row
+		 *
+		 *	@return		{Object}											{ global, locales }
+		 */
+		_known : function( element ) {
+			return element.known ?? { global : element.global, locales : element.locales };
+		},
+
+		/**
+		 *	Take what was written into what this tab knows of an element
+		 *
+		 *	@param		{Object}					element
+		 *	@param		{Object}					values				The values of the language in the answer, and the globals
+		 *	@param		{string|null}			code					The language written, null where only globals were
+		 *	@param		{Array<string>|null}	keys			The fields that were written; null for every field of the language
+		 *
+		 *	@return		void
+		 */
+		_keep : function( element, values, code, keys ) {
+
+			const elements = Nino.admin.elements;
+
+			if( element.known === undefined )
+				return;
+
+			elements._globalKeys.forEach( function( key ) {
+				if( keys !== null && keys.indexOf( key ) !== -1 )
+					element.known.global[key] = values[key] ?? null;
+			} );
+
+			if( code === null )
+				return;
+
+			element.known.locales[code] = element.known.locales[code] ?? {};
+
+			elements._localeKeys.forEach( function( key ) {
+				if( keys === null || keys.indexOf( key ) !== -1 )
+					element.known.locales[code][key] = values[key] ?? null;
+			} );
+		},
+
+		/**
+		 *	Make an object hold what another holds, and keep it the object it is
+		 *
+		 *	@param		{Object}		target
+		 *	@param		{Object}		source
+		 *
+		 *	@return		void
+		 */
+		_replace : function( target, source ) {
+			Object.keys( target ).forEach( function( key ) { delete target[key] } );
+			Object.assign( target, source );
 		},
 
 		/**
@@ -986,120 +1146,300 @@
 		},
 
 		/**
-		 *	Render the element list for the current type: the way back, the name of the
-		 *	type with its identifier, the note of the type if it has one, the table
-		 *	of the fields a cell can show - one row per element, its uri first,
-		 *	the cells the translation the workbench is set to - or, where there is
-		 *	no element, a box that says so, and the bar with "New element" as the one
-		 *	main button, for an account that may add one
-		 *
-		 *	@param		{Array}		elements			[ { uri, label, values }, ... ]
-		 *	@param		{Array}		columns				Field keys a cell can show, in model order (the server's displayableColumns())
+		 *	The room the elements of a type are drawn in: the way back, the name of the type with its identifier and the
+		 *	badge of the language, the note of the type if it has one and the place of the directory. The record stands over it
 		 *
 		 *	@return		void
 		 */
-		_renderList : function( elements, columns ) {
+		_frame : function() {
 
-			Nino.admin.elements._elements = elements;
-			Nino.admin.elements._listLocale = Nino.admin.elements._workingLocale( '' );
-			columns = Array.isArray( columns ) ? columns : [];
-
-			// The list is re-read after every save, so a form open on one of
-			// these follows the fresh order - a just created element included
-			Nino.admin.elements._paintSteps();
-
+			const elements = Nino.admin.elements;
 			const wrap = dc.getElementById('elements-list');
 
-			// The list is drawn again after a save and when the language moved on, and the
-			// row that has the focus is gone with the old drawing: the row of the same
-			// element - or the back link - takes it over
-			const held = ( dc.activeElement ?? null ) !== null && dc.activeElement.closest('#elements-list') !== null ? dc.activeElement : null;
 			wrap.innerHTML = '';
 
-			const bar = Nino.adminUi.contextBar( {
+			elements._directory = null;
+
+			elements._listBar = Nino.adminUi.contextBar( {
 				back	: { to : wrap, onClick : function() {
 					Nino.admin.router.go( 'elements', [] );
-					Nino.admin.elements._showTypes( Nino.admin.elements._typeButton( Nino.admin.elements._currentType ) );
+					elements._dropRequests();
+					elements._showTypes( elements._typeButton( elements._currentType ) );
 				} },
-				title	: Nino.admin.elements._currentTypeTitle,
-				code	: '/'+ Nino.admin.elements._currentType,
+				title	: elements._currentTypeTitle,
+				code	: '/'+ elements._currentType,
 			} );
-			wrap.appendChild( bar );
+			wrap.appendChild( elements._listBar );
+			elements._paintListBadge();
 
-			// The language the cells are in: the workbench's, said where it is not the native one. A type with no
-			// field per language has nothing to say about it
-			if( Nino.admin.elements._localeKeys.length > 0 )
-				Nino.admin.elements._paintBadge( bar, Nino.admin.elements._workingLocale( '' ) || Nino.adminUi.locales.native );
-
-			const typeNote = Nino.admin.elements._typeNote();
+			const typeNote = elements._typeNote();
 			if( typeNote !== null )
 				wrap.appendChild( typeNote );
 
-			if( elements.length === 0 )
-				wrap.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/elements/none') ) );
-			else if( columns.length > 0 ) {
-				// The shared data table: search, type-aware sort and pages over
-				// the whole set (see Nino.adminUi.table()). The uri is the row's
-				// identity and its first column, under a key no model field can
-				// carry - '.uri' is what the kernel itself calls it - so a field
-				// named "uri" stays a field
-				const mount = dc.createElement('div');
-				mount.id = 'elements-table';
-				wrap.appendChild( mount );
-				Nino.adminUi.table( {
-					mount 		: mount,
-					rowKey 		: '.uri',
-					search		: true,
-					columns 	: [ { key : '.uri', label : Nino.content.getText('/_admin/elements/label/uri'), type : 'string' } ].concat( columns.map( function( key ) {
-						const column = { key : key, label : Nino.admin.elements._fieldLabel( key ), type : ( ( Nino.admin.elements._currentModel || {} )[key] || {} ).type || 'string' };
-						// A text another language holds says whose it is, beside it, and sorts as
-						// no text: what is not translated yet stays with the cells that are empty
-						// (searching reads what is shown)
-						if( ( ( Nino.admin.elements._currentModel || {} )[key] || {} ).locale === true ) {
-							column.render = function( value, row ) {
-								const code = row['.from'][key];
-								if( code === undefined )
-									return undefined;
-								const cell = Nino.adminUi.el( 'span', '' );
-								const text = Nino.adminUi.el( 'span', '', Nino.adminUi.tableModel.format( value, column.type )+ ' ' );
-								text.lang = String( code ).replace( '_', '-' );
-								cell.appendChild( text );
-								Nino.admin.elements._markFallback( cell, code );
-								return cell;
-							};
-							column.absent = function( row ) { return row['.from'][key] !== undefined };
-						}
-						return column;
-					} ) ),
-					rows 			: elements.map( function( element ) { return Object.assign( { '.uri' : element.uri, '.from' : element.from ?? {} }, element.values || {} ) } ),
-					labels 		: {
-						search 	: Nino.content.getText('/_admin/elements/label/search'),
-						empty 	: Nino.content.getText('/_admin/elements/none'),
-						noMatch : Nino.content.getText('/_admin/elements/no-match'),
-					},
-					onRowClick : function( row ) { Nino.admin.elements._visit( row['.uri'] ) },
-				} );
-			} else {
-				wrap.appendChild( Nino.adminUi.list( elements.map( function( element ) {
-					return {
-						key			: element.uri,
-						title		: element.label,
-						href		: Nino.admin.router.href( 'elements', [ Nino.admin.elements._currentType, element.uri ] ),
-						onOpen	: function() { Nino.admin.elements._visit( element.uri ) },
-					};
-				} ), { label : Nino.admin.elements._currentTypeTitle } ) );
-			}
+			elements._mount = Nino.adminUi.el( 'div' );
+			elements._mount.id = 'elements-directory';
+			wrap.appendChild( elements._mount );
+		},
 
-			// The select is one of the things the list holds that is not a row
-			if( held !== null )
-				( Nino.admin.elements._rowOf( held.dataset.row ?? ( held.closest('[data-row]') ?? { dataset : {} } ).dataset.row ?? null ) ?? bar.querySelector('.nino-admin-back-link') ).focus();
+		/**
+		 *	The language the cells are in: the workbench's, said where it is not the native one. A type with no field per
+		 *	language has nothing to say about it
+		 *
+		 *	@return		void
+		 */
+		_paintListBadge : function() {
+
+			const elements = Nino.admin.elements;
+
+			if( elements._listBar !== null && elements._localeKeys.length > 0 )
+				elements._paintBadge( elements._listBar, elements._workingLocale( '' ) || Nino.adminUi.locales.native );
+		},
+
+		/**
+		 *	Draw the elements of the open type: the room, the directory with the rows, the bar of the list with "New element"
+		 *	as the one main button - for an account that may add one - and the record that opens one of the rows
+		 *
+		 *	@return		void
+		 */
+		_draw : function() {
+
+			const elements = Nino.admin.elements;
+
+			elements._frame();
+			elements._directory = Nino.adminUi.directory( {
+				mount			: elements._mount,
+				rowKey		: '.uri',
+				columns		: elements._directoryColumns(),
+				labels		: {
+					search 	: Nino.content.getText('/_admin/elements/label/search'),
+					empty 	: Nino.content.getText('/_admin/elements/none'),
+					noMatch : Nino.content.getText('/_admin/elements/no-match'),
+				},
+				actions		: elements._actions,
+				onOpen		: function( row ) { elements._open( row['.uri'], null ) },
+				rows			: elements._rows,
+			} );
+
+			if( elements._record === null )
+				elements._record = elements._makeRecord();
 
 			// "New element" is the main button of the bar of a list - and only for an account that may actually add one
-			if( Nino.admin.elements._mayInsert() === false )
+			if( elements._mayInsert() === false )
 				return;
 
-			const addBtn = Nino.adminUi.button( Nino.content.getText('/_admin/elements/label/add'), function() { Nino.admin.elements._visit( null, addBtn ) } );
-			wrap.appendChild( Nino.adminUi.actionBar( { list : true, primary : addBtn } ).el );
+			const addBtn = Nino.adminUi.button( Nino.content.getText('/_admin/elements/label/add'), function() {
+				++elements._turn;
+				elements._directory.notice('');
+				elements._record.create( { opener : addBtn } );
+			} );
+
+			dc.getElementById('elements-list').appendChild( Nino.adminUi.actionBar( { list : true, primary : addBtn } ).el );
+		},
+
+		/**
+		 *	The columns of the directory: the uri - the row's identity - first, under a key no model field can carry ('.uri'
+		 *	is what the kernel itself calls it, so a field named "uri" stays a field -, then the fields a cell can show. The
+		 *	title is the name of a row in a card where the type has one, else the uri
+		 *
+		 *	@return		{Array}
+		 */
+		_directoryColumns : function() {
+
+			const elements = Nino.admin.elements;
+			const model = elements._currentModel || {};
+			const named = elements._columns.indexOf('title') !== -1;
+			const columns = [ { key : '.uri', label : Nino.content.getText('/_admin/elements/label/uri'), type : 'string', primary : named === false } ];
+
+			// A card has at most five lines: its name, its identifier where the name is the title, and the first columns - the rest stays in the record
+			let lines = named === true ? 2 : 1;
+
+			if( named === true )
+				columns[0].narrow = 'second';
+
+			elements._columns.forEach( function( key ) {
+
+				const column = { key : key, label : elements._fieldLabel( key ), type : ( model[key] || {} ).type || 'string', primary : named === true && key === 'title' };
+
+				if( column.primary === false ) {
+
+					if( lines >= elements.CARD_LINES )
+						column.narrow = false;
+					else
+						++lines;
+				}
+
+				// A text another language holds says whose it is, beside it, and sorts as
+				// no text: what is not translated yet stays with the cells that are empty
+				// (searching reads what is shown)
+				if( ( model[key] || {} ).locale === true ) {
+					column.render = function( value, row ) {
+						const code = row['.from'][key];
+						if( code === undefined )
+							return undefined;
+						const cell = Nino.adminUi.el( 'span', '' );
+						const text = Nino.adminUi.el( 'span', '', Nino.adminUi.tableModel.format( value, column.type )+ ' ' );
+						text.lang = String( code ).replace( '_', '-' );
+						cell.appendChild( text );
+						Nino.admin.elements._markFallback( cell, code );
+						return cell;
+					};
+					column.absent = function( row ) { return row['.from'][key] !== undefined };
+				}
+
+				columns.push( column );
+			} );
+
+			return columns;
+		},
+
+		/**
+		 *	The buttons at the end of a row, in the order of the bar: open - the one the keyboard opens the row by -, duplicate
+		 *	for an account that may add an element of the type, and delete in red, last, for one that may delete
+		 *
+		 *	@param		{Object}		row
+		 *
+		 *	@return		{Array}
+		 */
+		_actions : function( row ) {
+
+			const elements = Nino.admin.elements;
+			const name = elements._headingText( row );
+			const buttons = [ Nino.adminUi.iconButton( 'pencil', Nino.adminUi.format( Nino.content.getText('/_admin/elements/row/open'), name ), function( event ) {
+				elements._open( row['.uri'], event.currentTarget );
+			}, { small : true } ) ];
+
+			if( elements._mayInsert() === true )
+				buttons.push( Nino.adminUi.iconButton( 'copy', Nino.adminUi.format( Nino.content.getText('/_admin/elements/row/duplicate'), name ), function( event ) {
+					elements._copyOf( row['.uri'], event.currentTarget );
+				}, { small : true } ) );
+
+			if( elements._mayDelete() === true )
+				buttons.push( Nino.adminUi.iconButton( 'trash-2', Nino.adminUi.format( Nino.content.getText('/_admin/elements/row/delete'), name ), function( event ) {
+					elements._removeRow( row, event.currentTarget );
+				}, { small : true, danger : true } ) );
+
+			return buttons;
+		},
+
+		/**
+		 *	Open the record of an element - the person's own move, which adds one entry to the history
+		 *
+		 *	@param		{string}				uri
+		 *	@param		{Element|null}	opener		The control that was pressed, which the focus goes back to
+		 *
+		 *	@return		void
+		 */
+		_open : function( uri, opener ) {
+
+			++Nino.admin.elements._turn;
+			Nino.admin.elements._directory.notice('');
+			Nino.admin.elements._record.open( uri, opener === null ? {} : { opener : opener } );
+		},
+
+		/**
+		 *	The directory as the record sees it: whatever the type on screen drew last
+		 *
+		 *	@return		{Object}
+		 */
+		_dir : function() {
+
+			const elements = Nino.admin.elements;
+
+			return {
+				rows : function() { return elements._directory === null ? [] : elements._directory.rows() },
+				reveal : function( key ) { return elements._directory === null ? false : elements._directory.reveal( key ) },
+				focusRow : function( key ) { return elements._directory === null ? false : elements._directory.focusRow( key ) },
+				focusSearch : function() { return elements._directory === null ? false : elements._directory.focusSearch() },
+			};
+		},
+
+		/**
+		 *	The record of an element: a dialog over the directory with the name of the element in its head and its address
+		 *	under it, the two sections of its fields, "Delete element" at the left of the bar and "Save", "Save and
+		 *	continue" at the right, "Duplicate element" beside them. The form of a new element is the same dialog
+		 *	(`create`), with "Create element" and "Create and add another". It lies under the type of the address:
+		 *	#elements/elements/<type>/<uri>
+		 *
+		 *	@return		{Object}
+		 */
+		_makeRecord : function() {
+
+			const elements = Nino.admin.elements;
+
+			const record = Nino.adminUi.record( {
+				screen : 'elements',
+				prefix : function() { return elements._currentType === null ? [] : [ elements._currentType ] },
+				directory : elements._dir(),
+				keyOf : function( row ) { return row['.uri'] },
+				find : elements._find,
+				title : elements._headingText,
+				subtitle : function( row ) { return '/'+ elements._currentType+ '/'+ row['.uri'] },
+				saveNext : true,
+				create : { blank : elements._blank },
+				createAnother : true,
+				labels : {
+					createTitle : Nino.content.getText('/_admin/elements/label/add'),
+					createSave : Nino.content.getText('/_admin/elements/label/create'),
+					createAnother : Nino.content.getText('/_admin/elements/label/create-another'),
+					deleted : Nino.content.getText('/_admin/elements/msg/deleted'),
+				},
+				body : elements._body,
+				save : elements._save,
+				reload : elements._reload,
+				danger : { label : Nino.content.getText('/_admin/elements/label/delete'), hidden : function() { return elements._mayDelete() === false }, run : elements._remove },
+				actions : [ { label : Nino.content.getText('/_admin/elements/label/duplicate'), kind : 'secondary', hidden : function() { return elements._mayInsert() === false }, run : function( row, ctx ) { elements._copyOf( row['.uri'], ctx.opener ) } } ],
+				// An address that names an element the rows do not hold: the list is read once more - it may have been made since it
+				// was read, by another window or another person - and only the list that was read after the address says it is not there
+				missing : function() {
+
+					if( elements._listFresh === false && elements._listLoading === false ) {
+
+						// The record writes the address of the directory over this one once it has said the element is missing: it is put back for the list that comes -
+						// unless the person has gone on meanwhile (another element, another address), which is theirs and is not written over
+						const asked = Nino.admin.router.current().parts;
+						const turn = elements._turn;
+
+						elements._loadRows( true, function() {
+
+							if( turn !== elements._turn )
+								return;
+
+							elements._listFresh = true;
+							Nino.admin.router.set( 'elements', asked );
+							elements._record.follow();
+						}, function( status, response ) {
+
+							if( turn === elements._turn && elements._directory !== null )
+								elements._directory.notice( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/load' ) );
+						} );
+						return;
+					}
+
+					elements._directory.notice( Nino.content.getText('/_admin/elements/error/unknown') );
+				},
+			} );
+
+			// A Discard lets go of what the record kept as unsaved input beyond its fields: the languages of a copy that were refused
+			const entry = typeof Nino.admin.dirty === 'object' ? Nino.admin.dirty.entry('elements') : null;
+
+			if( entry !== null ) {
+
+				const discard = entry.discard;
+
+				entry.discard = function() {
+
+					if( elements._view !== null && elements._view.creating === false ) {
+						const kept = elements._find( elements._view.key );
+
+						if( kept !== null )
+							delete kept['.owed'];
+					}
+
+					discard();
+				};
+			}
+
+			return record;
 		},
 
 		/**
@@ -1159,108 +1499,6 @@
 		},
 
 		/**
-		 *	An element that cannot be read - one the address names and the type has not - says so in place of the
-		 *	form, under the way back to the list, and its address stays the one that was asked for
-		 *
-		 *	@param		{string}		uri
-		 *	@param		{boolean}		opened			The person opened it: the focus goes there. Otherwise it is shown as it stands, by the address
-		 *	@param		{number}		[status]		What the server answered where it was asked: 404 for the box, another for its error. Left out, the box
-		 *	@param		{*}					[response]
-		 *
-		 *	@return		void
-		 */
-		_showMissing : function( uri, opened, status, response ) {
-
-			const type = Nino.admin.elements._currentType;
-
-			Nino.admin.elements._isNew = false;
-			Nino.admin.elements._currentUri = null;
-			Nino.admin.elements._fields = {};
-			Nino.admin.elements._status = null;
-			Nino.admin.elements._destroyHtmlEditors();
-
-			const wrap = dc.getElementById('elements-form');
-			if( status === undefined || status === 404 ) {
-				wrap.innerHTML = '';
-				wrap.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/elements/error/unknown') ) );
-			}
-			else
-				Nino.admin.elements._showError( wrap, status, response );
-			wrap.insertBefore( Nino.adminUi.contextBar( { back : { to : Nino.admin.elements._currentTypeTitle, onClick : function() {
-				Nino.admin.router.go( 'elements', [ type ] );
-				Nino.admin.elements._showList( null );
-			} } } ), wrap.firstChild );
-			Nino.admin.router.set( 'elements', [ type, uri ] );
-			Nino.adminUi.showLevel( 'elements-form', opened === true ? {} : { focus : false } );
-		},
-
-		/**
-		 *	Open the edit form for an existing element, or a blank one for a new element
-		 *
-		 *	@param		{string|null}	uri			Element uri, or null to create a new one
-		 *	@param		{Function}		[then]	Called once the form is on screen: the blank one a save asked for says what it saved and has the focus in its first field (see _saveAndAdd())
-		 *	@param		{boolean}			[opened]	The person opened it - from the list, the form's steps: the focus goes into the form when it arrives. Otherwise it is shown as it stands, by the address
-		 *
-		 *	@return		void
-		 */
-		_openForm : function( uri, then, opened ) {
-
-			if( Nino.admin.elements._saving === true )
-				return;
-
-			const requestId = ++Nino.admin.elements._formRequest;
-			const type = Nino.admin.elements._currentType;
-
-			if( uri === null ) {
-				Nino.admin.elements._isNew 				= true;
-				Nino.admin.elements._currentUri 	= null;
-				Nino.admin.elements._globalValues	= {};
-				Nino.admin.elements._localeValues	= {};
-				Nino.admin.elements._raw					= {};
-				Nino.admin.elements._imageStamps	= {};
-				Nino.admin.elements._resetEdits();
-				Nino.admin.elements._loadReferenceOptions( function() {
-					if( requestId !== Nino.admin.elements._formRequest || type !== Nino.admin.elements._currentType )
-						return;
-					Nino.admin.elements._renderForm();
-					Nino.admin.elements._showFormView( opened === true );
-					if( typeof then === 'function' )
-						then();
-				} );
-				return;
-			}
-
-			Nino.admin.elements._apiCall( 'get', { type : type, uri : uri }, function( status, response ) {
-
-				if( requestId !== Nino.admin.elements._formRequest || type !== Nino.admin.elements._currentType )
-					return;
-
-				// An element that cannot be read - one the address names and the type has not - says so in place of the form,
-				// under the way back to the list, and its address stays the one that was asked for
-				if( status !== 200 || response === null ) {
-					Nino.admin.elements._showMissing( uri, opened === true, status, response );
-					return;
-				}
-
-				Nino.admin.elements._isNew 				= false;
-				Nino.admin.elements._currentUri 	= uri;
-				Nino.admin.elements._globalValues	= response.global;
-				Nino.admin.elements._localeValues	= response.locales;
-				Nino.admin.elements._raw					= response.raw || {};
-				Nino.admin.elements._imageStamps	= response.images || {};
-				Nino.admin.elements._resetEdits();
-				Nino.admin.elements._loadReferenceOptions( function() {
-					if( requestId !== Nino.admin.elements._formRequest || type !== Nino.admin.elements._currentType )
-						return;
-					Nino.admin.elements._renderForm();
-					Nino.admin.elements._showFormView( opened === true );
-					if( typeof then === 'function' )
-						then();
-				} );
-			} );
-		},
-
-		/**
 		 *	Fill _referenceOptions with the elements every 'element' field in
 		 *	the current model may point at, then continue. Reuses the ordinary
 		 *	list action - the referenced type's elements are exactly what it
@@ -1270,7 +1508,7 @@
 		 *	account may list anyway.
 		 *
 		 *	Runs before the form renders so every select is complete on first
-		 *	paint: a language switch draws the fields again, and options arriving
+		 *	paint: a language switch draws the fields once more, and options arriving
 		 *	afterwards would have to be threaded through that too.
 		 *
 		 *	@param		{Function}	done				Called once every referenced type has answered
@@ -2036,7 +2274,7 @@
 					problems.push( { key : '.uri', kind : 'required', label : label } );
 				else if( /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test( uri ) === false )
 					problems.push( { key : '.uri', kind : 'uri', label : label } );
-				else if( elements._elements.some( function( element ) { return element.uri === uri } ) === true )
+				else if( elements._rows.some( function( row ) { return row['.uri'] === uri } ) === true )
 					problems.push( { key : '.uri', kind : 'taken', label : label } );
 			}
 
@@ -2120,7 +2358,6 @@
 			if( problems.length === 0 )
 				return;
 
-			elements._status.fail( Nino.content.getText('/_admin/elements/error/fields') );
 			elements._focusField( problems[0].key );
 		},
 
@@ -2186,12 +2423,12 @@
 		 */
 		_clearErrors : function() {
 
-			const form = dc.getElementById('elements-edit-form');
+			const view = Nino.admin.elements._view;
 
-			if( form === null )
+			if( view === null )
 				return;
 
-			Nino.adminUi.clearFieldErrors( form );
+			Nino.adminUi.clearFieldErrors( view.wrap );
 			Object.keys( Nino.admin.elements._fields ).forEach( function( key ) { Nino.admin.elements._fields[key].clear() } );
 		},
 
@@ -2304,123 +2541,11 @@
 		},
 
 		/**
-		 *	Whether the form on screen holds input nobody has saved - what the shell asks before it lets anything throw
-		 *	that away (see Nino.admin.dirty). Only an open form can: a list or the type picker has nothing typed into it.
-		 *	It is when the form is a copy, or a control differs from what it held when it was drawn or last saved
-		 *
-		 *	@return		{boolean}
-		 */
-		isDirty : function() {
-
-			const form = dc.getElementById('elements-form');
-
-			if( form === null || Nino.admin.elements._currentType === null || form.classList.contains('admin-hidden') === true || dc.getElementById('elements-edit-form') === null )
-				return false;
-
-			if( Nino.admin.elements._copy === true )
-				return true;
-
-			const uri = dc.getElementById('elements-form-uri');
-			if( uri !== null && uri.type !== 'hidden' && Nino.admin.elements._baseline.uri !== null && uri.value.trim() !== Nino.admin.elements._baseline.uri )
-				return true;
-
-			return Object.keys( Nino.admin.elements._baseline.fields ).some( function( key ) {
-				return Nino.admin.elements._fields[key] !== undefined && Nino.admin.elements._fields[key].compare() !== Nino.admin.elements._baseline.fields[key];
-			} );
-		},
-
-		/**
-		 *	Throw the input away: what the controls show now counts as saved. The form is about to be left or drawn
-		 *	again, which is what makes that honest. If the exit then fails without drawing the form (a refused
-		 *	request), the controls still show the discarded text and the next Save writes it. While a save runs
-		 *	nothing is thrown away: it finishes with what it was given
-		 *
-		 *	@return		void
-		 */
-		discard : function() {
-
-			if( Nino.admin.elements._saving === true )
-				return;
-
-			Nino.admin.elements._copy = false;
-			Nino.admin.elements._captureBaseline();
-			Nino.admin.elements._refreshDirty();
-		},
-
-		/**
-		 *	Run proceed() - after the shell has asked about unsaved input in
-		 *	this form, where the shell has the registry. A shell without it
-		 *	(an older one, a test) goes straight on
-		 *
-		 *	@param		{Function}	proceed
-		 *
-		 *	@return		void
-		 */
-		_guard : function( proceed ) {
-
-			if( typeof Nino.admin.dirty !== 'object' ) {
-				proceed();
-				return;
-			}
-
-			Nino.admin.dirty.guard( [ 'elements' ], proceed );
-		},
-
-		/**
-		 *	Have the shell look at the markers and the browser's question again
-		 *
-		 *	@return		void
-		 */
-		_refreshDirty : function() {
-			if( typeof Nino.admin.dirty === 'object' )
-				Nino.admin.dirty.refresh();
-		},
-
-		/**
-		 *	Disable the form while its save is in flight. Besides preventing a duplicate submit, this freezes the
-		 *	way out of it, so a callback can never be applied to another element
-		 *
-		 *	@param		{boolean}	pending
-		 *
-		 *	@return		void
-		 */
-		_setFormPending : function( pending ) {
-
-			const wrap = dc.getElementById('elements-form');
-			if( wrap === null )
-				return;
-
-			wrap.classList.toggle( 'admin-pending', pending );
-			// A read-only field stays read-only through a save: re-enabling everything afterwards would hand back
-			// exactly the fields this account may not write
-			wrap.querySelectorAll('input, textarea, select, button').forEach( function( el ) {
-				el.disabled = pending || el.closest('.admin-field-readonly') !== null;
-			} );
-			// The two steps at the end of the list stay disabled after the save, like the read-only fields do
-			if( pending === false )
-				Nino.admin.elements._paintSteps();
-			// The back link is one of them: a click on it would ask about input the running save is already sending
-			wrap.querySelectorAll('a').forEach( function( el ) {
-				// Links inside a rich-text editor are its content: getValue() returns them, so writing attributes onto
-				// them would turn the field's value into a change
-				if( el.closest('[contenteditable]') !== null )
-					return;
-				el.setAttribute( 'aria-disabled', pending ? 'true' : 'false' );
-				el.style.pointerEvents = pending ? 'none' : '';
-			} );
-			wrap.querySelectorAll('[contenteditable]').forEach( function( el ) {
-				const locked = pending || el.closest('.admin-field-readonly') !== null;
-				el.contentEditable = locked ? 'false' : 'true';
-				el.setAttribute( 'aria-disabled', locked ? 'true' : 'false' );
-			} );
-		},
-
-		/**
-		 *	The workbench's content language moved (Nino.admin.workLocale): the form on screen draws itself again in the
-		 *	other language - what it held was saved or thrown away by the question the shell asked first - and the list
-		 *	on screen shows its cells in it. Anything else - the picker of the types, a level that is not drawn - reads
-		 *	the language when it is drawn. A form of a type with no field per language, and a language this panel has
-		 *	no field for (one the website does not serve yet), stay as they are
+		 *	The workbench's content language moved (Nino.admin.workLocale): the elements on screen show their cells in it - the
+		 *	list is read once more - and the record that is open draws itself once more in the other language - what it
+		 *	held was saved or thrown away by the question the shell asked first. Anything else - the picker of the types, a
+		 *	level that is not drawn - reads the language when it is drawn. A record of a type with no field per language,
+		 *	and a language this panel has no field for (one the website does not serve yet), stay as they are
 		 *
 		 *	@param		{string}	locale
 		 *
@@ -2428,95 +2553,145 @@
 		 */
 		_followLocale : function( locale ) {
 
-			const visible = function( id ) {
-				const level = dc.getElementById( id );
-				return level !== null && level !== undefined && level.classList.contains('admin-hidden') === false;
-			};
+			const elements = Nino.admin.elements;
 
-			if( visible('elements-form') === true && dc.getElementById('elements-edit-form') !== null ) {
-
-				if( Nino.admin.elements._localeKeys.length > 0 && Nino.admin.elements._locales.indexOf( locale ) !== -1 && Nino.admin.elements._formLocale() !== Nino.admin.elements._locale ) {
-					Nino.admin.elements._renderForm();
-					Nino.adminUi.showLevel( 'elements-form', { focus : false } );
-				}
-				else
-					Nino.admin.elements._paintBadge( dc.getElementById('elements-form').querySelector('.nino-admin-contextbar'), Nino.admin.elements._locale );
-
+			if( elements._level !== 'list' || elements._currentType === null || elements._directory === null )
 				return;
-			}
 
-			if( visible('elements-list') === true && Nino.admin.elements._currentType !== null )
-				Nino.admin.elements._refreshList();
+			elements._loadRows( true );
+
+			if( elements._record.isOpen() === false || elements._view === null )
+				return;
+
+			if( elements._localeKeys.length > 0 && elements._locales.indexOf( locale ) !== -1 && elements._formLocale() !== elements._locale )
+				elements._redraw();
+			else if( elements._view.legend !== null )
+				elements._paintBadge( elements._view.legend, elements._locale );
 		},
 
 		/**
-		 *	The heading of the form: the title of the element in the language on screen, or its uri where the type
-		 *	has no title field or it is empty for that language yet
+		 *	The heading of the record of an element: its title in the language on screen, or its uri where the type has no
+		 *	title field or it is empty for that language yet
 		 *
-		 *	@param		{Object}	[values]			The values of the language on screen
+		 *	@param		{Object}	row						The row of the element
 		 *
 		 *	@return		{string}
 		 */
-		_headingText : function( values ) {
+		_headingText : function( row ) {
 
-			if( Nino.admin.elements._isNew === true )
-				return Nino.content.getText('/_admin/elements/label/add');
+			const values = ( ( row['.element'] ?? {} ).locales ?? {} )[Nino.admin.elements._formLocale()] ?? {};
+			const title = values.title;
 
-			const title = ( values ?? {} ).title;
-
-			return ( title !== undefined && title !== null && title !== '' ) ? String( title ) : Nino.admin.elements._currentUri;
+			return ( title !== undefined && title !== null && title !== '' ) ? String( title ) : row['.uri'];
 		},
 
 		/**
-		 *	Render the full edit/create form for the current element: the context bar with the way back, the name and
-		 *	identifier of the element, the language badge and the two steps; the fields of every language in one section
-		 *	and those of the language on screen in another; the raw storage for whoever manages the type; and the bar -
-		 *	"Delete element" at the left, the side actions and ONE main button, "Save" (or "Create element") at the right
+		 *	Take the editors of the record that was on screen down, and what the body kept of it with them
 		 *
 		 *	@return		void
 		 */
-		_renderForm : function() {
+		_release : function() {
+
+			Nino.admin.elements._destroyHtmlEditors();
+			Nino.admin.elements._view = null;
+			Nino.admin.elements._ctx = null;
+		},
+
+		/**
+		 *	The content of the record: the fields of every language in one section and those of the language on screen in
+		 *	another - for a new element with its uri -, the raw storage for whoever manages the type. What the fields are
+		 *	is kept in ctx.view, which the save finds there
+		 *
+		 *	@param		{Object}		row
+		 *	@param		{Object}		ctx
+		 *
+		 *	@return		{Element}
+		 */
+		_body : function( row, ctx ) {
+
+			const elements = Nino.admin.elements;
+
+			elements._release();
+
+			const creating = ctx.creating === true;
+			const wrap = Nino.adminUi.el( 'div', 'nino-admin-dialog-fields' );
+
+			// The root of what the panel's stylesheet arranges in the record: the dialog stands outside the pane of the panel
+			wrap.id = 'elements-form';
+
+			const view = { key : creating ? null : row['.uri'], creating : creating, row : row, wrap : wrap, legend : null, stored : null, held : [], draw : null, first : null };
+
+			view.draw = function() { elements._drawFields( view ) };
+
+			// The stamps of the pictures of an element are not in the list: one elements/get reads them when the record of a type that has
+			// image fields opens, and the picture buttons are busy until it has answered
+			if( creating === false && row['.stamped'] !== true && elements._imageKeys().length > 0 )
+				view.pending = true;
+
+			ctx.view = view;
+			elements._view = view;
+			elements._ctx = ctx;
+
+			// A copy that was asked for is made by the form that makes an element, by no entry
+			if( creating === false )
+				elements._copying = null;
+
+			view.draw();
+
+			if( view.pending === true )
+				elements._readStamps( view );
+
+			// A copy nobody has saved is the one state "unsaved" is for, and so are the languages of a copy that were refused
+			if( creating === true && row['.copy'] === true )
+				elements._unsaved( view, ctx, Nino.content.getText('/_admin/elements/msg/duplicated') );
+			else if( creating === false && Object.keys( row['.owed'] ?? {} ).length > 0 )
+				elements._unsaved( view, ctx, null );
+
+			return wrap;
+		},
+
+		/**
+		 *	Draw the fields of the record into its room: from the row of the element as the rows hold it - what was saved
+		 *	and what was read last - in the language the workbench edits content in
+		 *
+		 *	@param		{Object}		view					What the body keeps
+		 *
+		 *	@return		void
+		 */
+		_drawFields : function( view ) {
 
 			const elements = Nino.admin.elements;
 
 			elements._destroyHtmlEditors();
 			elements._fields = {};
 			elements._stamp = {};
-			elements._deleteWas = null;
+			elements._resetEdits();
 
-			const wrap = dc.getElementById('elements-form');
+			// A form that is being made holds its row; an element that exists is read from the rows, where the last save and the last reading put it
+			const row = view.creating === true ? view.row : ( elements._find( view.key ) ?? view.row );
+			const element = row['.element'];
+
+			view.row = row;
+			view.legend = null;
+
+			// What the record is drawn from is what it knows of the element
+			element.known = JSON.parse( JSON.stringify( { global : element.global, locales : element.locales } ) );
+			elements._isNew 				= view.creating;
+			elements._currentUri		= view.creating === true ? null : row['.uri'];
+			elements._globalValues	= element.global;
+			elements._localeValues	= element.locales;
+			elements._imageStamps		= element.images;
+			elements._copy					= view.creating === true && row['.copy'] === true;
+
+			const wrap = view.wrap;
 			wrap.innerHTML = '';
 
 			const locale = elements._formLocale();
-			const values = elements._localeValues[locale] ?? {};
+			// A language of a copy that was refused shows what was typed for it: the server holds nothing of it
+			const owed = view.creating === false && ( row['.owed'] ?? {} )[locale] !== undefined && elements._localeValues[locale] === undefined;
+			const values = elements._localeValues[locale] ?? ( owed === true ? row['.owed'][locale] : {} );
 			const withLocale = elements._localeKeys.length > 0;
 			elements._locale = locale;
-
-			const bar = Nino.adminUi.contextBar( {
-				back	: { to : elements._currentTypeTitle, onClick : function() {
-					if( elements._saving === true )
-						return;
-					elements._destroyHtmlEditors();
-					Nino.admin.router.go( 'elements', [ elements._currentType ] );
-					elements._showList( elements._backTarget() );
-					// The form shows the language of the workbench, which may have moved since the list was read
-					if( elements._listLocale !== elements._workingLocale( '' ) )
-						elements._refreshList();
-				} },
-				title	: elements._headingText( values ),
-				code	: elements._isNew === true ? '' : '/'+ elements._currentType+ '/'+ elements._currentUri,
-				// Stepping through the type's elements from the form itself. A new element is not in the list yet, so
-				// there is nothing to step from
-				icons	: elements._isNew === true ? [] : elements._stepButtons(),
-			} );
-			wrap.appendChild( bar );
-
-			if( withLocale === true )
-				elements._paintBadge( bar, locale );
-
-			const form = dc.createElement('form');
-			form.id = 'elements-edit-form';
-			form.noValidate = true;
 
 			// The fields of every language: the uri of a new element, which is how it gets its identifier, and the
 			// fields the type does not write per language
@@ -2529,7 +2704,7 @@
 				if( elements._isNew === true )
 					globalWrap.appendChild( elements._uriField() );
 				else
-					form.appendChild( elements._hiddenUri() );
+					wrap.appendChild( elements._hiddenUri() );
 
 				elements._globalKeys.forEach( function( key ) {
 					elements._stamp[key] = elements._stampOf( elements._globalValues[key] );
@@ -2537,70 +2712,38 @@
 					globalWrap.appendChild( elements._fields[key].el );
 				} );
 
-				form.appendChild( globalWrap );
+				wrap.appendChild( globalWrap );
 			}
 			else
-				form.appendChild( elements._hiddenUri() );
+				wrap.appendChild( elements._hiddenUri() );
 
 			// The fields of the language on screen
 			if( withLocale === true ) {
 
 				const localeWrap = dc.createElement('fieldset');
 				localeWrap.id = 'elements-form-locale';
-				localeWrap.appendChild( Nino.adminUi.el( 'legend', '', Nino.adminUi.format( Nino.content.getText('/_admin/elements/label/language'), Nino.adminUi.localeName( locale ) ) ) );
+
+				const legend = Nino.adminUi.el( 'legend', '', Nino.adminUi.format( Nino.content.getText('/_admin/elements/label/language'), Nino.adminUi.localeName( locale ) ) );
+				localeWrap.appendChild( legend );
+				view.legend = legend;
+
+				elements._paintBadge( legend, locale );
 
 				elements._localeKeys.forEach( function( key ) {
-					elements._stamp[key] = elements._stampOf( values[key] );
+					elements._stamp[key] = owed === true ? null : elements._stampOf( values[key] );
 					elements._fields[key] = elements._makeField( key, elements._currentModel[key], values[key] ?? null );
 					localeWrap.appendChild( elements._fields[key].el );
 				} );
 
-				form.appendChild( localeWrap );
+				wrap.appendChild( localeWrap );
 			}
 
 			// What is actually on disk, folded away - a manager's view
-			const raw = elements._renderRaw();
+			const raw = elements._renderRaw( view );
 			if( raw !== null )
-				form.appendChild( raw );
+				wrap.appendChild( raw );
 
-			// The bar of every form (actionBar()): Delete at the left, the state with its line, what else is done beside
-			// the one main button at the right edge. The Tab key follows the markup, so the markup follows the eye
-			const msg = dc.createElement('p');
-			msg.id = 'elements-form-msg';
-
-			const secondary = [];
-
-			// Entering several elements of a type in a row: the same create, and a blank form after it where the list
-			// would be. An element that is saved has nothing to add another to
-			if( elements._isNew === true ) {
-				const againBtn = Nino.adminUi.button( Nino.content.getText('/_admin/elements/label/create-again'), function() { elements._saveAndAdd() }, { kind : 'secondary', id : 'elements-form-save-again' } );
-				secondary.push( againBtn );
-			}
-
-			// Duplicating ends in a new element, so it is offered exactly where adding one is - and only on a saved
-			// element, which is the only thing there is to copy
-			if( elements._isNew === false && elements._mayInsert() === true )
-				secondary.push( Nino.adminUi.button( Nino.content.getText('/_admin/elements/label/duplicate'), function() { elements._duplicate() }, { kind : 'secondary' } ) );
-
-			const actions = Nino.adminUi.actionBar( {
-				danger		: elements._isNew === false && elements._mayDelete() === true ? Nino.adminUi.button( Nino.content.getText('/_admin/elements/label/delete'), function() { elements._delete() }, { kind : 'danger' } ) : null,
-				status		: { line : msg, fresh : elements._isNew },
-				secondary	: secondary,
-				primary		: Nino.adminUi.button( Nino.content.getText( elements._isNew === true ? '/_admin/elements/label/create' : '/_admin/common/label/save' ), null, { type : 'submit' } ),
-			} );
-			actions.el.id = 'elements-form-actions';
-
-			elements._bar = actions;
-			form.appendChild( actions.el );
-
-			// Whether what is on screen is saved: any edit turns the badge and the line into "changed", and a save says
-			// which of the two it ended in
-			elements._status = actions.line;
-			elements._status.bind( form, elements.isDirty );
-
-			form.addEventListener( 'submit', function( ev ) { ev.preventDefault(); elements._save() } );
-
-			// What is typed into a field lets go of what the form said was wrong with it
+			// What is typed into a field lets go of what the record said was wrong with it
 			const letGo = function( ev ) {
 
 				if( ev === undefined || ev === null || ev.target === null || typeof ev.target !== 'object' )
@@ -2621,14 +2764,160 @@
 				} );
 			};
 
-			form.addEventListener( 'input', letGo );
-			form.addEventListener( 'change', letGo );
+			wrap.addEventListener( 'input', letGo );
+			wrap.addEventListener( 'change', letGo );
 
-			wrap.appendChild( form );
-
-			elements._paintSteps();
 			elements._captureBaseline();
-			elements._refreshDirty();
+
+			// ...and its fields count as changed, so that the next save writes them
+			if( owed === true )
+				elements._localeKeys.forEach( function( key ) {
+					if( elements._baseline.fields[key] !== undefined )
+						elements._baseline.fields[key] = '\u0000owed';
+				} );
+
+			if( view.creating === false && ( view.pending === true || typeof view.stampError === 'string' ) )
+				elements._busy( view );
+		},
+
+		/**
+		 *	The record counts as holding unsaved input although what it was drawn with is what its fields hold: the record has taken the
+		 *	fields as saved by the time its body returns, so it is told afterwards. The timer is harmless when it runs late: it acts only
+		 *	while the record is still open on this very form - not closed, not stepped on, not another form
+		 *
+		 *	@param		{Object}				view
+		 *	@param		{Object}				ctx
+		 *	@param		{string|null}		line					What the bar says, where it says something
+		 *
+		 *	@return		void
+		 */
+		_unsaved : function( view, ctx, line ) {
+
+			const elements = Nino.admin.elements;
+
+			wn.setTimeout( function() {
+
+				if( elements._view !== view || elements._record.isOpen() === false || elements._record.creating() !== view.creating || elements._record.key() !== view.key )
+					return;
+
+				ctx.touch();
+
+				if( line !== null )
+					ctx.status.dirty( line );
+			}, 0 );
+		},
+
+		/**
+		 *	The image fields of the open type, in model order
+		 *
+		 *	@return		{Array<string>}
+		 */
+		_imageKeys : function() {
+
+			const model = Nino.admin.elements._currentModel || {};
+
+			return Object.keys( model ).filter( function( key ) { return ( model[key] || {} ).type === 'image' } );
+		},
+
+		/**
+		 *	Read what the list leaves out of the element the record is open on - the stamps of its pictures - with one
+		 *	elements/get. An answer that comes after the person stepped on or closed the record is dropped; a failure is said at the
+		 *	picture fields, whose buttons stay shut, and leaves the rest of the record to be used
+		 *
+		 *	@param		{Object}		view					What the body keeps
+		 *
+		 *	@return		void
+		 */
+		_readStamps : function( view ) {
+
+			const elements = Nino.admin.elements;
+			const row = view.row;
+
+			elements._apiCall( 'get', { type : elements._currentType, uri : view.key }, function( status, response ) {
+
+				if( elements._view !== view )
+					return;
+
+				if( status !== 200 || response === null ) {
+					view.stampError = Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/load' );
+					elements._busy( view );
+					return;
+				}
+
+				const shaped = elements._shape( { images : response.images, raw : response.raw } );
+				const images = row['.element'].images;
+
+				elements._replace( images.global, shaped.images.global );
+				elements._replace( images.locales, shaped.images.locales );
+				elements._replace( row['.element'].raw, shaped.raw );
+
+				row['.stamped'] = true;
+				row['.rawLoaded'] = true;
+				view.pending = false;
+				view.stampError = null;
+				elements._busy( view );
+			} );
+		},
+
+		/**
+		 *	Shut the picture buttons of the record while the stamps are read or could not be read, and say where it failed;
+		 *	open them once they are known
+		 *
+		 *	@param		{Object}		view
+		 *
+		 *	@return		void
+		 */
+		_busy : function( view ) {
+
+			const elements = Nino.admin.elements;
+			const shut = view.pending === true;
+
+			elements._imageKeys().forEach( function( key ) {
+
+				const handle = elements._fields[key];
+
+				if( handle === undefined || handle.view === undefined )
+					return;
+
+				handle.view.file.button.disabled = shut === true || view.creating === true;
+				handle.view.remove.disabled = shut === true;
+
+				if( typeof view.stampError === 'string' && view.stampError !== '' )
+					handle.view.file.error( view.stampError );
+			} );
+		},
+
+		/**
+		 *	Take the input from the fields of the record while a save runs, and give it back: what could be typed into is
+		 *	shut, and opened only where it was open - a field this account may not write, and the number a numbered type
+		 *	gives its next element, stay shut
+		 *
+		 *	@param		{Object}		view					What the body keeps
+		 *	@param		{boolean}		on
+		 *
+		 *	@return		void
+		 */
+		_lock : function( view, on ) {
+
+			view.wrap.classList.toggle( 'admin-pending', on );
+
+			if( on === true )
+				view.held = Array.from( view.wrap.querySelectorAll('input, textarea, select, button, [contenteditable]') ).filter( function( el ) {
+					return el.hasAttribute('contenteditable') ? el.contentEditable !== 'false' : el.disabled !== true;
+				} );
+
+			view.held.forEach( function( el ) {
+
+				if( el.hasAttribute('contenteditable') ) {
+					el.contentEditable = on === true ? 'false' : 'true';
+					el.setAttribute( 'aria-disabled', on === true ? 'true' : 'false' );
+				}
+				else
+					el.disabled = on === true;
+			} );
+
+			if( on !== true )
+				view.held = [];
 		},
 
 		/**
@@ -2698,30 +2987,90 @@
 		/**
 		 *	The element's storage buckets as they are on disk, read-only and folded away: '*' holds the global fields
 		 *	every locale shares, each locale bucket only that locale's own values, and a locale missing here falls
-		 *	back to '*'. Nothing to show for a new element
+		 *	back to '*'. Nothing to show for a new element. The buckets are not in the list: they are read with
+		 *	elements/get when the drawer is opened, which says that it is loading and says where it failed
+		 *
+		 *	@param		{Object}		view					What the body keeps
 		 *
 		 *	@return		{Element|null}
 		 */
-		_renderRaw : function() {
+		_renderRaw : function( view ) {
 
-			const buckets = Object.keys( Nino.admin.elements._raw || {} );
+			const elements = Nino.admin.elements;
 
-			if( buckets.length === 0 )
+			if( view.creating === true )
 				return null;
 
+			const row = view.row;
 			const content = Nino.adminUi.el( 'div', 'elements-raw' );
+			let reading = false;
 
-			buckets.forEach( function( bucket ) {
-				// textContent, never innerHTML - stored values are arbitrary content and must never be parsed as markup here
-				const field = Nino.adminUi.codeField( { key : 'raw-'+ bucket, label : bucket, rows : 6, value : JSON.stringify( Nino.admin.elements._raw[bucket], null, 2 ) } );
-				const area = field.querySelector('textarea');
+			const show = function() {
 
-				area.readOnly = true;
-				area.dataset.dirty = 'ignore';
-				content.appendChild( field );
-			} );
+				content.innerHTML = '';
 
-			const drawer = Nino.adminUi.accordion( { id : 'elements-form-raw', collapsible : true, sections : [ { key : 'raw', label : Nino.content.getText('/_admin/elements/label/raw')+ ' ('+ buckets.join(', ')+ ')', content : content } ] } );
+				Object.keys( row['.element'].raw ).forEach( function( bucket ) {
+					// textContent, never innerHTML - stored values are arbitrary content and must never be parsed as markup here
+					const field = Nino.adminUi.codeField( { key : 'raw-'+ bucket, label : bucket, rows : 6, value : JSON.stringify( row['.element'].raw[bucket], null, 2 ) } );
+					const area = field.querySelector('textarea');
+
+					area.readOnly = true;
+					area.dataset.dirty = 'ignore';
+					content.appendChild( field );
+				} );
+			};
+
+			// What the blocks give for a state in place of content: the sentence that is loading, and the error
+			const say = function( text ) {
+				content.innerHTML = '';
+				content.appendChild( Nino.adminUi.el( 'p', 'nino-admin-loading', text ) );
+			};
+
+			const read = function() {
+
+				if( row['.rawLoaded'] === true ) {
+					show();
+					return;
+				}
+
+				if( reading === true )
+					return;
+
+				reading = true;
+				say( Nino.content.getText('/_admin/elements/label/raw-loading') );
+
+				elements._apiCall( 'get', { type : elements._currentType, uri : view.key }, function( status, response ) {
+
+					reading = false;
+
+					if( status !== 200 || response === null ) {
+						Nino.adminUi.showError( content, status, response, '/_admin/elements/error/load' );
+						return;
+					}
+
+					elements._replace( row['.element'].raw, elements._shape( { raw : response.raw } ).raw );
+					row['.rawLoaded'] = true;
+					show();
+				} );
+			};
+
+			if( row['.rawLoaded'] === true )
+				show();
+
+			// A drawer that is open shows what is stored after a write too: the record asks it to read once more
+			view.rawOpen = false;
+			view.rawRead = function() {
+				row['.rawLoaded'] = false;
+				read();
+			};
+
+			const drawer = Nino.adminUi.accordion( { id : 'elements-form-raw', collapsible : true, sections : [ { key : 'raw', label : Nino.content.getText('/_admin/elements/label/raw'), content : content } ], onToggle : function( open ) {
+
+				view.rawOpen = open.length > 0;
+
+				if( open.length > 0 )
+					read();
+			} } );
 
 			return drawer.el;
 		},
@@ -2779,41 +3128,36 @@
 		},
 
 		/**
-		 *	Collect the form's current values and save (insert or update) the element, in the language on screen
+		 *	Collect the record's current values and save (insert or update) the element, in the language on screen
 		 *
-		 *	Every way this ends reports to done( ok ), if there is one: the
-		 *	shell's question about unsaved input saves through it and goes on
-		 *	only when it hears true (see Nino.admin.dirty.guard())
+		 *	A save ends in done( ok, result ) on every way it can end: done( true, { row } ) once everything was written - the
+		 *	row is in the directory by then -, done( false, { error } ) for a refusal, done( false, { conflict : true, error } )
+		 *	where another tab or person changed fields this save was about to write, and done( false, { made : true, row, error } )
+		 *	where the copy of an element made the new element and a later language of it failed. The save that answers the
+		 *	question of a conflict with "Overwrite" (ctx.overwrite) writes over exactly what the refusal said the server
+		 *	holds, and a third change in between is a conflict once more
 		 *
-		 *	@param		{Function}	[done]				Called once with true when everything was written, false otherwise
+		 *	@param		{Object}		row
+		 *	@param		{Object}		ctx
+		 *	@param		{Function}	done					done( ok, { row, error, conflict, made } )
 		 *
 		 *	@return		void
 		 */
-		_save : function( done ) {
+		_save : function( row, ctx, done ) {
 
 			const elements = Nino.admin.elements;
+			const view = ctx.view;
+			const creating = ctx.creating === true;
 
-			const report = function( ok ) {
-				elements._refreshDirty();
-				if( typeof done === 'function' )
-					done( ok );
-			};
-
-			if( elements._saving === true || elements._status === null ) {
-				report( false );
-				return;
-			}
+			elements._clearErrors();
 
 			// Nothing is sent while something holds the save back: the problems are said at their fields, with the focus
 			// on the first (see _validate())
 			const problems = elements._validate();
 			if( problems.length > 0 ) {
 				elements._showProblems( problems );
-				report( false );
-				return;
+				return done( false, { error : Nino.content.getText('/_admin/elements/error/fields') } );
 			}
-
-			elements._clearErrors();
 
 			// A numbered type is saved with no uri on purpose - that is what asks the backend for the next number.
 			// Reassigned below, once the insert says which one it got, so the rest of this same save addresses the
@@ -2821,104 +3165,177 @@
 			let uri = dc.getElementById('elements-form-uri').value.trim();
 
 			const locale = elements._locale;
-			const wasNew = elements._isNew;
 			const type = elements._currentType;
 			const fields = elements._collect();
 
 			// The copy of an element carries every language the original has: they are written after the one on screen
-			const others = elements._copy === true ? Object.keys( elements._localeValues ).filter( function( code ) { return code !== locale && elements._hasText( code ) } ) : [];
+			const others = creating === true && elements._copy === true ? Object.keys( elements._localeValues ).filter( function( code ) { return code !== locale && elements._hasText( code ) } ) : [];
+
+			// The languages of a copy that were refused are owed to the element: they are written after the one on screen, which is written
+			// with the others where it is one of them (its fields count as changed)
+			const owing = creating === false ? Object.keys( row['.owed'] ?? {} ).filter( function( code ) { return code !== locale } ) : [];
 
 			// Nothing was changed in an element that exists: there is nothing to write, and the file stays as it is
-			if( wasNew === false && Object.keys( fields ).length === 0 ) {
-				elements._status.saved();
-				report( true );
-				return;
-			}
+			if( creating === false && Object.keys( fields ).length === 0 && owing.length === 0 )
+				return done( true, { row : elements._find( view.key ) ?? row } );
 
-			// A control that is shut while the request runs loses the focus: it is given back when the form is open again
+			// A control that is shut while the request runs loses the focus: it is given back when the record is open
 			const held = dc.activeElement ?? null;
 			const refocus = function() {
 				if( held !== null && held.isConnected !== false && typeof held.focus === 'function' )
 					held.focus();
 			};
 
-			elements._saving = true;
-			elements._setFormPending( true );
-			elements._status.saving();
+			elements._lock( view, true );
 
-			// What the server holds of the fields this save sent, after it: for every field of an element that exists the values the
-			// answer has for the fields that were sent, and nothing else. A field that was not sent shows what the form was opened with,
-			// whatever another window changed in it meanwhile - the next delete and the next edit of it are compared with that, so that
-			// they are refused and not written over without a word. A new element has been opened with nothing: it takes the whole answer
-			const take = function( response, code, sent ) {
+			// What the server holds of the locale of this answer, and of the globals, after it
+			const take = function( response, code, keys ) {
 
-				const moves = function( keys ) { return sent === null ? keys : keys.filter( function( key ) { return sent.indexOf( key ) !== -1 } ) };
-				const globals = moves( elements._globalKeys );
-				const locals = moves( elements._localeKeys );
-
-				globals.forEach( function( key ) { elements._globalValues[key] = response.element[key] ?? null } );
+				elements._globalKeys.forEach( function( key ) { elements._globalValues[key] = response.element[key] ?? null } );
 				elements._localeValues[code] = elements._localeValues[code] ?? {};
-				locals.forEach( function( key ) { elements._localeValues[code][key] = response.element[key] ?? null } );
+				elements._localeKeys.forEach( function( key ) { elements._localeValues[code][key] = response.element[key] ?? null } );
 
-				// After a refused delete the next one is compared with what the server held then: this save is the person's own
-				// change and no other window's, so it moves that stamp for the fields it sent
-				if( elements._deleteWas !== null ) {
-					globals.forEach( function( key ) { elements._deleteWas.global[key] = response.element[key] ?? null } );
-					elements._deleteWas.locales[code] = elements._deleteWas.locales[code] ?? {};
-					locals.forEach( function( key ) { elements._deleteWas.locales[code][key] = response.element[key] ?? null } );
-				}
+				// ...and what this tab knows of it moves for what this tab wrote and for nothing else
+				elements._keep( row['.element'], response.element, code, keys ?? null );
 			};
 
-			const failed = function( status, response, created ) {
+			// The element exists, with what it holds so far: its row is in the directory, and the record of a form that made it is the record of that row
+			const made = function() {
 
-				// Another window changed fields this save sent: what they hold in the file is what the next save is compared with,
-				// so a second Save is the person's decision to write over exactly that, and a third change in between is a
-				// conflict once more. The form keeps what was typed
-				if( status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_changed' && response.stored !== null && typeof response.stored === 'object' )
-					Object.keys( response.stored ).forEach( function( key ) { elements._stamp[key] = elements._stampOf( response.stored[key] ) } );
+				const element = row['.element'];
+				const title = ( elements._localeValues[locale] ?? {} ).title;
 
-				// The first request may already have created the element before a later language failed. Reflect that
-				// durable state immediately so a retry updates the element rather than attempting a second insert
-				if( created === true ) {
+				element.uri = uri;
+				element.label = title !== undefined && title !== null && title !== '' ? String( title ) : '/'+ uri;
+				element.values = {};
+
+				row['.uri'] = uri;
+				delete row['.copy'];
+
+				// The cells are what the first answer holds, in the language it was written in
+				elements._columns.forEach( function( key ) {
+					row[key] = view.first.element[key] ?? null;
+					element.values[key] = row[key];
+				} );
+
+				element.known = JSON.parse( JSON.stringify( { global : element.global, locales : element.locales } ) );
+
+				elements._rows.push( row );
+				elements._syncReferences();
+				elements._directory.update( elements._rows, uri );
+				elements._pull( uri );
+
+				return row;
+			};
+
+			const failed = function( status, response, wrote, position ) {
+
+				const error = Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' );
+
+				elements._lock( view, false );
+
+				// The first request may already have created the element before a later language failed: the record is the
+				// record of that element, and a Save is a save of it. The languages that were not written stay with it as unsaved input, the
+				// line names the one that was refused, and a field is marked only where it is a field of the language on screen
+				if( wrote === true ) {
+
+					const values = {};
+
+					others.slice( position ).forEach( function( code ) { values[code] = JSON.parse( JSON.stringify( elements._localeValues[code] ?? {} ) ) } );
+					owe( others.slice( position ), values );
+
 					elements._copy = false;
-					elements._renderForm();
-					Nino.admin.router.set( 'elements', [ type, elements._currentUri ] );
+					done( false, { made : true, row : made(), error : refused( others[position], status, response ) } );
+					return;
 				}
 
-				elements._saving = false;
-				elements._setFormPending( false );
-				elements._status.error( status, response, '/_admin/elements/error/save' );
-				refocus();
+				// Another window changed fields this save sent: the question is the record's. What was typed stays
+				if( creating === false && status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_changed' && response.stored !== null && typeof response.stored === 'object' ) {
+					view.stored = response.stored;
+					elements._refuse( status, response );
+					refocus();
+					done( false, { conflict : true, error : error } );
+					return;
+				}
+
 				elements._refuse( status, response );
-				report( false );
+				refocus();
+				done( false, { error : error } );
+			};
+
+			// The languages that are still owed after a write: what the line says, and where the record keeps them
+			const owe = function( codes, values ) {
+
+				row['.owed'] = row['.owed'] ?? {};
+
+				codes.forEach( function( code ) {
+					row['.owed'][code] = values[code] ?? row['.owed'][code] ?? {};
+					delete elements._localeValues[code];
+				} );
+			};
+
+			const refused = function( code, status, response ) {
+				return Nino.adminUi.format( Nino.content.getText('/_admin/elements/error/language'), Nino.adminUi.localeName( code ), Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ) );
+			};
+
+			// What is owed is written one language after the other; the first that is refused ends it, and the others stay owed
+			const payOwed = function( position, then ) {
+
+				if( position >= owing.length )
+					return then();
+
+				const code = owing[position];
+				const localeFields = {};
+
+				Object.keys( row['.owed'][code] ).filter( function( key ) { return elements._mayUpdate( key ) } ).forEach( function( key ) { localeFields[key] = row['.owed'][code][key] } );
+
+				elements._write( 'save', { type : type, uri : view.key, locale : code, isNew : false, fields : localeFields }, function( status, response ) {
+
+					if( status !== 200 || response === null ) {
+						elements._lock( view, false );
+						elements._captureBaseline();
+						refocus();
+						done( false, { error : refused( code, status, response ), row : elements._find( view.key ) ?? row } );
+						return;
+					}
+
+					take( response, code );
+					delete row['.owed'][code];
+					payOwed( position + 1, then );
+				} );
 			};
 
 			const finish = function() {
 
-				elements._copy = false;
-
-				// Stay on the form after saving. A newly-created element is drawn once more to lock its uri and expose
-				// the delete action, and the focus goes to its main button; an existing one gets the focus back on the
-				// control that had it - what its controls hold is what is saved now. The baseline is taken once the form
-				// is enabled again, like Text and Keys do
-				if( wasNew === true ) {
-					elements._renderForm();
-					Nino.admin.router.set( 'elements', [ type, elements._currentUri ] );
+				if( creating === false && owing.length > 0 && owing.some( function( code ) { return row['.owed'][code] !== undefined } ) === true ) {
+					payOwed( 0, finish );
+					return;
 				}
 
-				elements._saving = false;
-				elements._setFormPending( false );
+				elements._copy = false;
+				view.stored = null;
 
-				if( wasNew !== true ) {
+				// What was written in the language on screen is owed no more
+				if( creating === false && row['.owed'] !== undefined ) {
+					delete row['.owed'][locale];
+
+					if( Object.keys( row['.owed'] ).length === 0 )
+						delete row['.owed'];
+				}
+
+				const kept = creating === true ? made() : ( elements._find( view.key ) ?? row );
+
+				elements._lock( view, false );
+
+				if( creating === false ) {
 					elements._captureBaseline();
 					refocus();
+					elements._syncReferences();
+					elements._directory.update( elements._rows, view.key );
+					elements._pull( view.key );
 				}
-				else
-					elements._bar.primary.focus();
 
-				elements._status.saved();
-				elements._refreshList();
-				report( true );
+				done( true, { row : kept } );
 			};
 
 			const saveOthers = function( position ) {
@@ -2935,31 +3352,40 @@
 					.filter( function( key ) { return elements._mayUpdate( key ) } )
 					.forEach( function( key ) { localeFields[key] = elements._localeValues[code][key] } );
 
-				elements._apiCall( 'save', { type : type, uri : uri, locale : code, isNew : false, fields : localeFields }, function( status, response ) {
+				elements._write( 'save', { type : type, uri : uri, locale : code, isNew : false, fields : localeFields }, function( status, response ) {
 
 					if( status !== 200 || response === null ) {
-						failed( status, response, wasNew );
+						failed( status, response, creating, position );
 						return;
 					}
 
-					take( response, code, null );
+					take( response, code );
 					saveOthers( position + 1 );
 				} );
 			};
 
-			const payload = { type : type, uri : uri, locale : locale, isNew : wasNew, fields : fields };
+			const payload = { type : type, uri : uri, locale : locale, isNew : creating, fields : fields };
 
 			// What each field to be written held when it was drawn: the server then refuses what another window changed
-			// since. A new element and a copy have nothing the server held to compare with
-			if( wasNew === false ) {
+			// since. A new element and a copy have nothing the server held to compare with. The answer "Overwrite" gives to the
+			// question of a conflict is what the server said it holds at that time, for the fields it named
+			if( creating === false ) {
 				payload.was = {};
-				Object.keys( fields ).forEach( function( key ) { payload.was[key] = elements._stamp[key] ?? null } );
+				Object.keys( fields ).forEach( function( key ) {
+					payload.was[key] = ctx.overwrite === true && view.stored !== null && Object.hasOwn( view.stored, key ) ? view.stored[key] : ( elements._stamp[key] ?? null );
+				} );
 			}
 
-			elements._apiCall( 'save', payload, function( status, response ) {
+			// What the language on screen holds is written already: only what is owed is left
+			if( creating === false && Object.keys( fields ).length === 0 ) {
+				finish();
+				return;
+			}
+
+			elements._write( 'save', payload, function( status, response ) {
 
 				if( status !== 200 || response === null ) {
-					failed( status, response, false );
+					failed( status, response, false, 0 );
 					return;
 				}
 
@@ -2967,8 +3393,9 @@
 				// the server has
 				Nino.admin.touch( 'elements' );
 
-				if( wasNew === true ) {
-					elements._isNew = false;
+				view.first = response;
+
+				if( creating === true ) {
 					// A numbered type only knows its uri now. Every element the kernel returns carries the '.uri' it was
 					// actually written under, so take it from there rather than assuming
 					const assigned = String( response.element['.uri'] ?? '' ).split('/').pop();
@@ -2982,12 +3409,12 @@
 						elements._numbered[type] = response.nextUri;
 				}
 
-				take( response, locale, wasNew === true ? null : Object.keys( fields ) );
+				take( response, locale, Object.keys( fields ) );
 
 				// The stamp moves for the fields this save sent, to what the server holds of them after this save. Not for the others:
-				// a field that was not sent still shows what it was drawn from - if another window changed it meanwhile, the stamp
-				// stays what the control was drawn from, so that the next edit of it is compared with that and not written over
-				// without a word
+				// take() has just refreshed _globalValues for every key, and a field that was not sent still shows what it
+				// was drawn from - if another window changed it meanwhile, the stamp stays what the control was drawn from,
+				// so that the next edit of it is compared with that and not written over without a word
 				Object.keys( fields ).forEach( function( key ) { elements._stamp[key] = elements._stampOf( response.element[key] ) } );
 
 				// A number field that was sent empty comes back with the model's default where it has one, so its control
@@ -3007,47 +3434,11 @@
 		},
 
 		/**
-		 *	Save the form of a new element exactly as Save does and, when everything was written, open a blank form of
-		 *	the same type: entering several elements in a row. The blank form says what was saved in its line and has the
-		 *	focus in its first field, where the next element is typed. A save that was refused or failed stays where it
-		 *	is, with its errors
-		 *
-		 *	@return		void
-		 */
-		_saveAndAdd : function() {
-			Nino.admin.elements._save( function( ok ) {
-				if( ok === true )
-					// Not opened for a person to walk into, whose form starts at its way out: the focus makes one move,
-					// from where the save left it to the field
-					Nino.admin.elements._openForm( null, function() {
-						Nino.admin.elements._status.saved();
-						Nino.admin.elements._focusFirstField();
-					} );
-			} );
-		},
-
-		/**
-		 *	Put the focus on the first field of the form that is open - the uri of a new element that is typed, else the
-		 *	first control of its fields that can be typed into - and on its way back where it has none. A locked
-		 *	control takes no focus, nor does one in a part that is hidden. The control of a rich text is its text box:
-		 *	the input of its editor is the link bar's, hidden until a link is made, and a call on that moves nothing
-		 *
-		 *	@return		void
-		 */
-		_focusFirstField : function() {
-
-			const form = dc.getElementById('elements-edit-form');
-			const controls = form === null ? [] : Array.from( form.querySelectorAll('input:not([type="hidden"]), textarea, select, [contenteditable="true"]') );
-			const target = controls.find( function( control ) { return control.disabled !== true && control.closest('[hidden]') === null } ) ?? dc.getElementById('elements-form').querySelector('.nino-admin-back-link');
-
-			if( target !== null )
-				target.focus();
-		},
-
-		/**
 		 *	Upload a new image for one "image" field, at once - the server commits it straight to the element record and
 		 *	deletes the previous file, so there's nothing left to do here beyond reflecting the result. A file the server
-		 *	cannot take is refused here, with the reason, at the field; the picture that was there stays
+		 *	cannot take is refused here, with the reason, at the field; the picture that was there stays. Another tab or
+		 *	person changed the picture of the field since it was read: that is the question of a conflict - "Overwrite" sends
+		 *	the file once more over what the server holds, "Reload" shows the element as it is stored
 		 *
 		 *	@param		{string}	key							Field key
 		 *	@param		{File}		file						Chosen file
@@ -3070,28 +3461,25 @@
 				key 		: key,
 			};
 
-			Nino.adminUi.checkImage( file, function( rejection ) {
+			// What the field held when the record was opened or last changed it, where the answer of the list said: the server
+			// compares it with what the field holds under the lock of the type file
+			const send = function() {
 
-				if( rejection !== null ) {
-					view.file.button.disabled = false;
-					view.file.clear();
-					view.file.error( Nino.adminUi.api.errorText( 400, rejection ) );
-					return;
-				}
-
-				// What the field held when the form was opened or last changed it, where the answer of get said
 				const payload = Object.assign( {}, target );
-				const stamp = Nino.admin.elements._imageStampOf( key, target.locale );
+				const stamp = Nino.admin.elements._imageStampOf( key, target.locale, target.uri );
 				if( stamp !== undefined )
 					payload.stamp = stamp;
 
-				Nino.admin.elements._apiCall( 'uploadimage', payload, function( status, response ) {
+				Nino.admin.elements._write( 'uploadimage', payload, function( status, response ) {
 
 					view.file.button.disabled = false;
 					view.file.clear();
 
 					if( status !== 200 || response === null ) {
-						Nino.admin.elements._takeStored( target, status, response );
+
+						if( Nino.admin.elements._conflict( target, status, response, view.file.button, send ) === true )
+							return;
+
 						view.file.error( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ) );
 						return;
 					}
@@ -3114,7 +3502,59 @@
 
 					Nino.adminUi.say( Nino.content.getText('/_admin/elements/msg/image-added') );
 				}, { file : file } );
+			};
+
+			Nino.adminUi.checkImage( file, function( rejection ) {
+
+				if( rejection !== null ) {
+					view.file.button.disabled = false;
+					view.file.clear();
+					view.file.error( Nino.adminUi.api.errorText( 400, rejection ) );
+					return;
+				}
+
+				send();
 			} );
+		},
+
+		/**
+		 *	The question an image action that was refused for a conflict asks, on the record that is open: another tab or
+		 *	person changed the picture of the field since the element was read. Overwrite takes the stamp the server said it
+		 *	holds and does the action once more; Reload reads the element - what is typed and not saved is asked about by
+		 *	the record - and draws it; Cancel leaves everything as it is
+		 *
+		 *	@param		{Object}		target					The record the request was for: { type, uri, locale, key }
+		 *	@param		{number}		status					The status of the answer
+		 *	@param		{Object}		response				The answer
+		 *	@param		{Element}		opener					What the focus goes back to
+		 *	@param		{Function}	retry						Does the action once more
+		 *
+		 *	@return		{boolean}										Whether it was a conflict, and the question is asked
+		 */
+		_conflict : function( target, status, response, opener, retry ) {
+
+			const elements = Nino.admin.elements;
+
+			if( status !== 409 || response === null || typeof response !== 'object' || response.code !== 'elements_image_changed' || response.stored === null || typeof response.stored !== 'object' )
+				return false;
+
+			Nino.adminUi.conflict( {
+				message : Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ),
+				nested : elements._record !== null && elements._record.isOpen() === true,
+				opener : opener,
+				onOverwrite : function() {
+					elements._takeStored( target, status, response );
+					retry();
+				},
+				onReload : function() {
+					elements._reloadRow( target.uri, function( fresh ) {
+						if( fresh !== null && elements._record.key() === target.uri )
+							elements._redraw( true );
+					} );
+				},
+			} );
+
+			return true;
 		},
 
 		/**
@@ -3122,20 +3562,23 @@
 		 *
 		 *	@param		{string}	key							Field key
 		 *	@param		{string}	locale					The language of the form
+		 *	@param		{string}	[uri]						The element the stamp is of, by its row; the element on screen where left out
 		 *
 		 *	@return		{string|undefined}				Undefined where the server said none
 		 */
-		_imageStampOf : function( key, locale ) {
+		_imageStampOf : function( key, locale, uri ) {
 
-			const stamps = Nino.admin.elements._imageStamps || {};
+			const row = uri === undefined ? null : Nino.admin.elements._find( uri );
+			const stamps = row !== null ? row['.element'].images : ( Nino.admin.elements._imageStamps || {} );
 			const where = Nino.admin.elements._localeKeys.indexOf( key ) !== -1 ? ( stamps.locales || {} )[locale] : stamps.global;
 
 			return where === undefined || where === null ? undefined : where[key];
 		},
 
 		/**
-		 *	What an upload or a removal made of a picture, for the element on screen: the name the server holds and the
-		 *	stamp it answered. Nothing for an element the person has stepped away from while the request was on its way
+		 *	What an upload or a removal made of a picture, for the element it was for: the name the server holds and the
+		 *	stamp it answered, in the row of the element - which is what the record on screen reads, where it is the record
+		 *	of that element. The row in the directory is drawn once more
 		 *
 		 *	@param		{Object}	target					The record the request was for: { type, uri, locale, key }
 		 *	@param		{string}	filename				The name the field holds after the request, '' for none
@@ -3146,33 +3589,37 @@
 		_takeImage : function( target, filename, stamp ) {
 
 			const elements = Nino.admin.elements;
+			const row = elements._find( target.uri );
 
-			if( target.type !== elements._currentType || target.uri !== elements._currentUri )
+			if( target.type !== elements._currentType || row === null )
 				return;
 
+			const element = row['.element'];
+
 			if( elements._localeKeys.indexOf( target.key ) !== -1 ) {
-				elements._localeValues[target.locale] = elements._localeValues[target.locale] ?? {};
-				elements._localeValues[target.locale][target.key] = filename;
+				element.locales[target.locale] = element.locales[target.locale] ?? {};
+				element.locales[target.locale][target.key] = filename;
 			}
 			else
-				elements._globalValues[target.key] = filename;
+				element.global[target.key] = filename;
 
-			elements._setImageStamp( target, stamp );
-
-			// The same for the stamp of a delete the server refused: the person's own upload or removal is no other window's change
-			if( elements._deleteWas !== null ) {
+			if( element.known !== undefined ) {
 				if( elements._localeKeys.indexOf( target.key ) !== -1 ) {
-					elements._deleteWas.locales[target.locale] = elements._deleteWas.locales[target.locale] ?? {};
-					elements._deleteWas.locales[target.locale][target.key] = filename;
+					element.known.locales[target.locale] = element.known.locales[target.locale] ?? {};
+					element.known.locales[target.locale][target.key] = filename;
 				}
 				else
-					elements._deleteWas.global[target.key] = filename;
+					element.known.global[target.key] = filename;
 			}
+
+			elements._setImageStamp( target, stamp );
+			elements._directory.update( elements._rows, target.uri );
+			elements._pull( target.uri );
 		},
 
 		/**
-		 *	The picture of a field was changed by another tab or person since the form was opened: what the server holds
-		 *	is the stamp the next upload or removal is compared with, so doing it once more is the person's decision
+		 *	The picture of a field was changed by another tab or person since the element was read: what the server holds is
+		 *	the stamp the next upload or removal is compared with, so doing it once more is the person's decision
 		 *
 		 *	@param		{Object}	target					The record the request was for: { type, uri, locale, key }
 		 *	@param		{number}	status					The status of the answer
@@ -3187,14 +3634,14 @@
 			if( status !== 409 || response === null || typeof response !== 'object' || response.code !== 'elements_image_changed' || response.stored === null || typeof response.stored !== 'object' )
 				return;
 
-			if( target.type === elements._currentType && target.uri === elements._currentUri )
+			if( target.type === elements._currentType && elements._find( target.uri ) !== null )
 				elements._setImageStamp( target, response.stored[target.key] );
 		},
 
 		/**
-		 *	Remember the stamp of one picture of the open element
+		 *	Remember the stamp of one picture of an element
 		 *
-		 *	@param		{Object}	target					The record: { locale, key }
+		 *	@param		{Object}	target					The record: { uri, locale, key }
 		 *	@param		{string}	stamp						The stamp; undefined to forget it
 		 *
 		 *	@return		void
@@ -3202,24 +3649,21 @@
 		_setImageStamp : function( target, stamp ) {
 
 			const elements = Nino.admin.elements;
-
-			elements._imageStamps = elements._imageStamps || {};
+			const images = elements._find( target.uri )['.element'].images;
 
 			if( elements._localeKeys.indexOf( target.key ) !== -1 ) {
-				elements._imageStamps.locales = elements._imageStamps.locales || {};
-				elements._imageStamps.locales[target.locale] = elements._imageStamps.locales[target.locale] || {};
-				elements._imageStamps.locales[target.locale][target.key] = stamp;
+				images.locales[target.locale] = images.locales[target.locale] || {};
+				images.locales[target.locale][target.key] = stamp;
 			}
-			else {
-				elements._imageStamps.global = elements._imageStamps.global || {};
-				elements._imageStamps.global[target.key] = stamp;
-			}
+			else
+				images.global[target.key] = stamp;
 		},
 
 		/**
 		 *	Take the image out of one field of the saved element, after asking - the question names the field and what
 		 *	follows. The server writes the field empty and deletes the file, at once like an upload; a cancelled
-		 *	question sends nothing
+		 *	question sends nothing. A picture that another tab or person changed since the element was read is the question of a
+		 *	conflict, as for an upload
 		 *
 		 *	@param		{string}		key						The image field
 		 *	@param		{string}		name					Its label, for the question
@@ -3234,6 +3678,7 @@
 				message		: Nino.adminUi.format( Nino.content.getText('/_admin/elements/confirm/image-remove'), name ),
 				yes				: Nino.content.getText('/_admin/elements/confirm/image-remove-title'),
 				no				: Nino.content.getText('/_admin/common/label/cancel'),
+				nested		: true,
 				opener		: view.remove,
 				onChoose	: function( ok ) {
 
@@ -3251,44 +3696,331 @@
 						locale 	: Nino.admin.elements._locale,
 						key 		: key,
 					};
-					const payload = Object.assign( {}, target );
-					const stamp = Nino.admin.elements._imageStampOf( key, target.locale );
-					if( stamp !== undefined )
-						payload.stamp = stamp;
 
-					Nino.admin.elements._apiCall( 'removeimage', payload, function( status, response ) {
+					const send = function() {
 
-						view.remove.disabled = false;
+						const payload = Object.assign( {}, target );
+						const stamp = Nino.admin.elements._imageStampOf( key, target.locale, target.uri );
+						if( stamp !== undefined )
+							payload.stamp = stamp;
 
-						if( status !== 200 || response === null ) {
-							Nino.admin.elements._takeStored( target, status, response );
-							view.file.error( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/image-remove' ) );
-							return;
-						}
+						Nino.admin.elements._write( 'removeimage', payload, function( status, response ) {
 
-						Nino.admin.touch( 'elements' );
+							view.remove.disabled = false;
 
-						Nino.admin.elements._takeImage( target, '', '' );
+							if( status !== 200 || response === null ) {
 
-						view.state.value = '';
-						view.preview.hidden = true;
-						view.remove.hidden = true;
-						view.warning.hidden = true;
-						view.file.button.focus();
-						Nino.adminUi.say( Nino.content.getText('/_admin/elements/msg/image-removed') );
-					} );
+								if( Nino.admin.elements._conflict( target, status, response, view.remove, send ) === true )
+									return;
+
+								view.file.error( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/image-remove' ) );
+								return;
+							}
+
+							Nino.admin.touch( 'elements' );
+
+							Nino.admin.elements._takeImage( target, '', '' );
+
+							view.state.value = '';
+							view.preview.hidden = true;
+							view.remove.hidden = true;
+							view.warning.hidden = true;
+							view.file.button.focus();
+							Nino.adminUi.say( Nino.content.getText('/_admin/elements/msg/image-removed') );
+						} );
+					};
+
+					send();
 				},
 			} );
 		},
 
 		/**
-		 *	Turn the element on screen into the starting values of a new one:
-		 *	every field keeps what it holds, the uri does not.
+		 *	Read the element once more for the answer "Reload" of a conflict: what the server holds is what the record and the
+		 *	directory show, and what this tab typed is dropped
 		 *
-		 *	Nothing is written and nothing is copied on the server - this only
-		 *	puts the form into its "new element" state with the values already
-		 *	in it, so the operator names the copy and creates it like any other
-		 *	insert. Cancelling is leaving the form.
+		 *	@param		{string}		key
+		 *	@param		{Function}	done					done( row ) with the row of the element as it is stored, null where it could not be read or is gone
+		 *
+		 *	@return		void
+		 */
+		_reload : function( key, done ) {
+
+			Nino.admin.elements._reloadRow( key, function( row, status, response ) {
+
+				if( row === null && Nino.admin.elements._ctx !== null && Nino.admin.elements._ctx.status !== null )
+					Nino.admin.elements._ctx.status.fail( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/load' ) );
+
+				done( row );
+			} );
+		},
+
+		/**
+		 *	Put what the server holds of an element - its values, its pictures' stamps, its buckets - into its row, which
+		 *	takes the place of the one in the directory: the work of this tab is dropped. An element the server does not
+		 *	have any more leaves the directory
+		 *
+		 *	@param		{string}		uri
+		 *	@param		{Function}	then					then( row, status, response ): the row as it is stored, null where it could not be read
+		 *
+		 *	@return		void
+		 */
+		_reloadRow : function( uri, then ) {
+
+			const elements = Nino.admin.elements;
+			const type = elements._currentType;
+
+			elements._apiCall( 'get', { type : type, uri : uri }, function( status, response ) {
+
+				if( type !== elements._currentType )
+					return;
+
+				const old = elements._find( uri );
+
+				if( status !== 200 || response === null || old === null ) {
+
+					if( status === 404 && old !== null ) {
+						elements._rows = elements._rows.filter( function( row ) { return row !== old } );
+						elements._syncReferences();
+						elements._directory.setRows( elements._rows, { keep : true } );
+					}
+
+					return then( null, status, response );
+				}
+
+				const element = elements._shape( Object.assign( {}, old['.element'], { global : response.global, locales : response.locales, raw : response.raw, images : response.images } ) );
+				const row = Object.assign( {}, old, { '.element' : element, '.stamped' : true, '.rawLoaded' : true } );
+
+				delete row['.owed'];
+				element.known = JSON.parse( JSON.stringify( { global : element.global, locales : element.locales } ) );
+
+				elements._rows = elements._rows.map( function( one ) { return one === old ? row : one } );
+				elements._directory.update( elements._rows, uri );
+				elements._pull( uri );
+
+				then( row, status, response );
+			} );
+		},
+
+		/**
+		 *	Draw the record on screen once more, from what the rows hold: an element among the rows the record steps through
+		 *	is shown by the record itself - its name is in its head -, a form that makes an element, and one that a search
+		 *	hides, has no place to be stepped to and draws its fields where they stand. What the record asks about unsaved
+		 *	input is asked by the record
+		 *
+		 *	@param		{boolean}		[drop]				What was typed is dropped, and nothing is asked: the answer "Reload" of a conflict
+		 *
+		 *	@return		void
+		 */
+		_redraw : function( drop ) {
+
+			const elements = Nino.admin.elements;
+			const key = elements._record.key();
+
+			if( elements._ctx === null || elements._view === null )
+				return;
+
+			// Reload of a question of a conflict has said that what this tab typed is dropped: the record asks nothing more
+			const entry = drop === true && typeof Nino.admin.dirty === 'object' ? Nino.admin.dirty.entry('elements') : null;
+			const asked = entry === null ? null : entry.isDirty;
+
+			if( entry !== null )
+				entry.isDirty = function() { return false };
+
+			try {
+				if( key !== null && elements._directory.rows().some( function( row ) { return row['.uri'] === key } ) === true )
+					return elements._ctx.go( 0 );
+
+				elements._view.draw();
+
+				if( drop === true )
+					elements._ctx.touch( false );
+
+				Nino.admin.dirty.snapshot( 'elements' );
+			}
+			finally {
+				if( entry !== null )
+					entry.isDirty = asked;
+			}
+		},
+
+
+		/**
+		 *	The destructive action of the record: ask, then delete the element it shows
+		 *
+		 *	@param		{Object}		row
+		 *	@param		{Element}		opener				The button the question gives the focus back to
+		 *	@param		{Function}	done					done( true ) where it went, done( false, { error } ) where it failed, done( null ) where the answer was no
+		 *
+		 *	@return		void
+		 */
+		_remove : function( row, opener, done ) {
+			Nino.admin.elements._ask( row, opener, true, done );
+		},
+
+		/**
+		 *	The button of a row that deletes the element: ask, delete, and say so
+		 *
+		 *	@param		{Object}		row
+		 *	@param		{Element}		opener
+		 *
+		 *	@return		void
+		 */
+		_removeRow : function( row, opener ) {
+
+			const elements = Nino.admin.elements;
+			const rows = elements._directory.rows();
+			const at = rows.indexOf( row );
+			const around = at === -1 ? undefined : ( rows[at + 1] ?? rows[at - 1] );
+
+			elements._ask( row, opener, false, function( went, result ) {
+
+				if( went === null )
+					return;
+
+				if( went !== true )
+					return elements._directory.notice( ( result ?? {} ).error ?? '' );
+
+				Nino.adminUi.say( Nino.content.getText('/_admin/elements/msg/deleted') );
+
+				if( around === undefined || elements._directory.focusRow( around['.uri'] ) === false )
+					elements._directory.focusSearch();
+			} );
+		},
+
+		/**
+		 *	Delete an element, after confirmation: the question names the element and what goes with it
+		 *
+		 *	@param		{Object}		row
+		 *	@param		{Element}		opener				What the focus goes back to
+		 *	@param		{boolean}		nested				The question stands on the record that is open
+		 *	@param		{Function}	done					done( true ) where it went, done( false, { error } ) where it failed, done( null ) where the answer was no
+		 *
+		 *	@return		void
+		 */
+		_ask : function( row, opener, nested, done ) {
+
+			Nino.adminUi.confirm( 'destructive', {
+				title			: Nino.content.getText('/_admin/elements/confirm/delete-title'),
+				message		: Nino.adminUi.format( Nino.content.getText('/_admin/elements/confirm/delete'), Nino.admin.elements._currentTypeTitle+ ' /'+ row['.uri'] ),
+				yes				: Nino.content.getText('/_admin/elements/confirm/delete-title'),
+				no				: Nino.content.getText('/_admin/common/label/cancel'),
+				nested		: nested,
+				opener		: opener,
+				onChoose	: function( ok ) {
+
+					if( ok === false )
+						return done( null );
+
+					Nino.admin.elements._delete( row, opener, nested, done, null );
+				},
+			} );
+		},
+
+		/**
+		 *	Delete the element of a row. The request carries what the server held of it when it was read - so that the server
+		 *	refuses to delete what another tab or person changed since -, and a refusal is the question of a conflict:
+		 *	"Overwrite" deletes what the server held when it refused, "Reload" reads the element and shows it
+		 *
+		 *	@param		{Object}		row
+		 *	@param		{Element}		opener
+		 *	@param		{boolean}		nested
+		 *	@param		{Function}	done					As of _ask()
+		 *	@param		{Object|null}	was					What the server said it holds, after a refusal; null for what the element was read as
+		 *
+		 *	@return		void
+		 */
+		_delete : function( row, opener, nested, done, was ) {
+
+			const elements = Nino.admin.elements;
+			const element = row['.element'];
+			const type = elements._currentType;
+
+			elements._write( 'delete', { type : type, uri : row['.uri'], was : was ?? ( nested === true ? elements._known( element ) : { global : element.global, locales : element.locales } ) }, function( status, response ) {
+
+				if( status !== 200 ) {
+
+					const error = Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' );
+
+					// Another window changed the element: what the person decides is the question's to ask
+					if( status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_delete_changed' && response.stored !== null && typeof response.stored === 'object' ) {
+
+						Nino.adminUi.conflict( {
+							message : error,
+							nested : nested,
+							opener : opener,
+							onOverwrite : function() { elements._delete( row, opener, nested, done, response.stored ) },
+							onReload : function() {
+								elements._reloadRow( row['.uri'], function( fresh ) {
+									done( null );
+
+									if( fresh !== null && elements._record.key() === row['.uri'] )
+										elements._redraw( true );
+								} );
+							},
+							onCancel : function() { done( null ) },
+						} );
+
+						return;
+					}
+
+					return done( false, { error : error } );
+				}
+
+				Nino.admin.touch( 'elements' );
+
+				elements._rows = elements._rows.filter( function( one ) { return one['.uri'] !== row['.uri'] } );
+				elements._syncReferences();
+				elements._directory.setRows( elements._rows, { keep : true } );
+
+				done( true );
+			} );
+		},
+
+		/**
+		 *	Open the form of a new element that is the copy of an element: every field keeps what it holds, the uri does not.
+		 *	Nothing is written and nothing is copied on the server - the form of a new element takes the values of the
+		 *	element as the rows hold it, and the person names the copy and creates it like any other insert. A record that is
+		 *	open on the element asks about its unsaved input first: saved, the copy carries it; thrown away, the copy is
+		 *	of the element as it is stored
+		 *
+		 *	@param		{string}				uri
+		 *	@param		{Element|null}	opener
+		 *
+		 *	@return		void
+		 */
+		_copyOf : function( uri, opener ) {
+
+			const elements = Nino.admin.elements;
+
+			++elements._turn;
+			elements._copying = uri;
+			elements._copyNow = elements._record.isOpen() === false;
+
+			elements._record.create( opener === null || opener === undefined ? {} : { opener : opener } );
+
+			elements._copyNow = false;
+		},
+
+		/**
+		 *	The row of the element that is being made: a blank one, or the copy an action asked for
+		 *
+		 *	@return		{Object}
+		 */
+		_blank : function() {
+
+			const elements = Nino.admin.elements;
+			const copying = elements._copying;
+
+			elements._copying = null;
+
+			const from = copying !== null && ( elements._copyNow === true || elements._record.key() === copying ) ? elements._find( copying ) : null;
+
+			return elements._blankRow( from );
+		},
+
+		/**
+		 *	A row for an element that does not exist yet: nothing in it, or what another element holds in every language.
 		 *
 		 *	Two things deliberately do not come along:
 		 *
@@ -3303,125 +4035,42 @@
 		 *	does not describe; it is shown, never written, and inventing a
 		 *	second element that claims it would be a guess.
 		 *
-		 *	The copy carries every language the original has, which is what a copy of an element is, so the
-		 *	creation writes them all (see _save()).
+		 *	@param		{Object|null}		from					The row of the element to copy
 		 *
-		 *	The values of the form on screen are what is copied, so input nobody
-		 *	has saved is asked about first: saved, the copy carries it; thrown
-		 *	away, the copy is of the element as it is stored.
-		 *
-		 *	@return		void
+		 *	@return		{Object}
 		 */
-		_duplicate : function() {
+		_blankRow : function( from ) {
 
-			if( Nino.admin.elements._saving === true || Nino.admin.elements._isNew === true )
-				return;
+			const elements = Nino.admin.elements;
+			const model = elements._currentModel || {};
+			const element = { uri : '', label : '', values : {}, from : {}, global : {}, locales : {}, raw : {}, images : { global : {}, locales : {} } };
 
-			Nino.admin.elements._guard( Nino.admin.elements._makeCopy );
-		},
+			if( from !== null ) {
 
-		/**
-		 *	The copy itself (see _duplicate())
-		 *
-		 *	@return		void
-		 */
-		_makeCopy : function() {
+				const source = JSON.parse( JSON.stringify( { global : from['.element'].global, locales : from['.element'].locales } ) );
+				const imageKeys = Object.keys( model ).filter( function( key ) { return ( model[key] || {} ).type === 'image' } );
+				const strip = function( values ) {
+					imageKeys.forEach( function( key ) { if( values[key] !== undefined ) values[key] = '' } );
+				};
 
-			if( Nino.admin.elements._saving === true || Nino.admin.elements._isNew === true )
-				return;
+				strip( source.global );
+				Object.keys( source.locales ).forEach( function( code ) { strip( source.locales[code] ) } );
 
-			const model = Nino.admin.elements._currentModel || {};
-			const imageKeys = Object.keys( model ).filter( function( key ) { return ( model[key] || {} ).type === 'image' } );
+				element.global = source.global;
+				element.locales = source.locales;
+			}
 
-			const strip = function( values ) {
-				imageKeys.forEach( function( key ) { if( values[key] !== undefined ) values[key] = '' } );
-			};
+			const row = elements._row( element );
 
-			strip( Nino.admin.elements._globalValues );
-			Object.keys( Nino.admin.elements._localeValues ).forEach( function( locale ) {
-				strip( Nino.admin.elements._localeValues[locale] );
-			} );
+			if( from !== null )
+				row['.copy'] = true;
 
-			Nino.admin.elements._isNew 					= true;
-			Nino.admin.elements._currentUri 		= null;
-			Nino.admin.elements._raw 						= {};
-			Nino.admin.elements._imageStamps		= {};
-			Nino.admin.elements._resetEdits();
-			Nino.admin.elements._copy 					= true;
-
-			Nino.admin.elements._renderForm();
-			Nino.admin.router.go( 'elements', [ Nino.admin.elements._currentType, Nino.admin.router.word('new') ] );
-
-			// A copy nobody has saved yet is the one state "unsaved" is for
-			Nino.admin.elements._status.dirty( Nino.content.getText('/_admin/elements/msg/duplicated') );
-
-			const uriInput = dc.getElementById('elements-form-uri');
-			if( uriInput !== null && uriInput.type !== 'hidden' && uriInput.disabled !== true )
-				uriInput.focus();
-		},
-
-		/**
-		 *	Delete the currently open element, after confirmation: the question names the element and what goes with it
-		 *
-		 *	@return		void
-		 */
-		_delete : function() {
-
-			if( Nino.admin.elements._saving === true )
-				return;
-
-			Nino.adminUi.confirm( 'destructive', {
-				title			: Nino.content.getText('/_admin/elements/confirm/delete-title'),
-				message		: Nino.adminUi.format( Nino.content.getText('/_admin/elements/confirm/delete'), Nino.admin.elements._currentTypeTitle+ ' /'+ Nino.admin.elements._currentUri ),
-				yes				: Nino.content.getText('/_admin/elements/confirm/delete-title'),
-				no				: Nino.content.getText('/_admin/common/label/cancel'),
-				onChoose	: function( ok ) {
-
-					if( ok === false )
-						return;
-
-					const type = Nino.admin.elements._currentType;
-					const model = Nino.admin.elements._currentModel;
-					const title = Nino.admin.elements._currentTypeTitle;
-					Nino.admin.elements._saving = true;
-					Nino.admin.elements._setFormPending( true );
-
-					// What the server held when the form was opened - or, after a refusal, what it held then - is what the delete is compared with
-					const was = Nino.admin.elements._deleteWas ?? { global : Nino.admin.elements._globalValues, locales : Nino.admin.elements._localeValues };
-
-					Nino.admin.elements._apiCall( 'delete', { type : type, uri : Nino.admin.elements._currentUri, was : was }, function( status, response ) {
-						if( status !== 200 ) {
-							// Another window changed the element: a second delete is the person's decision to delete what it held when it refused
-							if( status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_delete_changed' && response.stored !== null && typeof response.stored === 'object' )
-								Nino.admin.elements._deleteWas = response.stored;
-
-							Nino.admin.elements._saving = false;
-							Nino.admin.elements._setFormPending( false );
-							Nino.admin.elements._status.error( status, response, '/_admin/elements/error/save' );
-							return;
-						}
-						Nino.admin.touch( 'elements' );
-						Nino.admin.elements._saving = false;
-						Nino.admin.elements._copy = false;
-						Nino.admin.elements._selectType( type, model, title, true );
-						Nino.adminUi.say( Nino.content.getText('/_admin/elements/msg/deleted') );
-					} );
-				},
-			} );
+			return row;
 		},
 	};
 
 	// The language moves for this panel whoever moved it (see Nino.admin.workLocale)
 	Nino.admin.workLocale.follow( 'elements', Nino.admin.elements._followLocale );
 
-	// The shell asks before anything throws this form's input away (see
-	// Nino.admin.dirty). A shell without the registry is simply not asking
-	if( typeof Nino.admin.dirty === 'object' )
-		Nino.admin.dirty.register( 'elements', {
-			isDirty : Nino.admin.elements.isDirty,
-			save		: function( done ) { Nino.admin.elements._save( done ) },
-			discard : Nino.admin.elements.discard,
-			saving		: function() { return Nino.admin.elements._saving === true },
-		} );
 
 } )(window, document, document.documentElement, document.body);
