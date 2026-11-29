@@ -1446,6 +1446,363 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 }
 
 
+// --- "Create and add another" and an entry that was made before a later part of its save failed: `createAnother`, `made` -----------------------------
+
+const ANOTHER_LABELS = Object.assign( {}, MAKER_LABELS, { createAnother : 'Create and add another' } );
+
+/**
+ *	A record with the button "Create and add another". Its body has the key (while the entry is made), then the name and, for an entry, one more field `Extra`, which
+ *	`flag.invalid` marks as refused; `flag.typed` is what the panel draws into the name of an entry. `answered` is the answer of a save that makes, `s.entry` the one of a
+ *	save of an entry as maker() has it
+ */
+function another( extra, create ) {
+
+	const flag = { invalid : false, typed : null };
+	const s = maker( Object.assign( {
+		prefix : [],
+		createAnother : true,
+		labels : ANOTHER_LABELS,
+		body : function( row, ctx ) {
+			s.made.bodies.push( { row : row, creating : ctx.creating, key : ctx.key } );
+			const wrap = element('div');
+			if( ctx.creating === true )
+				wrap.appendChild( s.h.ui.textField( { label : 'Key', value : row.key, key : 'key' } ) );
+			wrap.appendChild( s.h.ui.textField( { label : 'Name', value : flag.typed ?? row.name, key : 'name' } ) );
+			if( ctx.creating !== true ) {
+				wrap.appendChild( s.h.ui.textField( { label : 'Extra', value : '', key : 'extra' } ) );
+				if( flag.invalid === true )
+					tag( wrap, 'input' )[1].setAttribute( 'aria-invalid', 'true' );
+			}
+			return wrap;
+		},
+	}, extra ?? {} ), create );
+
+	s.flag = flag;
+	s.entry = s.calls.answer;
+
+	return s;
+}
+
+/** A save of the form that wrote the entry, put its row in the directory and failed with a later part */
+function madeThenFailed( s, extra ) {
+	s.calls.answer = function( finished, row, ctx ) {
+		const inputs = tag( ctx.form, 'input' );
+		s.made.saves.push( { creating : ctx.creating, row : row, key : ctx.key, values : inputs.map( el => el.value ), overwrite : ctx.overwrite } );
+		const kept = { key : inputs[0].value, name : inputs[1].value, group : 'a', thumb : '' };
+		s.rows().push( kept );
+		s.directory.setRows( s.rows() );
+		finished( false, Object.assign( { made : true, row : kept, error : 'Second language refused.' }, extra ?? {} ) );
+	};
+}
+
+const lineOf = d => byClass( d, 'nino-admin-status' )[0];
+const barButtons = d => tag( byClass( d, 'nino-admin-actionbar' )[0], 'button' ).map( b => b.textContent + ( b.hidden === true ? ' (hidden)' : '' ) );
+
+{
+	// createAnother is for a record with create and has its words
+	const refused = [
+		{ create : undefined, createAnother : true, labels : ANOTHER_LABELS },
+		{ createAnother : true, labels : MAKER_LABELS },
+		{ createAnother : true, labels : Object.assign( {}, MAKER_LABELS, { createAnother : '' } ) },
+	].map( extra => {
+		try { setup( true, Object.assign( { create : { blank : () => ( {} ) } }, extra ) ); return null } catch( error ) { return error }
+	} );
+	check( 'createAnother without create, without labels.createAnother or with an empty one is a TypeError of the caller when the record is made', refused.every( error => error !== null && error.name === 'TypeError' ) );
+	check( '...a value that is not true is off, as for saveNext', ( () => { try { setup( true, { create : { blank : () => ( {} ) }, labels : MAKER_LABELS, createAnother : 'yes' } ); return true } catch( error ) { return false } } )() === true );
+}
+
+{
+	// Without the option the bar of the form has the buttons it has always had
+	const s = maker( { prefix : [], saveNext : true, danger : { label : 'Delete', run : () => {} } } );
+
+	s.record.create( { opener : s.opener } );
+	check( 'a record that is not given createAnother has the buttons Delete, Save and continue and Create thing in the form, and none for "add another"', barButtons( s.dialog() ).join() === 'Delete (hidden),Save and continue (hidden),Create thing' );
+}
+
+{
+	// With it: the form has the side button at the left of the main button, an entry has none
+	const s = another( { saveNext : true, danger : { label : 'Delete', run : () => {} } } );
+
+	s.record.create( { opener : s.opener } );
+	const d = s.dialog();
+	const bar = byClass( d, 'nino-admin-actionbar' )[0];
+	const shown = tag( bar, 'button' ).filter( b => b.hidden !== true ).map( b => b.textContent );
+
+	check( 'the form shows Create and add another, then Create thing; the main button stays the last, the other is a side button', shown.join() === 'Create and add another,Create thing' && hasClass( bar.children[bar.children.length - 1], 'nino-admin-btn-primary' ) && hasClass( buttonOf( d, 'Create and add another' ), 'nino-admin-btn-secondary' ) );
+	check( '...an entry opened over it has no such button, and the form over an entry has it', ( () => { s.record.open( 'r03', {} ); const hidden = buttonOf( s.dialog(), 'Create and add another' ).hidden === true; s.record.create( { opener : s.opener } ); return hidden && buttonOf( s.dialog(), 'Create and add another' ).hidden === false } )() );
+
+	const t = another();
+	t.record.open( 'r03', {} );
+	check( '...a record opened on an entry has it hidden', buttonOf( t.dialog(), 'Create and add another' ).hidden === true && buttonOf( t.dialog(), 'Save' ) !== undefined );
+}
+
+{
+	// The click: the entry is made, the blank form takes its place
+	const s = another( { saveNext : true, danger : { label : 'Delete', run : () => {} } } );
+
+	s.record.create( { opener : s.opener } );
+	const d = s.dialog();
+	const freshBadge = Object.assign( {}, byClass( d, 'nino-admin-actionbar-state' )[0].dataset );
+	const entries = s.h.entries.length;
+	const marked = s.h.router.marked();
+	const bodies = s.made.bodies.length;
+
+	typeAt( d, 0, 'k1' );
+	typeAt( d, 1, 'One' );
+	fire( buttonOf( d, 'Create and add another' ), 'click' );
+
+	check( 'the save is the save of the form: it is given the values and ctx.creating true', s.made.saves.length === 1 && s.made.saves[0].creating === true && s.made.saves[0].key === null && s.made.saves[0].values.join() === 'k1,One' );
+	check( '...the entry is in the directory, and the record is still the form of an entry that is being made, in the same dialog, with the title of the form', s.rows().length === 61 && s.record.creating() === true && s.record.key() === null && s.dialog() === d && titleOf( d ) === 'New thing' && s.record.isOpen() === true );
+	check( '...its fields are blank, the blank row was asked for a second time, and the body was drawn with creating true', tag( d, 'input' ).map( el => el.value ).join() === ',' && s.made.blanks === 2 && s.made.bodies.length === bodies + 1 && s.made.bodies[bodies].creating === true );
+	check( '...the address is the form\'s, and the history got no entry', s.h.hash() === '#submissions/submissions/@new' && s.h.entries.length === entries && s.h.router.marked() === marked && s.h.went.length === 0 );
+	check( '...the toast says that the entry was made, the line is empty, the badge is the blank one, nothing is unsaved', toastsOf( s.h ).join() === 'Created.' && lineOf( d ).textContent === '' && byClass( d, 'nino-admin-actionbar-state' )[0].dataset.fresh === freshBadge.fresh && byClass( d, 'nino-admin-actionbar-state' )[0].dataset.state === freshBadge.state && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
+	check( '...the focus is in the first field and the bar is the form\'s', tag( d, 'input' )[0].focused === true && barButtons( d ).join() === 'Delete (hidden),Save and continue (hidden),Create and add another,Create thing' );
+
+	// The next one, and the cross
+	typeAt( d, 0, 'k2' );
+	fire( buttonOf( d, 'Create and add another' ), 'click' );
+	check( 'a second entry is made the same way: two entries in the directory, still one form', s.rows().length === 62 && s.made.saves[1].values[0] === 'k2' && s.record.creating() === true && s.made.blanks === 3 );
+
+	fire( buttonOf( d, 'Close' ), 'click' );
+	check( 'the cross takes the one entry of the history off, by the history itself, and the focus goes to the button that opened the form', s.dialog() === null && s.h.went.join() === '-1' && s.opener.focused === true );
+}
+
+{
+	// A refused save and one that says an entry without a row
+	const s = another();
+
+	s.calls.answer = ( finished ) => finished( false, { error : 'The key is taken.' } );
+	s.record.create( { opener : s.opener } );
+	typeAt( s.dialog(), 0, 'dup' );
+	fire( buttonOf( s.dialog(), 'Create and add another' ), 'click' );
+	check( 'a refused save of the button leaves the form as it is: what was typed, the error in the line, no blank form, unsaved', s.made.blanks === 1 && tag( s.dialog(), 'input' )[0].value === 'dup' && lineOf( s.dialog() ).textContent === 'The key is taken.' && s.h.dirty.isDirty( [ 'submissions' ] ) === true && toastsOf( s.h ).length === 0 && s.record.creating() === true );
+
+	[ [ 'no row', ( finished ) => finished( true ) ], [ 'a row that find() does not know', ( finished ) => finished( true, { row : { key : 'ghost', name : 'Ghost' } } ) ] ].forEach( ( [ what, answer ] ) => {
+		const t = another();
+		let thrown = null;
+
+		t.calls.answer = answer;
+		t.record.create( { opener : t.opener } );
+		typeAt( t.dialog(), 0, 'q' );
+		try { fire( buttonOf( t.dialog(), 'Create and add another' ), 'click' ) } catch( error ) { thrown = error }
+		check( 'done( true ) with '+ what+ ' to the button is a TypeError, and the form stays with what was typed, no blank form', thrown !== null && thrown.name === 'TypeError' && t.made.blanks === 1 && tag( t.dialog(), 'input' )[0].value === 'q' && t.record.creating() === true && t.h.dirty.isDirty( [ 'submissions' ] ) === true );
+	} );
+
+	// Nothing happens while a save runs
+	const u = another();
+
+	u.calls.answer = () => {};
+	u.record.create( { opener : u.opener } );
+	typeAt( u.dialog(), 0, 'busy' );
+	fire( buttonOf( u.dialog(), 'Create and add another' ), 'click' );
+	fire( buttonOf( u.dialog(), 'Create and add another' ), 'click' );
+	check( 'a click while the save runs sends no second save', u.calls.save.length === 1 );
+}
+
+{
+	// The submit of the form and Ctrl+S are the main button
+	const s = another();
+
+	s.record.create( { opener : s.opener } );
+	typeAt( s.dialog(), 0, 'e1' );
+	fire( byClass( s.dialog(), 'nino-admin-record-body' )[0], 'submit' );
+	check( 'the submit of the form makes the entry and opens the entry, not the blank form', s.record.creating() === false && s.record.key() === 'e1' && s.made.blanks === 1 && toastsOf( s.h ).join() === 'Created.' );
+
+	const t = another();
+	t.record.create( { opener : t.opener } );
+	typeAt( t.dialog(), 0, 'e2' );
+	t.h.dirty.shortcut( { ctrlKey : true, key : 's', preventDefault : () => {} } );
+	check( 'Ctrl+S does the same', t.record.creating() === false && t.record.key() === 'e2' && t.made.blanks === 1 );
+}
+
+{
+	// made: the entry was written and a later part failed
+	const s = another( { saveNext : true, danger : { label : 'Delete', run : () => {} } } );
+	const entry = s.entry;
+
+	s.record.create( { opener : s.opener } );
+	const d = s.dialog();
+	const entries = s.h.entries.length;
+	const marked = s.h.router.marked();
+	const bodies = s.made.bodies.length;
+
+	madeThenFailed( s );
+	typeAt( d, 0, 'k5' );
+	typeAt( d, 1, 'Five' );
+	fire( buttonOf( d, 'Create thing' ), 'click' );
+
+	check( 'done( false, { made : true, row, error } ): the form is the record of the entry in the same dialog - its key, creating() false', s.record.creating() === false && s.record.key() === 'k5' && s.dialog() === d && s.record.isOpen() === true );
+	check( '...the address is the entry\'s, written over, and the history got no entry', s.h.hash() === '#submissions/submissions/k5' && s.h.entries.length === entries && s.h.router.marked() === marked );
+	check( '...its title, its identifier, its place', titleOf( d ) === 'Five' && byClass( d, 'nino-admin-dialog-subtitle' )[0].textContent === '/things/k5' && byClass( d, 'nino-admin-dialog-subtitle' )[0].hidden !== true && countOf( d ) === '61 of 61' );
+	check( '...the buttons of an entry: Delete, Save and continue and Save, and none for "add another"', barButtons( d ).join() === 'Delete,Save and continue,Create and add another (hidden),Save' );
+	check( '...the line says the error, the badge says changed, the entry is unsaved input, and there is no toast', lineOf( d ).textContent === 'Second language refused.' && byClass( d, 'nino-admin-actionbar-state' )[0].dataset.state === 'warn' && s.h.dirty.isDirty( [ 'submissions' ] ) === true && toastsOf( s.h ).length === 0 );
+	check( '...the body was drawn anew for the entry, with creating false and its key', s.made.bodies.length === bodies + 1 && s.made.bodies[bodies].creating === false && s.made.bodies[bodies].key === 'k5' && tag( d, 'input' ).length === 2 );
+
+	// The next Save is a save of the entry
+	s.calls.answer = entry;
+	fire( buttonOf( d, 'Save' ), 'click' );
+	const last = s.made.saves[s.made.saves.length - 1];
+	check( 'the next Save is the save of the entry: ctx.creating false, its key and its row', s.made.saves.length === 2 && last.creating === false && last.key === 'k5' && last.row.key === 'k5' );
+	check( '...and then nothing is unsaved, and the toast is the saved word', s.h.dirty.isDirty( [ 'submissions' ] ) === false && toastsOf( s.h ).join() === 'Saved.' );
+}
+
+{
+	// Where the focus goes: to the field that the panel marked, else to the first one
+	const marks = [ true, false ].map( invalid => {
+		const s = another();
+
+		s.flag.invalid = invalid;
+		s.record.create( { opener : s.opener } );
+		madeThenFailed( s );
+		typeAt( s.dialog(), 0, 'f'+ ( invalid ? 1 : 2 ) );
+		tag( s.dialog(), 'input' )[1].focus();
+		fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+		return tag( s.dialog(), 'input' ).map( el => el.focused === true );
+	} );
+
+	check( 'the field that the panel marked as refused in the body has the focus', marks[0].join() === 'false,true' );
+	check( '...without a marked field the first field of the entry has it', marks[1].join() === 'true,false' );
+}
+
+{
+	// made without a row that find() knows
+	[ [ 'no row', {} ], [ 'a row that find() does not know', { row : { key : 'ghost', name : 'Ghost' } } ] ].forEach( ( [ what, result ] ) => {
+		const s = another();
+		let thrown = null;
+
+		s.calls.answer = ( finished ) => finished( false, Object.assign( { made : true, error : 'Late.' }, result ) );
+		s.record.create( { opener : s.opener } );
+		typeAt( s.dialog(), 0, 'q' );
+		typeAt( s.dialog(), 1, 'Typed' );
+		try { fire( buttonOf( s.dialog(), 'Create thing' ), 'click' ) } catch( error ) { thrown = error }
+		check( 'made with '+ what+ ' is a TypeError, and the form stays the form of an entry that is being made, with what was typed', thrown !== null && thrown.name === 'TypeError' && s.record.creating() === true && s.record.key() === null && s.h.hash() === '#submissions/submissions/@new' && tag( s.dialog(), 'input' ).map( el => el.value ).join() === 'q,Typed' && titleOf( s.dialog() ) === 'New thing' && s.h.dirty.isDirty( [ 'submissions' ] ) === true );
+	} );
+}
+
+{
+	// made with a conflict: the question of the guide, for the entry
+	const s = another();
+
+	s.record.create( { opener : s.opener } );
+	madeThenFailed( s, { conflict : true, error : 'Changed by someone else.' } );
+	typeAt( s.dialog(), 0, 'cf' );
+	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+
+	const question = s.dialog();
+	check( 'made with conflict asks the question of the guide on the record of the entry', question !== s.first() && s.record.creating() === false && s.record.key() === 'cf' && tag( question, 'button' ).map( b => b.textContent ).join() === '/_admin/common/conflict/reload,/_admin/common/label/cancel,/_admin/common/conflict/overwrite' );
+
+	s.calls.answer = ( finished, row, ctx ) => { s.made.saves.push( { creating : ctx.creating, key : ctx.key, overwrite : ctx.overwrite } ); finished( true, { row : row } ) };
+	fire( tag( question, 'button' )[2], 'click' );
+	const last = s.made.saves[s.made.saves.length - 1];
+	check( '...Overwrite saves the entry: ctx.creating false, ctx.overwrite true', last.creating === false && last.key === 'cf' && last.overwrite === true );
+}
+
+{
+	// made through the button
+	const s = another();
+
+	s.record.create( { opener : s.opener } );
+	madeThenFailed( s );
+	typeAt( s.dialog(), 0, 'ma' );
+	fire( buttonOf( s.dialog(), 'Create and add another' ), 'click' );
+	check( 'made through Create and add another makes the record of the entry and asks for no blank form', s.record.creating() === false && s.record.key() === 'ma' && s.made.blanks === 1 && lineOf( s.dialog() ).textContent === 'Second language refused.' && toastsOf( s.h ).length === 0 );
+}
+
+{
+	// made, and an entry that has no address of its own
+	const s = another( { addressOf : row => row.key === 'noaddr' ? null : row.key } );
+
+	s.record.create( { opener : s.opener } );
+	madeThenFailed( s );
+	typeAt( s.dialog(), 0, 'noaddr' );
+	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+	check( 'an entry without an address of its own takes the form\'s entry off the history: by the history itself', s.h.went.join() === '-1' && s.record.creating() === false && s.record.key() === 'noaddr' );
+	s.h.back();
+	s.h.router.arrive();
+	check( '...the address is the directory\'s and the record stays open', s.h.hash() === '#submissions' && s.record.isOpen() === true && s.record.creating() === false );
+}
+
+{
+	// made, then the cross: the unsaved input is asked about
+	const s = another();
+
+	s.record.create( { opener : s.opener } );
+	madeThenFailed( s );
+	typeAt( s.dialog(), 0, 'cr' );
+	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+	fire( buttonOf( s.first(), 'Close' ), 'click' );
+	check( 'the cross asks about what was not saved: Discard, Cancel and Save', s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/discard,/_admin/common/label/cancel,/_admin/common/label/save' );
+	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	check( '...Discard closes the record', s.dialog() === null && s.record.isOpen() === false );
+}
+
+{
+	// made at the save of an entry that exists is what a row has always been there
+	const s = another();
+
+	s.record.open( 'r03', {} );
+	s.calls.answer = ( finished, row ) => finished( false, { made : true, row : Object.assign( {}, row, { name : 'Half' } ), error : 'Late.' } );
+	typeInto( s.dialog(), 'Typed' );
+	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
+	check( 'made in the answer to the save of an entry takes the row as a row does: the title is the row\'s, the line says the error, the record stays the entry', titleOf( s.dialog() ) === 'Half' && lineOf( s.dialog() ).textContent === 'Late.' && s.record.key() === 'r03' && s.record.creating() === false && s.made.blanks === 0 && tag( s.dialog(), 'input' )[0].value === 'Typed' );
+}
+
+
+{
+	// A failed save of a form that makes an entry, with a row that the directory holds but without `made`, is no entry for the form
+	const s = another();
+
+	s.calls.answer = ( finished, row, ctx ) => {
+		const inputs = tag( ctx.form, 'input' );
+		const kept = { key : inputs[0].value, name : inputs[1].value, group : 'a', thumb : '' };
+		s.rows().push( kept );
+		s.directory.setRows( s.rows() );
+		finished( false, { row : kept, error : 'Half written.' } );
+	};
+	s.record.create( { opener : s.opener } );
+	typeAt( s.dialog(), 0, 'hk' );
+	typeAt( s.dialog(), 1, 'Typed' );
+	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+	check( 'done( false, { row, error } ) without made, with a row that find() knows, leaves the form of an entry that is being made: creating, no key, its title and address, what was typed, the error in the line', s.record.creating() === true && s.record.key() === null && titleOf( s.dialog() ) === 'New thing' && s.h.hash() === '#submissions/submissions/@new' && tag( s.dialog(), 'input' ).map( el => el.value ).join() === 'hk,Typed' && lineOf( s.dialog() ).textContent === 'Half written.' );
+}
+
+{
+	// made through the main button, which has the focus: the focus stays on it
+	const s = another();
+
+	s.record.create( { opener : s.opener } );
+	madeThenFailed( s );
+	typeAt( s.dialog(), 0, 'fm' );
+	buttonOf( s.dialog(), 'Create thing' ).focus();
+	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+	check( 'made with the focus on the main button leaves the focus there, not in the first field', s.record.creating() === false && buttonOf( s.dialog(), 'Save' ).focused === true && tag( s.dialog(), 'input' ).every( el => el.focused !== true ) );
+}
+
+{
+	// made without a row that find() knows: the record's own TypeError, the line idle, the badge says changed, and the shell's save is answered as failed
+	[ [ 'no row', {} ], [ 'a row that find() does not know', { row : { key : 'ghost', name : 'Ghost' } } ] ].forEach( ( [ what, result ] ) => {
+		const s = another();
+		let thrown = null;
+		const told = [];
+
+		s.calls.answer = ( finished ) => finished( false, Object.assign( { made : true, error : 'Late.' }, result ) );
+		s.record.create( { opener : s.opener } );
+		typeAt( s.dialog(), 0, 'tq' );
+		// The save of the registry is given the function that it is answered to
+		try { s.h.dirty._entries.submissions.save( ok => told.push( ok ) ) } catch( error ) { thrown = error }
+		check( 'made with '+ what+ ' is the record\'s own TypeError, which names made', thrown !== null && thrown.name === 'TypeError' && thrown.message.indexOf( 'made : true' ) !== -1 );
+		check( '...the save that was given a function to answer to is answered as failed', told.join() === 'false' );
+
+		// The same through the button: the line and the badge
+		let second = null;
+
+		try { fire( buttonOf( s.dialog(), 'Create thing' ), 'click' ) } catch( error ) { second = error }
+		const badge = byClass( s.dialog(), 'nino-admin-actionbar-state' )[0];
+		check( '...the line is idle and the badge says changed', second !== null && lineOf( s.dialog() ).textContent === '' && badge.dataset.state === 'warn' );
+	} );
+}
+
+
 // --- an entry whose key changes with a save: `rekey` -----------------------------------------------------------------------------------
 
 function renamer( extra ) {

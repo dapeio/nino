@@ -8026,6 +8026,15 @@
 		 *	makes an entry is a refused save - the error in the line, the form stays - for there is no entry to reload or to overwrite. An entry that is made and has no address of its own has the
 		 *	directory's, and the entry of the history that the form added is taken off it
 		 *
+		 *	With `createAnother` the form has a side button `labels.createAnother` ("Create and add another"), at the left of the main button: it sends the same save, and when that says
+		 *	done( true, { row } ) the record asks create.blank() for the next form and shows it in the same dialog - the address `@new` it has, no new entry of the history, the focus in its
+		 *	first field, the toast `labels.created`, and a blank badge, for nobody has saved that form. Ctrl+S and the submit of the form are the main button (a browser submits the form by Enter only for a form with one one-line field). A save that wrote the entry and then failed with a later
+		 *	part says done( false, { made : true, row, error } ) with the row of the entry, which the panel has put in its directory: the form becomes the record of that entry - its key, its
+		 *	address written over, its title, steps and buttons -, the body is drawn anew with ctx.creating false, where the panel shows what was typed and not saved and marks the fields that
+		 *	were refused, the line says the error, what was not saved stays unsaved input and the next Save is the save of the entry. A row without `made` is no entry for the form; `made`
+		 *	without a row that find() knows is a TypeError, the form stays as it was. With `conflict : true` beside `made` the record asks the question of a conflict on the entry
+		 *	(Overwrite saves the entry with ctx.overwrite true, Reload reads it), where otherwise the line says the error
+		 *
 		 *	The panel calls follow( parts ) from its showCurrent() and after it has loaded its rows with the parts of the address
 		 *
 		 *	@param		{Object}		options
@@ -8040,10 +8049,11 @@
 		 *	@param		{Function}	[options.subtitle]	subtitle( row ) - the identifier under it; text
 		 *	@param		{Function}	options.body				body( row, ctx ) - the content: an element, a form's fields or lines to read. ctx is { form, bar, row, key, status, go( delta ), close(), touch() } - after a save the buttons that fit the entry - hidden( row ) of the actions and of danger - are asked of the row the save answered, and a button that has the focus and goes away gives it to the main button. touch() says that something was chosen that no field holds (a file) and is unsaved, touch( false ) that it was taken back
 		 *	@param		{boolean}		[options.readOnly]	The entry is read and not edited: no state in the bar, and no Close in it either - the cross and Escape close - so the bar has the destructive action at the left and at the right what can be done with the entry, and is not shown where the entry has no button at all
-		 *	@param		{Function}	[options.save]			save( row, ctx, done ) - done( ok, { row, error, conflict } ); the panel keeps its rows and draws the row anew (directory.update()) before it says ok. A save that failed after it had written part of the entry says the row as it is then - done( false, { row, error } ) - and the record takes it (its name, its buttons) The entry was written
+		 *	@param		{Function}	[options.save]			save( row, ctx, done ) - done( ok, { row, error, conflict, made } ); the panel keeps its rows and draws the row anew (directory.update()) before it says ok. A save that failed after it had written part of the entry says the row as it is then - done( false, { row, error } ) - and the record takes it (its name, its buttons). done( false, { made : true, row, error } ) of a save that makes an entry: it wrote the entry and failed after it (see above). The entry was written
 		 *																			by another tab or person first: done( false, { conflict : true, error } ) asks the question of the guide on the record; ctx.overwrite is true for the save that answers Overwrite
 		 *	@param		{Function}	[options.reload]		reload( key, done ) - the panel reads the entry again and says done( row ), the row it holds now (null where it is gone), for the answer Reload of that question
 		 *	@param		{Object}		[options.create]		{ blank(), word } - the record can make an entry: blank() answers the row of the entry that is being made, asked each time the form opens; word is the word of the address, 'new' by default. Needs a record that is saved (not readOnly, with save) and labels.createTitle and labels.createSave, else a TypeError. Without it the handle has no create() and creating()
+		 *	@param		{boolean}		[options.createAnother]	With `create`: the button labels.createAnother in the form of an entry that is being made, which makes the entry and opens the blank form of the next one. A TypeError without `create` or without the label
 		 *	@param		{boolean}		[options.rekey]			The key of an entry is what a person edits: where save() of an entry that exists says done( true, { row } ) with a row whose keyOf() is another, the record takes that key - key() says it, the address is written over by the entry's new address (no new entry of the history, the record's own one stays), and the focus goes to the row of the new key when it closes. The panel has put the row in its directory by then, find( newKey ) knows it. Without it the key and the address stay what they were
 		 *	@param		{boolean}		[options.saveNext]	"Save and continue" beside Save: saves and goes on to the next entry
 		 *	@param		{Object}		[options.danger]		{ label, hidden( row ), stay, run( row, opener, done ) } - `stay : true` for an action that takes away something of the entry and not the entry (the picture of a slot): the record is not closed after it but drawn again as the entry is then, find( key ) - the panel has put the changed row in its rows. The destructive action, at the left; hidden( row ) is true for an entry that has no button for it. run asks the question of its
@@ -8051,7 +8061,7 @@
 		 *																			row out of its directory by then), done( false, { error } ) where it failed, done( null ) where the answer was no
 		 *	@param		{Array}			[options.actions]		[ { label, kind, run( row, ctx ), icon, hidden( row ) } ] - run gets the button as ctx.opener, which a dialog it opens gives the focus back to (see choiceDialog()); further buttons at the right of the bar - none of the kind danger: that is the one `danger` at the left, and a record refuses a second; hidden( row ) true for an entry that the action does nothing for (no button without an effect). In a record that is only read the first with kind 'primary' is the main button
 		 *	@param		{Function}	options.missing			missing( key ) - the entry named by the address is not there
-		 *	@param		{Object}		options.labels			{ close, prev, next, position, save, saveNext, closeButton, deleted, saved, createTitle, createSave, created } - the words; the shared fills where left out. createTitle and createSave are required with `create`; created is the toast after an entry was made (saved where left out)
+		 *	@param		{Object}		options.labels			{ close, prev, next, position, save, saveNext, closeButton, deleted, saved, createTitle, createSave, createAnother, created } - the words; the shared fills where left out. createTitle and createSave are required with `create`, createAnother with `createAnother`; created is the toast after an entry was made (saved where left out)
 		 *
 		 *	@return		{Object}										{ open( key, { opener } ), follow(), close(), isOpen(), key(), refresh(), create( { opener } ), creating() } - create() and creating() only with `create`: create() opens the form of an entry that is being made, creating() says whether it is the one that is open; key() answers null while an entry is being made. follow() reads the address of the router itself: an address of this panel that names an entry opens
 		 *																			it, one that names none closes the record, one that is another panel's is not its to answer (it answers false), so that a panel cannot mistake it
@@ -8067,6 +8077,12 @@
 			// A form that makes an entry is saved: a record that is only read, one that has no save, or one that has no words for the form is a mistake of the caller
 			if( maker === true && ( typeof options.create.blank !== 'function' || readOnly === true || typeof options.save !== 'function' || typeof labels.createTitle !== 'string' || labels.createTitle === '' || typeof labels.createSave !== 'string' || labels.createSave === '' ) )
 				throw new TypeError( 'Nino.adminUi.record(): create is { blank() } of a record that is saved, and has labels.createTitle and labels.createSave' );
+
+			// "Create and add another" belongs to the form of an entry that is being made, and has its words from the panel
+			const another = options.createAnother === true;
+
+			if( another === true && ( maker === false || typeof labels.createAnother !== 'string' || labels.createAnother === '' ) )
+				throw new TypeError( 'Nino.adminUi.record(): createAnother is for a record with create, and has labels.createAnother' );
 
 			let current = null;       // { key, row } - and making : true for the form of an entry that is being made, whose key is null and whose row is the blank one
 			let dialog = null;        // the handle of the dialog
@@ -8091,6 +8107,7 @@
 			let onHash = null;        // the listener for an address that leads away
 			let mainButton = null;    // the main button of the bar, whose words are the entry's or the form's
 			let continueButton = null; // "Save and continue", which an entry that is being made has none of
+			let anotherButton = null; // "Create and add another", which only the form of an entry that is being made shows
 			let starter = null;       // what opened the record: the button of a person's own move, which the focus goes back to
 
 			const router = function() {
@@ -8269,6 +8286,9 @@
 				if( continueButton !== null )
 					continueButton.hidden = making;
 
+				if( anotherButton !== null )
+					anotherButton.hidden = making === false;
+
 				if( held !== null && held.hidden === true && bar !== null && bar.el.contains( held ) === true )
 					( bar.primary !== undefined && bar.primary.hidden !== true ? bar.primary : title ).focus();
 
@@ -8440,7 +8460,7 @@
 				} );
 			}
 
-			function primarySave( then, overwrite ) {
+			function primarySave( then, overwrite, fresh ) {
 
 				if( readOnly === true || typeof options.save !== 'function' || busy === true ) {
 
@@ -8465,6 +8485,40 @@
 
 						if( ok !== true && held !== null && form !== null && form.contains( held ) === true )
 							held.focus();
+					}
+
+					// A save that made the entry and failed after it says the row of the entry, which the panel has put in its directory: the form becomes the record of that entry, and what
+					// is left of the save goes on as the failure of a save of an entry. What was typed and is not saved stays unsaved input: the panel draws it into the body, which is asked anew
+					if( ok !== true && current.making === true && result !== undefined && result !== null && result.made === true ) {
+
+						const kept = result.row;
+
+						if( kept === undefined || kept === null || options.find( options.keyOf( kept ) ) === null ) {
+
+							bar.line.idle();
+							bar.paint( { dirty : true } );
+
+							if( typeof then === 'function' )
+								then( false );
+
+							throw new TypeError( 'Nino.adminUi.record(): a save that made an entry and failed after it says done( false, { made : true, row } ) with the row of the entry, which find() knows' );
+						}
+
+						const at = dc.activeElement ?? null;
+						const inside = at !== null && content.contains( at ) === true;
+
+						retake( kept );
+						draw();
+
+						// draw() takes the entry as saved: what the panel put in the fields is not
+						touched = true;
+						bar.paint( { dirty : true, fresh : false } );
+
+						if( registry() !== null )
+							registry().refresh();
+
+						if( inside === true )
+							( firstField() ?? title ).focus();
 					}
 
 					// Another tab or another person wrote the entry first: the question of the guide, asked on the record - Overwrite saves again over what is there, Reload shows what is there.
@@ -8531,6 +8585,17 @@
 								then( false );
 
 							throw new TypeError( 'Nino.adminUi.record(): a save that makes an entry says done( true, { row } ) with the row of the entry, which find() knows' );
+						}
+
+						// "Create and add another": the entry is made, and the blank form of the next one takes its place in the dialog. The address stays the form's, the history gets nothing
+						if( fresh === true ) {
+
+							// draw() leaves the line as the running save set it: without this the blank form reads "Saving ..." (measured)
+							bar.line.idle();
+							showBlank();
+							Nino.adminUi.say( labels.created ?? word( 'saved', '/_admin/common/msg/saved' ) );
+
+							return;
 						}
 
 						const held = dc.activeElement ?? null;
@@ -8731,6 +8796,11 @@
 							} );
 						}, { kind : 'secondary' } );
 						secondary.push( continueButton );
+					}
+
+					if( another === true ) {
+						anotherButton = Nino.adminUi.button( labels.createAnother, function() { primarySave( undefined, false, true ) }, { kind : 'secondary' } );
+						secondary.push( anotherButton );
 					}
 				}
 
