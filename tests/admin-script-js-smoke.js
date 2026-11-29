@@ -156,6 +156,131 @@ editor.exportCsv( 'submissions.csv', [
 check( 'a csv export carries every row\'s columns, not the first row\'s',
 	exported === '\uFEFFid,form,name,company,note\r\n1,contact,Ada,,\r\n2,quote,,Acme,\r\n,,,,written before ids existed' );
 
+/*	The workbench listens for input, change and click on the page wrap, not on the pane alone: the record dialog of
+	Nino.adminUi.record() hangs in #admin-page-wrap, outside #admin-content-wrap. A page of its own with both wraps,
+	the real scripts, and a bubbling that walks the parents of the target the way a browser does	*/
+{
+	const registry = [];
+	const bubbles = function( target, type ) {
+		for( let at = target; at !== null && at !== undefined; at = at.parent )
+			registry.filter( function( l ) { return l.node === at && l.type === type && l.capture === false } ).forEach( function( l ) { l.fn( { target : target, type : type } ) } );
+	};
+	const wired = function( el ) { el.addEventListener = function( type, fn, capture ) { registry.push( { node : el, type : type, fn : fn, capture : capture === true } ) }; return el };
+
+	const pageWrap = wired( node( 'admin-page-wrap', {} ) );
+	const contentWrap = wired( node( 'admin-content-wrap', {} ) );
+	contentWrap.parent = pageWrap;
+	const pane = node( 'admin-content-text', { panel : 'text' } );
+	pane.parent = contentWrap;
+	const dialog = node( '', {} );
+	dialog.parent = pageWrap;
+	const dialogField = node( '', {} );
+	dialogField.parent = dialog;
+	const paneField = node( '', {} );
+	paneField.parent = pane;
+	const bar = append( node( '', {} ) );
+	bar.classList.add('nino-admin-actionbar');
+	const stateBadge = node( '', {} );
+	bar.querySelector = function( selector ) { return selector === '.nino-admin-actionbar-state' ? stateBadge : null };
+	pane.querySelector = function() { return bar };
+
+	const queued = [];
+	const state = { text : false };
+	const events = [];
+	const ctx = {
+		console : console,
+		location : { hash : '', href : '' },
+		history : { replaceState : function() {} },
+		addEventListener : function( type ) { events.push( [ 'add', type ] ) },
+		removeEventListener : function( type ) { events.push( [ 'remove', type ] ) },
+		requestAnimationFrame : function( fn ) { queued.push( fn ) },
+		setTimeout : function() { return 1 },
+		clearTimeout : function() {},
+		document : {
+			documentElement : null, body : null,
+			getElementById : function( id ) { return { 'admin-page-wrap' : pageWrap, 'admin-content-wrap' : contentWrap, 'admin-content-text' : pane }[id] ?? null },
+			createElement : function( tag ) { const created = append( node( '', {} ) ); created.tagName = tag; return created },
+			addEventListener : function() {},
+		},
+	};
+	ctx.window = ctx;
+	ctx.Nino = { events : { bindCallback : function() {} }, content : { getText : function( key ) { return key } } };
+	const wrapContext = vm.createContext( ctx );
+	load( '_admin/assets/Nino.admin.js', wrapContext );
+	load( '_admin/assets/script.js', wrapContext );
+	const wrapDirty = ctx.Nino.admin.dirty;
+	wrapDirty.init( function() {} );
+	wrapDirty.register( 'text', { isDirty : function() { return state.text }, save : function( done ) { state.text = false; done( true ) }, discard : function() { state.text = false } } );
+
+	let refreshes = 0;
+	const realRefresh = wrapDirty.refresh;
+	wrapDirty.refresh = function() { refreshes++; return realRefresh.call( wrapDirty ) };
+	const frame = function() { queued.splice( 0 ).forEach( function( fn ) { fn() } ) };
+	const armed = function() { return events.filter( function( e ) { return e[1] === 'beforeunload' } ).map( function( e ) { return e[0] } ).join() };
+	const badge = function() { return stateBadge.dataset.state ?? null };
+
+	state.text = true;
+	bubbles( dialogField, 'input' );
+	frame();
+	check( 'an input from a field of a dialog in the page wrap, outside the pane, paints the bar of the signed-in entry as changed and arms the browser\'s question', badge() === 'warn' && armed() === 'add' && wrapDirty.isDirty() === true );
+
+	state.text = false;
+	bubbles( dialogField, 'change' );
+	frame();
+	check( 'a change from the dialog reads the state: with the entry saved the badge is back and the question is taken off', badge() === 'ok' && armed() === 'add,remove' );
+	state.text = true;
+	bubbles( dialogField, 'change' );
+	frame();
+	check( '...and a change that made the entry dirty paints the badge and arms the question', badge() === 'warn' && armed() === 'add,remove,add' );
+	state.text = false;
+	bubbles( dialogField, 'click' );
+	frame();
+	check( 'a click in the dialog reads the state too: after Save or Discard the badge is back and the question is off', badge() === 'ok' && armed() === 'add,remove,add,remove' );
+	state.text = true;
+	bubbles( dialogField, 'click' );
+	frame();
+	check( '...and a click that left the entry dirty paints it', badge() === 'warn' && armed() === 'add,remove,add,remove,add' );
+	state.text = false;
+	wrapDirty.refresh();
+	check( 'when the entry saved or discarded, the badge is back and the question is off', badge() === 'ok' && armed() === 'add,remove,add,remove,add,remove' );
+
+	state.text = true;
+	bubbles( paneField, 'input' );
+	frame();
+	check( 'a field in the pane is read as it always was: the event passes the content wrap on its way to the page wrap', badge() === 'warn' );
+
+	state.text = false;
+	wrapDirty.refresh();
+	refreshes = 0;
+	queued.length = 0;
+	for( let i = 0; i < 50; i++ ) {
+		bubbles( dialogField, 'input' );
+		bubbles( dialogField, 'change' );
+		bubbles( paneField, 'click' );
+	}
+	check( 'many events in one frame schedule one frame callback', queued.length === 1 );
+	frame();
+	check( '...and one refresh() runs for them, whichever part of the page they came from', refreshes === 1 );
+
+	state.text = true;
+	wrapDirty.refresh();
+	const held = [ badge(), armed(), stateBadge.textContent ].join();
+	bubbles( dialogField, 'click' );
+	frame();
+	bubbles( dialogField, 'click' );
+	frame();
+	check( 'a refresh of a state that did not move changes nothing: no flicker, no second question armed', [ badge(), armed(), stateBadge.textContent ].join() === held );
+
+	const stray = node( '', {} );
+	stray.parent = pageWrap;
+	state.text = false;
+	wrapDirty.refresh();
+	const clean = [ badge(), armed() ].join();
+	bubbles( stray, 'click' );
+	frame();
+	check( 'a click in the page wrap outside pane and dialog (the bar, a confirmation, a form dialog) on a clean page marks nothing', [ badge(), armed() ].join() === clean && badge() === 'ok' );
+}
+
 /*	The rail and its panes, driven for real. Which panel is open was a class
 	the stylesheet paints and nothing else, so the navigation read as a run of
 	links with nothing to tell them apart; and every pane strip but the one

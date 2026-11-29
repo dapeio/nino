@@ -1924,7 +1924,14 @@
 					} );
 				};
 
-				[ 'input', 'change', 'click' ].forEach( function( type ) { wrap.addEventListener( type, later ) } );
+				// The record dialog of Nino.adminUi.record() hangs in the page wrap, outside the pane; listening on the pane
+				// alone left the badge of its bar and the browser's question at their old state while typing in it (measured
+				// in Chromium on Routes and Users). Every event under the page wrap re-reads the state: later() joins them
+				// into one refresh() per frame, and refresh() only repaints what differs
+				const pageWrap = dc.getElementById('admin-page-wrap');
+				const watched = pageWrap === null || pageWrap === undefined ? wrap : pageWrap;
+
+				[ 'input', 'change', 'click' ].forEach( function( type ) { watched.addEventListener( type, later ) } );
 
 				if( typeof dc.addEventListener === 'function' )
 					dc.addEventListener( 'keydown', Nino.admin.dirty.shortcut );
