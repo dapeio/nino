@@ -627,6 +627,35 @@ if( function_exists( 'fastcgi_finish_request' ) === false ) {
 	$second = \Nino\Http::prepareAfter( $appData, $later );
 	check( 'with a function that lets the client go, the question is yes, for the fixture feature as for the kernel', \Nino\Http::releasesResponse( $appData ) === true && SigninFixture::mayPromise( $appData ) === true );
 	check( 'where the server lets the response go, a mail that waits is no header of any response: with the mail queued, and again when its transport failed and its next try is due, the response is the one of a site without mail - no length, no closed connection', \Nino\Http::canAfterResponse( $appData ) === true && $none === [] && count( $first ) === 1 && count( $second ) === 1 && $mailed === $bare && $later === $bare && $bare['/nino/http/response']['header'] === [] );
+
+	// The second of the expiry, after a transport that refused the first try: the mail of a visitor with an account lies in the outbox and is taken out
+	// with a record, a line of the log and the failure of the dashboard; the mail to nobody was let go at the first run and is gone. The response of the request that
+	// finds the second is what is asked here, and the work after it is counted apart (measured with the log of FaultFs: 1 operation before the response and 39 after it, against none)
+	$lapse = static function( string $kind ) use ( &$appData, &$answer, $reset, $mail ): array {
+		$reset();
+		\Nino\Mail::queue( $appData, $mail( 1 ) + [ 'expires' => 900 ], $kind, 'login/lapse' );
+		$answer = false;
+		\Nino\Mail::deliverQueued( $appData );
+		$answer = true;
+		$appData['./nino/mail/now'] = NOW + 900;
+		FaultFs::on();
+		$request = [ '/nino/http/response' => [ 'statusCode' => 200, 'header' => [], 'body' => '<p>page</p>' ] ];
+		$work = \Nino\Http::prepareAfter( $appData, $request );
+		$before = count( FaultFs::$log );
+		FaultFs::$log = [];
+
+		foreach( $work as $run )
+			$run();
+
+		$after = count( FaultFs::$log );
+		FaultFs::off();
+		ninoWarnings();
+		return [ 'response' => $request['/nino/http/response'], 'asked' => count( $work ), 'before' => $before, 'after' => $after, 'failed' => \Nino\Mail::queued( $appData )['failed'], 'state' => \Nino\Mail::state( $appData, 'login/lapse' ), 'failure' => \Nino\Mail::failure( $appData ) !== null ];
+	};
+	$client = $lapse( \Nino\Mail::CLIENT );
+	$void = $lapse( \Nino\Mail::VOID );
+	check( 'where the server lets the response go, the response of the request that finds the second of the expiry of a mail whose transport refused it is the response for a mail to nobody: the same status, the same header lines, the same body', $client['response'] === $void['response'] && $client['response']['header'] === [] && $client['response']['body'] === '<p>page</p>' );
+	check( 'what is NOT the same at that second, and told as such: the work after the response takes the mail of the visitor out of the outbox (1 operation before the response and 39 after it, one failed mail, the state failed, the failure of the dashboard) and has nothing to do for the mail to nobody (none, none, no failed mail, the state sent, no failure)', [ $client['asked'], $client['before'], $client['after'], $client['failed'], $client['state'], $client['failure'] ] === [ 1, 1, 39, 1, \Nino\Mail::STATE_FAILED, true ] && [ $void['asked'], $void['before'], $void['after'], $void['failed'], $void['state'], $void['failure'] ] === [ 0, 0, 0, 0, \Nino\Mail::STATE_SENT, false ] );
 }
 
 $reset();

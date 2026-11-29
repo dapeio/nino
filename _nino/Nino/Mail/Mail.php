@@ -294,7 +294,11 @@ namespace Nino {
 		 *	stays in the file until its lease is over, so that the answer of the transport is noted - state() says 'waiting' until it is
 		 *	'sent' or 'failed', and a second queue() under its key is the same mail; it cannot be called back, and it is at most as long as the
 		 *	lease (MailQueue::LEASE). A clock that is set back after the second makes the mail due again. A mail to nobody (VOID) takes the field as
-		 *	a mail does and the way of it, to the same operations and the same bytes for the same value.
+		 *	a mail does and the way of it, to the same operations and the same bytes for the same value. A transport that refused the first try ends
+		 *	that equality until the expiry: the mail lies in the outbox and the mail to nobody does not, so the run of the second of the expiry has
+		 *	work for the one only (with the record, the line of the log and the failure of the dashboard, which is what the operator sees), and
+		 *	state() says 'failed' for it and 'sent' for the other. Where Http::releasesResponse() is true the response of the request that finds
+		 *	that second is the same for both; where it is not, the responses differ in length and connection until the mail is delivered or lapses.
 		 *
 		 *	The caps of the hour hold as they do for send() and sendSystem(), at the place where the mail is not
 		 *	delivered without them: a mail of the kind CLIENT counts one try of the client's cap when it is queued, the
