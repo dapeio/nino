@@ -89,6 +89,12 @@ jobs:
           php-version: '8.4'
           tools: phpstan:2.2.13
 
+      # The suites of the features that print a PDF read its words back
+      # through pdftotext; where the program is missing they leave those pins
+      # out and say so, which would keep them from ever running here
+      - name: Install pdftotext
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+
       - name: Fetch the feature catalogue
         run: git clone --depth 1 https://github.com/dapeio/nino-features.git ../nino-features
 
