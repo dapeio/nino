@@ -89,6 +89,11 @@ jobs:
           php-version: '8.4'
           tools: phpstan:2.2.13
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       # The suites of the features that print a PDF read its words back
       # through pdftotext; where the program is missing they leave those pins
       # out and say so, which would keep them from ever running here
@@ -130,6 +135,12 @@ jobs:
 
       - name: Run every feature's own smoke tests against this checkout
         run: for test in features/*/tests/*-smoke.php; do [ -e "$test" ] || continue; php "$test" || exit 1; done
+
+      # A feature pins its browser scripts in tests/*-js-smoke.js, against the
+      # scripts of the workbench in this checkout: a kernel change that breaks
+      # one of them shows here, on the change itself
+      - name: Run every feature's own JavaScript smoke tests against this checkout
+        run: for test in features/*/tests/*-js-smoke.js; do [ -e "$test" ] || continue; node "$test" || exit 1; done
 
       - name: Analyse the features with PHPStan
         run: phpstan analyse --no-progress --memory-limit=1G
