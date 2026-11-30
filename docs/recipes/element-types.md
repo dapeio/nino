@@ -226,7 +226,11 @@ Data layout:
 An Element exists if it has global or localized data. It does not need a
 duplicate full record in every bucket.
 
-New type slugs SHOULD match `^[a-z][a-z0-9_-]*$`. New record IDs accepted by
+New type slugs SHOULD match `^[a-z][a-z0-9_-]*$`, and the Element Types tab
+makes no other. A type file that exists under another name (`2024.php`, written
+by hand or placed by a unit) is listed by the tab, and the tab opens, saves and
+deletes it; a name that is neither a slug nor the name of a type of the project
+is refused. New record IDs accepted by
 Admin match `^[A-Za-z0-9][A-Za-z0-9_-]*$` and contain no slash. Prefer
 lowercase hyphenated IDs.
 

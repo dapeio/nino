@@ -113,6 +113,29 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
+		 *	Whether a posted name may be read or written as a type: a slug, or exactly one of the types the
+		 *	project has (a type whose file was written by hand or by a unit can have a name a new type could
+		 *	not take, eg. "2024"). The names of the project's types are the ones glob() found below /elements,
+		 *	compared as texts and strictly, so a name is built into a path only when it is one of them
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$typeUri			The posted name
+		 *
+		 *	@return 	bool
+		 */
+		private static function isOpenableTypeUri( array &$appData, string $typeUri ): bool {
+
+			if( self::isValidTypeUri( $typeUri ) === true )
+				return true;
+
+			foreach( Admin::types( $appData ) as $type )
+				if( (string) $type === $typeUri )
+					return true;
+
+			return false;
+		}
+
+		/**
 		 *	The 'title' a type file stores, which the form edits: the name of the type where the file has
 		 *	none or a value that is no text (a hand-written array), so no script is handed anything else
 		 *
@@ -188,7 +211,7 @@ namespace Nino\Modules\Elements {
 
 			$typeUri = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'uri' );
 
-			if( self::isValidTypeUri( $typeUri ) === false ) {
+			if( self::isOpenableTypeUri( $appData, $typeUri ) === false ) {
 				\Nino\Http::fail( $request, 400, 'invalid type uri', 'types_invalid_uri', [], 'uri' );
 				return;
 			}
@@ -484,7 +507,7 @@ namespace Nino\Modules\Elements {
 			$data 	= \Nino\Admin\Admin::postData();
 			$typeUri = \Nino\Admin\Admin::postString( $data, 'uri' );
 
-			if( self::isValidTypeUri( $typeUri ) === false ) {
+			if( self::isOpenableTypeUri( $appData, $typeUri ) === false ) {
 				\Nino\Http::fail( $request, 400, 'invalid type uri', 'types_invalid_uri', [], 'uri' );
 				return;
 			}

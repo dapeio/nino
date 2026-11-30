@@ -292,11 +292,12 @@
 
 		/**
 		 *	@param		{boolean}	[opened]	The person opened it: the focus goes into the form
+		 *	@param		{string}	[asked]		The type the form was asked for, where it could not be read: the address names it
 		 *
 		 *	@return		void
 		 */
-		_showForm : function( opened ) {
-			Nino.admin.router.set( 'types', [ Nino.admin.types._isNew === true ? Nino.admin.router.word('new') : Nino.admin.types._currentUri ] );
+		_showForm : function( opened, asked ) {
+			Nino.admin.router.set( 'types', [ typeof asked === 'string' ? asked : ( Nino.admin.types._isNew === true ? Nino.admin.router.word('new') : Nino.admin.types._currentUri ) ] );
 			Nino.adminUi.showLevel( 'types-form', opened === true ? {} : { focus : false } );
 		},
 
@@ -390,7 +391,7 @@
 				// which its own suite enforces
 				if( status !== 200 || response === null ) {
 					Nino.admin.types._showError( dc.getElementById('types-form'), status, response );
-					Nino.admin.types._showForm( opened === true );
+					Nino.admin.types._showForm( opened === true, uri );
 
 					if( typeof then === 'function' )
 						then( false );

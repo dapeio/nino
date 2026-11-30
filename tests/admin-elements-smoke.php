@@ -2259,6 +2259,58 @@ check( 'types/save of a type whose stored title is no text answers a text, and n
 
 echo "\n";
 
+// A type whose name is no slug - a unit or a hand wrote the file - is listed by the tab, so the tab opens, saves, reorders and deletes it.
+// A new type must still be a slug. A name reaches a path only where it is a slug or exactly one of the types the project has, so every
+// other name is refused by the tab's own code and nothing outside the type folder is read, written or removed
+\Nino\Filesystem::putFileContent( $appData, '/elements/2024.php', [ 'title' => 'Year', 'model' => [ 'title' => [ 'type' => 'string' ], 'note' => [ 'type' => 'string' ] ], '*' => [ '*' => [] ] ] );
+\Nino\Elements::insertElement( $appData, '/2024/first', [ 'title' => 'Eins' ], '*' );
+
+$numeric = static function( string $action, array $data ) use ( &$appData ): array {
+	[ $status, $bytes ] = liveBytes( $appData, $action, $data );
+	return [ $status, json_decode( $bytes, true ) ?? [] ];
+};
+
+[ $status, $body ] = $numeric( 'types/list', [] );
+check( 'the list of the tab holds the type 2024', $status === 200 && in_array( '2024', array_map( static fn( array $row ): string => (string) $row['uri'], $body['types'] ?? [] ), true ) === true );
+
+[ $status, $body ] = $numeric( 'types/get', [ 'uri' => '2024' ] );
+check( 'types/get opens a type whose name is no slug: its name, title and model', $status === 200 && ( $body['uri'] ?? null ) === '2024' && ( $body['title'] ?? null ) === 'Year' && array_keys( $body['model'] ?? [] ) === [ 'title', 'note' ] );
+check( '...and counts its elements', ( $body['elements'] ?? null ) === 1 );
+
+[ $status, $body ] = $numeric( 'types/save', [ 'uri' => '2024', 'title' => 'Years', 'model' => [ 'note' => [ 'type' => 'string' ], 'title' => [ 'type' => 'string' ], 'more' => [ 'type' => 'string' ] ] ] );
+$yearFile = \Nino\Filesystem::getFileContent( $appData, '/elements/2024.php', [] );
+check( 'types/save writes a type whose name is no slug: the title and the model, reordered, with a field more', $status === 200 && ( $yearFile['title'] ?? null ) === 'Years' && array_keys( $yearFile['model'] ?? [] ) === [ 'note', 'title', 'more' ] );
+check( '...and no other type file is made', in_array( '2024', \Nino\Modules\Elements\Admin::types( $appData ), true ) === true && \Nino\Filesystem::fileExists( $appData, '/elements/2024.php.php' ) === false );
+
+[ $status, $body ] = $numeric( 'types/create', [ 'uri' => '2027', 'title' => 'New', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
+check( 'types/create still takes a slug alone: 2027 is refused', $status === 400 && ( $body['code'] ?? null ) === 'types_invalid_uri' && \Nino\Filesystem::fileExists( $appData, '/elements/2027.php' ) === false );
+
+// Outside the type folder: a file the names below would reach, and one that a nested name would
+\Nino\Filesystem::putFileContent( $appData, '/outside.php', [ 'title' => 'Outside', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
+\Nino\Filesystem::putFileContent( $appData, '/elements/a/b.php', [ 'title' => 'Nested', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
+$guarded = [ 'outside' => $sandbox. '/private/outside.php', 'nested' => $sandbox. '/private/elements/a/b.php', 'year' => $sandbox. '/private/elements/2024.php' ];
+$guardedBytes = static fn(): array => array_map( static fn( string $file ): string|false => @file_get_contents( $file ), $guarded );
+$guardedBefore = $guardedBytes();
+$typesBefore = \Nino\Modules\Elements\Admin::types( $appData );
+
+foreach( [ '../outside' => '../outside', 'a/b' => 'a/b', 'a\\b' => 'a\\b', 'NUL' => "a\0b", 'dot' => '.', 'dotdot' => '..', 'empty' => '', '.php' => 'x.php', 'unknown' => '2025', 'up and in' => '2024/../2024', 'padded' => ' 2024', 'number as text with a sign' => '+2024', 'float' => '2024.0' ] as $label => $name ) {
+
+	[ $status, $body ] = $numeric( 'types/get', [ 'uri' => $name ] );
+	check( 'types/get of the name "'. $label. '" is refused with types_invalid_uri', $status === 400 && ( $body['code'] ?? null ) === 'types_invalid_uri' && isset( $body['model'] ) === false );
+
+	[ $status, $body ] = $numeric( 'types/save', [ 'uri' => $name, 'title' => 'Hijack', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
+	check( 'types/save of the name "'. $label. '" is refused with types_invalid_uri', $status === 400 && ( $body['code'] ?? null ) === 'types_invalid_uri' );
+
+	[ $status, $body ] = $numeric( 'types/delete', [ 'uri' => $name, 'confirm' => $name ] );
+	check( 'types/delete of the name "'. $label. '" is refused', $status === 404 && ( $body['code'] ?? null ) === 'elements_type_unknown' );
+}
+
+check( '...and nothing was read into an answer, written or removed outside or beside the types: the files and the list of types are as they were', $guardedBytes() === $guardedBefore && \Nino\Modules\Elements\Admin::types( $appData ) === $typesBefore && is_file( $sandbox. '/private/elements/a/b.php' ) === true );
+check( '...and no warning was raised', ninoWarnings() === [] );
+
+[ $status, $body ] = $numeric( 'types/delete', [ 'uri' => '2024', 'confirm' => '2024' ] );
+check( 'types/delete removes a type whose name is no slug, with its elements', $status === 200 && ( $body['uri'] ?? null ) === '2024' && ( $body['elements'] ?? null ) === 1 && \Nino\Filesystem::fileExists( $appData, '/elements/2024.php' ) === false && in_array( '2024', \Nino\Modules\Elements\Admin::types( $appData ), true ) === false );
+
 ninoDone( $appData );
 
 /** A type the editors delete is on the list of what was removed - with no element named - in config.php, once, and that list is what a module that puts a type in place when it is missing reads */

@@ -580,6 +580,23 @@ answer( 200, listOf( [] ) );
 check( 'with no type the directory says so in the words of the tab, and New element type stays in the bar', findAll( list, function( el ) { return el.classList.contains('nino-admin-empty') } ).some( function( el ) { return el.textContent === text('/_admin/types/empty') } )
 	&& findAll( list, function( el ) { return el.classList.contains('nino-admin-actionbar') } )[0]?.children[0]?.textContent === text('/_admin/types/label/new') );
 
+// a type whose name is no slug is listed and opens; one the server refuses keeps its name in the address
+panel.init();
+answer( 200, listOf( [ { uri : '2024', title : 'Year', fieldCount : 1 } ] ) );
+panel._openForm( null );
+forget();
+panel._openForm( '2024', true );
+check( 'asking for a type from the blank form of a new type asks the server for it by its name', requests.at(-1)?.action === 'types/get' && requests.at(-1).payload.uri === '2024' );
+answer( 400, { error : 'invalid type uri', code : 'types_invalid_uri' } );
+check( 'a type the server refuses leaves the name that was asked for in the address, never null and never new', written.at(-1) === '["types","2024"]' && written.some( function( address ) { return address.indexOf('null') !== -1 } ) === false );
+panel._openForm( '2024', true );
+answer( 404, null );
+check( '...also where the answer is a 404 with no body', written.at(-1) === '["types","2024"]' );
+panel._openForm( '2024', true );
+answer( 200, got( { uri : '2024', title : 'Year', model : { title : { type : 'string' } }, elements : 1 } ), 'types/get' );
+check( 'the type 2024 opens: its form is drawn and the address names it', panel._isNew === false && panel._currentUri === '2024' && written.at(-1) === '["types","2024"]'
+	&& findAll( form, function( el ) { return el.id === 'types-form-title' } )[0]?.value === 'Year' );
+
 // --- text is text, and the words are in both languages -------------------------------------------------------------------------------------------
 
 const script = fs.readFileSync( path.join( __dirname, '../_admin/Nino/Modules/Elements/assets/types.js' ), 'utf8' );
