@@ -78,7 +78,7 @@ $holders = static function( string $needle ) use ( $sandbox ): array {
 };
 $clock = static function( int $seconds ) use ( &$appData ): void { $appData['./nino/mail/now'] = NOW + $seconds; };
 $reset = static function() use ( &$appData, &$taken, &$answer, &$throws, &$onSend, $path ): void {
-	foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAILED, \Nino\MailQueue::DAMAGED, \Nino\MailQueue::DAMAGED_FAILED, '/data/mail-status.php', '/data/ratelimit.php', '/data/sysmail-system.php', '/data/sysmail-test.php', '/data/mail-queue-unwritable.php', '/data/mail-queue-unreadable.php', '/data/mail-queue-keys.php', '/data/mail-queue-stuck.php', \Nino\MailQueue::DAMAGED_KEYS, \Nino\MailQueue::STATES, \Nino\MailQueue::DAMAGED_STATES, '/data/mail-queue-body.php', '/data/mail-queue-states.php', '/data/mail-queue-lapsed.php', '/data/mail-queue-untried.php' ] as $name ) {
+	foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAILED, \Nino\MailQueue::DAMAGED, \Nino\MailQueue::DAMAGED_FAILED, '/data/mail-status.php', \Nino\MailQueue::DAMAGED_KEYS, \Nino\MailQueue::STATES, \Nino\MailQueue::DAMAGED_STATES ] as $name ) {
 		is_dir( $path( $name ) ) === true ? @rmdir( $path( $name ) ) : @unlink( $path( $name ) );
 	}
 
@@ -1016,8 +1016,17 @@ $reset();
 $blind( 'mail-queue.php', static fn(): string => \Nino\Mail::queue( $appData, $mail( 95 ) ) );
 $log = $said();
 check( 'the line in the log about a file that cannot be read has no path of the project in it', count( $log ) === 1 && str_contains( $log[0], $sandbox ) === false && str_contains( $log[0], 'mail-queue.php' ) === true );
-$never = ( new \ReflectionClass( \Nino\Backup::class ) )->getReflectionConstant( 'NEVER' )->getValue();
-check( 'the counters that keep the log from saying the same twice in an hour are no part of a backup, nor of a restore', array_diff( [ 'mail-queue-unreadable.php', 'mail-queue-keys.php', 'mail-queue-stuck.php', 'mail-queue-record.php', 'mail-queue-unwritable.php' ], $never ) === [] );
+$greedy = $appData;
+$greedy['./nino/features/all'] = [ 'greedy' => [
+	'key' => 'greedy', 'dir' => \Nino\Features::dir(). '/Greedy', 'data' => [ '/data/', '/data/.counters' ],
+	'active' => false, 'problems' => [], 'version' => '1.0.0', 'installed' => null, 'module' => '',
+] ];
+$carried = array_map( static fn( string $name ): string => (string) preg_replace( '#/+#', '/', $name ), \Nino\Backup::manifest( $greedy ) );
+$names = [ 'mail-queue-unreadable', 'mail-queue-keys', 'mail-queue-stuck', 'mail-queue-record', 'mail-queue-unwritable', 'ratelimit' ];
+$folders = array_filter( $names, static fn( string $name ): bool => ( glob( $path( '/data/.counters/'. $name ). '/*.php' ) ?: [] ) !== [] );
+$flat = array_filter( $names, static fn( string $name ): bool => file_exists( $path( '/data/'. $name. '.php' ) ) === true );
+check( 'the counters that keep the log from saying the same twice in an hour are folders below data/.counters, no file of data/, and no part of a backup whatever a manifest claims of data/ and of that folder', count( $folders ) >= 1 && in_array( 'mail-queue-unreadable', $folders, true ) === true && $flat === []
+	&& array_filter( $carried, static fn( string $name ): bool => str_contains( $name, '.counters' ) || preg_match( '#^data/(ratelimit|mail-queue-(unreadable|keys|stuck|record|unwritable))\.php$#', $name ) === 1 ) === [] );
 $staging = $sandbox. '/staging';
 mkdir( $staging. '/data/'. \Nino\Filesystem::PRIVATE_TEMP, 0755, true );
 file_put_contents( $staging. '/data/'. \Nino\Filesystem::PRIVATE_TEMP. '/left.php.cccccccccccc.tmp', 'leak@example.org' );

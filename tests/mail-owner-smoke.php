@@ -70,7 +70,7 @@ $bodies = static function() use ( $path ): array {
 	return glob( $path( \Nino\MailQueue::BODIES ). '/*.php' ) ?: [];
 };
 $reset = static function() use ( &$appData, &$taken, &$answer, $path, $bodies ): void {
-	foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAILED, \Nino\MailQueue::KEYS, \Nino\MailQueue::STATES, \Nino\MailQueue::DAMAGED, \Nino\MailQueue::DAMAGED_STATES, '/data/mail-status.php', '/data/ratelimit.php', '/data/sysmail-system.php', '/data/sysmail-test.php', '/data/mail-queue-body.php', '/data/mail-queue-states.php', '/data/mail-queue-lapsed.php', '/data/mail-queue-untried.php' ] as $name )
+	foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAILED, \Nino\MailQueue::KEYS, \Nino\MailQueue::STATES, \Nino\MailQueue::DAMAGED, \Nino\MailQueue::DAMAGED_STATES, '/data/mail-status.php' ] as $name )
 		@unlink( $path( $name ) );
 
 	ninoCountersReset( $appData );
@@ -695,8 +695,31 @@ $signOut();
 echo "\n";
 echo "The files and the limits\n";
 
-$never = ( new \ReflectionClass( \Nino\Backup::class ) )->getReflectionConstant( 'NEVER' )->getValue();
-check( 'the files of the owner and of the states are no part of a backup, nor of a restore: the list of them, and the counters that keep their log lines from saying the same twice', array_diff( [ basename( \Nino\MailQueue::STATES ), basename( \Nino\MailQueue::DAMAGED_STATES ), 'mail-queue-body.php', 'mail-queue-states.php' ], $never ) === [] );
+foreach( [ 'mail-queue-body', 'mail-queue-states' ] as $counter )
+	\Nino\Feature::count( $appData, $counter, 'site', 1, 3600 );
+
+file_put_contents( $path( \Nino\MailQueue::STATES ), '<?php return [];' );
+file_put_contents( $path( \Nino\MailQueue::DAMAGED_STATES ), '<?php return [];' );
+$greedy = $appData;
+$greedy['./nino/features/all'] = [ 'greedy' => [
+	'key' => 'greedy', 'dir' => \Nino\Features::dir(). '/Greedy', 'data' => [ '/data/', '/data/.counters', '/data/'. basename( \Nino\MailQueue::STATES ), '/data/'. basename( \Nino\MailQueue::DAMAGED_STATES ) ],
+	'active' => false, 'problems' => [], 'version' => '1.0.0', 'installed' => null, 'module' => '',
+] ];
+$carried = array_map( static fn( string $name ): string => (string) preg_replace( '#/+#', '/', $name ), \Nino\Backup::manifest( $greedy ) );
+$names = [ 'mail-queue-body', 'mail-queue-states' ];
+$present = is_file( $path( \Nino\MailQueue::STATES ) ) === true && is_file( $path( \Nino\MailQueue::DAMAGED_STATES ) ) === true;
+$folders = array_filter( $names, static fn( string $name ): bool => ( glob( $path( '/data/.counters/'. $name ). '/*.php' ) ?: [] ) !== [] );
+$flat = array_filter( $names, static fn( string $name ): bool => file_exists( $path( '/data/'. $name. '.php' ) ) === true );
+check( 'the files of the owner and of the states are no part of a backup, whatever a manifest claims of them: and the counters that keep their log lines from saying the same twice are folders below data/.counters, no file of data/, and no part of a backup either', $present === true && $folders === $names && $flat === []
+	&& array_intersect( [ 'data/'. basename( \Nino\MailQueue::STATES ), 'data/'. basename( \Nino\MailQueue::DAMAGED_STATES ) ], $carried ) === []
+	&& array_filter( $carried, static fn( string $name ): bool => str_contains( $name, '.counters' ) || preg_match( '#^data/mail-queue-(body|states)\.php$#', $name ) === 1 ) === [] );
+$staging = $sandbox. '/staging-states';
+mkdir( $staging. '/data', 0755, true );
+foreach( [ \Nino\MailQueue::STATES, \Nino\MailQueue::DAMAGED_STATES ] as $name )
+	file_put_contents( $staging. $name, '<?php return [];' );
+file_put_contents( $staging. '/data/kept.php', '<?php return [];' );
+\Nino\Backup::dropOutbox( $staging );
+check( '...and a restore drops them from what an archive carries, and leaves a file of the project beside them', is_file( $staging. \Nino\MailQueue::STATES ) === false && is_file( $staging. \Nino\MailQueue::DAMAGED_STATES ) === false && is_file( $staging. '/data/kept.php' ) === true );
 
 $constants = ( new \ReflectionClass( \Nino\MailQueue::class ) )->getConstants();
 check( 'the limits of the owner and of the states are the ones the manual names', [ $constants['MAX_OWNER'], $constants['OWNER_BURST'], $constants['OWNER_GAP'], $constants['MAX_KEYS'], $constants['MAX_STATES'], $constants['MAX_STATES_OWNER'], $constants['KEEP_STATES'] ] === [ 600, 20, 3, 700, 2000, 3000, 1209600 ] );
