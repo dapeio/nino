@@ -718,6 +718,31 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	w.save( d );
 	w.answer( 403, { error : 'not allowed', field : 'price', code : 'elements_fields_not_allowed', params : [ 'price' ] } );
 	check( 'a refusal that names a field by its field is said at it as well', w.sentences( d ).length === 1 && w.field( d, 'price' ).attributes['aria-invalid'] === 'true' );
+	check( '...and the sentence, at the field and in the line of the bar, names the field by its label as the form shows it, not by its key', w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/error/elements_fields_not_allowed'), 'Price' ) && w.lineOf( d ).textContent.indexOf( 'Price' ) !== -1 && w.lineOf( d ).textContent.indexOf( 'price' ) === -1 );
+	for( const [ code, params, expected ] of [
+		[ 'elements_wrong_type', [ 'price' ], 'Price' ],
+		[ 'elements_missing_key', [ 'price' ], 'Price' ],
+		[ 'elements_value_refused', [ 'price' ], 'Price' ],
+		[ 'elements_image_upload', [ 'price' ], 'Price' ],
+		[ 'elements_image_field', [ 'price' ], 'Price' ],
+		[ 'elements_fills_unavailable', [ 'price' ], 'Price' ],
+		// the fields a user may not change come as one text of keys; each key is a label, and the separator stays
+		[ 'elements_fields_not_allowed', [ 'price, stock' ], 'Price, Stock' ],
+		// a key the model has no field for stays what it is, beside the label of one it has
+		[ 'elements_fields_not_allowed', [ 'price, gone' ], 'Price, gone' ],
+		[ 'elements_missing_key', [ 'gone' ], 'gone' ],
+		// a key that is a property of every object is no field of the model
+		[ 'elements_missing_key', [ 'constructor' ], 'constructor' ]
+	] ) {
+		w.forget();
+		w.save( d );
+		w.answer( 400, { error : 'refused', code : code, params : params } );
+		check( 'the sentence of '+ code+ ' with the parameter '+ JSON.stringify( params )+ ' in the line of the bar says '+ expected, w.lineOf( d ).textContent === w.h.ui.format( text('/_admin/error/'+ code), expected ) );
+	}
+	w.forget();
+	w.save( d );
+	w.answer( 400, { error : 'refused', code : 'types_referenced', params : [ 'price' ] } );
+	check( 'a code that has no field in its parameter keeps the parameter as the server sent it', w.lineOf( d ).textContent === w.h.ui.format( text('/_admin/error/types_referenced'), 'price' ) );
 	w.forget();
 	w.save( d );
 	w.answer( 500, null );
@@ -1001,10 +1026,13 @@ const asking = ( w ) => { const top = w.asking(); return top === null ? null : {
 	w.forget();
 	w.save( d );
 	check( 'a save of a field is sent with the stamp of what the record was drawn from', w.requests.length === 1 && w.requests[0].payload.fields.price === 12 && w.requests[0].payload.was?.price === 9 );
-	w.answer( 409, CHANGED( { price : 20 } ) );
+	const refusal = CHANGED( { price : 20 } );
+	const sent = JSON.stringify( refusal );
+	w.answer( 409, refusal );
 	const q = asking( w );
-	check( 'a 409 elements_changed is one question on the record: the sentence says what happened - the field in it - and nothing about doing it once more, and the answers are Reload, Cancel and Overwrite', q !== null && q.message === w.h.ui.format( text('/_admin/error/elements_changed'), 'price' ) && q.message.indexOf('once more') === -1
+	check( 'a 409 elements_changed is one question on the record: the sentence says what happened - the field in it - and nothing about doing it once more, and the answers are Reload, Cancel and Overwrite', q !== null && q.message === w.h.ui.format( text('/_admin/error/elements_changed'), 'Price' ) && q.message.indexOf('once more') === -1
 		&& q.buttons.indexOf( text('/_admin/common/conflict/reload') ) !== -1 && q.buttons.indexOf( text('/_admin/common/conflict/overwrite') ) !== -1 && w.dialog() !== d );
+	check( '...the answer of the server is not changed by saying it in words: its params are still the keys, and so are field, fields and stored, which the marking of the form and the stamps read', JSON.stringify( refusal ) === sent && refusal.params[0] === 'price' );
 	check( '...the changed field is marked in the word of its own, which says it without the fields', w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === text('/_admin/elements/error/changed') && text('/_admin/elements/error/changed').indexOf('%s') === -1 && w.field( d, 'price' ).attributes['aria-invalid'] === 'true' );
 	check( '...the record keeps what was typed, is open and holds unsaved input', w.field( d, 'price' ).value === '12' && w.field( d, 'price' ).disabled === false && w.h.dirty.isDirty( [ 'elements' ] ) === true );
 	w.answerAsk('/_admin/common/label/cancel');
@@ -1133,7 +1161,7 @@ const asking = ( w ) => { const top = w.asking(); return top === null ? null : {
 	choose( { name : 'b2.jpg', size : 1000, type : 'image/jpeg' } );
 	shoot( 409, { error : 'changed since it was read: photo', code : 'elements_image_changed', params : [ 'photo' ], field : 'photo', fields : [ { field : 'photo', error : 'changed since it was read', code : 'elements_image_changed' } ], stored : { photo : 'S2' } } );
 	const q = asking( w );
-	check( 'a 409 elements_image_changed is the same question on the record, with the field in the sentence and no instruction; the picture that was there stays, and no toast says anything', q !== null && q.message === w.h.ui.format( text('/_admin/error/elements_image_changed'), 'photo' ) && q.message.indexOf('once more') === -1 && w.toasts.length === 0 && previews()[0].src === '/images/elements/gallery/pic.400x300.png' );
+	check( 'a 409 elements_image_changed is the same question on the record, with the field in the sentence and no instruction; the picture that was there stays, and no toast says anything', q !== null && q.message === w.h.ui.format( text('/_admin/error/elements_image_changed'), 'Photo' ) && q.message.indexOf('once more') === -1 && w.toasts.length === 0 && previews()[0].src === '/images/elements/gallery/pic.400x300.png' );
 	w.answerAsk('/_admin/common/label/cancel');
 	check( 'Cancel sends nothing, and keeps what was typed', w.requests.length === 1 && w.field( d, 'title' ).value === 'Bild 2' && byClass( ff(), 'nino-admin-btn-secondary' )[0].disabled === false );
 	w.forget();
@@ -1294,6 +1322,27 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 	w.answer( 200, stamps( 'S1' ) );
 	fire( w.button( d, '/_admin/common/record/next' ), 'click' );
 	check( '...and one that was read is not asked for twice', w.requests.length === 1 );
+}
+
+{
+	// a label reaches the sentence as text: markup, quotes, a placeholder and a fill in it are what the person reads
+	const ODD = '<b>"Pic" %s [[/_admin/elements/label/add]]</b>';
+	const w = gallery( { title : GALLERY.title, caption : GALLERY.caption, photo : Object.assign( {}, GALLERY.photo, { label : ODD } ) }, [ pic( 'one', 'elements/gallery/one.400x300.jpg' ) ] );
+	w.forget();
+	const d = w.openRow('one');
+	w.answer( 200, stamps( 'S0' ) );
+	const input = tag( byClass( d, 'nino-admin-filefield' )[0], 'input' ).find( el => el.type === 'file' );
+	input.files = [ { name : 'a.jpg', size : 1000, type : 'image/jpeg' } ];
+	fire( input, 'change' );
+	w.answer( 409, { error : 'changed since it was read: photo', code : 'elements_image_changed', params : [ 'photo' ], field : 'photo', stored : { photo : 'S2' } } );
+	const q = asking( w );
+	check( 'a label with markup, quotes, a placeholder and a fill in it reaches the question of an image conflict as the text it is', q !== null && q.message === text('/_admin/error/elements_image_changed').replace( '%s', () => ODD ) );
+	w.answerAsk('/_admin/common/label/cancel');
+	w.forget();
+	input.files = [ { name : 'b.jpg', size : 1000, type : 'image/jpeg' } ];
+	fire( input, 'change' );
+	w.answer( 400, { error : 'not an image field', code : 'elements_image_field', params : [ 'photo' ], field : 'photo' } );
+	check( '...and the sentence at the picture field, for a refusal of the upload', w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === text('/_admin/error/elements_image_field').replace( '%s', () => ODD ) );
 }
 
 {

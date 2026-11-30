@@ -1120,6 +1120,63 @@
 		},
 
 		/**
+		 *	The sentence of a failed request, in the words of the form: Nino.adminUi.api.errorText() on an answer whose
+		 *	params that are field keys are the labels of those fields (_fieldLabel(), what the form shows). The server's
+		 *	params are keys and stay keys in the answer, which other places read (field, fields, stored): the labels are
+		 *	put into a copy. A key the model of the type has no field for stays the key
+		 *
+		 *	@param		{number}		status
+		 *	@param		{*}					response					Parsed response body, if any
+		 *	@param		{string}		[fallbackKey]			Fill key or text for what the panel was doing
+		 *
+		 *	@return		{string}
+		 */
+		_errorText : function( status, response, fallbackKey ) {
+
+			const elements = Nino.admin.elements;
+
+			if( response === null || typeof response !== 'object' || typeof response.code !== 'string' || Array.isArray( response.params ) === false )
+				return Nino.adminUi.api.errorText( status, response, fallbackKey );
+
+			// The parameter of each code that is a field key. Measured on the server (Elements.php _refusal() calls, the
+			// panel's Admin.php): the parameter is always the first and only one. "joined" is a text of keys written with
+			// ", " between them ("summary, photo": elements_changed and elements_fields_not_allowed); a key is made of
+			// letters, digits, dots, hyphens and underscores, so the separator cannot be part of one. The other codes
+			// of the module that have a parameter (a number, a language, a type) are not here and keep what the server sent
+			const parameters = {
+				elements_fields_not_allowed	: { joined : true },
+				elements_image_upload				: { joined : false },
+				elements_fills_unavailable	: { joined : false },
+				elements_image_field				: { joined : false },
+				elements_wrong_type					: { joined : false },
+				elements_missing_key				: { joined : false },
+				elements_value_refused			: { joined : false },
+				elements_changed						: { joined : true },
+				elements_image_changed			: { joined : false }
+			};
+
+			if( Object.prototype.hasOwnProperty.call( parameters, response.code ) === false || typeof response.params[0] !== 'string' )
+				return Nino.adminUi.api.errorText( status, response, fallbackKey );
+
+			const model = elements._currentModel || {};
+
+			// The label is a text for the page: it reaches the sentence as it is and nothing in it is read as a placeholder
+			const named = function( key ) {
+
+				if( Object.prototype.hasOwnProperty.call( model, key ) === false )
+					return key;
+
+				const label = elements._fieldLabel( key );
+
+				return typeof label === 'string' && label !== '' ? label : key;
+			};
+
+			const text = parameters[response.code].joined === true ? response.params[0].split( ', ' ).map( named ).join( ', ' ) : named( response.params[0] );
+
+			return Nino.adminUi.api.errorText( status, Object.assign( {}, response, { params : [ text, ...response.params.slice( 1 ) ] } ), fallbackKey );
+		},
+
+		/**
 		 *	The room the elements of a type are drawn in: the way back, the name of the type with its identifier and the
 		 *	badge of the language, the note of the type if it has one and the place of the directory. The record stands over it
 		 *
@@ -1385,7 +1442,7 @@
 						}, function( status, response ) {
 
 							if( turn === elements._turn && elements._directory !== null )
-								elements._directory.notice( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/load' ) );
+								elements._directory.notice( Nino.admin.elements._errorText( status, response, '/_admin/elements/error/load' ) );
 						} );
 						return;
 					}
@@ -2442,7 +2499,7 @@
 				} );
 			}
 			else if( typeof body.field === 'string' && body.field !== '' )
-				named.push( { key : body.field, text : Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ) } );
+				named.push( { key : body.field, text : Nino.admin.elements._errorText( status, response, '/_admin/elements/error/save' ) } );
 
 			const drawn = named.filter( function( item ) { return elements._say( item.key, item.text ) } );
 
@@ -2814,7 +2871,7 @@
 					return;
 
 				if( status !== 200 || response === null ) {
-					view.stampError = Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/load' );
+					view.stampError = Nino.admin.elements._errorText( status, response, '/_admin/elements/error/load' );
 					elements._busy( view );
 					return;
 				}
@@ -3205,7 +3262,7 @@
 
 			const failed = function( status, response, wrote, position ) {
 
-				const error = Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' );
+				const error = Nino.admin.elements._errorText( status, response, '/_admin/elements/error/save' );
 
 				elements._lock( view, false );
 
@@ -3250,7 +3307,7 @@
 			};
 
 			const refused = function( code, status, response ) {
-				return Nino.adminUi.format( Nino.content.getText('/_admin/elements/error/language'), Nino.adminUi.localeName( code ), Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ) );
+				return Nino.adminUi.format( Nino.content.getText('/_admin/elements/error/language'), Nino.adminUi.localeName( code ), Nino.admin.elements._errorText( status, response, '/_admin/elements/error/save' ) );
 			};
 
 			// What is owed is written one language after the other; the first that is refused ends it, and the others stay owed
@@ -3455,7 +3512,7 @@
 						if( Nino.admin.elements._conflict( target, status, response, view.file.button, send ) === true )
 							return;
 
-						view.file.error( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ) );
+						view.file.error( Nino.admin.elements._errorText( status, response, '/_admin/elements/error/save' ) );
 						return;
 					}
 
@@ -3514,7 +3571,7 @@
 				return false;
 
 			Nino.adminUi.conflict( {
-				message : Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' ),
+				message : Nino.admin.elements._errorText( status, response, '/_admin/elements/error/save' ),
 				nested : elements._record !== null && elements._record.isOpen() === true,
 				opener : opener,
 				onOverwrite : function() {
@@ -3688,7 +3745,7 @@
 								if( Nino.admin.elements._conflict( target, status, response, view.remove, send ) === true )
 									return;
 
-								view.file.error( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/image-remove' ) );
+								view.file.error( Nino.admin.elements._errorText( status, response, '/_admin/elements/error/image-remove' ) );
 								return;
 							}
 
@@ -3724,7 +3781,7 @@
 			Nino.admin.elements._reloadRow( key, function( row, status, response ) {
 
 				if( row === null && Nino.admin.elements._ctx !== null && Nino.admin.elements._ctx.status !== null )
-					Nino.admin.elements._ctx.status.fail( Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/load' ) );
+					Nino.admin.elements._ctx.status.fail( Nino.admin.elements._errorText( status, response, '/_admin/elements/error/load' ) );
 
 				done( row );
 			} );
@@ -3915,7 +3972,7 @@
 
 				if( status !== 200 ) {
 
-					const error = Nino.adminUi.api.errorText( status, response, '/_admin/elements/error/save' );
+					const error = Nino.admin.elements._errorText( status, response, '/_admin/elements/error/save' );
 
 					// Another window changed the element: what the person decides is the question's to ask
 					if( status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_delete_changed' && response.stored !== null && typeof response.stored === 'object' ) {
