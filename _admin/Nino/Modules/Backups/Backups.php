@@ -293,7 +293,7 @@ namespace Nino\Modules {
 					self::_create( $appData, $dir, $path, $run, $held );
 				} catch( \Throwable $e ) {
 					$cause = self::_cause( $e );
-					self::_noteAttempt( $dir, $today, self::_reason( $e ), self::_code( $e ), (string) ( \Nino\Backup::sourceName( $e ) ?? '' ), $retry );
+					self::_noteAttempt( $dir, $today, self::_reason( $e ), self::_code( $e ), self::_code( $e ) === 'feature' ? \Nino\Backup::nameList( [ $run->refused ] ) : (string) ( \Nino\Backup::sourceName( $e ) ?? '' ), $retry );
 					throw $e;
 				} finally {
 					self::_end( $run, $cause );
@@ -343,12 +343,12 @@ namespace Nino\Modules {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$held				(reference) Set: the archive names of the files the archive lacks because this request holds a lock on them (see \Nino\Backup::held())
 		 *
-		 *	@return 	string|array						The new archive's id ("Y-m-d-His-manual"), or [ http status, message ] - and, where a write failed, a file could not be read or the archives are named by a later time than the clock says, the code the panel words it by as a third element
+		 *	@return 	string|array						The new archive's id ("Y-m-d-His-manual"), or [ http status, message ] - and, where a write failed, a file could not be read, the archives are named by a later time than the clock says, backups are switched off, a feature's manifest is refused, the key in config.php is none or the run ends for any other reason, the code the panel words it by as a third element
 		 */
 		public static function now( array &$appData, array &$held = [] ): string|array {
 
 			if( ( $appData['/nino/admin/backups'] ?? true ) === false )
-				return [ 409, 'backups are switched off' ];
+				return [ 409, 'backups are switched off', 'backups_off' ];
 
 			// The lock of the daily run and of a restore, not waited for: a second "Back up now", a restore and a run of the day
 			// never go on at the same time, and the one that finds it taken is told so. The requests of the workbench that find it
@@ -410,7 +410,18 @@ namespace Nino\Modules {
 				if( self::_code( $e ) === 'source' )
 					return [ 500, $e->getMessage(), 'backups_source', [ (string) \Nino\Backup::sourceName( $e ) ] ];
 
-				return self::_code( $e ) === 'write' ? [ 500, $e->getMessage(), 'backups_write' ] : [ 500, $e->getMessage() ];
+				// A feature whose manifest is refused, named by the run as it is cleaned for a sentence; and a key in config.php that is none
+				if( self::_code( $e ) === 'feature' && $run instanceof \stdClass )
+					return [ 500, $e->getMessage(), 'backups_feature_refused', [ \Nino\Backup::nameList( [ $run->refused ] ) ] ];
+
+				if( self::_code( $e ) === 'key' )
+					return [ 500, $e->getMessage(), 'backups_key_config' ];
+
+				if( self::_code( $e ) === 'write' )
+					return [ 500, $e->getMessage(), 'backups_write' ];
+
+				// Anything else that ended the run: the person is told in the sentence of the server, as a param of the one code for it
+				return [ 500, $e->getMessage(), 'backups_failed', \Nino\Backup::names( [ $e->getMessage() ], 1, 240 ) ];
 			}
 			finally {
 				\Nino\Filesystem::unlockFile( $appData, self::LOCK_PATH );
@@ -424,7 +435,7 @@ namespace Nino\Modules {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	array|null							[ 'reason' => what the attempt reported, '' where it ended without a word, 'code' => 'write' or 'source' where the panel words the reason, 'file' => the name of the file of a 'source', 'retry' => whether the next request makes one more attempt ], or null. It answers for a daily that failed and for nothing else: a daily archive that was made and lacks files is told by lacking()
+		 *	@return 	array|null							[ 'reason' => what the attempt reported, '' where it ended without a word, 'code' => 'write', 'source', 'feature' or 'key' where the panel words the reason, 'file' => the name of the file of a 'source' or the directory of the feature of a 'feature', 'retry' => whether the next request makes one more attempt ], or null. It answers for a daily that failed and for nothing else: a daily archive that was made and lacks files is told by lacking()
 		 */
 		public static function missed( array &$appData ): ?array {
 
@@ -450,7 +461,8 @@ namespace Nino\Modules {
 
 			return $note === null || $note['date'] !== date( 'Y-m-d' ) ? null : [ 'reason' => $note['reason'] ]
 				+ ( isset( $note['code'] ) === true ? [ 'code' => $note['code'] ] : [] )
-				+ ( ( $note['code'] ?? '' ) === 'source' ? [ 'file' => $note['file'] ?? '', 'retry' => ( $note['retried'] ?? false ) !== true ] : [] );
+				+ ( ( $note['code'] ?? '' ) === 'source' ? [ 'file' => $note['file'] ?? '', 'retry' => ( $note['retried'] ?? false ) !== true ] : [] )
+				+ ( ( $note['code'] ?? '' ) === 'feature' ? [ 'file' => $note['file'] ?? '' ] : [] );
 		}
 
 		/**
@@ -540,7 +552,7 @@ namespace Nino\Modules {
 		 *
 		 *	@param		string		$dir					Absolute path to the backup directory
 		 *
-		 *	@return 	array|null							[ 'date' => "Y-m-d", 'reason' => string ] and, where the attempt reported one, 'code' ('write', 'source' or 'held'), the 'file' of a 'source' or 'held' and whether it was a 'retried' attempt; or null where there is none or it is not one
+		 *	@return 	array|null							[ 'date' => "Y-m-d", 'reason' => string ] and, where the attempt reported one, 'code' ('write', 'source', 'held', 'feature' or 'key'), the 'file' of a 'source', 'held' or 'feature' and whether it was a 'retried' attempt; or null where there is none or it is not one
 		 */
 		private static function _readAttempt( string $dir ): ?array {
 
@@ -549,11 +561,11 @@ namespace Nino\Modules {
 			if( $note === null || is_string( $note['date'] ?? null ) === false || is_string( $note['reason'] ?? null ) === false )
 				return null;
 
-			$code = in_array( $note['code'] ?? null, [ 'write', 'source', 'held' ], true ) === true ? $note['code'] : '';
+			$code = in_array( $note['code'] ?? null, [ 'write', 'source', 'held', 'feature', 'key' ], true ) === true ? $note['code'] : '';
 
 			return [ 'date' => $note['date'], 'reason' => $note['reason'] ]
 				+ ( $code !== '' ? [ 'code' => $code ] : [] )
-				+ ( $code === 'source' || $code === 'held' ? [ 'file' => is_string( $note['file'] ?? null ) === true ? $note['file'] : '' ] : [] )
+				+ ( in_array( $code, [ 'source', 'held', 'feature' ], true ) === true ? [ 'file' => is_string( $note['file'] ?? null ) === true ? $note['file'] : '' ] : [] )
 				+ ( ( $note['retried'] ?? null ) === true ? [ 'retried' => true ] : [] );
 		}
 
@@ -586,25 +598,26 @@ namespace Nino\Modules {
 		 *	@param		string		$dir					Absolute path to the backup directory
 		 *	@param		string		$date					"Y-m-d" of the day the attempt began
 		 *	@param		string		$reason				What the attempt reported, '' while there is none
-		 *	@param		string		$code					What kind of failure it was, where the panel words it: 'write', 'source', '' otherwise; 'held' for the note of an archive that was made and lacks files
-		 *	@param		string		$file					The name in the archive of the file that could not be read, for the code 'source'; the names of the files the archive lacks, for 'held'
+		 *	@param		string		$code					What kind of failure it was, where the panel words it: 'write', 'source', 'feature' (a feature whose manifest is refused), 'key' (a key in config.php that is none), '' otherwise; 'held' for the note of an archive that was made and lacks files
+		 *	@param		string		$file					The name in the archive of the file that could not be read, for the code 'source'; the directory of the feature, for 'feature'; the names of the files the archive lacks, for 'held'
 		 *	@param		bool			$retried			Whether this is the one more attempt that a failure of the code 'source' allows, the last of the day
 		 *
 		 *	@return 	void
 		 */
 		private static function _noteAttempt( string $dir, string $date, string $reason, string $code = '', string $file = '', bool $retried = false ): void {
 
-			self::_writeRawAtomic( $dir. '/'. self::ATTEMPT_FILE, self::STUB_PREFIX. base64_encode( (string) json_encode( [ 'date' => $date, 'reason' => $reason ] + ( $code === '' ? [] : [ 'code' => $code ] ) + ( $code === 'source' || $code === 'held' ? [ 'file' => $file ] : [] ) + ( $retried === true ? [ 'retried' => true ] : [] ) ) ). self::STUB_SUFFIX );
+			self::_writeRawAtomic( $dir. '/'. self::ATTEMPT_FILE, self::STUB_PREFIX. base64_encode( (string) json_encode( [ 'date' => $date, 'reason' => $reason ] + ( $code === '' ? [] : [ 'code' => $code ] ) + ( in_array( $code, [ 'source', 'held', 'feature' ], true ) === true ? [ 'file' => $file ] : [] ) + ( $retried === true ? [ 'retried' => true ] : [] ) ) ). self::STUB_SUFFIX );
 		}
 
 		/**
 		 *	The kind of failure the panel words in the interface language: a write
-		 *	that failed, with no room or a file that cannot be written, or a file of
-		 *	the project that could not be read or that changed while it was packed
+		 *	that failed, with no room or a file that cannot be written, a file of
+		 *	the project that could not be read or that changed while it was packed, a feature whose
+		 *	manifest is refused, or a key in config.php that is none
 		 *
 		 *	@param		\Throwable	$e
 		 *
-		 *	@return 	string									'write', 'source', or '' for any other
+		 *	@return 	string									'write', 'source', 'feature', 'key', or '' for any other
 		 */
 		private static function _code( \Throwable $e ): string {
 
@@ -614,6 +627,8 @@ namespace Nino\Modules {
 			return match( true ) {
 				in_array( $e->getCode(), [ \Nino\Backup::WRITE_FAILED, \Nino\Backup::DISK_SHORT ], true ) => 'write',
 				$e->getCode() === \Nino\Backup::SOURCE_FAILED => 'source',
+				$e->getCode() === \Nino\Backup::FEATURE_REFUSED => 'feature',
+				$e->getCode() === \Nino\Backup::KEY_INVALID => 'key',
 				default => '',
 			};
 		}
@@ -747,11 +762,11 @@ namespace Nino\Modules {
 			}, false );
 
 			if( $readConfig === false )
-				throw new \RuntimeException( 'config.php could not be locked' );
+				throw new \RuntimeException( 'config.php could not be locked', \Nino\Backup::WRITE_FAILED );
 			if( isset( $appData['/nino/backup/key'] ) === false )
-				throw new \RuntimeException( 'config.php could not be read' );
+				throw new \RuntimeException( 'config.php could not be read', \Nino\Backup::WRITE_FAILED );
 			if( $changed === true && $written === false )
-				throw new \RuntimeException( 'backup configuration could not be written' );
+				throw new \RuntimeException( 'backup configuration could not be written', \Nino\Backup::WRITE_FAILED );
 
 			// Independent of the above: an install that already had a key
 			// before this copy existed (or whose copy was lost/deleted since)
@@ -796,6 +811,7 @@ namespace Nino\Modules {
 			$run->partial = '';
 			$run->short = [];
 			$run->hook 	= '';
+			$run->refused = '';
 			$run->handle = @fopen( $run->path, 'c+b' );
 
 			if( $run->handle !== false && flock( $run->handle, LOCK_EX | LOCK_NB ) === false ) {
@@ -1006,8 +1022,10 @@ namespace Nino\Modules {
 			// without a word, so the run ends here, before it writes or removes anything
 			$refusal = \Nino\Backup::featureRefusal( $appData );
 
-			if( $refusal !== null )
-				throw new \RuntimeException( $refusal );
+			if( $refusal !== null ) {
+				$run->refused = (string) \Nino\Backup::refusedFeature( $appData );
+				throw new \RuntimeException( $refusal, \Nino\Backup::FEATURE_REFUSED );
+			}
 
 			if( is_dir( $dir ) === false && @mkdir( $dir, 0755, true ) === false && is_dir( $dir ) === false )
 				throw new \RuntimeException( 'backup directory could not be created', \Nino\Backup::WRITE_FAILED );
@@ -1018,7 +1036,7 @@ namespace Nino\Modules {
 
 			$key = base64_decode( (string) $appData['/nino/backup/key'], true );
 			if( is_string( $key ) === false || strlen( $key ) !== 32 )
-				throw new \RuntimeException( 'backup encryption key is invalid' );
+				throw new \RuntimeException( 'backup encryption key is invalid', \Nino\Backup::KEY_INVALID );
 
 			$plan = self::_plan( $appData );
 

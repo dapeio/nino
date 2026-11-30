@@ -524,6 +524,134 @@ pressRestore('2024-05-02');
 answer( 200, { ok : true, restoredDate : '2024-05-02' } );
 check( 'a restore that went through leaves them off for the reload', listButtons().every( function( button ) { return button.disabled === true } ) );
 
+// A restore that went through and left something out ends as one that succeeded does: the session is gone, so the sentence and the names it leaves are read in the dialog of
+// the success, whose one choice is the way to the login - and the list is not given back, as for a refusal. The names are text: a name that spells markup, a place of a
+// sentence or a fill is shown as the letters it is
+const detailsOf = function( dialog ) {
+	const block = findAll( dialog, function( el ) { return el.className === 'nino-admin-dialog-details' } )[0];
+	if( block === undefined )
+		return [];
+	const groups = [];
+	block.children.forEach( function( child ) {
+		if( child.tagName === 'P' )
+			groups.push( { title : child.textContent, lines : [] } );
+		else
+			child.children.forEach( function( line ) { groups[groups.length - 1].lines.push( line.textContent ) } );
+	} );
+	return groups;
+};
+const baitNames = [ 'data/<b>x</b>.sqlite', 'data/"%s" [[/a/b/c/d]] $&.sqlite' ];
+// A word with its places filled in one pass, as the page does: the values go in as they are, a "$&" or a "%s" among them included
+const fillIn = function( word, ...values ) {
+	let at = 0;
+	return word.replace( /%s/g, function() { return values[at++] } );
+};
+
+dialogs.filter( function( dialog ) { return dialog.open === true } ).forEach( function( dialog ) { dialog.close() } );
+mount.innerHTML = '';
+requests.length = 0;
+reloaded = 0;
+panel.init();
+answer( 200, { archives : [ archive('2024-05-03'), archive('2024-05-02') ] } );
+const dialogsBefore = dialogs.length;
+pressRestore('2024-05-03');
+answer( 500, { error : 'the restore is done in part: files that are in use were left as they are', code : 'backups_restore_inuse', params : [ 2, 'pre-restore-2024-05-03-101600' ], files : baitNames, totals : { files : 2 } } );
+const endedDialog = dialogs[dialogs.length - 1];
+check( 'a restore that went through and left files as they are opens the dialog of the success, with the sentence of its code', dialogs.length === dialogsBefore + 1 && endedDialog.open === true && reloaded === 0 && alerts.length === 0
+	&& dialogText( endedDialog ) === text('/_admin/error/backups_restore_inuse').replace( '%s', '2' ).replace( '%s', 'pre-restore-2024-05-03-101600' ) );
+check( '...names the files under the title of the field, as text and each as one line', JSON.stringify( detailsOf( endedDialog ) ) === JSON.stringify( [ { title : text('/_admin/backups/named/files'), lines : baitNames } ] )
+	&& text('/_admin/backups/named/files') !== '' && findAll( endedDialog, function( el ) { return el.tagName === 'B' } ).length === 0 );
+check( '...with the one choice that is the way to the login, and the list stays off as it does after a restore that succeeded', dialogButtons( endedDialog ).length === 1 && dialogButtons( endedDialog )[0].textContent === text('/_admin/backups/label/login')
+	&& listButtons().every( function( button ) { return button.disabled === true } ) && messageText() === '' );
+fire( dialogButtons( endedDialog )[0], 'click' );
+check( '...and the choice reloads the page', reloaded === 1 );
+
+// The notice of the answer is said with it, as the success says it; every field has its title; a field of more than ten names is cut with a line of its own
+dialogs.filter( function( dialog ) { return dialog.open === true } ).forEach( function( dialog ) { dialog.close() } );
+mount.innerHTML = '';
+requests.length = 0;
+panel.init();
+answer( 200, { archives : [ archive('2024-05-03') ] } );
+pressRestore('2024-05-03');
+const many = [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 ].map( function( number ) { return 'data/f'+ number+ '.sqlite' } );
+answer( 500, { error : 'x', code : 'backups_restore_both', params : [ 'vault', 15, 'pre-restore-2024-05-03-101600' ], features : [ 'vault' ], files : many, taken : [ 'data/t.db' ], written : [ 'data/w.db' ], cut : [ 'assets' ], waiting : [ 'text/de_DE.php' ],
+	totals : { features : 1, files : 15, taken : 1, written : 1, cut : 1, waiting : 1 }, notice : { code : 'backups_restored_other_version', params : [ '1.8.0', '1.9.0' ] } } );
+const manyDialog = dialogs[dialogs.length - 1];
+const manyGroups = detailsOf( manyDialog );
+check( 'the sentence has the notice of the answer after it, as the success has it', dialogText( manyDialog ) === text('/_admin/error/backups_restore_both').replace( '%s', 'vault' ).replace( '%s', '15' ).replace( '%s', 'pre-restore-2024-05-03-101600' )
+	+ ' '+ text('/_admin/error/backups_restored_other_version').replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' ) );
+check( '...the six fields are six groups with the title of each, in the order features, files, taken, written, cut, waiting', manyGroups.map( function( group ) { return group.title } ).join('|')
+	=== [ 'features', 'files', 'taken', 'written', 'cut', 'waiting' ].map( function( field ) { return text('/_admin/backups/named/'+ field) } ).join('|')
+	&& [ 'features', 'files', 'taken', 'written', 'cut', 'waiting' ].every( function( field ) { return text('/_admin/backups/named/'+ field) !== '' } ) );
+const groupOf = function( index ) { return manyGroups[index] ?? { title : '', lines : [] } };
+check( '...a field of more than ten names shows ten and a line that says how many more there are in all', groupOf( 1 ).lines.length === 11 && groupOf( 1 ).lines.slice( 0, 10 ).join() === many.slice( 0, 10 ).join()
+	&& groupOf( 1 ).lines[10] === text('/_admin/backups/named/more').replace( '%s', '5' ) && groupOf( 0 ).lines.join() === 'vault' );
+fire( dialogButtons( manyDialog )[0], 'click' );
+
+// Every code of a restore that went through ends in that dialog - the sentence of the code, the names, one choice - and none of the others does: the five of wentThrough()
+[ [ 'backups_restore_callback', [ 'vault', 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_waiting', [ 2, 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_inuse', [ 2, 'pre-restore-2024-05-03-101600' ] ],
+	[ 'backups_restore_both', [ 'vault', 2, 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_written', [ 2, 'pre-restore-2024-05-03-101600' ] ] ].forEach( function( [ code, params ] ) {
+
+	dialogs.filter( function( dialog ) { return dialog.open === true } ).forEach( function( dialog ) { dialog.close() } );
+	mount.innerHTML = '';
+	requests.length = 0;
+	reloaded = 0;
+	panel.init();
+	answer( 200, { archives : [ archive('2024-05-03') ] } );
+	const before = dialogs.length;
+	pressRestore('2024-05-03');
+	answer( 500, { error : 'x', code : code, params : params, files : [ 'data/'+ code+ '.sqlite' ], totals : { files : 1 } } );
+	const ended = dialogs[dialogs.length - 1];
+	const sentence = params.reduce( function( said, param ) { return said.replace( '%s', param ) }, text('/_admin/error/'+ code) );
+	check( code+ ' ends in the dialog of a restore that went through, with its sentence, the name under the title of its field and the one choice to the login, and the list stays off',
+		dialogs.length === before + 1 && ended.open === true && dialogText( ended ) === sentence && JSON.stringify( detailsOf( ended ) ) === JSON.stringify( [ { title : text('/_admin/backups/named/files'), lines : [ 'data/'+ code+ '.sqlite' ] } ] )
+		&& dialogButtons( ended ).length === 1 && dialogButtons( ended )[0].textContent === text('/_admin/backups/label/login') && listButtons().every( function( button ) { return button.disabled === true } ) && messageText() === '' );
+	fire( dialogButtons( ended )[0], 'click' );
+	check( '...and its choice reloads', reloaded === 1 );
+} );
+
+// A restore that stopped halfway keeps the session and the list: the line says the sentence of its code, and after it the names, in one sentence of the module
+dialogs.filter( function( dialog ) { return dialog.open === true } ).forEach( function( dialog ) { dialog.close() } );
+mount.innerHTML = '';
+requests.length = 0;
+reloaded = 0;
+panel.init();
+answer( 200, { archives : [ archive('2024-05-03'), archive('2024-05-02') ] } );
+const dialogsKept = dialogs.length;
+pressRestore('2024-05-03');
+answer( 500, { error : 'x', code : 'backups_restore_partial', params : [ 'pre-restore-2024-05-03-101600' ], cut : [ 'assets' ].concat( baitNames ), totals : { cut : 14 } } );
+check( 'a restore that stopped halfway gives the list back and says its sentence in the line, with the names after it as one sentence', listButtons().every( function( button ) { return button.disabled !== true } ) && dialogs.length === dialogsKept && reloaded === 0
+	&& messageState() === 'error' && messageText() === text('/_admin/error/backups_restore_partial').replace( '%s', 'pre-restore-2024-05-03-101600' )+ ' '+ fillIn( text('/_admin/backups/named/inline'), [ 'assets' ].concat( baitNames ).join(', ')+ ' '+ fillIn( text('/_admin/backups/named/more'), 11 ) ) );
+check( '...the names are text, joined before they go into the sentence: a place of the sentence in a name stays where it is, and nothing is shown as markup', messageLine().children.length === 0
+	&& messageText().indexOf( '%s" [[/a/b/c/d]] $&.sqlite' ) !== -1 && messageText().indexOf( '<b>x</b>' ) !== -1 );
+
+pressRestore('2024-05-02');
+answer( 500, { error : 'x', code : 'backups_restore_partial', params : [ 'pre-restore-2024-05-03-101600' ], cut : [ 'assets' ].concat( many ), files : [ 'data/a.sqlite' ], totals : { cut : 13, files : 1 } } );
+check( '...with at most ten names of all the fields, and the number of the rest in all', messageText() === text('/_admin/error/backups_restore_partial').replace( '%s', 'pre-restore-2024-05-03-101600' )
+	+ ' '+ fillIn( text('/_admin/backups/named/inline'), [ 'data/a.sqlite', 'assets' ].concat( many.slice( 0, 8 ) ).join(', ')+ ' '+ text('/_admin/backups/named/more').replace( '%s', '4' ) ) );
+
+check( '...and it is none of the codes that end in the dialog: it opened none', dialogs.length === dialogsKept );
+
+// A restore that stopped halfway and names nothing is the line as it was
+pressRestore('2024-05-02');
+answer( 500, { error : 'x', code : 'backups_restore_partial', params : [ 'pre-restore-2024-05-03-101600' ] } );
+check( '...and one that names nothing says the sentence alone', messageText() === text('/_admin/error/backups_restore_partial').replace( '%s', 'pre-restore-2024-05-03-101600' ) );
+
+// The daily backup that did not run for a feature whose manifest is refused, or for a key in config.php that is none, says so in the words of the module
+const wordsFeature = text('/_admin/backups/msg/reason-feature');
+mount.innerHTML = '';
+requests.length = 0;
+panel.init();
+answer( 200, { archives : [ archive('2024-05-03') ], enabled : true, missed : { reason : 'backup refused: the feature in features/x', code : 'feature', file : 'Probe?<b>%s' } } );
+check( 'a daily backup that a refused manifest ended says the feature, in the words of the module and as text', wordsFeature !== '' && noticeOf().length === 1
+	&& noticeOf()[0].textContent === text('/_admin/backups/msg/missed').replace( '%s', wordsFeature.replace( '%s', 'Probe?<b>%s' ) ) );
+mount.innerHTML = '';
+requests.length = 0;
+panel.init();
+answer( 200, { archives : [ archive('2024-05-03') ], enabled : true, missed : { reason : 'backup encryption key is invalid', code : 'key' } } );
+check( '...and one that a key in config.php that is none ended says that', text('/_admin/backups/msg/reason-key') !== '' && noticeOf().length === 1
+	&& noticeOf()[0].textContent === text('/_admin/backups/msg/missed').replace( '%s', text('/_admin/backups/msg/reason-key') ) );
+
 // --- Download, upload, and what the rows say ----------------------------------
 
 mount.innerHTML = '';

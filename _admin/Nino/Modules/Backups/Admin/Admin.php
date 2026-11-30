@@ -194,10 +194,14 @@ namespace Nino\Modules\Backups {
 		 *
 		 *	@param		string		$code					What open() answered
 		 *	@param		bool			$typed				Whether the key is one somebody typed at recovery.php
+		 *	@param		bool			$keyWhole			Whether the key the archive was opened with is one of 32 bytes: the copy of this project's key that is none is no key to open anything with, and the answer says that
 		 *
 		 *	@return 	array										[ http status, message, code ]
 		 */
-		private static function _failure( string $code, bool $typed ): array {
+		private static function _failure( string $code, bool $typed, bool $keyWhole = true ): array {
+
+			if( $code === \Nino\Backup\Seal::AUTH && $keyWhole === false )
+				return [ 422, 'the archive cannot be opened with this project\'s key', 'backups_upload_nokey' ];
 
 			if( $code === \Nino\Backup\Seal::AUTH )
 				return $typed === true ? [ 422, 'the key does not open the archive', 'backups_key_wrong' ] : [ 422, 'the archive cannot be opened with this project\'s key', 'backups_key' ];
@@ -415,14 +419,14 @@ namespace Nino\Modules\Backups {
 				return;
 
 			if( self::_fullAccess( $appData ) === false ) {
-				\Nino\Http::fail( $request, 403, 'not allowed' );
+				\Nino\Http::fail( $request, 403, 'not allowed', 'backups_full_access' );
 				return;
 			}
 
 			$id = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'date' );
 
 			if( preg_match( self::ID_PATTERN, $id ) !== 1 ) {
-				\Nino\Http::fail( $request, 400, 'invalid date' );
+				\Nino\Http::fail( $request, 400, 'invalid date', 'backups_id_invalid' );
 				return;
 			}
 
@@ -481,7 +485,7 @@ namespace Nino\Modules\Backups {
 				return;
 
 			if( self::_fullAccess( $appData ) === false ) {
-				\Nino\Http::fail( $request, 403, 'not allowed' );
+				\Nino\Http::fail( $request, 403, 'not allowed', 'backups_full_access' );
 				return;
 			}
 
@@ -748,7 +752,7 @@ namespace Nino\Modules\Backups {
 			$date = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'date' );
 
 			if( preg_match( self::ID_PATTERN, $date ) !== 1 ) {
-				\Nino\Http::fail( $request, 400, 'invalid date' );
+				\Nino\Http::fail( $request, 400, 'invalid date', 'backups_id_invalid' );
 				return;
 			}
 
@@ -760,7 +764,7 @@ namespace Nino\Modules\Backups {
 			// The restore takes a safety copy first, which names every file a feature owns: the same refusal as
 			// the backup's, before anything is touched. recovery.php, which is for when nothing else works, does not ask
 			$refusal = \Nino\Backup::featureRefusal( $appData );
-			$result = $refusal !== null ? [ 409, $refusal ] : self::restore( $appData, $date, $notice );
+			$result = $refusal !== null ? [ 409, $refusal, 'backups_feature_refused', [ \Nino\Backup::nameList( [ (string) \Nino\Backup::refusedFeature( $appData ) ] ) ] ] : self::restore( $appData, $date, $notice );
 
 			if( $actor !== false )
 				self::recordRestore( $appData, $actor['mail'], $date, $result );
@@ -801,7 +805,8 @@ namespace Nino\Modules\Backups {
 
 		/**
 		 *	The answer of a restore that did not succeed: the failure as \Nino\Http::fail() has it, and the fields of its own that a restore that is
-		 *	done in part names what it left (the fifth element of what restore() answers) - shared with recovery.php
+		 *	done in part names what it left (the fifth element of what restore() answers), each cleaned and cut to NAMED_FILES names with the number it holds
+		 *	in all under 'totals' - shared with recovery.php
 		 *
 		 *	@param		array 		&$request			(reference) Current server request
 		 *	@param		array 		$result				What restore() answered: [ http status, message, code, params, fields ]
@@ -812,8 +817,37 @@ namespace Nino\Modules\Backups {
 
 			\Nino\Http::fail( $request, $result[0], $result[1], $result[2] ?? '', $result[3] ?? [] );
 
-			if( is_array( $result[4] ?? null ) === true )
-				$request['/nino/http/response']['body'] += $result[4];
+			// What the answer names, as the answer of a person's request: each name cleaned as the names of a log line are (printable ascii, cut), each field cut to
+			// the few names the sentence can show, and under 'totals' how many names each field holds in all. The result of restore(), and what the activity log says
+			// of it, stay as they were made
+			if( is_array( $result[4] ?? null ) === true ) {
+
+				$named		= [];
+				$totals		= [];
+
+				foreach( $result[4] as $field => $names ) {
+
+					if( $field === 'cutTotal' )
+						continue;
+
+					$named[$field]	= \Nino\Backup::names( (array) $names, self::NAMED_FILES );
+					$totals[$field]	= max( count( (array) $names ), $field === 'cut' ? (int) ( $result[4]['cutTotal'] ?? 0 ) : 0 );
+				}
+
+				$request['/nino/http/response']['body'] += $named + [ 'totals' => $totals ];
+			}
+
+		}
+
+		/**
+		 *	A sentence of the server as a param of an answer: printable ascii, cut at a length that holds what a person reads
+		 *
+		 *	@param		string		$sentence
+		 *
+		 *	@return 	string
+		 */
+		private static function _said( string $sentence ): string {
+			return \Nino\Backup::names( [ $sentence ], 1, 240 )[0];
 		}
 
 		/**
@@ -945,12 +979,16 @@ namespace Nino\Modules\Backups {
 			$projectKey = self::_key( $appData );
 			$key 				= $entered ?? $projectKey;
 
-			if( $dir === false || $key === false ) {
-				return [ 404, 'no backup available' ];
-			}
+			// No archive directory is the same as no archive: the download of an id that is gone names the same code. Where there is no copy of the key to open
+			// an archive with, the one thing to hand over is the key
+			if( $dir === false )
+				return [ 404, 'no backup available', 'backups_gone' ];
+
+			if( $key === false )
+				return [ 404, 'no backup available', 'backups_upload_nokey' ];
 
 			if( is_file( $path ) === false ) {
-				return [ 404, 'unknown backup date' ];
+				return [ 404, 'unknown backup date', 'backups_gone' ];
 			}
 
 			// An archive of format 1 is read whole: a server that cannot carry it says so before php runs out of memory
@@ -1020,12 +1058,21 @@ namespace Nino\Modules\Backups {
 				try {
 					$opened = \Nino\Backup\Seal::open( $path, $key, $tmpGz, $head );
 				}
-				catch( \RuntimeException ) {
-					return [ 500, 'the backup could not be written for unpacking', 'backups_write' ];
+				catch( \RuntimeException $e ) {
+
+					// The file that cannot be written is the plain copy; the one that cannot be opened for reading is the archive
+					if( $e->getCode() === \Nino\Backup::WRITE_FAILED )
+						return [ 500, 'the backup could not be written for unpacking', 'backups_write' ];
+
+					// An archive of the list has an id to name; the file of an upload of the recovery page is kept for that restore alone and has none
+					if( preg_match( self::ID_PATTERN, basename( $path, '.php' ) ) !== 1 )
+						return [ 500, 'the backup could not be written for unpacking', 'backups_write' ];
+
+					return [ 500, 'the backup could not be written for unpacking', 'backups_unreadable', [ basename( $path, '.php' ) ] ];
 				}
 
 				if( $opened !== null )
-					return self::_failure( $opened, $entered !== null );
+					return self::_failure( $opened, $entered !== null, strlen( $key ) === 32 );
 
 				// One gzip stream: a tar that is cut in two members, or bytes behind the end, are what PharData refused and no reader of ours may join
 				if( $head !== "\x1f\x8b" || \Nino\Backup::gzipOnly( $tmpGz ) === false )
@@ -1035,9 +1082,10 @@ namespace Nino\Modules\Backups {
 				// names of its entries as the tar holds them, which the
 				// unpacking would normalize into something harmless-looking (see
 				// \Nino\Backup::refusal()). A refused archive costs nothing
-				$refused = \Nino\Backup::refusal( $tmpGz );
+				$entry		= null;
+				$refused = \Nino\Backup::refusal( $tmpGz, $entry );
 				if( $refused !== null )
-					return [ 422, $refused ];
+					return self::_refused( $refused, $entry );
 
 				// Unpacked into the staging directory before the snapshot, which
 				// is the first thing that touches the project: what the unpacking
@@ -1053,9 +1101,9 @@ namespace Nino\Modules\Backups {
 				// with a typed key nothing is read or copied before it is known to be data and
 				// pictures (see \Nino\Backup::codeRefusal()) - nino.php is read by php in _restoreFrom()
 				if( $entered !== null ) {
-					$refused = \Nino\Backup::codeRefusal( $staging );
+					$refused = \Nino\Backup::codeRefusal( $staging, $entry );
 					if( $refused !== null )
-						return [ 422, $refused ];
+						return self::_refused( $refused, $entry );
 				}
 
 				// The way back out, before anything is touched - and a snapshot
@@ -1122,7 +1170,11 @@ namespace Nino\Modules\Backups {
 						return [ 500, 'the safety snapshot could not be made: '. $e->getMessage(), 'backups_source', [ (string) \Nino\Backup::sourceName( $e ) ] ];
 					}
 
-					return [ 500, 'the safety snapshot could not be made: '. $e->getMessage() ] + ( $e->getCode() === \Nino\Backup::WRITE_FAILED ? [ 2 => 'backups_write' ] : [] );
+					// A write that failed has its code; anything else is a failure the person is told in the sentence of the server
+					if( $e->getCode() === \Nino\Backup::WRITE_FAILED )
+						return [ 500, 'the safety snapshot could not be made: '. $e->getMessage(), 'backups_write' ];
+
+					return [ 500, 'the safety snapshot could not be made: '. $e->getMessage(), 'backups_failed', [ self::_said( 'the safety snapshot could not be made: '. $e->getMessage() ) ] ];
 				}
 
 				return self::_restoreFrom( $appData, '', $tmpGz, $staging, $notice, true, true, $snapshot, $raw, $entered !== null, $held );
@@ -1137,6 +1189,19 @@ namespace Nino\Modules\Backups {
 				$guardFiles->exchangeArray( [] );
 				$guardDirs->exchangeArray( [] );
 			}
+		}
+
+		/**
+		 *	What a restore answers for an archive that holds what it does not take: the sentence of the reader, and the entry as a parameter of the
+		 *	code where the reader named one. An archive that is cut, none or has data behind its end names no entry, and is a file that is none of ours
+		 *
+		 *	@param		string		$refused			What \Nino\Backup::refusal(), staged() or codeRefusal() answered
+		 *	@param		string|null	$entry				The entry it named, as it is written for a sentence, null where it named none
+		 *
+		 *	@return 	array										[ http status, message, code ] and, for an entry, its params
+		 */
+		private static function _refused( string $refused, ?string $entry ): array {
+			return $entry === null ? [ 422, $refused, 'backups_upload_format' ] : [ 422, $refused, 'backups_archive_entry', [ $entry ] ];
 		}
 
 		/**
@@ -1158,11 +1223,12 @@ namespace Nino\Modules\Backups {
 			$failure 	 = \Nino\Backup::unpack( $tmpGz, $staging, $unwritten );
 
 			if( $failure !== null )
-				return [ 500, 'the backup could not be unpacked: '. $failure ] + ( $unwritten === true ? [ 2 => 'backups_write' ] : [] );
+				return [ 500, 'the backup could not be unpacked: '. $failure, $unwritten === true ? 'backups_write' : ( $failure === 'the backup could not be read' ? 'backups_failed' : 'backups_upload_format' ), $unwritten === true || $failure !== 'the backup could not be read' ? [] : [ self::_said( 'the backup could not be unpacked: '. $failure ) ] ];
 
-			$refused = \Nino\Backup::staged( $staging );
+			$entry		= null;
+			$refused	= \Nino\Backup::staged( $staging, $entry );
 
-			return $refused === null ? true : [ 422, $refused ];
+			return $refused === null ? true : self::_refused( $refused, $entry );
 		}
 
 		/**
@@ -1309,6 +1375,7 @@ namespace Nino\Modules\Backups {
 			// a restore that says it was done over such a site is the worst answer there is
 			$unfinished = false;
 			$cut				= [];
+			$cutAll			= 0;
 			$held				= [];
 
 			// What an archive carries of a database that a feature hands over whole (see \Nino\Backup::stage()) is that one file: the files an open
@@ -1339,6 +1406,7 @@ namespace Nino\Modules\Backups {
 			if( \Nino\Backup::dropCompanions( $appData, $staging, $copies, $foreign, $left, $listed ) === false ) {
 				$unfinished = true;
 				$cut[]			= 'the files beside a database';
+				$cutAll++;
 			}
 
 			// An archive of another project is not believed about what to take away: the operator is told beside how many files the companions stand
@@ -1391,6 +1459,9 @@ namespace Nino\Modules\Backups {
 					foreach( array_slice( $lost, 0, self::NAMED_FILES ) as $one )
 						if( $one !== $name )
 							$cut[] = $one;
+
+					// What the field would hold with every file of it: the answer says that number beside the names it shows
+					$cutAll += ( $whole === false || count( $lost ) > self::NAMED_FILES ? 1 : 0 ) + count( array_diff( $lost, [ $name ] ) );
 				}
 
 				// A file that another request was writing for as long as the restore waits: it is as it was, and no disk is full for it
@@ -1438,6 +1509,10 @@ namespace Nino\Modules\Backups {
 				trigger_error( 'Restore: '. $name. ' was taken out of the staging by a callback that then failed, and was not put back', E_USER_WARNING );
 
 			$fields = array_filter( [ 'features' => $thrown, 'files' => $inUse, 'taken' => $took, 'written' => $written, 'cut' => $cut, 'waiting' => $held ] );
+
+			// How many names 'cut' would hold had the restore not cut it short itself: a key of its own beside the fields, which fail() reads and no answer or log line carries
+			if( $cutAll > count( $cut ) )
+				$fields['cutTotal'] = $cutAll;
 
 			if( $unfinished === true )
 				return [ 500, 'the restore is done in part: a file could not be written, the disk may be full', 'backups_restore_partial', [ $snapshot ], $fields ];

@@ -621,6 +621,7 @@ $handsBefore = $timedFiles();
 $refusedRun = \Nino\Modules\Backups::now( $appData );
 check( 'a backup refuses to run while a feature that is switched on has a refused manifest, naming the feature and the reason',
 	is_array( $refusedRun ) === true && $refusedRun[0] === 500 && str_contains( (string) $refusedRun[1], 'features/Probe' ) && str_contains( (string) $refusedRun[1], 'RuntimeException: boom' ) );
+check( '...with the code of a refused feature and the directory of it as the one param', $refusedRun === [ 500, \Nino\Backup::featureRefusal( $appData ), 'backups_feature_refused', [ 'Probe' ] ] && \Nino\Backup::refusedFeature( $appData ) === 'Probe' );
 check( '...and writes no archive, leaves no temporary file and removes none', $dailyFiles() === $daysBefore && $timedFiles() === $handsBefore && glob( $nowDir. '/*.tmp' ) === [] );
 // ...nor does the stray directory of a kernel module's name, whose listed class is the kernel's own
 $appData['/nino/modules'][] = '\\Nino\\Modules\\Elements';
@@ -636,6 +637,16 @@ $configBefore = (string) file_get_contents( \Nino\Filesystem::path( $appData, '/
 check( 'the restore of the panel is refused with the backup\'s reason while a feature that is on has a refused manifest, and touches nothing',
 	$restoreRefused === 409 && str_contains( (string) ( $restoreBody['error'] ?? '' ), 'features/Probe' ) && $restoreBody['error'] === \Nino\Backup::featureRefusal( $appData )
 	&& ( glob( $nowDir. '/pre-restore-*.php' ) ?: [] ) === $snapshotsBefore && (string) file_get_contents( \Nino\Filesystem::path( $appData, '/config.php' ) ) === $configBefore );
+check( '...with the same code and the directory of the feature as its param', ( $restoreBody['code'] ?? '' ) === 'backups_feature_refused' && ( $restoreBody['params'] ?? [] ) === [ 'Probe' ] );
+// The directory in the params is cleaned as a name of a log line is, for the backup and for the restore of the panel alike: the sentence holds it as it is
+$appData['/nino/modules'][] = "\\Nino\\Modules\\Pro\nbe<b>%s";
+$appData['./nino/features/rejected'] = [ "Pro\nbe<b>%s" => 'cannot be included: RuntimeException: boom (line 1)' ];
+$oddRun = \Nino\Modules\Backups::now( $appData );
+[ $oddStatus, $oddBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => date( 'Y-m-d' ) ] );
+check( 'the directory of a refused feature is one printable ascii param for a backup by hand, and the sentence holds it as it is', is_array( $oddRun ) === true && $oddRun[2] === 'backups_feature_refused' && $oddRun[3] === [ 'Pro?be<b>%s' ]
+	&& str_contains( (string) $oddRun[1], "features/Pro\nbe<b>%s" ) === true );
+check( '...and for the restore of the panel', $oddStatus === 409 && ( $oddBody['params'] ?? [] ) === [ 'Pro?be<b>%s' ] && str_contains( (string) ( $oddBody['error'] ?? '' ), "features/Pro\nbe<b>%s" ) === true );
+
 $appData['./nino/features/rejected'] = [ 'Idle' => 'a reason' ];
 $idleRun = \Nino\Modules\Backups::now( $appData );
 check( '...a refused manifest of a feature that is not switched on does not stop a backup', is_string( $idleRun ) === true );
@@ -736,10 +747,11 @@ check( 'apiNow answers the id of the archive it wrote', $status === 200 && is_st
 check( '...and the activity log names the action without calling it twice', \Nino\Modules\Backups\Admin::log( 'backups/now', [] ) === 'Create Backup' && \Nino\Modules\Backups\Admin::log( 'backups/list', [] ) === '' );
 
 $appData['/nino/admin/backups'] = false;
-[ $status ] = $nowCall( $appData );
+[ $status, $offBody ] = $nowCall( $appData );
 $offFiles = count( $timedFiles() );
 [ , $listBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiList' ] );
 check( 'apiNow is 409 while backups are switched off, and writes nothing', $status === 409 && $offFiles === count( $timedFiles() ) && ( $listBody['enabled'] ?? null ) === false );
+check( '...with the sentence it had and the code of backups that are off', $offBody === [ 'error' => 'backups are switched off', 'code' => 'backups_off' ] && \Nino\Modules\Backups::now( $appData ) === [ 409, 'backups are switched off', 'backups_off' ] );
 unset( $appData['/nino/admin/backups'] );
 
 // An archive that cannot be written: an encryption key that is none
@@ -751,6 +763,7 @@ $tempBefore = count( $ownTemp( [ 'backup' ] ) );
 [ $status, $body ] = $nowCall( $appData );
 check( 'a failing run is a 500 with its reason, writes no archive and leaves no temporary file', $status === 500 && is_string( $body['error'] ?? null ) === true && $timedFiles() === $timedBefore
 	&& count( $ownTemp( [ 'backup' ] ) ) === $tempBefore && glob( $nowDir. '/*.tmp' ) === [] );
+check( '...and the answer is the one of a key in config.php that is none: the sentence it had, the code of that, no params', $status === 500 && $body === [ 'error' => 'backup encryption key is invalid', 'code' => 'backups_key_config' ] );
 \Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $goodKey ] + $config );
 $appData['/nino/backup/key'] = $goodKey;
 [ $status ] = $nowCall( $appData );
@@ -781,9 +794,9 @@ $failWarnings = ninoWarnings();
 $appData['/nino/backup/key'] = $goodKey;
 check( 'a failing automatic run is logged and leaves a note of the attempt, but no archive', count( $failWarnings ) === 1 && str_contains( (string) $failWarnings[0], 'Backup failed' ) === true
 	&& is_file( $attemptFile ) === true && is_file( $dailyFile ) === false );
-check( '...the note says why, for the panel', ( \Nino\Modules\Backups::missed( $appData ) ?? [] ) === [ 'reason' => 'backup encryption key is invalid' ] );
+check( '...the note says why, for the panel', ( \Nino\Modules\Backups::missed( $appData ) ?? [] ) === [ 'reason' => 'backup encryption key is invalid', 'code' => 'key' ] );
 [ , $listBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiList' ] );
-check( '...and apiList carries it', ( $listBody['missed'] ?? null ) === [ 'reason' => 'backup encryption key is invalid' ] );
+check( '...and apiList carries it', ( $listBody['missed'] ?? null ) === [ 'reason' => 'backup encryption key is invalid', 'code' => 'key' ] );
 
 // The key is back, the next request is the same day: no second attempt
 \Nino\Modules\Backups::maybeRun( $appData );
@@ -957,8 +970,26 @@ $appData['/nino/backup/key'] = $goodKey;
 unset( $appData['./nino/backups/today'] );
 ninoWarnings();
 $began = ( new ReflectionMethod( '\Nino\Modules\Backups', '_readAttempt' ) )->invoke( null, $nowDir );
-check( 'the note of a failed run carries the day the run began', $began === [ 'date' => '2000-01-01', 'reason' => 'backup encryption key is invalid' ] );
+check( 'the note of a failed run carries the day the run began', $began === [ 'date' => '2000-01-01', 'reason' => 'backup encryption key is invalid', 'code' => 'key' ] );
 unlink( $attemptFile );
+
+// A feature that is on and whose manifest is refused ends the daily run as well: the note names it by its code and its directory (as a sentence cleans a name),
+// and the reason stays the English sentence that the report of the catalogue reads
+$modulesDaily = $appData['/nino/modules'];
+$appData['/nino/modules'][] = "\\Nino\\Modules\\Probe\n<b>%s";
+$appData['./nino/features/all'] = [];
+$appData['./nino/features/rejected'] = [ "Probe\n<b>%s" => 'cannot be included: RuntimeException: boom (line 1)' ];
+ninoWarnings();
+\Nino\Modules\Backups::maybeRun( $appData );
+$refusedWarnings = ninoWarnings();
+$refusedNote = \Nino\Modules\Backups::missed( $appData );
+[ , $listBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiList' ] );
+check( 'a daily run that a refused manifest ends is logged and leaves a note with the code of the feature and its directory, and the English sentence as its reason', count( $refusedWarnings ) === 1
+	&& $refusedNote === [ 'reason' => \Nino\Backup::featureRefusal( $appData ), 'code' => 'feature', 'file' => 'Probe?<b>%s' ] && is_file( $dailyFile ) === false );
+check( '...and apiList carries it', $refusedNote !== null && ( $listBody['missed'] ?? null ) === $refusedNote );
+unlink( $attemptFile );
+$appData['/nino/modules'] = $modulesDaily;
+unset( $appData['./nino/features/all'], $appData['./nino/features/rejected'] );
 ( new ReflectionMethod( '\Nino\Modules\Backups', '_noteAttempt' ) )->invoke( null, $nowDir, $yesterday, 'late' );
 $late = (string) file_get_contents( $attemptFile );
 check( 'the note carries the day the attempt began, not the day it is written on', ( \Nino\Modules\Backups::missed( $appData ) ) === null
@@ -2007,6 +2038,17 @@ foreach( [ 'a directory whose size hides index.php', 'a directory whose size hid
 file_put_contents( $tmpTar, gzencode( $good. $tarEntry( 'templates/crm-portal/ok.tpl', 'ok' ). str_repeat( "\0", 1024 ) ) );
 $readers['good'] = \Nino\Backup::refusal( $tmpTar );
 unlink( $tmpTar );
+$readerEntries = [];
+foreach( [ 'a directory whose size hides index.php', 'a directory whose size hides a link', 'a directory whose size hides it behind a template', 'data after the end of the tar', 'a name prefix in a header with no ustar magic' ] as $what ) {
+	file_put_contents( $tmpTar, gzencode( $hostile[$what]. str_repeat( "\0", 1024 ) ) );
+	$named = 'untouched';
+	$sentence = \Nino\Backup::refusal( $tmpTar, $named );
+	$readerEntries[$what] = [ $named, $sentence ];
+}
+unlink( $tmpTar );
+check( 'the header reader hands back the name of the entry it refuses, and the sentence is the same with and without it', array_filter( $readerEntries, static fn( array $one, string $what ): bool => $one[1] !== $readers[$what], ARRAY_FILTER_USE_BOTH ) === []
+	&& $readerEntries['data after the end of the tar'][0] === 'untouched' && is_string( $readerEntries['a directory whose size hides index.php'][0] ) === true
+	&& str_ends_with( (string) $readers['a directory whose size hides index.php'], ': '. $readerEntries['a directory whose size hides index.php'][0] ) === true );
 check( 'the header reader alone refuses an entry hidden in the size of a directory, a link hidden there, data after the end of the tar and a name prefix that has no magic to go with it, and passes a good archive',
 	count( array_filter( array_diff_key( $readers, [ 'good' => 1 ] ), 'is_string' ) ) === 5 && $readers['good'] === null );
 
@@ -2031,13 +2073,17 @@ check( 'the staged copy alone refuses what was really unpacked - a top-level ent
 // A tree of its own for each case: one with a link in it is not removed by removeDir()
 $stageRoot = sys_get_temp_dir(). '/ninotest-stage-'. bin2hex( random_bytes( 6 ) );
 $stageN = 0;
-$stageCase = static function( callable $make ) use ( $stageRoot, &$stageN ): ?string {
+$stageTree = static function( callable $make ) use ( $stageRoot, &$stageN ): string {
 	$stage = $stageRoot. '/'. ++$stageN;
 	mkdir( $stage. '/templates/crm-portal', 0755, true );
 	file_put_contents( $stage. '/templates/crm-portal/ok.tpl', 'ok' );
 	$make( $stage );
-	return \Nino\Backup::staged( $stage );
+	return $stage;
 };
+// Asked as it was asked before the reader could name the entry: with the tree alone
+$stageCase = static fn( callable $make ): ?string => \Nino\Backup::staged( $stageTree( $make ) );
+// ...and with the parameter that takes the name
+$stageNamed = static fn( callable $make, ?string &$entry ): ?string => \Nino\Backup::staged( $stageTree( $make ), $entry );
 $fifo = function_exists( 'posix_mkfifo' ) === true;
 check( 'the rule of the staged copy: a good tree passes; a link, a fifo, a top-level file or directory outside the project\'s, a file that is no template, a directory called x.tpl and a template in one are refused',
 	$stageCase( static function( string $dir ): void {} ) === null
@@ -2049,6 +2095,23 @@ check( 'the rule of the staged copy: a good tree passes; a link, a fifo, a top-l
 	&& is_string( $stageCase( static function( string $dir ): void { @symlink( '/etc/hostname', $dir. '/templates/crm-portal/l.tpl' ); } ) )
 	&& is_string( $stageCase( static function( string $dir ): void { @symlink( '/etc', $dir. '/text' ); } ) )
 	&& ( $fifo === false || is_string( $stageCase( static function( string $dir ): void { posix_mkfifo( $dir. '/templates/f.tpl', 0600 ); } ) ) ) );
+
+// The name that the readers hand back beside their sentence decides nothing: a tree answers the same sentence with and without it, and a sentence that is about an entry
+// has that entry as printable ascii, cut, as the sentence holds it
+$namedTop		= static function( string $dir ): void { file_put_contents( $dir. '/index.php', 'x' ); };
+$namedOdd		= static function( string $dir ): void { file_put_contents( $dir. "/templates/crm-portal/ev<i>l\"%s[[x]]\x01.php", 'x' ); };
+$namedLong	= static function( string $dir ): void { file_put_contents( $dir. '/templates/crm-portal/'. str_repeat( 'b', 90 ). '.php', 'x' ); };
+$entryTop = $entryOdd = $entryLong = $entryGood = 'untouched';
+$plainTop = $stageCase( $namedTop );
+$plainOdd = $stageCase( $namedOdd );
+$sayTop		= $stageNamed( $namedTop, $entryTop );
+$sayOdd		= $stageNamed( $namedOdd, $entryOdd );
+$sayLong	= $stageNamed( $namedLong, $entryLong );
+$sayGood	= $stageNamed( static function( string $dir ): void {}, $entryGood );
+check( 'the staged copy hands back the name of the entry it refuses beside its sentence: printable ascii, the sentence the same with and without it', is_string( $plainTop ) === true && is_string( $plainOdd ) === true && $sayTop === $plainTop && $sayOdd === $plainOdd
+	&& $entryTop === 'index.php' && $entryOdd === 'templates/crm-portal/ev<i>l"%s[[x]]?.php' && str_ends_with( (string) $sayOdd, ': '. $entryOdd ) === true
+	&& strlen( (string) $entryLong ) === 80 && str_starts_with( (string) $entryLong, 'templates/crm-portal/bbb' ) === true && str_ends_with( (string) $sayLong, ': '. $entryLong ) === true );
+check( '...and leaves it as it was where nothing is refused', $sayGood === null && $entryGood === 'untouched' );
 shell_exec( 'rm -rf '. escapeshellarg( $stageRoot ) );
 
 // The recovery page has no way of its own: the same refusal, the line marked as failed

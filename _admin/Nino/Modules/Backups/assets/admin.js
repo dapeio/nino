@@ -39,6 +39,16 @@
 		// What an upload sends besides the file, a little: the fields of the form around it
 		_UPLOAD_OVERHEAD : 65536,
 
+		// The fields of the answer of a restore that is done in part, in the order they are named: the features whose callback failed, the files in use that were left as
+		// they are, the files a failed callback took out, the files written while in use, the copies that are not whole, the files another request was writing
+		_NAMED : [ 'features', 'files', 'taken', 'written', 'cut', 'waiting' ],
+
+		// How many names of one field are shown; the rest is one line, "and 3 more"
+		_NAMED_SHOWN : 10,
+
+		// The codes of a restore that went through and left something out: the session of the account is ended, as it is for a restore that succeeded (see wentThrough() in Admin/Admin.php)
+		_WENT_THROUGH : [ 'backups_restore_callback', 'backups_restore_waiting', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written' ],
+
 		// The line above the bar, which says what a refused restore, upload or download was (see Nino.adminUi.status()); drawn again with the list
 		_line : null,
 
@@ -121,7 +131,117 @@
 			if( Nino.admin.backups._line === null || dc.getElementById('backups-message') === null )
 				return Nino.admin.backups._showError( status, response );
 
+			// A restore that stopped halfway keeps the session and the list: the sentence of its code, and after it the names of what it left
+			const names = response !== null && typeof response === 'object' && response.code === 'backups_restore_partial' ? Nino.admin.backups._namedText( response ) : '';
+
+			if( names !== '' )
+				return Nino.admin.backups._line.fail( Nino.adminUi.api.errorText( status, response )+ ' '+ names );
+
 			Nino.admin.backups._line.error( status, response, '/_admin/common/error/request' );
+		},
+
+		/**
+		 *	What a restore that is done in part names, for each field of the answer: the title of the field and its names, as groups for the details of a dialog
+		 *	(see Nino.adminUi.choiceDialog()). At most _NAMED_SHOWN names of a field, then one line for the rest, counted by the total the server gives
+		 *
+		 *	@param		{*}					response			The answer of backups/restore: { features, files, taken, written, cut, waiting, totals }
+		 *
+		 *	@return		{Object[]}								[ { title, lines } ]
+		 */
+		_named : function( response ) {
+
+			const panel = Nino.admin.backups;
+			const body = response !== null && typeof response === 'object' ? response : {};
+			const groups = [];
+
+			panel._NAMED.forEach( function( field ) {
+
+				const names = Array.isArray( body[field] ) === true ? body[field].filter( function( name ) { return typeof name === 'string' } ) : [];
+
+				if( names.length === 0 )
+					return;
+
+				const lines = names.slice( 0, panel._NAMED_SHOWN );
+				const more = panel._total( body, field, names.length ) - lines.length;
+
+				if( more > 0 )
+					lines.push( Nino.adminUi.format( Nino.content.getText('/_admin/backups/named/more'), more ) );
+
+				groups.push( { title : Nino.content.getText('/_admin/backups/named/'+ field), lines : lines } );
+			} );
+
+			return groups;
+		},
+
+		/**
+		 *	The sentence of the names of a restore that is done in part where it has no dialog of its own, in the line above the bar: the first
+		 *	_NAMED_SHOWN names of all the fields, joined by commas as one value, and the number of the rest
+		 *
+		 *	@param		{*}					response			See _named()
+		 *
+		 *	@return		{string}									'' where the answer names nothing
+		 */
+		_namedText : function( response ) {
+
+			const panel = Nino.admin.backups;
+			const body = response !== null && typeof response === 'object' ? response : {};
+			let names = [];
+			let all = 0;
+
+			panel._NAMED.forEach( function( field ) {
+
+				const listed = Array.isArray( body[field] ) === true ? body[field].filter( function( name ) { return typeof name === 'string' } ) : [];
+
+				names = names.concat( listed );
+				all += listed.length === 0 ? 0 : panel._total( body, field, listed.length );
+			} );
+
+			if( names.length === 0 )
+				return '';
+
+			const shown = names.slice( 0, panel._NAMED_SHOWN );
+			const more = all - shown.length;
+
+			// One value: a name that holds a place of the sentence is a name
+			return Nino.adminUi.format( Nino.content.getText('/_admin/backups/named/inline'), shown.join(', ')+ ( more > 0 ? ' '+ Nino.adminUi.format( Nino.content.getText('/_admin/backups/named/more'), more ) : '' ) );
+		},
+
+		/**
+		 *	How many names a field holds in all, as the server counted them
+		 *
+		 *	@param		{Object}		body
+		 *	@param		{string}		field
+		 *	@param		{number}		listed				How many of them the answer lists
+		 *
+		 *	@return		{number}
+		 */
+		_total : function( body, field, listed ) {
+
+			const total = body.totals !== null && typeof body.totals === 'object' ? body.totals[field] : undefined;
+
+			return Number.isInteger( total ) === true && total > listed ? total : listed;
+		},
+
+		/**
+		 *	The end of a restore that went through - with or without something left out: the message is read in a dialog, and the dialog's one
+		 *	choice is the way to the login, which is where the reload lands as the restore ended the session. A reload of its own accord would be
+		 *	the page changing under the person's eyes
+		 *
+		 *	@param		{string}		said					What the dialog says
+		 *	@param		{Array=}		details				What a restore that is done in part names (see _named())
+		 *
+		 *	@return		void
+		 */
+		_ended : function( said, details ) {
+
+			if( Nino.adminUi.choiceDialog( {
+				title		: Nino.content.getText('/_admin/nav/backups'),
+				message	: said,
+				details	: details,
+				choices	: [ { value : 'login', label : Nino.content.getText('/_admin/backups/label/login'), kind : 'primary' } ],
+				onChoose : function() { wn.location.reload() },
+			} ) === false )
+				wn.location.reload();
 		},
 
 		/**
@@ -173,6 +293,30 @@
 		},
 
 		/**
+		 *	Why the daily backup did not run, in the words of the interface language where the server named the kind of failure, else the sentence it reported
+		 *
+		 *	@param		{Object}		missed				See _renderList()
+		 *
+		 *	@return		{string}
+		 */
+		_reasonText : function( missed ) {
+
+			if( missed.code === 'write' )
+				return Nino.content.getText('/_admin/backups/msg/reason-write');
+
+			if( missed.code === 'source' )
+				return Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/reason-source'), missed.file );
+
+			if( missed.code === 'feature' )
+				return Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/reason-feature'), missed.file );
+
+			if( missed.code === 'key' )
+				return Nino.content.getText('/_admin/backups/msg/reason-key');
+
+			return missed.reason;
+		},
+
+		/**
 		 *	Render the list of available archives, most recent first, each with
 		 *	how it came to be, how large it is and its own small buttons - and,
 		 *	in the bar below it, "Back up now" as the one main button, which is
@@ -184,7 +328,7 @@
 		 *
 		 *	@param		{Object[]}	archives			[ { id, kind: 'daily'|'manual'|'snapshot', size: bytes } ]
 		 *	@param		{boolean}		enabled				Whether backups are on
-		 *	@param		{Object=}		missed				Set while today's automatic backup did not run: { reason, code, file, retry }, the reason empty where it ended without one, the code 'write' where a write failed, 'source' where a file could not be read (the file named, retry: whether the next request tries once more)
+		 *	@param		{Object=}		missed				Set while today's automatic backup did not run: { reason, code, file, retry }, the reason empty where it ended without one, the code 'write' where a write failed, 'source' where a file could not be read (the file named, retry: whether the next request tries once more), 'feature' where the manifest of a feature that is on is refused (the directory named), 'key' where the key in config.php is none
 		 *	@param		{Object=}		lacking				Set while the archive of the day is there and lacks files that the request that made it held open: { file } with their names. No failure
 		 *	@param		{Object=}		stopped				Set while the last run - the daily one or one by hand - ended without an end of its own: { kind, started, files, bytes, cause, limit }, see _stoppedText()
 		 *
@@ -207,7 +351,7 @@
 					wrap.appendChild( Nino.adminUi.notice( missed.code === 'source' && missed.retry === true
 						? Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/missed-source'), missed.file )
 						: ( noReason === false
-							? Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/missed'), missed.code === 'write' ? Nino.content.getText('/_admin/backups/msg/reason-write') : ( missed.code === 'source' ? Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/reason-source'), missed.file ) : missed.reason ) )
+							? Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/missed'), panel._reasonText( missed ) )
 							: ( detail !== '' ? detail+ ' '+ Nino.content.getText('/_admin/backups/msg/stopped-retry') : Nino.content.getText('/_admin/backups/msg/interrupted') ) ) ) );
 
 				// The archive of the day is made and lacks files: said beside the list, in words that do not call it a failure
@@ -636,6 +780,19 @@
 						Nino.admin.backups._setBusy( true );
 
 						Nino.admin.backups._apiCall( 'restore', { date : date }, function( status, response ) {
+							// A restore that went through and left something out has ended the session as one that succeeded does: its sentence, with its notice and
+							// the names of what it left, is read in the dialog of the success, and the one choice is the way to the login
+							if( status === 500 && response !== null && typeof response === 'object' && Nino.admin.backups._WENT_THROUGH.indexOf( response.code ) !== -1 ) {
+
+								let left = Nino.adminUi.api.errorText( status, response );
+
+								if( typeof response.notice === 'object' && response.notice !== null )
+									left += ' '+ Nino.adminUi.api.errorText( status, response.notice );
+
+								Nino.admin.backups._ended( left, Nino.admin.backups._named( response ) );
+								return;
+							}
+
 							if( status !== 200 || response === null || response.ok !== true ) {
 								Nino.admin.backups._setBusy( false );
 								Nino.admin.backups._showRestoreError( status, response );
@@ -658,17 +815,8 @@
 
 							// The restore ended the session - the sessions are part of what was
 							// restored, and the one that ran it is ended either way (see
-							// apiRestore()) - so the reload lands on the login page. The message
-							// is read in a dialog before that, and the dialog's one choice is the
-							// way there - a reload of its own accord would be the page changing
-							// under the person's eyes
-							if( Nino.adminUi.choiceDialog( {
-								title		: Nino.content.getText('/_admin/nav/backups'),
-								message	: said,
-								choices	: [ { value : 'login', label : Nino.content.getText('/_admin/backups/label/login'), kind : 'primary' } ],
-								onChoose : function() { wn.location.reload() },
-							} ) === false )
-								wn.location.reload();
+							// apiRestore()) - so the reload lands on the login page
+							Nino.admin.backups._ended( said );
 						} );
 					};
 

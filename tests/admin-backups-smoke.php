@@ -462,10 +462,12 @@ ninoUser( $appData, 'backupsonly@example.com', [ \Nino\Modules\Backups\Admin::MA
 $beforeIds = $ids();
 [ $status, $response ] = $ask( $appData, $second );
 check( 'an account with the panel\'s permission and no full access is refused the download with a 403, and no file is named', $status === 403 && array_key_exists( 'file', $response ) === false );
+check( '...with the sentence it had and the code of full access', ( $response['body'] ?? null ) === [ 'error' => 'not allowed', 'code' => 'backups_full_access' ] );
 [ $status, $body, $answered ] = ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'date' => $second ], 'backups/download' );
 check( '...also through the dispatch of the workbench', $status === 403 && array_key_exists( 'file', $answered['/nino/http/response'] ) === false );
-[ $status ] = $put( $appData, $old. '.php', $archive );
+[ $status, $body ] = $put( $appData, $old. '.php', $archive );
 check( '...and the upload with a 403, nothing written', $status === 403 && $ids() === $beforeIds && $tmpFiles() === [] );
+check( '...with the same sentence and code', $body === [ 'error' => 'not allowed', 'code' => 'backups_full_access' ] );
 [ $status ] = ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'backups/upload' );
 check( '...also through the dispatch of the workbench', $status === 403 );
 [ $status, $body ] = ninoCall( $appData, $list );
@@ -562,5 +564,318 @@ check( '...and so does the restore, with the same sentence', $status === 200 && 
 $appData['/nino/modules'] = $modulesBefore;
 unset( $appData['./nino/features/rejected'], $appData['./nino/features/all'], $appData['./nino/features/missing'] );
 @unlink( $dir. '/'. $old. '.php' );
+
+// --- The code of every refusal --------------------------------------------------
+
+echo "\nRefusals\n";
+
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+$restore	= [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ];
+$now			= [ \Nino\Modules\Backups\Admin::class, 'apiNow' ];
+$keyCopy	= $sandbox. '/private/.auth/backup-key.php';
+
+/** What a refusal sent, as the bytes of its body: sentence, code and params - nothing else */
+$refused = static function( string $label, array $answer, int $status, string $error, string $code, array $params = [] ): void {
+	check( $label, $answer[0] === $status && $answer[1] === [ 'error' => $error, 'code' => $code ] + ( $params === [] ? [] : [ 'params' => $params ] ) );
+};
+
+/** The tar of the entries, headers written by hand: a name with a control character or a quote is one that a library refuses to write and a tar can hold */
+$tarOf = static function( array $entries ): string {
+
+	$tar = '';
+
+	foreach( $entries as $name => $bytes ) {
+
+		$header = str_pad( (string) $name, 100, "\0" ). sprintf( '%07o', 0644 ). "\0". sprintf( '%07o', 0 ). "\0". sprintf( '%07o', 0 ). "\0". sprintf( '%011o', strlen( $bytes ) ). "\0". sprintf( '%011o', 0 ). "\0"
+			. '        '. ( str_ends_with( (string) $name, '/' ) === true ? '5' : '0' ). str_repeat( "\0", 100 ). "ustar\0". '00'. str_repeat( "\0", 247 );
+		$header = substr( $header, 0, 148 ). sprintf( '%06o', array_sum( array_map( 'ord', str_split( $header ) ) ) ). "\0 ". substr( $header, 156 );
+		$tar		.= str_pad( $header, 512, "\0" ). str_pad( $bytes, (int) ( ceil( strlen( $bytes ) / 512 ) * 512 ), "\0" );
+	}
+
+	return $tar. str_repeat( "\0", 1024 );
+};
+
+/** An archive of the project's own key: the entries as they are written, or the bytes of a tar; cut short at $cut bytes, or with $after behind it */
+$ownArchive = static function( string $id, array|string $entries, int $cut = 0, string $after = '' ) use ( $dir, $rawKey, $tarOf ): void {
+
+	$tar = is_array( $entries ) === true ? $tarOf( $entries ) : $entries;
+
+	file_put_contents( $dir. '/'. $id. '.php', ninoSealed( (string) gzencode( ( $cut > 0 ? substr( $tar, 0, $cut ) : $tar ). $after ), $rawKey ) );
+};
+
+// An id that is no id, for the restore and for the download
+$refused( 'a restore of an id that is none is 400 with the code of a name that is no archive\'s', ninoCall( $appData, $restore, [ 'date' => 'not a date' ] ), 400, 'invalid date', 'backups_id_invalid' );
+[ $status, $response ] = $ask( $appData, '../config' );
+check( '...and so is the download, which is read in the hidden frame by its code', $status === 400 && ( $response['body'] ?? null ) === [ 'error' => 'invalid date', 'code' => 'backups_id_invalid' ] && array_key_exists( 'file', $response ) === false );
+
+// An id that has the shape of one and no archive, with the key there and without the archive directory
+$refused( 'a restore of an archive that is not there is 404 with the code the download has for it', ninoCall( $appData, $restore, [ 'date' => '2001-02-03' ] ), 404, 'unknown backup date', 'backups_gone' );
+// The guard of the panel makes the directory and the copy of the key anew for every request while backups are on, so these are the cases of a project that has them switched off
+$appData['/nino/admin/backups'] = false;
+rename( $dir, $dir. '.away' );
+$refused( '...and so is one where there is no directory of archives', ninoCall( $appData, $restore, [ 'date' => '2001-02-03' ] ), 404, 'no backup available', 'backups_gone' );
+rename( $dir. '.away', $dir );
+
+// Without the key of the project that opens an archive: the copy is gone, or it holds no key
+$keyBytes = (string) file_get_contents( $keyCopy );
+unlink( $keyCopy );
+$refused( 'a restore where the copy of the key is gone is 404 with the code of a key that is missing', ninoCall( $appData, $restore, [ 'date' => $second ] ), 404, 'no backup available', 'backups_upload_nokey' );
+file_put_contents( $keyCopy, \Nino\Admin\Recovery::STUB_PREFIX. base64_encode( 'not a key' ). \Nino\Admin\Recovery::STUB_SUFFIX );
+$ownArchive( '2002-03-03', [ 'text/de_DE.php' => '<?php return [];' ] );
+$refused( '...and so is one where the copy holds no key of 32 bytes, with the status and the sentence the archive of another project has', ninoCall( $appData, $restore, [ 'date' => '2002-03-03' ] ), 422, 'the archive cannot be opened with this project\'s key', 'backups_upload_nokey' );
+file_put_contents( $keyCopy, $keyBytes );
+unlink( $dir. '/2002-03-03.php' );
+unset( $appData['/nino/admin/backups'] );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+
+// An archive of the project's own key that holds what a restore does not take: the entry is a param of the code, cleaned as a name of a log line is
+$ownArchive( '2002-01-01', [ 'evil/x.txt' => 'x' ] );
+$refused( 'a restore of an archive that holds a path that is none of the project\'s is 422, with the sentence and the entry as the one param', ninoCall( $appData, $restore, [ 'date' => '2002-01-01' ] ), 422, 'the backup holds a path that is none of the project\'s: evil/x.txt', 'backups_archive_entry', [ 'evil/x.txt' ] );
+
+$odd = "evil/<b>\"%s\" [[/_admin/x]]\x01\xc3\xa9.txt";
+$ownArchive( '2002-01-02', [ $odd => 'x' ] );
+$answer = ninoCall( $appData, $restore, [ 'date' => '2002-01-02' ] );
+$refused( '...a name that spells markup, a place of a sentence, a fill, a control character and a letter is one printable ascii entry: the same in the sentence and in the param', $answer, 422, 'the backup holds a path that is none of the project\'s: evil/<b>"%s" [[/_admin/x]]???.txt', 'backups_archive_entry', [ 'evil/<b>"%s" [[/_admin/x]]???.txt' ] );
+
+$ownArchive( '2002-01-03', [ 'evil/'. str_repeat( 'a', 90 ). '.txt' => 'x' ] );
+$answer = ninoCall( $appData, $restore, [ 'date' => '2002-01-03' ] );
+check( '...cut at 80 characters', $answer[0] === 422 && ( $answer[1]['params'] ?? [] ) === [ 'evil/'. str_repeat( 'a', 75 ) ] && $answer[1]['error'] === 'the backup holds a path that is none of the project\'s: evil/'. str_repeat( 'a', 75 ) );
+
+// A file below fonts/ that is no part of a font reaches the staged copy: the reader of the unpacked files names it as well
+$ownArchive( '2002-01-04', [ 'fonts/a b/"<i>".php' => 'x', 'text/de_DE.php' => '<?php return [];' ] );
+$refused( '...and so does a file below fonts/ that is no part of a font', ninoCall( $appData, $restore, [ 'date' => '2002-01-04' ] ), 422, 'the backup holds a file that is no part of a font: fonts/a b/"<i>".php', 'backups_archive_entry', [ 'fonts/a b/"<i>".php' ] );
+
+// What an archive that is cut, or followed by data, or not unpacked names no entry of: the code is the one of a file that is none of ours
+$plainTar = $tarOf( [ 'text/de_DE.php' => str_repeat( 'x', 4000 ) ] );
+$ownArchive( '2002-01-05', $plainTar, 0, 'junk' );
+$refused( 'an archive with data behind the end of its tar is 422 with the code of a file that is no backup of ours', ninoCall( $appData, $restore, [ 'date' => '2002-01-05' ] ), 422, 'the backup holds data after its end', 'backups_upload_format' );
+$ownArchive( '2002-01-06', $plainTar, 1500 );
+$refused( '...and so is one whose tar ends inside a file, which is a 500 that is not a write', ninoCall( $appData, $restore, [ 'date' => '2002-01-06' ] ), 500, 'the backup could not be unpacked: the backup ends inside a file', 'backups_upload_format' );
+$ownArchive( '2002-01-07', str_repeat( 'x', 2048 ) );
+// An archive that cannot be unpacked because of the way it is built - a file and then a file below it, a file and then a folder of its name, a folder and then a file of its name -
+// is the shape of the archive, and no write that failed
+$shapes = [
+	'2002-01-08' => [ [ 'text/a' => 'x', 'text/a/b.php' => 'y' ], 'a directory could not be made' ],
+	'2002-01-09' => [ [ 'text/a' => 'x', 'text/a/' => '' ], 'a directory could not be made' ],
+	'2002-01-10' => [ [ 'text/d/' => '', 'text/d' => 'x' ], 'a file could not be made' ],
+];
+foreach( $shapes as $id => [ $entries, $says ] ) {
+	$ownArchive( $id, $tarOf( $entries ) );
+	$refused( 'an archive that makes a '. ( $says === 'a file could not be made' ? 'file where a folder is' : 'folder where a file is, or a file below one' ). ' ('. $id. ') is a 500 of the unpacking with the code of an archive that is no backup of ours: nothing is wrong with the disk',
+		ninoCall( $appData, $restore, [ 'date' => $id ] ), 500, 'the backup could not be unpacked: '. $says, 'backups_upload_format' );
+	unlink( $dir. '/'. $id. '.php' );
+}
+$refused( '...and an archive that is no tar', ninoCall( $appData, $restore, [ 'date' => '2002-01-07' ] ), 422, 'the backup is not a tar archive', 'backups_upload_format' );
+
+foreach( [ '2002-01-01', '2002-01-02', '2002-01-03', '2002-01-04', '2002-01-05', '2002-01-06', '2002-01-07' ] as $made )
+	unlink( $dir. '/'. $made. '.php' );
+
+// What ends a backup or the safety copy of a restore with no cause the module knows: one code, and the sentence of the server as its param. A failure that the packing
+// reports through the seam of the tests stands for it
+$ownArchive( '2004-01-01', [ 'text/de_DE.php' => '<?php return [];' ] );
+\Nino\Backup::$packing = static function( string $event ): void {
+	if( $event === 'looked' )
+		throw new RuntimeException( "probe: the files said no \xc3\xa9" );
+};
+try {
+	$failedNow			= ninoCall( $appData, $now );
+	$failedRestore	= ninoCall( $appData, $restore, [ 'date' => '2004-01-01' ] );
+}
+finally {
+	\Nino\Backup::$packing = null;
+}
+$refused( 'a backup that ends for no cause the module knows is a 500 with the code of a failure and the sentence of the server as its param, cleaned as a name is', $failedNow, 500, "probe: the files said no \xc3\xa9", 'backups_failed', [ 'probe: the files said no ??' ] );
+$longSentence = 'the files said no: '. str_repeat( 'long ', 100 );
+\Nino\Backup::$packing = static function( string $event ) use ( $longSentence ): void {
+	if( $event === 'looked' )
+		throw new RuntimeException( $longSentence );
+};
+try {
+	$failedLong = ninoCall( $appData, $now );
+}
+finally {
+	\Nino\Backup::$packing = null;
+}
+check( '...and the sentence of the server is cut at 240 characters in the param, while the sentence of the answer is whole', $failedLong[0] === 500 && $failedLong[1]['error'] === $longSentence && ( $failedLong[1]['params'] ?? [] ) === [ substr( $longSentence, 0, 240 ) ] && strlen( $longSentence ) > 240 );
+$refused( '...and so is the safety copy of a restore', $failedRestore, 500, "the safety snapshot could not be made: probe: the files said no \xc3\xa9", 'backups_failed', [ 'the safety snapshot could not be made: probe: the files said no ??' ] );
+unlink( $dir. '/2004-01-01.php' );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+
+// A lock of config.php that cannot be taken: the write that failed
+$lock = $sandbox. '/private/data/.locks/'. sha1( '/config.php' ). '.lock';
+@unlink( $lock );
+mkdir( $lock, 0777, true );
+$refused( 'a backup by hand where the lock of config.php cannot be taken is the 500 of a write that failed', ninoCall( $appData, $now ), 500, 'config.php could not be locked', 'backups_write' );
+rmdir( $lock );
+
+// An archive that this process cannot open for reading: the user nobody does not own the file, and the folders and the lock files of the project are open to it. Where the
+// temporary directory is not open to every user, the restore cannot start as nobody and the case is not driven
+if( function_exists( 'posix_seteuid' ) === true && posix_geteuid() === 0 && is_array( posix_getpwnam( 'nobody' ) ) === true && ( fileperms( sys_get_temp_dir() ) & 0002 ) !== 0 ) {
+
+	$unreadable = '2002-02-02';
+	$ownArchive( $unreadable, [ 'text/de_DE.php' => '<?php return [];' ] );
+	$nobody = posix_getpwnam( 'nobody' );
+
+	foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $sandbox, FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::SELF_FIRST ) as $one )
+		if( $one->isLink() === false )
+			chmod( $one->getPathname(), $one->isDir() === true ? 0777 : 0666 );
+
+	chmod( $dir. '/'. $unreadable. '.php', 0600 );
+
+	$became = false;
+
+	try {
+		$became = posix_seteuid( (int) $nobody['uid'] );
+		$answer = $became === true ? ninoCall( $appData, $restore, [ 'date' => $unreadable ] ) : [ 0, [] ];
+	}
+	finally {
+		if( $became === true )
+			posix_seteuid( 0 );
+	}
+
+	$refused( 'a restore of an archive that the server cannot read is the 500 it was, with the code of an archive that cannot be read and its id as the param', $answer, 500, 'the backup could not be written for unpacking', 'backups_unreadable', [ $unreadable ] );
+	unlink( $dir. '/'. $unreadable. '.php' );
+
+	// A write that fails with nothing of the wrong kind in the way: the unpacking into a folder that nobody may write to - for a folder entry, for a file below a folder that is to
+	// be made, and for a file at the top - says it is a write, by the call the restore takes
+	$stage = $sandbox. '/stage-closed';
+	mkdir( $stage, 0755 );
+	$writes = [];
+
+	foreach( [ 'a folder entry' => [ [ 'newdir/' => '' ], 'a directory could not be made' ], 'a file below a folder' => [ [ 'sub/f.txt' => 'x' ], 'a directory could not be made' ], 'a file at the top' => [ [ 'top.txt' => 'x' ], 'a file could not be made' ] ] as $what => [ $entries, $says ] ) {
+
+		$gz = $sandbox. '/unpack-'. count( $writes ). '.tar.gz';
+		file_put_contents( $gz, gzencode( $tarOf( $entries ) ) );
+		chmod( $gz, 0644 );
+		$wrote = false;
+		$failure = null;
+		$became = false;
+
+		try {
+			$became = posix_seteuid( (int) $nobody['uid'] );
+			$failure = $became === true ? \Nino\Backup::unpack( $gz, $stage, $wrote ) : null;
+		}
+		finally {
+			if( $became === true )
+				posix_seteuid( 0 );
+		}
+
+		$writes[$what] = [ $failure, $wrote ];
+		check( 'unpacking '. $what. ' where nobody may write is a write that failed, in the sentence it had', $failure === $says && $wrote === true );
+		unlink( $gz );
+	}
+
+	rmdir( $stage );
+}
+else
+	echo "  --  the restore of an archive that cannot be read and the three writes of an unpacking that fail are not driven: they need root and a temporary directory that every user may write to\n";
+
+// --- The names a restore that is done in part gives ---------------------------------
+
+echo "\nThe names of a restore that is done in part\n";
+
+// Twelve files that cannot be put back - a folder stands where each of them goes - with names that hold a place of a sentence, a fill and a letter that is no ascii
+// (the safety snapshot packs the folders, which a name with markup or a control character in it would stop): the answer of the panel names ten of them as a log
+// line does, and says how many there are
+$odd	= static fn( int $number ): string => sprintf( '%02d', $number ). " %s [[x]] \xc3\xa9.css";
+$shown	= static fn( int $number ): string => 'assets/'. sprintf( '%02d', $number ). ' %s [[x]] ??.css';
+$entries = [];
+foreach( range( 1, 12 ) as $number ) {
+	$entries['assets/'. $odd( $number )] = '.a { color: red; }';
+	mkdir( $sandbox. '/private/assets/'. $odd( $number ), 0755, true );
+	file_put_contents( $sandbox. '/private/assets/'. $odd( $number ). '/inner.txt', 'live inner' );
+}
+$ownArchive( '2003-01-01', $entries );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+[ $status, $body ] = ninoCall( $appData, $restore, [ 'date' => '2003-01-01' ] );
+$cutShown = array_map( $shown, range( 1, 12 ) );
+check( 'a restore that could not put twelve files back stopped halfway: 500 with the code of that and the archive that holds the state before', $status === 500 && ( $body['code'] ?? '' ) === 'backups_restore_partial' && count( $body['params'] ?? [] ) === 1
+	&& str_starts_with( (string) $body['params'][0], 'pre-restore-' ) === true && ( $body['error'] ?? '' ) === 'the restore is done in part: a file could not be written, the disk may be full' );
+check( '...the answer names ten of them, the entry of the archive first, each as printable ascii and none as the bytes it has on the disk', is_array( $body['cut'] ?? null ) === true && count( $body['cut'] ) === 10 && $body['cut'][0] === 'assets'
+	&& array_diff( array_slice( $body['cut'], 1 ), $cutShown ) === [] && count( array_unique( $body['cut'] ) ) === 10 && preg_match( '/^[\x20-\x7e]+$/', implode( '', $body['cut'] ) ) === 1 );
+check( '...and how many there are in all: the entry and the twelve files, which the restore itself and the answer cut short', ( $body['totals'] ?? null ) === [ 'cut' => 13 ] && array_keys( array_intersect_key( $body, array_flip( [ 'features', 'files', 'taken', 'written', 'waiting' ] ) ) ) === [] );
+$logged = $logLines( 80 );
+check( '...and the log line keeps the names the restore cut it to as the bytes they have - the entry first, the letters that are no ascii as they are, none cleaned: the activity log cuts the line by its own length', preg_match( '/Restore Backup 2003-01-01 failed \(500\) in part, the state before is the archive pre-restore-[0-9-]+, the copy of assets, assets\/\d\d %s \[\[x\]\] \xc3\xa9\.css, assets\/\d\d %s/', $logged ) === 1
+	&& str_contains( $logged, '??.css' ) === false );
+
+foreach( range( 1, 12 ) as $number ) {
+	unlink( $sandbox. '/private/assets/'. $odd( $number ). '/inner.txt' );
+	rmdir( $sandbox. '/private/assets/'. $odd( $number ) );
+}
+unlink( $dir. '/2003-01-01.php' );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+
+// Twelve files with short names: the log line holds every name the restore cut it to, the last among them
+$shortNames = [];
+foreach( range( 1, 12 ) as $number ) {
+	$shortNames['assets/a'. $number. '.css'] = '.a{}';
+	mkdir( $sandbox. '/private/assets/a'. $number. '.css', 0755, true );
+	file_put_contents( $sandbox. '/private/assets/a'. $number. '.css/in.txt', 'x' );
+}
+$ownArchive( '2005-01-01', $shortNames );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+[ $status, $body ] = ninoCall( $appData, $restore, [ 'date' => '2005-01-01' ] );
+$logged = $logLines( 80 );
+$names = preg_match( '/Restore Backup 2005-01-01 failed \(500\) in part, .*?the copy of (.+?) was not whole/', $logged, $match ) === 1 ? explode( ', ', $match[1] ) : [];
+check( 'the log line of a restore that lost twelve files with short names has every name the restore cut it to - the entry and ten files, the last of them too - and not the key that carries the true total', count( $names ) === 11 && $names[0] === 'assets'
+	&& count( array_unique( $names ) ) === 11 && array_filter( array_slice( $names, 1 ), static fn( string $name ): bool => preg_match( '/^assets\/a\d+\.css$/', $name ) !== 1 ) === [] && str_contains( $logged, 'cutTotal' ) === false );
+check( '...and the answer carries the true total beside its ten names, and not the key it is made from', $status === 500 && count( $body['cut'] ?? [] ) === 10 && ( $body['totals'] ?? null ) === [ 'cut' => 13 ] && array_key_exists( 'cutTotal', $body ) === false );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+
+// The true total travels in the result of the restore itself: a restore that nobody answers for leaves nothing behind that another answer could read
+$direct = \Nino\Modules\Backups\Admin::restore( $appData, '2005-01-01' );
+check( 'a restore called directly has the number in a key of its own beside the fields, and the field is cut as it always was', is_array( $direct ) === true && ( $direct[2] ?? '' ) === 'backups_restore_partial' && ( $direct[4]['cutTotal'] ?? 0 ) === 13 && count( $direct[4]['cut'] ?? [] ) === 11 );
+$request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
+\Nino\Modules\Backups\Admin::fail( $request, [ 500, 'x', 'backups_restore_partial', [ 'pre-restore-2005-01-01-000000' ], [ 'cut' => [ 'text' ] ] ] );
+check( '...and an answer of another result that follows it counts its own names', ( $request['/nino/http/response']['body']['totals'] ?? null ) === [ 'cut' => 1 ] );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+// ...a second one that nobody answers for, then the restore of an upload
+\Nino\Modules\Backups\Admin::restore( $appData, '2005-01-01' );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+foreach( range( 1, 12 ) as $number ) {
+	unlink( $sandbox. '/private/assets/a'. $number. '.css/in.txt' );
+	rmdir( $sandbox. '/private/assets/a'. $number. '.css' );
+}
+mkdir( $sandbox. '/private/assets/b1.css', 0755, true );
+file_put_contents( $sandbox. '/private/assets/b1.css/in.txt', 'x' );
+$upload = $sandbox. '/upload-one.bin';
+file_put_contents( $upload, ninoSealed( (string) gzencode( $tarOf( [ 'assets/b1.css' => '.a{}' ] ) ), $rawKey ) );
+$file = \Nino\Modules\Backups\Admin::restoreFile( $appData, $upload, $rawKey );
+$request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
+\Nino\Modules\Backups\Admin::fail( $request, is_array( $file ) === true ? $file : [ 200, '' ] );
+check( 'the restore of an uploaded archive that lost one file says one, whatever restore went before it in the process', is_array( $file ) === true && ( $file[4]['cut'] ?? [] ) === [ 'assets/b1.css' ] && array_key_exists( 'cutTotal', $file[4] ) === false && ( $request['/nino/http/response']['body']['totals'] ?? null ) === [ 'cut' => 1 ] );
+unlink( $sandbox. '/private/assets/b1.css/in.txt' );
+rmdir( $sandbox. '/private/assets/b1.css' );
+unlink( $upload );
+unlink( $dir. '/2005-01-01.php' );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+
+// Every field of the answer is cleaned and cut by the same rule: the names of the six fields a restore names
+$request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
+foreach( [ 'features', 'files', 'taken', 'written', 'cut', 'waiting' ] as $field ) {
+
+	$request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
+	$long		 = 'data/'. str_repeat( 'n', 120 ). '.sqlite';
+	\Nino\Modules\Backups\Admin::fail( $request, [ 500, 'the restore is done in part', 'backups_restore_partial', [ 'pre-restore-2003-01-02-030405' ], [ $field => array_merge( array_map( static fn( int $number ): string => $field. $number. "<b>\"%s[[x]]\x01\xc3\xa9", range( 1, 11 ) ), [ $long ] ) ] ] );
+	$answer	 = $request['/nino/http/response']['body'];
+
+	check( 'the field "'. $field. '" of the answer holds ten names, each cleaned and cut at 80 characters, and its total of twelve beside it',
+		$request['/nino/http/response']['statusCode'] === 500 && count( $answer[$field] ?? [] ) === 10
+		&& $answer[$field] === array_map( static fn( int $number ): string => $field. $number. '<b>"%s[[x]]???', range( 1, 10 ) )
+		&& ( $answer['totals'] ?? null ) === [ $field => 12 ] && $answer['params'] === [ 'pre-restore-2003-01-02-030405' ] && $answer['code'] === 'backups_restore_partial' );
+}
+
+$request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
+\Nino\Modules\Backups\Admin::fail( $request, [ 500, 'x', 'backups_restore_inuse', [ 1, 'pre-restore-2003-01-02-030405' ], [ 'files' => [ 'data/a.sqlite', 'data/'. str_repeat( 'n', 120 ). '.sqlite' ] ] ] );
+check( '...a name is cut at 80 characters, and a field with no more than ten says the number it has', $request['/nino/http/response']['body']['files'] === [ 'data/a.sqlite', 'data/'. str_repeat( 'n', 75 ) ] && $request['/nino/http/response']['body']['totals'] === [ 'files' => 2 ] );
+$request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
+\Nino\Modules\Backups\Admin::fail( $request, [ 404, 'unknown backup date', 'backups_gone' ] );
+check( '...an answer that names nothing has no fields and no totals', $request['/nino/http/response']['body'] === [ 'error' => 'unknown backup date', 'code' => 'backups_gone' ] );
 
 ninoDone( $appData );

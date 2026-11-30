@@ -236,6 +236,34 @@ const statusLine = () => findAll( byId('recovery-restore'), el => el.className.i
 		&& fill( Nino.recovery.text.en['/_admin/page/error/'+ name] ).includes( '%s' ) === false && String( Nino.recovery.text.en['/_admin/page/error/'+ name] ?? '' ).includes( '%s' ) === true );
 } );
 
+// What a restore that is done in part left, and the entry an archive holds that a restore does not take, are named after the sentence of the code, in a sentence of the table:
+// the names joined into one value before they go in, so that a place of a sentence, a fill or markup in a name is the text it is. The sentence of the code itself takes no name
+const fillIn = ( word, ...values ) => { let at = 0; return String( word ).replace( /%s/g, () => values[at++] ) };
+const baitNames = [ 'data/<b>x</b>.sqlite', 'data/"%s" [[/a/b/c/d]] $&.sqlite' ];
+const sentenceOf = ( name, ...params ) => fillIn( Nino.recovery.text.de['/_admin/page/error/'+ name], ...params );
+fire( restoreButton, 'click', { currentTarget : restoreButton } );
+fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
+answer( 'recovery/restore', 500, { error : 'the restore is done in part', code : 'backups_restore_inuse', params : [ 14, 'pre-restore-2026-10-02-101500' ], files : baitNames, totals : { files : 14 } } );
+check( 'the files a restore left as they are are named after its sentence, as one value of the sentence of the table and as text',
+	statusLine() === sentenceOf( 'backups-restore-inuse', 14, 'pre-restore-2026-10-02-101500' )+ ' '+ fillIn( Nino.recovery.text.de['/_admin/recovery/restore/named'], baitNames.join(', ')+ ' '+ fillIn( Nino.recovery.text.de['/_admin/recovery/restore/named-more'], 12 ) )
+	&& findAll( byId('recovery-restore'), el => el.className.includes('nino-admin-status') ).every( el => el.children.length === 0 ) );
+const dozen = [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 ].map( number => 'data/f'+ number+ '.sqlite' );
+fire( restoreButton, 'click', { currentTarget : restoreButton } );
+fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
+answer( 'recovery/restore', 500, { error : 'x', code : 'backups_restore_both', params : [ 'crm', 14, 'pre-restore-2026-10-02-101500' ], features : [ 'crm' ], files : dozen, cut : [ 'assets' ], totals : { features : 1, files : 14, cut : 1 } } );
+check( '...at most ten names of all the fields, in the order the fields are named, and the number of the rest in all after them',
+	statusLine() === sentenceOf( 'backups-restore-both', 'crm', 14, 'pre-restore-2026-10-02-101500' )+ ' '+ fillIn( Nino.recovery.text.de['/_admin/recovery/restore/named'], [ 'crm' ].concat( dozen.slice( 0, 9 ) ).join(', ')+ ' '+ fillIn( Nino.recovery.text.de['/_admin/recovery/restore/named-more'], 6 ) ) );
+fire( restoreButton, 'click', { currentTarget : restoreButton } );
+fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
+answer( 'recovery/restore', 422, { error : 'the backup holds a path that is none of the project\'s: evil/x', code : 'backups_archive_entry', params : [ 'evil/<b>"%s" [[/a/b/c/d]] $&.txt' ] } );
+check( 'an archive that holds an entry a restore does not take is said with the sentence of its code, which names no entry, and the entry in a sentence of its own',
+	statusLine() === Nino.recovery.text.de['/_admin/page/error/backups-archive-entry']+ ' '+ fillIn( Nino.recovery.text.de['/_admin/recovery/restore/entry'], 'evil/<b>"%s" [[/a/b/c/d]] $&.txt' )
+	&& Nino.recovery.text.de['/_admin/page/error/backups-archive-entry'].includes( '%s' ) === false && String( Nino.recovery.text.en['/_admin/recovery/restore/entry'] ?? '' ).includes( '%s' ) === true );
+fire( restoreButton, 'click', { currentTarget : restoreButton } );
+fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
+answer( 'recovery/restore', 500, { error : 'the restore is done in part', code : 'backups_restore_inuse', params : [ 1, 'pre-restore-2026-10-02-101500' ] } );
+check( '...and an answer that names nothing has the sentence of its code alone', statusLine() === sentenceOf( 'backups-restore-inuse', 1, 'pre-restore-2026-10-02-101500' ) );
+
 // A safety copy that could not be made for a file that could not be read: its own sentence, which names no file - a page of this table takes no path - and says where the name is
 fire( restoreButton, 'click', { currentTarget : restoreButton } );
 fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );

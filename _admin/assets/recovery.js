@@ -27,6 +27,10 @@
 	const KEY_CODES = [ 'backups_key', 'backups_key_wrong', 'backups_key_missing', 'backups_key_format', 'backups_key_tries', 'backups_upload_key', 'backups_upload_nokey' ];
 	const FILE_CODES = [ 'backups_too_large', 'backups_upload_name', 'backups_upload_exists', 'backups_upload_format', 'backups_upload_memory', 'backups_disk', 'upload_too_large', 'upload_partial', 'upload_missing', 'upload_server' ];
 
+	// The fields of the answer of a restore that is done in part, in the order they are named, and how many names of them the page shows
+	const NAMED = [ 'features', 'files', 'taken', 'written', 'cut', 'waiting' ];
+	const NAMED_SHOWN = 10;
+
 	Object.assign( wn.Nino.recovery, {
 
 		// What the last list said: the dates of the backups, the accounts, the largest upload the server takes (0 where php names none)
@@ -225,6 +229,44 @@
 		},
 
 		/**
+		 *	What a restore names besides the sentence of its code: the entry an archive holds that a restore does not take, and the features and files a
+		 *	restore that is done in part left as they were - a sentence of the table with the names joined into one value, as the panel says them, at most
+		 *	_NAMED_SHOWN of them and then the number of the rest. The page never shows what the server wrote, only its names
+		 *
+		 *	@param		{*}					response			The answer of recovery/restore
+		 *
+		 *	@return		{string}									'' where the answer names nothing, else a space and the sentence
+		 */
+		_named : function( response ) {
+
+			const body = response !== null && typeof response === 'object' ? response : {};
+
+			// The entry the archive holds: the first param of the code, where the table has no place for it in the sentence of the code
+			if( body.code === 'backups_archive_entry' )
+				return Array.isArray( body.params ) === true && typeof body.params[0] === 'string' && body.params[0] !== '' ? ' '+ t( '/_admin/recovery/restore/entry', body.params[0] ) : '';
+
+			let names = [];
+			let all = 0;
+
+			NAMED.forEach( function( field ) {
+
+				const listed = Array.isArray( body[field] ) === true ? body[field].filter( function( name ) { return typeof name === 'string' } ) : [];
+				const total = body.totals !== null && typeof body.totals === 'object' ? body.totals[field] : undefined;
+
+				names = names.concat( listed );
+				all += listed.length === 0 ? 0 : ( Number.isInteger( total ) === true && total > listed.length ? total : listed.length );
+			} );
+
+			if( names.length === 0 )
+				return '';
+
+			const shown = names.slice( 0, NAMED_SHOWN );
+			const more = all - shown.length;
+
+			return ' '+ t( '/_admin/recovery/restore/named', shown.join(', ')+ ( more > 0 ? ' '+ t( '/_admin/recovery/restore/named-more', more ) : '' ) );
+		},
+
+		/**
 		 *	Say a refusal where it belongs: at the field it is about - the key of an archive, the file - else in the line of the card.
 		 *	The focus goes to the field
 		 *
@@ -239,7 +281,7 @@
 
 			const ui = Nino.recovery._ui;
 			const code = response !== null && typeof response === 'object' && typeof response.code === 'string' ? response.code : '';
-			const text = Nino.recovery._failure( status, response );
+			const text = Nino.recovery._failure( status, response )+ Nino.recovery._named( response );
 
 			line.idle('');
 

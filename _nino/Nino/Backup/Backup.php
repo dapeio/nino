@@ -60,6 +60,12 @@ namespace Nino {
 		// (see \Nino\Modules\Backups::publish()), and the run answers as it does for a run that is going on, for it is a matter of the next second
 		public const int NAME_TAKEN = 5;
 
+		// The code of the RuntimeException that says a feature that is switched on has a manifest the kernel refuses, so a run cannot name its data (see featureRefusal())
+		public const int FEATURE_REFUSED = 6;
+
+		// The code of the RuntimeException that says the key of the backups in config.php is no key of 32 bytes
+		public const int KEY_INVALID = 7;
+
 		// The hook a feature answers before its files are packed (see stage()), the counterpart of '/nino/admin/restore'
 		public const string HOOK = '/nino/admin/backup';
 
@@ -1738,10 +1744,11 @@ namespace Nino {
 		 *	where the tar ends or cannot be read is judged
 		 *
 		 *	@param		string		$tarGz				Absolute path of the .tar.gz
+		 *	@param		string|null	&$entry				(reference) Set to the name of the entry that is refused, as _refuse() writes it, where an entry is what is refused; it decides nothing
 		 *
 		 *	@return 	string|null							Why the archive is refused, or null where every entry may be restored
 		 */
-		public static function refusal( string $tarGz ): ?string {
+		public static function refusal( string $tarGz, ?string &$entry = null ): ?string {
 
 			// What cannot be read as a tar at all - a file that is cut short or is
 			// none - is not judged here: nothing in it is an entry, and the
@@ -1788,14 +1795,14 @@ namespace Nino {
 					$prefix = self::_field( $block, 345, 155 );
 
 					if( $name === null || $prefix === null )
-						return self::_refuse( rtrim( substr( $block, 0, 100 ), "\0" ), 'a name with a NUL byte' );
+						return self::_refuse( rtrim( substr( $block, 0, 100 ), "\0" ), 'a name with a NUL byte', $entry );
 
 					if( $prefix !== '' )
 						$name = $prefix. '/'. $name;
 
 					$reason = self::_entry( $name, $type );
 					if( $reason !== null )
-						return self::_refuse( $name, $reason );
+						return self::_refuse( $name, $reason, $entry );
 
 					// The blocks of the data are those of a file and of nothing else:
 					// the size in the header of a directory is ignored by PharData
@@ -1870,7 +1877,7 @@ namespace Nino {
 		 *
 		 *	@param		string		$tarGz				Absolute path of the .tar.gz
 		 *	@param		string		$into					Absolute path of the directory the entries are made in, which exists
-		 *	@param		bool			&$unwritten		(reference) Set where what failed is a write, a disk that is full
+		 *	@param		bool			&$unwritten		(reference) Set where what failed is a write: a disk that is full, a directory or a file that could not be made with nothing of the wrong kind in the way
 		 *
 		 *	@return 	string|null							Why the archive could not be unpacked, null where it was
 		 */
@@ -1923,19 +1930,27 @@ namespace Nino {
 
 					if( $type === '5' ) {
 
-						if( is_dir( $target ) === false && @mkdir( $target, 0777, true ) === false && is_dir( $target ) === false )
+						if( is_dir( $target ) === false && @mkdir( $target, 0777, true ) === false && is_dir( $target ) === false ) {
+							// A file where the directory has to be is the shape of the archive; a directory that cannot be made with nothing in its way is a write that failed
+							$unwritten = self::_inTheWay( $target, $root ) === false;
 							return 'a directory could not be made';
+						}
 
 						continue;
 					}
 
-					if( is_dir( dirname( $target ) ) === false && @mkdir( dirname( $target ), 0777, true ) === false && is_dir( dirname( $target ) ) === false )
+					if( is_dir( dirname( $target ) ) === false && @mkdir( dirname( $target ), 0777, true ) === false && is_dir( dirname( $target ) ) === false ) {
+						$unwritten = self::_inTheWay( dirname( $target ), $root ) === false;
 						return 'a directory could not be made';
+					}
 
 					$out = @fopen( $target, 'wb' );
 
-					if( $out === false )
+					if( $out === false ) {
+						// A directory or a link where the file has to be is the shape of the archive
+						$unwritten = is_dir( $target ) === false && is_link( $target ) === false;
 						return 'a file could not be made';
+					}
 
 					for( $left = $size; $left > 0; $left -= strlen( $piece ) ) {
 
@@ -1974,6 +1989,28 @@ namespace Nino {
 		}
 
 		/**
+		 *	Whether something of the wrong kind stands at a path or on the way to it below a root: a file, a link or anything else that is no directory where a
+		 *	directory has to be. What the archive has put there itself is the shape of the archive, and no write that failed
+		 *
+		 *	@param		string		$path					The directory that has to be made
+		 *	@param		string		$root					The directory the entries are made in, which exists
+		 *
+		 *	@return 	bool
+		 */
+		private static function _inTheWay( string $path, string $root ): bool {
+
+			while( strlen( $path ) > strlen( $root ) && str_starts_with( $path, $root ) === true ) {
+
+				if( is_link( $path ) === true || ( file_exists( $path ) === true && is_dir( $path ) === false ) )
+					return true;
+
+				$path = dirname( $path );
+			}
+
+			return false;
+		}
+
+		/**
 		 *	Take the files of the outbox of the mail out of the unpacked copy of an archive, whatever archive it is: one of an
 		 *	older Nino, one somebody put together, one that carries what the backup of this kernel would not (see NEVER) - a
 		 *	restore that brought the outbox back would send what went out long ago
@@ -2009,10 +2046,11 @@ namespace Nino {
 		 *	what template() does not take. The same rule as the headers' (_place())
 		 *
 		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
+		 *	@param		string|null	&$entry				(reference) Set to the name of the entry that is refused, as _refuse() writes it, where an entry is what is refused; it decides nothing
 		 *
 		 *	@return 	string|null							Why the archive is refused, or null where everything staged may be copied
 		 */
-		public static function staged( string $staging ): ?string {
+		public static function staged( string $staging, ?string &$entry = null ): ?string {
 
 			$iterator = new \RecursiveIteratorIterator(
 				new \RecursiveDirectoryIterator( $staging, \FilesystemIterator::SKIP_DOTS ),
@@ -2024,14 +2062,14 @@ namespace Nino {
 				$relative = str_replace( DIRECTORY_SEPARATOR, '/', substr( $item->getPathname(), strlen( rtrim( $staging, DIRECTORY_SEPARATOR ) ) + 1 ) );
 
 				if( $item->isLink() === true )
-					return self::_refuse( $relative, 'a link' );
+					return self::_refuse( $relative, 'a link', $entry );
 
 				if( $item->isFile() === false && $item->isDir() === false )
-					return self::_refuse( $relative, 'an entry that is no file and no directory' );
+					return self::_refuse( $relative, 'an entry that is no file and no directory', $entry );
 
 				$reason = self::_place( explode( '/', $relative ), $item->isDir() );
 				if( $reason !== null )
-					return self::_refuse( $relative, $reason );
+					return self::_refuse( $relative, $reason, $entry );
 			}
 
 			return null;
@@ -2344,10 +2382,11 @@ namespace Nino {
 		 *	of it is read or copied
 		 *
 		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
+		 *	@param		string|null	&$entry				(reference) Set to the name of the entry that is refused, as _refuse() writes it, where an entry is what is refused; it decides nothing
 		 *
 		 *	@return 	string|null							Why the archive is refused, or null where it holds data and pictures alone
 		 */
-		public static function codeRefusal( string $staging ): ?string {
+		public static function codeRefusal( string $staging, ?string &$entry = null ): ?string {
 
 			$iterator = new \RecursiveIteratorIterator(
 				new \RecursiveDirectoryIterator( $staging, \FilesystemIterator::SKIP_DOTS ),
@@ -2360,7 +2399,7 @@ namespace Nino {
 				$name 		= $item->getFilename();
 
 				if( str_starts_with( $relative, 'images/' ) === true && ( preg_match( self::IMAGE_NAME, $name ) !== 1 || preg_match( '/\.(?:php|phtml|phar|pht|phps)(?:\d|\.|$)/i', $name ) === 1 ) )
-					return self::_refuse( $relative, 'a file that is no picture' );
+					return self::_refuse( $relative, 'a file that is no picture', $entry );
 
 				// A svg of a block is read by the kernel as a drawing as well; what a restore puts there is held to the same rule
 				if( ( str_starts_with( $relative, 'images/' ) === true || str_starts_with( $relative, 'blocks/' ) === true || str_starts_with( $relative, 'themes/' ) === true ) && preg_match( '/\.svg$/', $name ) === 1 ) {
@@ -2374,20 +2413,20 @@ namespace Nino {
 						fclose( $handle );
 
 					if( $drawing !== false && strlen( $drawing ) > self::SVG_MAX )
-						return self::_refuse( $relative, 'a drawing of more than '. self::SVG_MAX. ' bytes, which is more than a restore judges' );
+						return self::_refuse( $relative, 'a drawing of more than '. self::SVG_MAX. ' bytes, which is more than a restore judges', $entry );
 
 					if( $drawing === false || self::_isPlainSvg( $drawing ) === false )
-						return self::_refuse( $relative, 'a drawing that is more than shapes' );
+						return self::_refuse( $relative, 'a drawing that is more than shapes', $entry );
 				}
 
 				if( str_starts_with( $relative, 'blocks/' ) === true && self::block( substr( $relative, 7 ) ) === false )
-					return self::_refuse( $relative, 'a file that is no part of a block' );
+					return self::_refuse( $relative, 'a file that is no part of a block', $entry );
 
 				if( str_starts_with( $relative, 'themes/' ) === true && self::theme( substr( $relative, 7 ) ) === false )
-					return self::_refuse( $relative, 'a file that is no part of a theme' );
+					return self::_refuse( $relative, 'a file that is no part of a theme', $entry );
 
 				if( str_starts_with( $relative, 'fonts/' ) === true && self::font( substr( $relative, 6 ) ) === false )
-					return self::_refuse( $relative, 'a file that is no part of a font' );
+					return self::_refuse( $relative, 'a file that is no part of a font', $entry );
 
 				if( preg_match( '/\.(?:php|phtml|phar|pht|phps)\d?$/i', $name ) !== 1 )
 					continue;
@@ -2401,7 +2440,7 @@ namespace Nino {
 					fclose( $handle );
 
 				if( $data === false )
-					return self::_refuse( $relative, 'code' );
+					return self::_refuse( $relative, 'code', $entry );
 			}
 
 			return null;
@@ -2487,9 +2526,22 @@ namespace Nino {
 			return null;
 		}
 
-		// The reason, with a name that cannot break a line or a log: printable ascii, cut
-		private static function _refuse( string $name, string $reason ): string {
-			return 'the backup holds '. $reason. ': '. substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', $name ), 0, 80 );
+		/**
+		 *	The reason, with a name that cannot break a line or a log: printable ascii, cut. The name as it is written is handed back in $entry, for the answer that
+		 *	names the entry apart from the sentence
+		 *
+		 *	@param		string		$name					The entry
+		 *	@param		string		$reason				Why it is refused
+		 *	@param		string|null	&$entry				(reference) Set to the name as the sentence holds it
+		 *	@param-out		string		$entry
+		 *
+		 *	@return 	string
+		 */
+		private static function _refuse( string $name, string $reason, ?string &$entry = null ): string {
+
+			$entry = substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', $name ), 0, 80 );
+
+			return 'the backup holds '. $reason. ': '. $entry;
 		}
 
 		/**
@@ -2529,10 +2581,21 @@ namespace Nino {
 		}
 
 		/**
-		 *	Why a run that takes a safety copy of the project must not start: a feature is switched on
-		 *	and its manifest is refused (see \Nino\Features::rejectedActive()), so the data it owns
-		 *	cannot be named and an archive would lack it without a word. The one sentence of the backup
-		 *	and of the restore of the Backups panel
+		 *	The feature that stands in the way of a run that takes a safety copy of the project: one that is switched on and whose manifest is refused (see
+		 *	\Nino\Features::rejectedActive()), so the data it owns cannot be named and an archive would lack it without a word. The directory as the
+		 *	feature has it, the first of them where there are several
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	string|null							The directory name below features/, null where nothing stands in the way
+		 */
+		public static function refusedFeature( array &$appData ): ?string {
+			return self::_featureRefused( $appData )[0] ?? null;
+		}
+
+		/**
+		 *	Why a run that takes a safety copy of the project must not start: the feature of refusedFeature(), with the reason its manifest is refused
+		 *	for. The one sentence of the backup and of the restore of the Backups panel
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -2540,12 +2603,38 @@ namespace Nino {
 		 */
 		public static function featureRefusal( array &$appData ): ?string {
 
+			$refused = self::_featureRefused( $appData );
+
+			return $refused === null ? null : 'backup refused: the feature in features/'. $refused[0]. ' is switched on and its manifest is refused ('. $refused[1]. '), so its data cannot be named';
+		}
+
+		/**
+		 *	The first feature that is switched on and whose manifest is refused, and why
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array|null							[ directory, reason ], null where there is none
+		 */
+		private static function _featureRefused( array &$appData ): ?array {
+
 			// A feature that is switched on and has no directory has no manifest to refuse and owns nothing a run could name: the project is backed up as it is
 			$refused = array_diff_key( \Nino\Features::rejectedActive( $appData ), array_flip( \Nino\Features::missing( $appData ) ) );
 
-			return $refused === [] ? null : 'backup refused: the feature in features/'. array_key_first( $refused ). ' is switched on and its manifest is refused ('. reset( $refused ). '), so its data cannot be named';
+			return $refused === [] ? null : [ (string) array_key_first( $refused ), (string) reset( $refused ) ];
 		}
 
+		/**
+		 *	The names an answer carries, each in the rule of nameList() - printable ascii, cut - and no more of them than the answer shows
+		 *
+		 *	@param		array 		$names				Archive names
+		 *	@param		int				$most					How many of them are kept
+		 *	@param		int				$length				How many characters of each are kept
+		 *
+		 *	@return 	array										The names, cleaned, the first $most of them
+		 */
+		public static function names( array $names, int $most, int $length = 80 ): array {
+			return array_map( static fn( mixed $name ): string => substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', (string) $name ), 0, $length ), array_slice( array_values( $names ), 0, $most ) );
+		}
 
 		/**
 		 *	The one sentence a backup or a restore adds to its answer where a feature is switched on and its directory is not there
@@ -2708,7 +2797,7 @@ namespace Nino {
 		 *	@return 	string									The names, comma separated, '...' behind them where there are more
 		 */
 		public static function nameList( array $names ): string {
-			return implode( ', ', array_map( static fn( mixed $name ): string => substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', (string) $name ), 0, 80 ), array_slice( array_values( $names ), 0, 10 ) ) ). ( count( $names ) > 10 ? ', ...' : '' );
+			return implode( ', ', self::names( $names, 10 ) ). ( count( $names ) > 10 ? ', ...' : '' );
 		}
 
 		/**

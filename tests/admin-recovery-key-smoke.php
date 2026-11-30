@@ -418,6 +418,52 @@ check( '...and nothing of it ran', is_file( $marker ) === false );
 file_put_contents( $dir. '/private/.backups/2026-11-14.php', $crafted( [ 'nino.php' => $code ] ) );
 [ $status, $body ] = $call( $app, 'recovery/restore', [ 'date' => '2026-11-14', 'key' => $oldKey ] );
 check( 'from the list the same: an archive with code in it is refused when it is opened with a typed key', $status === 422 && str_contains( (string) ( $body['error'] ?? '' ), 'code' ) === true && is_file( $marker ) === false && $snapshots( $dir ) === [] );
+check( '...and the refusal names the entry as the code of an archive that holds what a restore does not take: the sentence it had, and the entry as the one param', $status === 422 && $body === [ 'error' => 'the backup holds code: nino.php', 'code' => 'backups_archive_entry', 'params' => [ 'nino.php' ] ] );
+
+// The recovery page never makes a key copy of its own, so what the panel meets only while backups are off is what it meets: the copy is gone, it holds no key, the archive or its directory is gone
+$keyCopy = $dir. '/private/.auth/backup-key.php';
+$keyHeld = (string) file_get_contents( $keyCopy );
+unlink( $keyCopy );
+[ $status, $body ] = $call( $app, 'recovery/restore', [ 'date' => '2026-11-14' ] );
+check( 'where the copy of the key of the project is gone the restore from the list is a 404 with the code of a key that is missing', $status === 404 && $body === [ 'error' => 'no backup available', 'code' => 'backups_upload_nokey' ] );
+file_put_contents( $keyCopy, \Nino\Admin\Recovery::STUB_PREFIX. base64_encode( 'not a key' ). \Nino\Admin\Recovery::STUB_SUFFIX );
+[ $status, $body ] = $call( $app, 'recovery/restore', [ 'date' => '2026-11-14' ] );
+check( '...and so, with the status and the sentence of an archive of another project, where the copy holds no key of 32 bytes', $status === 422 && $body === [ 'error' => 'the archive cannot be opened with this project\'s key', 'code' => 'backups_upload_nokey' ] );
+file_put_contents( $keyCopy, $keyHeld );
+[ $status, $body ] = $call( $app, 'recovery/restore', [ 'date' => '2026-11-13' ] );
+check( 'an archive that is not there is a 404 with the code the download of the panel has for it', $status === 404 && $body === [ 'error' => 'unknown backup date', 'code' => 'backups_gone' ] );
+rename( $dir. '/private/.backups', $dir. '/private/.backups.away' );
+[ $status, $body ] = $call( $app, 'recovery/restore', [ 'date' => '2026-11-14' ] );
+check( '...and so is a project without a directory of archives', $status === 404 && $body === [ 'error' => 'no backup available', 'code' => 'backups_gone' ] );
+rename( $dir. '/private/.backups.away', $dir. '/private/.backups' );
+
+// A restore of the recovery page that stops halfway names what it did not write as the panel's does: each name cleaned, ten of them, and the number there are in all. The entries are
+// twelve files of the assets with a folder in the place of each, as a hand-written tar holds them
+$tarOf = static function( array $entries ): string {
+
+	$tar = '';
+
+	foreach( $entries as $name => $bytes ) {
+
+		$header = str_pad( (string) $name, 100, "\0" ). sprintf( '%07o', 0644 ). "\0". sprintf( '%07o', 0 ). "\0". sprintf( '%07o', 0 ). "\0". sprintf( '%011o', strlen( $bytes ) ). "\0". sprintf( '%011o', 0 ). "\0"
+			. '        '. '0'. str_repeat( "\0", 100 ). "ustar\0". '00'. str_repeat( "\0", 247 );
+		$header = substr( $header, 0, 148 ). sprintf( '%06o', array_sum( array_map( 'ord', str_split( $header ) ) ) ). "\0 ". substr( $header, 156 );
+		$tar		.= str_pad( $header, 512, "\0" ). str_pad( $bytes, (int) ( ceil( strlen( $bytes ) / 512 ) * 512 ), "\0" );
+	}
+
+	return $tar. str_repeat( "\0", 1024 );
+};
+$lost = [];
+foreach( range( 1, 12 ) as $number ) {
+	$lost[] = sprintf( '%02d', $number ). " %s [[x]] \xc3\xa9.css";
+	mkdir( $dir. '/private/assets/'. $lost[$number - 1], 0755, true );
+	file_put_contents( $dir. '/private/assets/'. $lost[$number - 1]. '/inner.txt', 'live inner' );
+}
+file_put_contents( $dir. '/private/.backups/2003-03-03.php', ninoSealed( (string) gzencode( $tarOf( array_combine( array_map( static fn( string $name ): string => 'assets/'. $name, $lost ), array_fill( 0, 12, '.a { color: red; }' ) ) ) ), (string) base64_decode( (string) $app['/nino/backup/key'] ) ) );
+[ $status, $body ] = $call( $app, 'recovery/restore', [ 'date' => '2003-03-03' ] );
+check( 'the recovery page names what a restore that stopped halfway did not write as the panel does: the entry and nine files, as printable ascii, and the number there are in all', $status === 500 && ( $body['code'] ?? '' ) === 'backups_restore_partial'
+	&& count( $body['cut'] ?? [] ) === 10 && ( $body['cut'][0] ?? '' ) === 'assets' && array_diff( array_slice( $body['cut'], 1 ), array_map( static fn( string $name ): string => 'assets/'. str_replace( "\xc3\xa9", '??', $name ), $lost ) ) === []
+	&& ( $body['totals'] ?? null ) === [ 'cut' => 13 ] && count( $body['params'] ?? [] ) === 1 );
 \Nino\Filesystem::removeDir( $dir );
 
 // Files of real projects: the element types of an install unit and of the catalogue's features, the owner's own, a text of a feature with its declare
@@ -473,6 +519,16 @@ file_put_contents( $staging. '/themes/mine/theme.json', '{}' );
 check( '...a theme of the project passes', \Nino\Backup::codeRefusal( $staging ) === null );
 file_put_contents( $staging. '/themes/mine/x.php.json', '{}' );
 check( '...and a script name among the themes is refused on the staged tree itself', str_contains( (string) \Nino\Backup::codeRefusal( $staging ), 'no part of a theme' ) );
+$entryName = 'untouched';
+check( '...and hands back the name of the entry it refuses beside the sentence, which is the same without it', \Nino\Backup::codeRefusal( $staging, $entryName ) === \Nino\Backup::codeRefusal( $staging ) && $entryName === 'themes/mine/x.php.json' );
+unlink( $staging. '/themes/mine/x.php.json' );
+mkdir( $staging. '/text', 0755, true );
+file_put_contents( $staging. '/text/ev<i>l"%s[[x]]'. "\x01". '.php', '<?php echo 1;' );
+$entryName = 'untouched';
+check( '...as printable ascii, for code behind the name of a text', \Nino\Backup::codeRefusal( $staging, $entryName ) === 'the backup holds code: text/ev<i>l"%s[[x]]?.php' && $entryName === 'text/ev<i>l"%s[[x]]?.php' );
+unlink( $staging. '/text/ev<i>l"%s[[x]]'. "\x01". '.php' );
+$entryName = 'untouched';
+check( '...and leaves it as it was where nothing is refused', \Nino\Backup::codeRefusal( $staging, $entryName ) === null && $entryName === 'untouched' );
 \Nino\Filesystem::removeDir( $staging );
 
 \Nino\Filesystem::removeDir( $oldDir );
