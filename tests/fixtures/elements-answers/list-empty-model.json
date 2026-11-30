@@ -1,0 +1,16 @@
+{
+    "columns": [],
+    "elements": [
+        {
+            "uri": "one",
+            "label": "/one",
+            "values": [],
+            "from": {},
+            "global": [],
+            "locales": {
+                "de_DE": [],
+                "en_US": []
+            }
+        }
+    ]
+}

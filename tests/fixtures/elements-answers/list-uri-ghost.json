@@ -1,0 +1,11 @@
+{
+    "columns": [
+        "title",
+        "summary",
+        "label",
+        "uri",
+        "count",
+        "flag"
+    ],
+    "elements": []
+}

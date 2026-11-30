@@ -29,7 +29,7 @@ Common model properties:
 | `breaks` | string without `html` | Keep the line breaks of the plain text on the page, as `<br>`, after escaping. Dropped on save from a field with `html` |
 | `maxlength` | string | Editing limit/hint |
 | `inputsize` | string | Rows the editing area opens with: the textarea's rows, or the rich-text area's minimum height in lines. A hint for the form, not a limit on the value |
-| `label` | all | What the element form calls the field: a string, or a `locale => string` map of which the form takes the language of the workbench, else `en_US`, else the first entry. Without it the form shows the workbench's word for the key (`title`, `date`) or the key itself. A project overrides it with the text `/_admin/elements/field/<type>/<key>`. The Element Types tab has no control for it and keeps it on save |
+| `label` | all | What the element form calls the field: a string, or a `locale => string` map of which the form takes the language of the workbench (`\Nino\Elements::readTypes()` the language of its option `locale`), else `en_US`, else the first entry. Without it the form shows the workbench's word for the key (`title`, `date`) or the key itself. A project overrides it with the text `/_admin/elements/field/<type>/<key>`. The Element Types tab has no control for it and keeps it on save |
 | `suffix` | non-boolean, non-image, non-element | Fixed UI unit such as `€` or `%` |
 | `options` | supported controls, never element | Fixed choices presented by the editing UI |
 | `width`, `height` | image | Required generated image dimensions |
@@ -137,10 +137,14 @@ a code at every refusal ([Elements from a feature](../features.md#elements-from-
 A caller that read the element first sends the values it read as the option
 `was`, and a save is refused with `elements_changed` where another window wrote the
 field meanwhile ([Two windows](../features.md#elements-two-windows)).
+A surface that lists the types or the elements of one calls `\Nino\Elements::readTypes()`
+and `readList()` after its own guard, as the panel's `elements/types` and
+`elements/list` do for the workbench, and names the language of the titles and
+the labels with the option `locale` ([The types and the list](../features.md#elements-types-and-list)).
 `insertElement()`, `updateElement()` and `deleteElement()` check none of that and
 are for code that needs no such checks.
 
-The `title` of a type file is a string. The workbench shows the text `/_admin/elements/type/<type>/title` of the project in the language of the workbench in its place where there is one (`\Nino\Elements::typeTitle()`), the way it shows the text `/_admin/elements/type/<type>/hint` as the hint of the type; a language without that text takes the text of another language, and without any text the `title` of the file is shown, else the name of the type. A `title` that is no string counts as none.
+The `title` of a type file is a string. The workbench shows the text `/_admin/elements/type/<type>/title` of the project in the language of the workbench in its place where there is one (`\Nino\Elements::typeTitle()`, which takes a language as its third argument where the caller speaks another), the way it shows the text `/_admin/elements/type/<type>/hint` as the hint of the type; a language without that text takes the text of another language, and without any text the `title` of the file is shown, else the name of the type. A `title` that is no string counts as none.
 
 ## Complete type file
 

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /**
  *	Nino
- *	elements-api-smoke.php	The public functions of \Nino\Elements - read(), save(), remove() and rights() - in a process that loads
+ *	elements-api-smoke.php	The public functions of \Nino\Elements - read(), save(), remove(), rights(), readTypes() and readList() - in a process that loads
  *								_nino/Nino.php and never the shell of the workbench, as a feature outside the workbench calls them: every
  *								check the panel makes, each refusal with its status, sentence, code, params and field, the scoped rights
  *								of the account that is signed in, the callbacks of a write, and no notice of a writer that reaches the caller.
@@ -1281,11 +1281,158 @@ check( 'the picture of the type\'s own upload that no other element names goes w
 unset( $app['./nino/callbacks']['/nino/elements/delete/del'] );
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+echo "typeTitle(), readTypes() and readList() - the types and the elements of a type for a surface of a feature, in the language it names\n";
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+signIn( $app, 'admin' );
+
+// The project of this block is made here; a file that is new answers php's silenced stat with a notice this handler records, which is the setup's and no function's
+$seenBefore = count( $leaked );
+
+\Nino\Elements::insertElementType( $app, '/lt-a', [
+	'title'	=> [ 'type' => 'string', 'locale' => true, 'label' => [ 'de_DE' => 'Titel', 'en_US' => 'Heading' ] ],
+	'note'	=> [ 'type' => 'string', 'locale' => true, 'label' => 42 ],
+	'count'	=> [ 'type' => 'integer', 'label' => 'Count' ],
+	'body'	=> [ 'type' => 'string', 'locale' => true, 'html' => true ],
+	'pic'		=> [ 'type' => 'image', 'width' => 10, 'height' => 10 ],
+	'tags'	=> [ 'type' => 'array' ],
+] );
+\Nino\Elements::insertElementType( $app, '/lt-b', [ 'title' => [ 'type' => 'string' ] ] );
+\Nino\Elements::insertElementType( $app, '/lt-num', [ 'title' => [ 'type' => 'string' ] ], true );
+\Nino\Elements::insertElementType( $app, '/lt-none', [] );
+\Nino\Elements::insertElementType( $app, '/legal', [ 'text' => [ 'type' => 'string', 'locale' => true ] ] );
+\Nino\Elements::insertElement( $app, '/lt-a/one', [ 'title' => 'Eins', 'note' => 'Notiz', 'count' => 1 ], 'de_DE' );
+\Nino\Elements::insertElement( $app, '/lt-a/two', [ 'title' => 'Two', 'count' => 2 ], 'en_US' );
+\Nino\Elements::insertElement( $app, '/lt-a/three', [ 'note' => 'Drei', 'count' => 3 ], 'de_DE' );
+\Nino\Elements::insertElement( $app, '/lt-num/', [ 'title' => 'N' ], 'de_DE' );
+\Nino\Filesystem::putFileContent( $app, '/elements/lt-b.php', [ 'title' => 'Stored' ] + \Nino\Filesystem::getFileContent( $app, '/elements/lt-b.php', [] ) );
+
+foreach( [
+	'de_DE' => [ '[[/_admin/elements/type/lt-a/title]]' => 'Dienste', '[[/_admin/elements/type/lt-b/title]]' => '   ' ],
+	'en_US' => [ '[[/_admin/elements/type/lt-a/title]]' => 'Services', '[[/_admin/elements/type/lt-num/title]]' => 'Only English' ],
+] as $textLocale => $texts )
+	\Nino\Filesystem::putFileContent( $app, '/text/'. $textLocale. '.php', array_merge( \Nino\Filesystem::getFileContent( $app, '/text/'. $textLocale. '.php', [] ), $texts ) );
+
+array_splice( $leaked, $seenBefore );
+
+/** What a request keeps of the texts and the files is forgotten, the language of the request is set, and the session of the workbench says another one, where a function might read it wrongly */
+$inRequest = static function( string $request, string $session ) use ( &$app ): void {
+
+	unset( $app['./nino/elements/cache'], $app['./nino/filesystem/cache'], $app['./nino/locales/text'], $app['./nino/html/filecache'] );
+	\Nino\Locales::useLocale( $app, $request );
+	\Nino\Runtime::setSessionValue( $app, './admin/locale', $session );
+	\Nino\Runtime::setSessionValue( $app, './admin/content-locale', $session );
+};
+
+/** One row of readTypes() */
+$typeRow = static function( array $answer, string $type ): array {
+
+	foreach( $answer['types'] ?? [] as $row )
+		if( $row['type'] === $type )
+			return $row;
+
+	return [];
+};
+
+$inRequest( 'de_DE', 'en_US' );
+check( 'typeTitle() without a language is the title in the language of the request, the session of the workbench is not read', \Nino\Elements::typeTitle( $app, 'lt-a' ) === 'Dienste' && \Nino\Elements::typeTitle( $app, 'lt-a', '' ) === 'Dienste' );
+check( '...with a language it is the title in that one, whatever the request speaks', \Nino\Elements::typeTitle( $app, 'lt-a', 'en_US' ) === 'Services' && \Nino\Elements::typeTitle( $app, 'lt-a', 'de_DE' ) === 'Dienste' );
+check( '...a language without a text takes the text of another, as the hint of a type is read', \Nino\Elements::typeTitle( $app, 'lt-num', 'de_DE' ) === 'Only English' );
+check( '...a text of blanks, and a language the site does not serve, give the stored title, and without one the name', \Nino\Elements::typeTitle( $app, 'lt-b', 'de_DE' ) === 'Stored' && \Nino\Elements::typeTitle( $app, 'lt-a', 'xx_XX' ) === 'lt-a' && \Nino\Elements::typeTitle( $app, 'lt-b', 'xx_XX' ) === 'Stored' && \Nino\Elements::typeTitle( $app, 'lt-none', 'xx_XX' ) === 'lt-none' );
+
+// the form
+$types = \Nino\Elements::readTypes( $app );
+check( 'readTypes() answers ok and a list of rows, one for each type, in the order of types()', $types['ok'] === true && array_keys( $types ) === [ 'ok', 'types' ] && array_column( $types['types'], 'type' ) === \Nino\Elements::types( $app ) );
+$row = $typeRow( $types, 'lt-a' );
+check( '...a row has the eight keys in this order', array_keys( $row ) === [ 'type', 'title', 'count', 'model', 'rights', 'fills', 'autoincrement', 'nextUri' ] );
+check( '...the title, the number of elements and the rights are those of typeTitle(), queryElements() and rights()', $row['title'] === 'Dienste' && $row['count'] === 3 && $row['rights'] === \Nino\Elements::rights( $app, 'lt-a' ) );
+check( '...a type that is not numbered has no number to say; its fills are a list, and so is the model of a type with none', $row['autoincrement'] === false && $row['nextUri'] === '' && $row['fills'] === [] && $typeRow( $types, 'lt-none' )['model'] === [] );
+$numbered = $typeRow( $types, 'lt-num' );
+check( '...a numbered type says so and the uri its next element gets', $numbered['autoincrement'] === true && $numbered['nextUri'] === \Nino\Elements::autoincrementUri( 2 ) );
+check( '...the label of a field is one string, a label that is none is removed, the rest of the model is as it is stored', $row['model']['title']['label'] === 'Titel' && $row['model']['count']['label'] === 'Count' && array_key_exists( 'label', $row['model']['note'] ) === false && $row['model']['title']['locale'] === true && array_keys( $row['model'] ) === [ 'title', 'note', 'count', 'body', 'pic', 'tags' ] );
+check( '...a type that takes placeholders has them as fills for the account that may change the field', $typeRow( $types, 'legal' )['fills'] === [ 'text' => 'placeholder' ] );
+signIn( $app, 'described' );
+check( '...and none for an account that may not', $typeRow( \Nino\Elements::readTypes( $app ), 'legal' )['fills'] === [] && $typeRow( \Nino\Elements::readTypes( $app ), 'legal' )['rights']['insert'] === false );
+signIn( $app, '' );
+check( '...with nobody signed in nothing narrows the rights, and the answer is the same shape', $typeRow( \Nino\Elements::readTypes( $app ), 'lt-a' )['rights']['insert'] === true );
+signIn( $app, 'admin' );
+
+// the language of the title and of the labels
+foreach( [
+	'the language named, the request the other one'		=> [ 'de_DE', 'en_US', [ 'locale' => 'en_US' ], 'Services', 'Heading' ],
+	'...the language named, the request the same'			=> [ 'en_US', 'de_DE', [ 'locale' => 'en_US' ], 'Services', 'Heading' ],
+	'...the other language named'										=> [ 'en_US', 'en_US', [ 'locale' => 'de_DE' ], 'Dienste', 'Titel' ],
+	'...no language: the request, not the session'		=> [ 'de_DE', 'en_US', [], 'Dienste', 'Titel' ],
+	'...no language, the request English'						=> [ 'en_US', 'de_DE', [], 'Services', 'Heading' ],
+	'...an empty language'													=> [ 'de_DE', 'en_US', [ 'locale' => '' ], 'Dienste', 'Titel' ],
+	'...a language the site does not serve'					=> [ 'de_DE', 'en_US', [ 'locale' => 'xx_XX' ], 'Dienste', 'Titel' ],
+	'...a language that is no text'									=> [ 'de_DE', 'en_US', [ 'locale' => 5 ], 'Dienste', 'Titel' ],
+] as $what => [ $requestLanguage, $sessionLanguage, $options, $title, $label ] ) {
+	$inRequest( $requestLanguage, $sessionLanguage );
+	$row = $typeRow( \Nino\Elements::readTypes( $app, $options ), 'lt-a' );
+	check( 'readTypes(): the title and the labels are in one language - '. $what, ( $row['title'] ?? null ) === $title && ( $row['model']['title']['label'] ?? null ) === $label );
+}
+$inRequest( 'de_DE', 'de_DE' );
+
+// the elements of a type
+$listing = \Nino\Elements::readList( $app, 'lt-a' );
+check( 'readList() answers ok, the columns of the model that a cell can show and a row for each element', array_keys( $listing ) === [ 'ok', 'columns', 'elements' ] && $listing['ok'] === true && $listing['columns'] === [ 'title', 'note', 'count' ] && array_column( $listing['elements'], 'uri' ) === [ 'one', 'two', 'three' ] );
+check( '...a row has a uri, a label, the cells and where a cell was taken from; the cells are of no language asked for, the label is the title or the uri', array_unique( array_map( static fn( array $one ): string => implode( ',', array_keys( $one ) ), $listing['elements'] ) ) === [ 'uri,label,values,from' ] && $listing['elements'][0]['label'] === 'Eins' && $listing['elements'][1]['label'] === 'Two' && $listing['elements'][2]['label'] === '/three' && $listing['elements'][0]['values'] === [ 'title' => 'Eins', 'note' => 'Notiz', 'count' => 1 ] && $listing['elements'][0]['from'] === [] );
+$english = \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => 'en_US' ] );
+check( '...in a language the cell takes the text of another where the element has none, and says which', $english['elements'][0]['values']['title'] === 'Eins' && $english['elements'][0]['from'] === [ 'title' => 'de_DE', 'note' => 'de_DE' ] && $english['elements'][1]['values']['title'] === 'Two' && $english['elements'][1]['from'] === [] && $english['elements'][2]['from'] === [ 'note' => 'de_DE' ] && $english['elements'][2]['label'] === '/three' );
+check( '...a language the site does not serve, an empty one and one that is no text are no language', \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => 'xx_XX' ] ) === $listing && \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => '' ] ) === $listing && \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => 5 ] ) === $listing );
+$full = \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => 'de_DE', 'full' => true ] );
+$oneRead = \Nino\Elements::read( $app, 'lt-a', 'one' );
+check( 'full adds the global values and the values of every language of the row, those of read() and nothing of its buckets', array_keys( $full['elements'][0] ) === [ 'uri', 'label', 'values', 'from', 'global', 'locales' ] && $full['elements'][0]['global'] === $oneRead['global'] && $full['elements'][0]['locales'] === $oneRead['locales'] && $full['columns'] === $listing['columns'] );
+foreach( [ 'a word' => 'yes', 'the number 1' => 1, 'false' => false, 'a list' => [ true ] ] as $what => $value )
+	check( '...only the boolean true is full, '. $what. ' is none', \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => 'de_DE', 'full' => $value ] ) === \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => 'de_DE' ] ) );
+$one = \Nino\Elements::readList( $app, 'lt-a', [ 'locale' => 'de_DE', 'uri' => 'one', 'full' => true ] );
+check( 'the option uri is the row of that element alone, as the whole list has it', $one['elements'] === [ $full['elements'][0] ] && $one['columns'] === $full['columns'] );
+check( '...a uri nobody holds is no row, and an empty one is every row', \Nino\Elements::readList( $app, 'lt-a', [ 'uri' => 'ghost' ] ) === [ 'ok' => true, 'columns' => $listing['columns'], 'elements' => [] ] && \Nino\Elements::readList( $app, 'lt-a', [ 'uri' => '' ] ) === $listing );
+check( 'a type with no model has no column, and a row of no values', \Nino\Elements::readList( $app, 'lt-none' ) === [ 'ok' => true, 'columns' => [], 'elements' => [] ] );
+\Nino\Elements::insertElement( $app, '/lt-none/one', [], 'de_DE' );
+check( '...an element of it is a row of no values, with its uri as its label', \Nino\Elements::readList( $app, 'lt-none' )['elements'] === [ [ 'uri' => 'one', 'label' => '/one', 'values' => [], 'from' => [] ] ] );
+
+// the refusals, in the shape of read()
+check( 'a type that is none is 404 unknown type, with the code and the seven keys', \Nino\Elements::readList( $app, 'nope' ) === refusal( 404, 'unknown type', 'elements_type_unknown' ) && \Nino\Elements::readList( $app, '' ) === refusal( 404, 'unknown type', 'elements_type_unknown' ) );
+foreach( [ 'a number' => 5, 'a list' => [ 'x' ], 'null' => null, 'true' => true ] as $what => $value )
+	check( '...a uri that is '. $what. ' is 400 invalid type, uri or locale with elements_uri_invalid', \Nino\Elements::readList( $app, 'lt-a', [ 'uri' => $value ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
+check( '...the type is judged before the uri', \Nino\Elements::readList( $app, 'nope', [ 'uri' => 5 ] ) === refusal( 404, 'unknown type', 'elements_type_unknown' ) );
+
+// a language the site does not serve: typeTitle() has no text for it, and the session of a panel that names one gets the language of the request
+$seenBefore = count( $leaked );
+\Nino\Filesystem::putFileContent( $app, '/text/global.php', array_merge( \Nino\Filesystem::getFileContent( $app, '/text/global.php', [] ), [ '[[/_admin/elements/type/lt-g/title]]' => 'Global' ] ) );
+\Nino\Elements::insertElementType( $app, '/lt-g', [ 'title' => [ 'type' => 'string' ] ] );
+array_splice( $leaked, $seenBefore );
+$inRequest( 'de_DE', 'de_DE' );
+check( 'typeTitle() of \'*\', the fills that belong to no language, and of a language the site does not serve is the stored title, else the name', \Nino\Elements::typeTitle( $app, 'lt-g', '*' ) === 'lt-g' && \Nino\Elements::typeTitle( $app, 'lt-g', 'xx_XX' ) === 'lt-g' && \Nino\Elements::typeTitle( $app, 'lt-b', '*' ) === 'Stored' && \Nino\Elements::typeTitle( $app, 'lt-g' ) === 'Global' );
+$available = $app['/nino/locales/available'];
+$app['/nino/locales/available'] = [ 'en_US' ];
+$inRequest( 'en_US', 'de_DE' );
+$row = $typeRow( \Nino\Elements::readTypes( $app, [ 'locale' => 'de_DE' ] ), 'lt-a' );
+check( 'readTypes() of a language the site does not serve - the native language left out of the available ones - answers the title and the labels together in the language of the request', ( $row['title'] ?? null ) === 'Services' && ( $row['model']['title']['label'] ?? null ) === 'Heading' );
+$app['/nino/locales/available'] = $available;
+$inRequest( 'de_DE', 'de_DE' );
+
+// the number a numbered type assigns next lies above a number written by hand
+$seenBefore = count( $leaked );
+\Nino\Elements::insertElementType( $app, '/lt-seed', [ 'title' => [ 'type' => 'string' ] ], true );
+\Nino\Elements::insertElement( $app, '/lt-seed/00042', [ 'title' => 'imported' ], 'de_DE' );
+array_splice( $leaked, $seenBefore );
+check( 'nextUri of a numbered type with an element written by hand above the counter is the number after it', $typeRow( \Nino\Elements::readTypes( $app ), 'lt-seed' )['nextUri'] === '00043' && $typeRow( \Nino\Elements::readTypes( $app ), 'lt-seed' )['autoincrement'] === true );
+
+// no door and no session
+signIn( $app, '' );
+check( 'neither function asks a door: with nobody signed in they answer', \Nino\Elements::readTypes( $app )['ok'] === true && \Nino\Elements::readList( $app, 'lt-a' )['ok'] === true );
+signIn( $app, 'admin' );
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 echo "no writer's notice reaches the caller, and the shell stays out\n";
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 check( 'not one notice reached this process\'s error handler: the refusals above all came as results'. ( $leaked === [] ? '' : ' - '. implode( ' | ', $leaked ) ), $leaked === [] );
 check( 'the shell of the workbench was not loaded by any of it', class_exists( '\Nino\Admin\Admin', false ) === false );
+check( '...no file of the workbench was read by readTypes(), readList() and typeTitle() or by anything above, and no class of the Elements panel is loaded', array_filter( get_included_files(), static fn( string $file ): bool => str_contains( $file, '/_admin/' ) ) === [] && class_exists( '\Nino\Modules\Elements\Admin', false ) === false && class_exists( '\Nino\Modules\Elements\Types', false ) === false );
 
 restore_error_handler();
 \Nino\Filesystem::removeDir( $sandbox );

@@ -1,0 +1,18 @@
+{
+    "columns": [
+        "title"
+    ],
+    "elements": [
+        {
+            "uri": "imprint",
+            "label": "Impressum",
+            "values": {
+                "title": "Impressum"
+            },
+            "from": {
+                "title": "de_DE",
+                "text": "de_DE"
+            }
+        }
+    ]
+}

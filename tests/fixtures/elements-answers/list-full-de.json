@@ -1,0 +1,117 @@
+{
+    "columns": [
+        "title",
+        "summary",
+        "label",
+        "uri",
+        "count",
+        "flag"
+    ],
+    "elements": [
+        {
+            "uri": "alpha",
+            "label": "Alpha",
+            "values": {
+                "title": "Alpha",
+                "summary": "Kurz",
+                "label": "L",
+                "uri": "u",
+                "count": 3,
+                "flag": true
+            },
+            "from": {},
+            "global": {
+                "uri": "u",
+                "count": 3,
+                "flag": true,
+                "pic": null,
+                "tags": null
+            },
+            "locales": {
+                "de_DE": {
+                    "title": "Alpha",
+                    "summary": "Kurz",
+                    "label": "L",
+                    "body": null
+                },
+                "en_US": {
+                    "title": "Alpha EN",
+                    "summary": "",
+                    "label": null,
+                    "body": null
+                }
+            }
+        },
+        {
+            "uri": "beta",
+            "label": "Beta",
+            "values": {
+                "title": "Beta",
+                "summary": "Short",
+                "label": null,
+                "uri": null,
+                "count": 5,
+                "flag": null
+            },
+            "from": {
+                "title": "en_US",
+                "summary": "en_US"
+            },
+            "global": {
+                "uri": null,
+                "count": 5,
+                "flag": null,
+                "pic": null,
+                "tags": null
+            },
+            "locales": {
+                "de_DE": {
+                    "title": null,
+                    "summary": null,
+                    "label": null,
+                    "body": null
+                },
+                "en_US": {
+                    "title": "Beta",
+                    "summary": "Short",
+                    "label": null,
+                    "body": null
+                }
+            }
+        },
+        {
+            "uri": "gamma",
+            "label": "/gamma",
+            "values": {
+                "title": null,
+                "summary": "Nur",
+                "label": null,
+                "uri": null,
+                "count": 7,
+                "flag": null
+            },
+            "from": {},
+            "global": {
+                "uri": null,
+                "count": 7,
+                "flag": null,
+                "pic": null,
+                "tags": null
+            },
+            "locales": {
+                "de_DE": {
+                    "title": null,
+                    "summary": "Nur",
+                    "label": null,
+                    "body": null
+                },
+                "en_US": {
+                    "title": null,
+                    "summary": null,
+                    "label": null,
+                    "body": null
+                }
+            }
+        }
+    ]
+}

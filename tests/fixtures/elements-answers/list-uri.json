@@ -1,0 +1,25 @@
+{
+    "columns": [
+        "title",
+        "summary",
+        "label",
+        "uri",
+        "count",
+        "flag"
+    ],
+    "elements": [
+        {
+            "uri": "beta",
+            "label": "Beta",
+            "values": {
+                "title": "Beta",
+                "summary": "Short",
+                "label": null,
+                "uri": null,
+                "count": 5,
+                "flag": null
+            },
+            "from": {}
+        }
+    ]
+}

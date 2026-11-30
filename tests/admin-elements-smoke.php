@@ -705,10 +705,13 @@ $labelled = $body['types'][array_search( 'labelled', array_column( $body['types'
 check( 'apiTypes gives each field the label in the language of the workbench, else English, a plain string as it is', ( $labelled['title']['label'] ?? null ) === 'Überschrift' && ( $labelled['place']['label'] ?? null ) === 'Where' && ( $labelled['seats']['label'] ?? null ) === 'Seats' );
 check( '...a label with nothing in it is none, a field without one stays without, the rest of the model is as it is', array_key_exists( 'label', $labelled['odd'] ) === false && array_key_exists( 'label', $labelled['plain'] ) === false
 	&& $labelled['title']['locale'] === true && $labelled['seats']['type'] === 'integer' && array_keys( $labelled ) === [ 'title', 'place', 'seats', 'odd', 'plain' ] );
+// The workbench speaks one language in a request: the session's is the request's (Admin::init())
 \Nino\Runtime::setSessionValue( $appData, './admin/locale', 'en_US' );
+\Nino\Locales::useLocale( $appData, 'en_US' );
 [ , $body ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiTypes' );
 check( '...and in English where the workbench speaks it', ( $body['types'][array_search( 'labelled', array_column( $body['types'], 'type' ), true )]['model']['title']['label'] ?? null ) === 'Heading' );
 \Nino\Runtime::setSessionValue( $appData, './admin/locale', 'de_DE' );
+\Nino\Locales::useLocale( $appData, 'de_DE' );
 
 // The editor of the types has no control for a label: saving a type from it leaves the labels of the file where they are, a renamed field keeps its own
 ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [
@@ -2184,11 +2187,13 @@ $titleTexts = [
 foreach( $titleTexts as $titleLocale => $titleText )
 	\Nino\Filesystem::putFileContent( $appData, '/text/'. $titleLocale. '.php', array_merge( \Nino\Filesystem::getFileContent( $appData, '/text/'. $titleLocale. '.php', [] ), $titleText ) );
 
-/** One POST /_admin as a request of its own in a language: what a request keeps of the texts and files is forgotten, the answer decoded */
+/** One POST /_admin as a request of its own in a language, the one of the request and of the session: what a request keeps of the texts and files is forgotten, the answer decoded */
 $askTitles = static function( string $locale, string $action, array $data = [] ) use ( &$appData ): array {
 
 	unset( $appData['./nino/elements/cache'], $appData['./nino/filesystem/cache'], $appData['./nino/locales/text'], $appData['./nino/html/filecache'] );
 	\Nino\Locales::useLocale( $appData, $locale );
+	// A request of the workbench has the language of the session for its own (Admin::init() sets it before anything else): the titles of the types are read in it
+	\Nino\Runtime::setSessionValue( $appData, './admin/locale', $locale );
 
 	[ $status, $bytes ] = liveBytes( $appData, $action, $data );
 
@@ -2310,6 +2315,198 @@ check( '...and no warning was raised', ninoWarnings() === [] );
 
 [ $status, $body ] = $numeric( 'types/delete', [ 'uri' => '2024', 'confirm' => '2024' ] );
 check( 'types/delete removes a type whose name is no slug, with its elements', $status === 200 && ( $body['uri'] ?? null ) === '2024' && ( $body['elements'] ?? null ) === 1 && \Nino\Filesystem::fileExists( $appData, '/elements/2024.php' ) === false && in_array( '2024', \Nino\Modules\Elements\Admin::types( $appData ), true ) === false );
+
+// --- The answers of elements/types and elements/list, byte for byte ---------------------------
+
+echo "\nelements/types and elements/list - the bytes of every answer, as recorded\n";
+
+// The whole answers, raw: tests/fixtures/elements-answers/<name>.json holds the bytes the client gets for each request below. A project of its
+// own, so that the answers hold nothing of the rest of this suite. php tests/admin-elements-smoke.php --record=DIR writes them
+$answerSet = getopt( '', [ 'record:' ] )['record'] ?? null;
+$answerDir = __DIR__. '/fixtures/elements-answers';
+$answers = ninoSandbox( 'admin-elements-answers' );
+mkdir( ninoSandboxDir( $answers ). '/private/elements', 0777, true );
+ninoWireLive( $answers );
+
+foreach( [
+	'ans-full'		=> [ '/_admin/elements/manage' ],
+	'ans-narrow'	=> [ '/_admin/elements/manage', '/_admin/elements/bt-news/update/title' ],
+	'ans-nodoor'	=> [ '/_admin/text/manage' ],
+] as $local => $perms )
+	\Nino\Auth::insertUser( $answers, $local. '@example.com', 'correct horse battery staple', $perms );
+
+// A type with every kind of field the list leaves out or keeps, a field per language and a global one, a label in two languages, fields called
+// 'label' and 'uri', and a title in the texts of both languages
+\Nino\Elements::insertElementType( $answers, '/bt-news', [
+	'title'		=> [ 'type' => 'string', 'locale' => true, 'label' => [ 'de_DE' => 'Überschrift', 'en_US' => 'Heading' ] ],
+	'summary'	=> [ 'type' => 'string', 'locale' => true ],
+	'label'		=> [ 'type' => 'string', 'locale' => true ],
+	'uri'			=> [ 'type' => 'string' ],
+	'count'		=> [ 'type' => 'integer' ],
+	'flag'		=> [ 'type' => 'boolean' ],
+	'body'		=> [ 'type' => 'string', 'locale' => true, 'html' => true ],
+	'pic'			=> [ 'type' => 'image', 'width' => 10, 'height' => 10 ],
+	'tags'		=> [ 'type' => 'array' ],
+] );
+\Nino\Elements::insertElement( $answers, '/bt-news/alpha', [ 'title' => 'Alpha', 'summary' => 'Kurz', 'label' => 'L', 'uri' => 'u', 'count' => 3, 'flag' => true ], 'de_DE' );
+\Nino\Elements::updateElement( $answers, '/bt-news/alpha', [ 'title' => 'Alpha EN', 'summary' => '' ], 'en_US' );
+\Nino\Elements::insertElement( $answers, '/bt-news/beta', [ 'title' => 'Beta', 'summary' => 'Short', 'count' => 5 ], 'en_US' );
+\Nino\Elements::insertElement( $answers, '/bt-news/gamma', [ 'summary' => 'Nur', 'count' => 7 ], 'de_DE' );
+\Nino\Elements::insertElementType( $answers, '/legal', [ 'title' => [ 'type' => 'string', 'locale' => true ], 'text' => [ 'type' => 'string', 'locale' => true, 'html' => true ] ] );
+\Nino\Elements::insertElement( $answers, '/legal/imprint', [ 'title' => 'Impressum', 'text' => '<p>Text</p>' ], 'de_DE' );
+\Nino\Elements::insertElementType( $answers, '/bt-invoices', [ 'title' => [ 'type' => 'string' ], 'sum' => [ 'type' => 'double' ] ], true );
+\Nino\Elements::insertElement( $answers, '/bt-invoices/', [ 'title' => 'First', 'sum' => 9.5 ], 'de_DE' );
+\Nino\Elements::insertElementType( $answers, '/bt-local', [ 'title' => [ 'type' => 'string', 'locale' => true ] ] );
+\Nino\Elements::insertElement( $answers, '/bt-local/one', [ 'title' => 'Eins' ], 'de_DE' );
+\Nino\Elements::insertElementType( $answers, '/bt-empty', [] );
+\Nino\Elements::insertElement( $answers, '/bt-empty/one', [], 'de_DE' );
+\Nino\Elements::insertElementType( $answers, '/2024', [ 'title' => [ 'type' => 'string', 'locale' => true ] ] );
+\Nino\Elements::insertElement( $answers, '/2024/year', [ 'title' => 'Jahr' ], 'de_DE' );
+\Nino\Filesystem::putFileContent( $answers, '/elements/bt-news.php', [ 'title' => 'Meldungen' ] + \Nino\Filesystem::getFileContent( $answers, '/elements/bt-news.php', [] ) );
+\Nino\Filesystem::putFileContent( $answers, '/elements/bt-empty.php', [ 'title' => 'Leer' ] + \Nino\Filesystem::getFileContent( $answers, '/elements/bt-empty.php', [] ) );
+\Nino\Filesystem::putFileContent( $answers, '/elements/bt-local.php', [ 'title' => [ 'de_DE' => 'Von Hand' ] ] + \Nino\Filesystem::getFileContent( $answers, '/elements/bt-local.php', [] ) );
+foreach( [
+	'de_DE' => [ '[[/_admin/elements/type/bt-news/title]]' => 'Nachrichten', '[[/_admin/elements/type/bt-invoices/title]]' => 'Rechnungen' ],
+	'en_US' => [ '[[/_admin/elements/type/bt-news/title]]' => 'News' ],
+] as $textLocale => $texts )
+	\Nino\Filesystem::putFileContent( $answers, '/text/'. $textLocale. '.php', array_merge( \Nino\Filesystem::getFileContent( $answers, '/text/'. $textLocale. '.php', [] ), $texts ) );
+
+/** One POST /_admin of an account in the languages of the workbench: the interface language is the language of the request there, the working language is its own */
+$askBytes = static function( string $who, string $locale, string $content, string $action, array $data ) use ( &$answers ): array {
+
+	if( $who === '' )
+		\Nino\Auth::logoutUser( $answers );
+	else
+		\Nino\Auth::loginUser( $answers, $who. '@example.com', 'correct horse battery staple' );
+
+	unset( $answers['./nino/elements/cache'], $answers['./nino/filesystem/cache'], $answers['./nino/locales/text'], $answers['./nino/html/filecache'] );
+	\Nino\Locales::useLocale( $answers, $locale );
+	\Nino\Runtime::setSessionValue( $answers, './admin/locale', $locale );
+	\Nino\Runtime::setSessionValue( $answers, './admin/content-locale', $content );
+
+	return liveBytes( $answers, $action, $data );
+};
+
+$list = static fn( string $type, array $more = [] ): array => [ 'elements/list', [ 'type' => $type ] + $more ];
+// name => [ who, request language and interface language, working language, action, data, status ]
+$asked = [];
+foreach( [ 'de_DE' => 'de_DE', 'en_US' => 'en_US' ] as $language => $content )
+	$asked['types-full-'. $language] = [ 'ans-full', $language, $content, 'elements/types', [], 200 ];
+$asked['types-full-en-working-de'] = [ 'ans-full', 'en_US', 'de_DE', 'elements/types', [], 200 ];
+$asked['types-narrow-de'] = [ 'ans-narrow', 'de_DE', 'de_DE', 'elements/types', [], 200 ];
+$asked['types-narrow-en'] = [ 'ans-narrow', 'en_US', 'en_US', 'elements/types', [], 200 ];
+$asked['types-nodoor'] = [ 'ans-nodoor', 'de_DE', 'de_DE', 'elements/types', [], 403 ];
+$asked['types-signed-out'] = [ '', 'de_DE', 'de_DE', 'elements/types', [], 401 ];
+
+foreach( [
+	'list-no-locale'				=> $list( 'bt-news' ),
+	'list-de'								=> $list( 'bt-news', [ 'locale' => 'de_DE' ] ),
+	'list-en'								=> $list( 'bt-news', [ 'locale' => 'en_US' ] ),
+	'list-empty-locale'			=> $list( 'bt-news', [ 'locale' => '' ] ),
+	'list-locale-unknown'		=> $list( 'bt-news', [ 'locale' => 'xx_XX' ] ),
+	'list-locale-number'		=> $list( 'bt-news', [ 'locale' => 5 ] ),
+	'list-full-de'					=> $list( 'bt-news', [ 'locale' => 'de_DE', 'full' => true ] ),
+	'list-full-en'					=> $list( 'bt-news', [ 'locale' => 'en_US', 'full' => true ] ),
+	'list-full-yes'					=> $list( 'bt-news', [ 'locale' => 'de_DE', 'full' => 'yes' ] ),
+	'list-full-1'						=> $list( 'bt-news', [ 'locale' => 'de_DE', 'full' => 1 ] ),
+	'list-full-false'				=> $list( 'bt-news', [ 'locale' => 'de_DE', 'full' => false ] ),
+	'list-uri'							=> $list( 'bt-news', [ 'locale' => 'en_US', 'uri' => 'beta' ] ),
+	'list-uri-full'					=> $list( 'bt-news', [ 'locale' => 'de_DE', 'uri' => 'alpha', 'full' => true ] ),
+	'list-uri-empty'				=> $list( 'bt-news', [ 'uri' => '' ] ),
+	'list-uri-ghost'				=> $list( 'bt-news', [ 'uri' => 'ghost', 'full' => true ] ),
+	'list-uri-list'					=> $list( 'bt-news', [ 'uri' => [ 'x' ] ] ),
+	'list-uri-number'				=> $list( 'bt-news', [ 'uri' => 5 ] ),
+	'list-uri-object'				=> $list( 'bt-news', [ 'uri' => [ 'a' => 1 ] ] ),
+	'list-uri-null'					=> $list( 'bt-news', [ 'uri' => null ] ),
+	'list-type-unknown'			=> $list( 'nope' ),
+	'list-type-number'			=> $list( '5' ),
+	'list-type-none'				=> [ 'elements/list', [] ],
+	'list-type-before-uri'	=> $list( 'nope', [ 'uri' => 5 ] ),
+	'list-numeric-name'			=> $list( '2024', [ 'locale' => 'de_DE', 'full' => true ] ),
+	'list-numeric-number'		=> [ 'elements/list', [ 'type' => 2024, 'locale' => 'de_DE' ] ],
+	'list-empty-model'			=> $list( 'bt-empty', [ 'locale' => 'de_DE', 'full' => true ] ),
+	'list-no-global'				=> $list( 'bt-local', [ 'locale' => 'de_DE', 'full' => true ] ),
+	'list-numbered'					=> $list( 'bt-invoices', [ 'locale' => 'de_DE' ] ),
+	'list-legal'						=> $list( 'legal', [ 'locale' => 'en_US' ] ),
+] as $name => [ $action, $data ] )
+	$asked[$name] = [ 'ans-full', 'de_DE', 'de_DE', $action, $data, str_starts_with( $name, 'list-type-' ) === true ? 404 : ( in_array( $name, [ 'list-uri-list', 'list-uri-number', 'list-uri-object', 'list-uri-null' ], true ) === true ? 400 : 200 ) ];
+$asked['list-narrow']				= [ 'ans-narrow', 'en_US', 'en_US', 'elements/list', [ 'type' => 'bt-news', 'locale' => 'en_US', 'full' => true ], 200 ];
+$asked['list-nodoor']				= [ 'ans-nodoor', 'de_DE', 'de_DE', 'elements/list', [ 'type' => 'bt-news' ], 403 ];
+$asked['list-nodoor-uri']		= [ 'ans-nodoor', 'de_DE', 'de_DE', 'elements/list', [ 'type' => 'bt-news', 'uri' => 5 ], 403 ];
+$asked['list-signed-out']		= [ '', 'de_DE', 'de_DE', 'elements/list', [ 'type' => 'bt-news' ], 401 ];
+
+$gotBytes = [];
+foreach( $asked as $name => [ $who, $locale, $content, $action, $data, $expectedStatus ] ) {
+
+	[ $status, $bytes ] = $askBytes( $who, $locale, $content, $action, $data );
+	$gotBytes[$name] = $bytes;
+
+	if( is_string( $answerSet ) === true ) {
+		is_dir( $answerSet ) === true || mkdir( $answerSet, 0755, true );
+		file_put_contents( $answerSet. '/'. $name. '.json', $bytes );
+		check( 'recorded '. $name. ' ('. $status. ', '. strlen( $bytes ). ' bytes)', $status === $expectedStatus );
+		continue;
+	}
+
+	$golden = is_file( $answerDir. '/'. $name. '.json' ) === true ? (string) file_get_contents( $answerDir. '/'. $name. '.json' ) : null;
+	check( 'POST '. $action. ' '. $name. ': '. $expectedStatus. ' and the bytes that were recorded', $status === $expectedStatus && $golden !== null && $bytes === $golden );
+}
+
+// The panel's answer is the public answer and the keys of its own: readTypes() and readList() for the account signed in, in the language of the
+// workbench, with the languages of the site and the working language beside the types, and the fills and the fields a row took from another
+// language as objects, which the public answers hold as lists
+$askBytes( 'ans-full', 'en_US', 'de_DE', 'elements/types', [] );
+$public = \Nino\Elements::readTypes( $answers, [ 'locale' => 'en_US' ] );
+$panel = json_decode( $gotBytes['types-full-en-working-de'], true );
+check( 'elements/types is readTypes() and the keys of the panel: the languages of the site and the working language, after the types', $public['ok'] === true && array_keys( $panel ) === [ 'types', 'locales', 'selectedLocale' ] && $panel['types'] === $public['types'] && $panel['locales'] === \Nino\Locales::getAvailableLocales( $answers ) && $panel['selectedLocale'] === 'de_DE' );
+check( '...readTypes() holds the keys of a row in the order of the answer, and the fills of a type that takes none as a list', array_keys( $public['types'][0] ) === [ 'type', 'title', 'count', 'model', 'rights', 'fills', 'autoincrement', 'nextUri' ] && $public['types'][0]['fills'] === [] && $public['types'][5]['fills'] === [ 'text' => 'placeholder' ] );
+check( '...the panel writes those fills as an object', str_contains( $gotBytes['types-full-en-working-de'], '"fills": {}' ) === true && str_contains( $gotBytes['types-full-en-working-de'], '"fills": []' ) === false );
+
+foreach( $asked as $name => [ $who, $locale, $content, $action, $data, $expectedStatus ] ) {
+
+	if( $action !== 'elements/list' || $who !== 'ans-full' )
+		continue;
+
+	$askBytes( $who, $locale, $content, $action, $data );
+	$result = \Nino\Elements::readList( $answers, (string) ( $data['type'] ?? '' ), array_diff_key( $data, [ 'type' => 1 ] ) );
+	$panel = json_decode( $gotBytes[$name], true );
+
+	check( 'elements/list '. $name. ' is readList() and the keys of the panel: '. ( $expectedStatus === 200 ? 'the columns and the rows' : 'the refusal, with its sentence and its code' ),
+		$expectedStatus === 200 ? ( $result['ok'] === true && $panel === [ 'columns' => $result['columns'], 'elements' => $result['elements'] ] ) : ( $result['ok'] === false && $result['status'] === $expectedStatus && $panel === [ 'error' => $result['error'], 'code' => $result['code'] ] && $result['params'] === [] && $result['field'] === '' && $result['fields'] === [] ) );
+}
+
+// A type whose next number lies above an element written by hand: the panel says the number after it
+\Nino\Elements::insertElementType( $answers, '/bt-seed', [ 'title' => [ 'type' => 'string' ] ], true );
+\Nino\Elements::insertElement( $answers, '/bt-seed/00042', [ 'title' => 'imported' ], 'de_DE' );
+[ , $seedBytes ] = $askBytes( 'ans-full', 'de_DE', 'de_DE', 'elements/types', [] );
+$seed = array_values( array_filter( json_decode( $seedBytes, true )['types'] ?? [], static fn( array $row ): bool => $row['type'] === 'bt-seed' ) )[0] ?? [];
+check( 'elements/types of a numbered type with an element written by hand above the counter: nextUri is the number after it', ( $seed['autoincrement'] ?? null ) === true && ( $seed['nextUri'] ?? null ) === '00043' );
+
+// A session in a language the site does not serve - the native language left out of the available ones - gets title and labels together in the language of the request
+$available = $answers['/nino/locales/available'];
+$answers['/nino/locales/available'] = [ 'en_US' ];
+\Nino\Auth::loginUser( $answers, 'ans-full@example.com', 'correct horse battery staple' );
+\Nino\Locales::useLocale( $answers, 'en_US' );
+\Nino\Runtime::setSessionValue( $answers, './admin/locale', 'xx_XX' );
+unset( $answers['./nino/elements/cache'], $answers['./nino/filesystem/cache'], $answers['./nino/locales/text'], $answers['./nino/html/filecache'] );
+[ $status, $oddBody ] = ninoCall( $answers, [ \Nino\Modules\Elements\Admin::class, 'apiTypes' ] );
+$news = array_values( array_filter( $oddBody['types'] ?? [], static fn( array $row ): bool => $row['type'] === 'bt-news' ) )[0] ?? [];
+check( 'elements/types of a session in a language the site does not serve: the title and the labels are in the language of the request, together', $status === 200 && ( $news['title'] ?? null ) === 'News' && ( $news['model']['title']['label'] ?? null ) === 'Heading' );
+$answers['/nino/locales/available'] = $available;
+
+// A request that is none of the workbench's - a route of a site that calls the panel's action - has the language of the visitor for its own, and the panel
+// answers in the language of the workbench all the same: the title and the labels are the session's
+\Nino\Auth::loginUser( $answers, 'ans-full@example.com', 'correct horse battery staple' );
+unset( $answers['./nino/elements/cache'], $answers['./nino/filesystem/cache'], $answers['./nino/locales/text'], $answers['./nino/html/filecache'] );
+\Nino\Locales::useLocale( $answers, 'de_DE' );
+\Nino\Runtime::setSessionValue( $answers, './admin/locale', 'en_US' );
+[ $status, $body ] = ninoCall( $answers, [ \Nino\Modules\Elements\Admin::class, 'apiTypes' ] );
+$news = array_values( array_filter( $body['types'] ?? [], static fn( array $row ): bool => $row['type'] === 'bt-news' ) )[0] ?? [];
+check( 'elements/types of a request in one language and a session in another: the title and the labels are the session\'s, together', $status === 200 && ( $news['title'] ?? null ) === 'News' && ( $news['model']['title']['label'] ?? null ) === 'Heading' );
+
+\Nino\Filesystem::removeDir( ninoSandboxDir( $answers ) );
+
+echo "\n";
 
 ninoDone( $appData );
 

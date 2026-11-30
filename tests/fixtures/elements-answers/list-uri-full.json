@@ -1,0 +1,46 @@
+{
+    "columns": [
+        "title",
+        "summary",
+        "label",
+        "uri",
+        "count",
+        "flag"
+    ],
+    "elements": [
+        {
+            "uri": "alpha",
+            "label": "Alpha",
+            "values": {
+                "title": "Alpha",
+                "summary": "Kurz",
+                "label": "L",
+                "uri": "u",
+                "count": 3,
+                "flag": true
+            },
+            "from": {},
+            "global": {
+                "uri": "u",
+                "count": 3,
+                "flag": true,
+                "pic": null,
+                "tags": null
+            },
+            "locales": {
+                "de_DE": {
+                    "title": "Alpha",
+                    "summary": "Kurz",
+                    "label": "L",
+                    "body": null
+                },
+                "en_US": {
+                    "title": "Alpha EN",
+                    "summary": "",
+                    "label": null,
+                    "body": null
+                }
+            }
+        }
+    ]
+}

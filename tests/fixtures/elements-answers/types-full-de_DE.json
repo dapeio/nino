@@ -1,0 +1,178 @@
+{
+    "types": [
+        {
+            "type": "2024",
+            "title": "2024",
+            "count": 1,
+            "model": {
+                "title": {
+                    "type": "string",
+                    "locale": true
+                }
+            },
+            "rights": {
+                "insert": true,
+                "delete": true,
+                "update": {
+                    "title": true
+                }
+            },
+            "fills": {},
+            "autoincrement": false,
+            "nextUri": ""
+        },
+        {
+            "type": "bt-empty",
+            "title": "Leer",
+            "count": 1,
+            "model": [],
+            "rights": {
+                "insert": true,
+                "delete": true,
+                "update": []
+            },
+            "fills": {},
+            "autoincrement": false,
+            "nextUri": ""
+        },
+        {
+            "type": "bt-invoices",
+            "title": "Rechnungen",
+            "count": 1,
+            "model": {
+                "title": {
+                    "type": "string"
+                },
+                "sum": {
+                    "type": "double"
+                }
+            },
+            "rights": {
+                "insert": true,
+                "delete": true,
+                "update": {
+                    "title": true,
+                    "sum": true
+                }
+            },
+            "fills": {},
+            "autoincrement": true,
+            "nextUri": "00002"
+        },
+        {
+            "type": "bt-local",
+            "title": "bt-local",
+            "count": 1,
+            "model": {
+                "title": {
+                    "type": "string",
+                    "locale": true
+                }
+            },
+            "rights": {
+                "insert": true,
+                "delete": true,
+                "update": {
+                    "title": true
+                }
+            },
+            "fills": {},
+            "autoincrement": false,
+            "nextUri": ""
+        },
+        {
+            "type": "bt-news",
+            "title": "Nachrichten",
+            "count": 3,
+            "model": {
+                "title": {
+                    "type": "string",
+                    "locale": true,
+                    "label": "\u00dcberschrift"
+                },
+                "summary": {
+                    "type": "string",
+                    "locale": true
+                },
+                "label": {
+                    "type": "string",
+                    "locale": true
+                },
+                "uri": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "flag": {
+                    "type": "boolean"
+                },
+                "body": {
+                    "type": "string",
+                    "locale": true,
+                    "html": true
+                },
+                "pic": {
+                    "type": "image",
+                    "width": 10,
+                    "height": 10
+                },
+                "tags": {
+                    "type": "array"
+                }
+            },
+            "rights": {
+                "insert": true,
+                "delete": true,
+                "update": {
+                    "title": true,
+                    "summary": true,
+                    "label": true,
+                    "uri": true,
+                    "count": true,
+                    "flag": true,
+                    "body": true,
+                    "pic": true,
+                    "tags": true
+                }
+            },
+            "fills": {},
+            "autoincrement": false,
+            "nextUri": ""
+        },
+        {
+            "type": "legal",
+            "title": "legal",
+            "count": 1,
+            "model": {
+                "title": {
+                    "type": "string",
+                    "locale": true
+                },
+                "text": {
+                    "type": "string",
+                    "locale": true,
+                    "html": true
+                }
+            },
+            "rights": {
+                "insert": true,
+                "delete": true,
+                "update": {
+                    "title": true,
+                    "text": true
+                }
+            },
+            "fills": {
+                "text": "placeholder"
+            },
+            "autoincrement": false,
+            "nextUri": ""
+        }
+    ],
+    "locales": [
+        "de_DE",
+        "en_US"
+    ],
+    "selectedLocale": "de_DE"
+}

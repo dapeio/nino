@@ -1,0 +1,24 @@
+{
+    "columns": [
+        "title"
+    ],
+    "elements": [
+        {
+            "uri": "one",
+            "label": "Eins",
+            "values": {
+                "title": "Eins"
+            },
+            "from": {},
+            "global": [],
+            "locales": {
+                "de_DE": {
+                    "title": "Eins"
+                },
+                "en_US": {
+                    "title": null
+                }
+            }
+        }
+    ]
+}

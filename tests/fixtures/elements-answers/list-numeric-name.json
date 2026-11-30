@@ -1,0 +1,24 @@
+{
+    "columns": [
+        "title"
+    ],
+    "elements": [
+        {
+            "uri": "year",
+            "label": "Jahr",
+            "values": {
+                "title": "Jahr"
+            },
+            "from": {},
+            "global": [],
+            "locales": {
+                "de_DE": {
+                    "title": "Jahr"
+                },
+                "en_US": {
+                    "title": null
+                }
+            }
+        }
+    ]
+}

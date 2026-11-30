@@ -1,0 +1,15 @@
+{
+    "columns": [
+        "title"
+    ],
+    "elements": [
+        {
+            "uri": "year",
+            "label": "Jahr",
+            "values": {
+                "title": "Jahr"
+            },
+            "from": {}
+        }
+    ]
+}

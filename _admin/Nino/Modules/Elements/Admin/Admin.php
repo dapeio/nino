@@ -116,7 +116,9 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
-		 *	List all element types with their model
+		 *	List all element types with their model: \Nino\Elements::readTypes() in the language of the workbench, with
+		 *	the languages of the site and the working language beside them. The fills of a type are an object here, so that
+		 *	none is {} and not []
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -128,61 +130,12 @@ namespace Nino\Modules\Elements {
 			if( \Nino\Admin\Admin::guardPerm( $appData, $request, self::MANAGE_PERM ) === false )
 				return;
 
-			$types = [];
-			foreach( self::types( $appData ) as $type ) {
-				$typeData = self::typeData( $appData, $type );
-				$next 		= \Nino\Elements::readAutoincrement( $typeData );
-				// A numbered type (set up in /_admin, see \Nino\Elements::AUTOINCREMENT_PAD)
-				// has no uri to ask for - the form shows the number the next
-				// element would get instead of a text field
-				$types[] = [
-					'type' 					=> $type,
-					'title' 				=> \Nino\Elements::typeTitle( $appData, $type ),
-					// How many elements the type holds: the second line of its row
-					'count' 				=> count( \Nino\Elements::queryElements( $appData, '/'. $type, [], '*', [] ) ),
-					'model' 				=> self::_labelled( $appData, $typeData['model'] ?? [] ),
-					// What this account may do here - the form draws itself from
-					// it rather than offering controls the save would refuse
-					'rights' 				=> self::rights( $appData, $type ),
-					// The fields that have a textfill icon for this account, with the notation each takes
-					'fills' 				=> (object) self::fillFields( $appData, $type, $typeData['model'] ?? [] ),
-					'autoincrement' => $next !== null,
-					'nextUri' 			=> ( $next === null ) ? '' : \Nino\Elements::autoincrementUri( max( $next, \Nino\Elements::autoincrementSeed( $typeData ) ) ),
-				];
-			}
+			$types = \Nino\Elements::readTypes( $appData, [ 'locale' => \Nino\Admin\Admin::sessionLocale( $appData ) ] )['types'];
+
+			foreach( $types as $key => $row )
+				$types[$key]['fills'] = (object) $row['fills'];
 
 			\Nino\Http::ok( $request, [ 'types' => $types, 'locales' => \Nino\Locales::getAvailableLocales( $appData ), 'selectedLocale' => \Nino\Admin\Admin::contentLocale( $appData, true ) ] );
-		}
-
-		/**
-		 *	A model as the form is drawn from it: the 'label' a type gives a field
-		 *	- a string or a locale => string map - is the one string for the language
-		 *	of the workbench (see \Nino\Features::localized()), and a label that is
-		 *	neither is none
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		array 		$model				The model of a type
-		 *
-		 *	@return 	array										The model, each label a string
-		 */
-		private static function _labelled( array &$appData, array $model ): array {
-
-			$locale = null;
-
-			foreach( $model as $key => $field ) {
-
-				if( is_array( $field ) === false || array_key_exists( 'label', $field ) === false )
-					continue;
-
-				$locale ??= \Nino\Admin\Admin::sessionLocale( $appData );
-
-				if( \Nino\Features::localizedValid( $field['label'] ) === true )
-					$model[$key]['label'] = \Nino\Features::localized( $field['label'], $locale );
-				else
-					unset( $model[$key]['label'] );
-			}
-
-			return $model;
 		}
 
 		/**
@@ -227,127 +180,33 @@ namespace Nino\Modules\Elements {
 			if( \Nino\Admin\Admin::guardPerm( $appData, $request, self::MANAGE_PERM ) === false )
 				return;
 
-			$type = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'type' );
+			$data 		= \Nino\Admin\Admin::postData();
+			$options = [ 'locale' => \Nino\Admin\Admin::postString( $data, 'locale' ), 'full' => $data['full'] ?? false ];
 
-			if( in_array( $type, self::types( $appData ), true ) === false ) {
-				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
+			// The option is there where the post has the key, whatever it holds: a uri that is no text is a refusal
+			if( array_key_exists( 'uri', $data ) === true )
+				$options['uri'] = $data['uri'];
+
+			$list = \Nino\Elements::readList( $appData, \Nino\Admin\Admin::postString( $data, 'type' ), $options );
+
+			if( $list['ok'] === false ) {
+				self::_fail( $request, $list );
 				return;
 			}
 
-			$typeData = self::typeData( $appData, $type );
-			$model = $typeData['model'] ?? [];
-			$locale = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'locale' );
-			$full 	= ( \Nino\Admin\Admin::postData()['full'] ?? false ) === true;
-
-			if( array_key_exists( 'uri', \Nino\Admin\Admin::postData() ) === true && is_string( \Nino\Admin\Admin::postData()['uri'] ) === false ) {
-				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_uri_invalid' );
-				return;
-			}
-
-			$only 	= \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'uri' );
-
-			// The table view reads one translation at a time: global fields plus
-			// the picked locale's. Every element is listed, whichever languages
-			// hold it: an element with nothing in the picked language shows the
-			// text another language holds, and says for each field it took
-			// which language it came from ('from', field => locale), so a cell
-			// never reads as empty where the element has words. A field whose
-			// text is empty counts as having none. 'from' is made over every
-			// field of the language, the columns or not: the plain list takes
-			// its label from the title whether it is a column or not
-			$picked 	= $locale !== '' && \Nino\Locales::verifyLocale( $appData, $locale ) === true;
-			$results 	= \Nino\Elements::queryElements( $appData, '/'. $type, [], '*', [] );
-
-			$columns 	= self::displayableColumns( $model );
-
-			// The languages the fallback reads, in its order (see \Nino\Elements::getElementWithFallback()):
-			// the native one, the languages of the site, then every other bucket of the type file - a
-			// language without a text file or switched off is read too, and so is named
-			$order 		= array_merge( \Nino\Locales::verifyLocale( $appData, \Nino\Locales::getNativeLocale( $appData ) ) === true ? [ \Nino\Locales::getNativeLocale( $appData ) ] : [], \Nino\Locales::getAvailableLocales( $appData ) );
-			foreach( array_keys( $typeData ) as $bucket )
-				if( is_string( $bucket ) === true && preg_match( \Nino\Locales::PATTERN, $bucket ) === 1 && is_array( $typeData[$bucket] ) === true )
-					$order[] = $bucket;
-			$order 		= array_values( array_unique( $order ) );
-
-			$elements = [];
-			foreach( $results as $element ) {
-
-				$uri 		= basename( $element['.uri'] ?? '' );
-				$values = [];
-				$from 	= [];
-
-				if( $only !== '' && $uri !== $only )
-					continue;
-
-				if( $picked === true ) {
-
-					$fallback = \Nino\Elements::getElementWithFallback( $appData, '/'. $type. '/'. $uri, $locale );
-
-					if( $fallback !== false ) {
-
-						$own = \Nino\Elements::getElement( $appData, '/'. $type. '/'. $uri, $locale );
-						$own = is_array( $own ) === true ? $own : [];
-
-						foreach( $model as $key => $field ) {
-
-							if( ( $field['locale'] ?? false ) !== true || ( $fallback[$key] ?? null ) === ( $own[$key] ?? null ) )
-								continue;
-
-							// The first language, in the order the fallback reads them, that holds the very text
-							foreach( $order as $other ) {
-
-								if( $other === $locale )
-									continue;
-
-								if( ( $typeData[$other][$uri][$key] ?? null ) === $fallback[$key] ) {
-									$from[(string) $key] = $other;
-									break;
-								}
-							}
-						}
-
-						$element = $fallback;
-					}
-				}
-
-				// Only the fields a cell can actually show, so a type with a
-				// large rich-text or image field does not ship it to a list
-				// that would never render it.
-				//
-				// Nested rather than merged into the row: a model is free to
-				// name a field "label" or "uri", and flattening let such a field
-				// overwrite the row's own identity
-				foreach( $columns as $key )
-					$values[$key] = $element[$key] ?? null;
-
-				$row = [
-					'uri' 		=> $uri,
-					'label' 	=> self::label( $element, $uri ),
-					'values' 	=> $values,
-					'from' 		=> (object) $from,
-				];
-
-				if( $full === true ) {
-
-					$read = \Nino\Elements::read( $appData, $type, $uri );
-
-					if( $read['ok'] === true )
-						$row += [ 'global' => $read['global'], 'locales' => $read['locales'] ];
-				}
-
-				$elements[] = $row;
-			}
+			// The fields a row took from another language are an object, so that none is {} and not []
+			foreach( $list['elements'] as $key => $row )
+				$list['elements'][$key]['from'] = (object) $row['from'];
 
 			\Nino\Http::ok( $request, [
-				'columns' 	=> $columns,
-				'elements' 	=> $elements,
+				'columns' 	=> $list['columns'],
+				'elements' 	=> $list['elements'],
 			] );
 		}
 
 		/**
 		 *	The fields of a type that take textfills and that this account may change, each with the form its text is
-		 *	read in (a name of \Nino\Text::FILL_FORMS). What a field takes is the code's to say - the model a type
-		 *	editor saves carries only what the editor knows - and a field nobody may change has no icon
+		 *	read in (see \Nino\Elements::fillFields())
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$type					Element type
@@ -356,14 +215,7 @@ namespace Nino\Modules\Elements {
 		 *	@return 	array										field => form
 		 */
 		public static function fillFields( array &$appData, string $type, array $model ): array {
-
-			$fields = [];
-
-			foreach( \Nino\Modules\Legal::PLACEHOLDER_FIELDS[$type] ?? [] as $field )
-				if( isset( $model[$field] ) === true && self::mayUpdate( $appData, $type, $field ) === true )
-					$fields[$field] = 'placeholder';
-
-			return $fields;
+			return \Nino\Elements::fillFields( $appData, $type, $model );
 		}
 
 		/**
@@ -1263,60 +1115,16 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
-		 *	The model field keys a table cell can show: everything except an
-		 *	image (a file), an array (a structure) and a rich-text string (its
-		 *	value is markup, and a cell renders text).
-		 *
-		 *	The one place the rule lives: apiList() answers these keys as its
-		 *	columns, and the panel draws exactly those (see assets/admin.js's
-		 *	_renderList()).
+		 *	The model field keys a table cell can show: everything except an image, an array and a rich-text
+		 *	string (see \Nino\Elements::displayableColumns()); the panel draws exactly those (see assets/admin.js's
+		 *	_renderList())
 		 *
 		 *	@param		array 		$model				Type model definition
 		 *
 		 *	@return 	array										Field keys, in model order
 		 */
 		public static function displayableColumns( array $model ): array {
-
-			$keys = [];
-
-			foreach( $model as $key => $field ) {
-
-				$type = (string) ( $field['type'] ?? '' );
-
-				if( in_array( $type, [ 'image', 'array' ], true ) === true )
-					continue;
-
-				if( $type === 'string' && ( $field['html'] ?? false ) === true )
-					continue;
-
-				$keys[] = (string) $key;
-			}
-
-			return $keys;
-		}
-
-		/**
-		 *	Pick a human readable label for an element (for the list view):
-		 *	its 'title' field, or its own uri.
-		 *
-		 *	Deliberately only 'title'. Guessing - 'label'/'name', then the
-		 *	first string field in model order - meant the list showed whichever
-		 *	field happened to come first, so two types with the same content
-		 *	labelled their rows differently and reordering a model silently
-		 *	relabelled every row in it. A uri is not as pretty, but it is the
-		 *	thing the row actually is.
-		 *
-		 *	@param		array 		$element			Resolved element data
-		 *	@param		string		$uri					Element uri, used when there is no title
-		 *
-		 *	@return 	string									Label
-		 */
-		private static function label( array $element, string $uri ): string {
-
-			if( isset( $element['title'] ) === true && is_scalar( $element['title'] ) === true && (string) $element['title'] !== '' )
-				return (string) $element['title'];
-
-			return '/'. $uri;
+			return \Nino\Elements::displayableColumns( $model );
 		}
 	}
 }

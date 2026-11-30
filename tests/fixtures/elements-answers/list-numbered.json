@@ -1,0 +1,17 @@
+{
+    "columns": [
+        "title",
+        "sum"
+    ],
+    "elements": [
+        {
+            "uri": "00001",
+            "label": "First",
+            "values": {
+                "title": "First",
+                "sum": 9.5
+            },
+            "from": {}
+        }
+    ]
+}
