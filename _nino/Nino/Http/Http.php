@@ -284,6 +284,13 @@ namespace Nino {
 					if( session_status() === PHP_SESSION_ACTIVE )
 						session_write_close();
 
+					// Work waits for the last byte, and a client that leaves the download must not take it along: php ends the script
+					// at the first write the client refuses (measured with a download of 64 MiB that the client closed after the
+					// first MiB), and only the shutdown functions run then. With the abort ignored, sendFile() stops at it
+					// (connection_aborted()) and the work runs. Only where work waits: any other download ends as it does
+					if( $after !== [] )
+						ignore_user_abort( true );
+
 					self::sendFile( $request['./nino/http/stream']['path'], $request['./nino/http/stream']['start'], $request['./nino/http/stream']['length'] );
 				}
 				else
@@ -302,12 +309,18 @@ namespace Nino {
 		 *	without arguments; it runs in the request that asked, after output() has sent the last byte and
 		 *	let the client go, and a throwable it raises is a warning and nothing else.
 		 *
-		 *	It runs only where the response can be let go: where php-fpm or LiteSpeed end the connection themselves,
-		 *	or where the response is a body that goes out as it is - then the kernel tells its length, which a client
-		 *	stops reading at. A response it cannot let go - a file or a stream, a status without a body on a
-		 *	server that ends no connection, a length, an encoding or a chunking somebody else set, a page php compresses
-		 *	itself - is sent as it is and the work does not run in this request: whoever asked finds it undone and asks
-		 *	again with the next one. A response without asked-for work is sent byte for byte as it always was
+		 *	It runs wherever the server lets the client go itself - php-fpm, LiteSpeed - whatever the response is, a file
+		 *	included. Where it does not, it runs wherever the kernel knows the length of what goes out, which a client
+		 *	stops reading at: a body, a file or the range of one (its length is the file's or the range's), the refusal
+		 *	or the 404 that is made of a file, the answer to HEAD, a download. It runs after the last byte of a file
+		 *	too, and where the client left the download, which ends at the first byte the client refuses.
+		 *
+		 *	A response it cannot let go is sent as it is, and the work does not run in this request: whoever asked finds
+		 *	it undone and asks with the next one. That is a status without a body on a server that ends no connection,
+		 *	a length somebody else set (a download tells its own), an encoding or a chunking somebody else set, a page
+		 *	php compresses itself, and a buffer that stays between the output and the client - one with a handler of its
+		 *	own or one that holds bytes, where output() cannot end it before a file. A response without asked-for work
+		 *	is sent byte for byte as it always was
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		callable	$work					function(): void
@@ -322,11 +335,12 @@ namespace Nino {
 		/**
 		 *	Whether work asked for with afterResponse() is likely to run in this request, as far as the server and the output
 		 *	of php say before the response is made: where php-fpm or LiteSpeed let the client go themselves it is, and where
-		 *	they do not it is as long as no output buffer has a handler of its own and php's compression, if it is on, can still
-		 *	be switched off. What the response itself is - a file, a stream, a status without a body, a length or an encoding
-		 *	somebody set - decides in output() and is not known here, so a true is no promise, and a false is: the work is
-		 *	dropped. A feature that must not depend on it - a mail that has to go out, whatever the answer time tells -
-		 *	keeps its work where it is certain, \Nino\Mail::queue()
+		 *	they do not it is as long as no output buffer has a handler of its own and php's compression, if it is on, can
+		 *	still be switched off. What the response itself is - a status without a body, a length somebody set, an
+		 *	encoding somebody set - decides in output() and is not known here, so a true is no promise. A false is one for
+		 *	a body: the work is dropped. For a file it is none either, since output() ends the buffers that can be removed
+		 *	before the file goes out, and the work runs behind them. A feature that must not depend on it - a mail that has
+		 *	to go out, whatever the answer time tells - keeps its work where it is certain, \Nino\Mail::queue()
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -340,10 +354,10 @@ namespace Nino {
 		/**
 		 *	Whether the server lets the client go before the work after the response begins: php-fpm and LiteSpeed end the connection
 		 *	themselves (fastcgi_finish_request(), litespeed_finish_request()), so a visitor sees nothing of the work - not the time it
-		 *	takes, not a header it needs. Where this is false the work may still run (see canAfterResponse(): the response goes out by
-		 *	its length), but the connection of the request stays open until the work is done, as it does under php -S and, by the code,
-		 *	under Apache with mod_php. A feature whose answer must not tell what its work after the response did - a mail to nobody,
-		 *	\Nino\Mail::VOID - holds its promise only where this is true
+		 *	takes, not a header it needs. Where this is false the work may still run (see canAfterResponse(): the response goes
+		 *	out by its length, a file by the length of the file), but the connection of the request stays open until the work
+		 *	is done, as it does under php -S and, by the code, under Apache with mod_php. A feature whose answer must not tell what
+		 *	its work after the response did - a mail to nobody, \Nino\Mail::VOID - holds its promise only where this is true
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -371,12 +385,15 @@ namespace Nino {
 		 *	buffer has a handler of its own or holds bytes that would come before the body - the length would be short of them
 		 *
 		 *	@param		bool			$apply				Turn php's compression off, as prepareAfter() does; false only asks whether that can be done
+		 *	@param		bool			$ended				The buffers are ended before the bytes go out, as output() does for a file: from the top,
+		 *																	and up to the first one that cannot be removed. Those that are ended do not stand in the
+		 *																	way; that one and every buffer below it do, as for a body
 		 *
 		 *	@return 	string										'' where it is, else the reason
 		 */
-		private static function _letGo( bool $apply ): string {
+		private static function _letGo( bool $apply, bool $ended = false ): string {
 
-			// php-fpm and LiteSpeed let the client go themselves, whatever the response is
+			// php-fpm and LiteSpeed let the client go themselves, whatever the response is - a file too
 			if( self::_finishes() === true )
 				return '';
 
@@ -388,7 +405,20 @@ namespace Nino {
 			// A buffer with a handler of its own - a callback, an output_handler of the ini - changes what goes out after the length is told
 			// (the handler of php's own compression stays in the list when it is turned off: it passes what it gets); and bytes that stand in
 			// a buffer go out before the body, which a length of the body alone does not count
-			foreach( ob_get_status( true ) as $buffer ) {
+			$ending = $ended;
+
+			foreach( array_reverse( ob_get_status( true ) ) as $buffer ) {
+
+				// What output() ends before it sends a file is gone when the bytes go out: it ends the buffers from the top and stops at the
+				// first it cannot end, so a removable buffer below that one stays, with its handler and its bytes. Measured: ob_end_clean()
+				// ends a buffer with a handler of its own, and fails on one started without the flag to be removed
+				if( $ending === true ) {
+
+					if( ( (int) ( $buffer['flags'] ?? 0 ) & PHP_OUTPUT_HANDLER_REMOVABLE ) !== 0 )
+						continue;
+
+					$ending = false;
+				}
 
 				if( in_array( $buffer['name'] ?? '', [ 'default output handler', 'zlib output compression' ], true ) === false )
 					return 'an output buffer has a handler of its own';
@@ -424,29 +454,53 @@ namespace Nino {
 			$after = array_values( (array) ( $appData['./nino/http/after'] ?? [] ) );
 			unset( $appData['./nino/http/after'] );
 
-			if( $after === [] || isset( $request['./nino/http/stream'] ) === true )
+			if( $after === [] )
 				return [];
 
-			// php-fpm and LiteSpeed let the client go themselves, whatever the response is
+			// php-fpm and LiteSpeed let the client go themselves, whatever the response is - a file too
 			if( self::_finishes() === true )
 				return $after;
 
 			$response = &$request['/nino/http/response'];
 
-			if( is_string( $response['body'] ?? null ) === false || isset( $response['file'] ) === true
+			// A file that goes out in pieces (see _finalizeFile()) is no body, and its length is the one the response already tells: that of the
+			// file, or of the range of it. What is made of a file and is no stream - the refusal of a range, the 404 - is a body like any other
+			$stream = isset( $request['./nino/http/stream'] ) === true;
+
+			if( is_string( $response['body'] ?? null ) === false
 				|| in_array( (int) ( $response['statusCode'] ?? 200 ), [ 204, 205, 304 ], true ) === true )
 				return [];
 
-			$why = self::_letGo( true );
+			// A stream is asked what any response is asked, with one difference: output() ends the buffers from the top before the file goes
+			// out and turns php's compression off, so the buffers it ends do not count. What stays in the way is what output() cannot end -
+			// a buffer that was started without the flag to be removed, and every buffer below it (measured: ob_end_clean() fails on it, and
+			// the buffer, its handler and the bytes it holds stay between the file and the client) - and a compression that cannot be
+			// switched off once output has begun: either would send bytes that are not the length the response tells. The answer to HEAD
+			// sends no bytes and ends no buffer, so it is asked as a body is
+			$why = self::_letGo( true, $stream === true && ( $request['/nino/http/request']['rawMethod'] ?? '' ) !== 'HEAD' );
 
 			if( $why !== '' )
 				return self::_dropped( $appData, $why );
 
-			foreach( array_keys( (array) ( $response['header'] ?? [] ) ) as $name )
-				if( in_array( strtolower( (string) $name ), [ 'content-length', 'content-encoding', 'transfer-encoding' ], true ) === true )
-					return [];
+			// A length is somebody else's, whatever it says, unless it is the stream's or the one Http::download() told and the body still has
+			$tells = false;
+			$told = $request['./nino/http/download'] ?? null;
 
-			$response['header']['Content-Length'] = (string) strlen( $response['body'] );
+			foreach( (array) ( $response['header'] ?? [] ) as $name => $value ) {
+
+				$name = strtolower( (string) $name );
+
+				if( $name === 'content-length' && $stream === true )
+					continue;
+
+				if( $name === 'content-length' && $told !== null && (string) $value === $told && $told === (string) strlen( $response['body'] ) )
+					$tells = true;
+				else if( in_array( $name, [ 'content-length', 'content-encoding', 'transfer-encoding' ], true ) === true )
+					return [];
+			}
+
+			if( $stream === false && $tells === false )
+				$response['header']['Content-Length'] = (string) strlen( $response['body'] );
 
 			// The client stops reading at the length, but a browser keeps the connection for its next request, and a server that
 			// answers on it one request at a time (php -S, a single worker) serves that request when the work is done. The
@@ -987,6 +1041,9 @@ namespace Nino {
 			$request['/nino/http/response']['header']['X-Content-Type-Options'] = 'nosniff';
 			$request['/nino/http/response']['header']['Cache-Control'] = 'private, no-store';
 			$request['/nino/http/response']['header']['Content-Length'] = (string) strlen( $bytes );
+
+			// The length this call told, for prepareAfter(): it is the kernel's own only while the header still says it and it is the length of the body
+			$request['./nino/http/download'] = (string) strlen( $bytes );
 		}
 
 		/**

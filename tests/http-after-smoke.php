@@ -22,6 +22,7 @@ file_put_contents( $child, '<?php
 declare(strict_types=1);
 $root = $argv[1]; $sandbox = $argv[2]; $case = $argv[3]; $ask = $argv[4] === "1";
 require $root . "/tests/harness.php";
+if( str_starts_with( $case, "fpm-" ) ) { $case = substr( $case, 4 ); eval( "function fastcgi_finish_request(): bool { return true; }" ); }
 $appData = [ "./nino/uid" => $sandbox ];
 \Nino\AppData::prepare( $appData );
 $appData["./nino/filesystem/path"] = $sandbox; $appData["./nino/filesystem/configpath"] = $sandbox . "/private"; $appData["./nino/filesystem/contentpath"] = $sandbox . "/private"; $appData["./nino/filesystem/publicpath"] = $sandbox . "/public";
@@ -40,13 +41,28 @@ if( $case === "banner" ) \Nino\Callbacks::registerCallback( $appData, "/nino/htt
 if( $case === "length" ) $response["header"]["Content-Length"] = "5";
 if( $case === "encoded" ) $response["header"]["Content-Encoding"] = "gzip";
 if( $case === "empty" ) { $response["statusCode"] = 304; $response["body"] = ""; }
-$request = [ "/nino/http/request" => [ "method" => "GET", "rawMethod" => $method ], "/nino/http/response" => $response ];
+$wanted = [];
+if( str_starts_with( $case, "file" ) ) { $response["file"] = $sandbox . "/data.bin"; $response["body"] = ""; $response["header"]["Content-Type"] = "application/octet-stream"; }
+if( $case === "filerange" ) $wanted = [ "Range" => "bytes=0-9" ];
+if( $case === "file416" ) $wanted = [ "Range" => "bytes=999999-" ];
+if( $case === "filehead" || $case === "fileheadbuffered" ) $method = "HEAD";
+if( $case === "filegone" ) $response["file"] = $sandbox . "/gone.bin";
+if( $case === "filehandler" ) ob_start( static fn( string $buffer ): string => $buffer, 0, 0 );
+if( $case === "filenestedhandler" ) { ob_start( static fn( string $buffer ): string => $buffer . "X" ); ob_start( null, 0, 0 ); }
+if( $case === "filenestedbytes" ) { ob_start(); echo "abc"; ob_start( null, 0, 0 ); }
+if( $case === "fileremovable" || $case === "fileheadbuffered" ) ob_start( static fn( string $buffer ): string => $buffer );
+if( $case === "filelate" ) echo " ";
+$request = [ "/nino/http/request" => [ "method" => "GET", "rawMethod" => $method, "header" => $wanted ], "/nino/http/response" => $response ];
+if( $case === "download" ) \Nino\Http::download( $request, "a;b\n1;2\n", "list.csv", "text/csv; charset=utf-8" );
+if( $case === "downloadbody" ) { \Nino\Http::download( $request, "a;b\n1;2\n", "list.csv", "text/csv; charset=utf-8" ); \Nino\Callbacks::registerCallback( $appData, "/nino/http/output", static function( array &$appData, array &$request ): void { $request["/nino/http/response"]["body"] .= "3;4\n"; } ); }
+if( $case === "plainlength" ) $request["/nino/http/response"]["header"]["Content-Length"] = "14";
+if( $case === "downloadlength" ) { \Nino\Http::download( $request, "a;b\n1;2\n", "list.csv", "text/csv; charset=utf-8" ); $request["/nino/http/response"]["header"]["Content-Length"] = "3"; }
 if( $case === "throw" )
 	\Nino\Http::afterResponse( $appData, static function(): void { throw new \RuntimeException( "first work" ); } );
 if( $case === "fail" )
 	\Nino\Http::afterResponse( $appData, static function(): void { \Nino\Runtime::fail( "first work" ); } );
 if( $ask )
-	\Nino\Http::afterResponse( $appData, static function() use ( $sandbox, &$request ): void { file_put_contents( $sandbox . "/work.txt", json_encode( [ "Content-Length: " . ( $request["/nino/http/response"]["header"]["Content-Length"] ?? "none" ), "session: " . session_status() ] ) ); } );
+	\Nino\Http::afterResponse( $appData, static function() use ( $sandbox, &$request ): void { file_put_contents( $sandbox . "/work.txt", json_encode( [ "Content-Length: " . ( $request["/nino/http/response"]["header"]["Content-Length"] ?? "none" ), "session: " . session_status(), "Connection: " . ( $request["/nino/http/response"]["header"]["Connection"] ?? "none" ) ] ) ); } );
 file_put_contents( $sandbox . "/can.txt", \Nino\Http::canAfterResponse( $appData ) === true ? "1" : "0" );
 \Nino\Callbacks::doCallbacks( $appData, "/nino/http/output", $request );
 \Nino\Http::output( $appData, $request );
@@ -73,6 +89,12 @@ $run = static function( string $case, bool $ask, array $ini = [], bool $keep = f
 
 	return [ 'can' => @file_get_contents( $sandbox. '/can.txt' ), 'out' => $out, 'work' => is_file( $sandbox. '/work.txt' ) === true ? json_decode( (string) file_get_contents( $sandbox. '/work.txt' ), true ) : null ];
 };
+
+// A file with bytes that tell where they are cut: every position has a value of its own
+$bytes = '';
+for( $at = 0; $at < 3000; $at++ )
+	$bytes .= chr( ( $at * 7 + intdiv( $at, 251 ) ) % 256 );
+file_put_contents( $sandbox. '/data.bin', $bytes );
 
 $length = static fn( ?array $headers ): ?string => $headers === null ? null : ( array_values( array_filter( array_map( static fn( string $line ): ?string => stripos( $line, 'Content-Length: ' ) === 0 ? substr( $line, 16 ) : null, $headers ) ) )[0] ?? null );
 
@@ -114,6 +136,56 @@ check( '...a buffer without one is flushed, and the length is the body\'s', $len
 $throw = $run( 'throw', true );
 check( 'work that throws does not end the work that comes after it, and says so in the log', $length( $throw['work'] ) === '14' && str_contains( $throw['out'], 'first work' ) === true );
 
+// A file, and what is made of one: the work runs after the last byte, the bytes are whole and the length the work saw is that of the bytes
+// that went out. No server ends the connection here (php cli), so the response says Connection: close for it
+foreach( [
+	'file'			=> [ 'a file, whole', $bytes, '3000' ],
+	'filerange'	=> [ 'one range of a file (206)', substr( $bytes, 0, 10 ), '10' ],
+	'filehead'	=> [ 'the answer to HEAD for a file', '', '3000' ],
+	'file416'		=> [ 'the refusal of a range no byte satisfies (416)', '', '0' ],
+	'filegone'	=> [ 'a file that is not there any more (404)', 'Not Found', '9' ],
+	'download'	=> [ 'a download', "a;b\n1;2\n", '8' ],
+] as $case => [ $what, $expected, $expectedLength ] ) {
+
+	$answered = $run( $case, true );
+	$sent = explode( "\nWARN: ", $answered['out'] )[0];
+	check( $what. ': the work runs after the last byte, the bytes are whole and the length it saw is the length it told', $answered['work'] !== null && $sent === $expected && ( $answered['work'][0] ?? '' ) === 'Content-Length: '. $expectedLength );
+	check( '...and the response says Connection: close, since nothing but the length lets the client go', ( $answered['work'][2] ?? '' ) === 'Connection: close' );
+}
+
+// A server that lets the client go itself: the length is not the response's business, and what the response is does not matter - a file, a
+// stream behind a buffer that cannot be ended, a status without a body. A function php has only under php-fpm and LiteSpeed is stood in for
+foreach( [ 'file', 'filerange', 'filehead', 'file416', 'filegone', 'download', 'filehandler', 'empty' ] as $case ) {
+
+	$released = $run( 'fpm-'. $case, true );
+	check( 'where the server lets the client go itself, "'. $case. '" keeps its work, and the response says no Connection of the kernel', $released['work'] !== null && ( $released['work'][2] ?? '' ) === 'Connection: none' && str_contains( $released['out'], 'Fatal' ) === false );
+}
+
+$gone = $run( 'filegone', true );
+check( 'the 404 of a file that is not there says so once, in the log, and the work still runs', substr_count( $gone['out'], 'answered as a 404' ) === 1 && $gone['work'] !== null );
+
+$mismatch = $run( 'downloadlength', true );
+check( 'a download whose length was changed to one that is not its body\'s has a length somebody else set: the work does not run', $mismatch['work'] === null );
+
+$changed = $run( 'downloadbody', true );
+check( 'a download whose body a callback of the output changed has a length that is not the one it told: the work does not run', $changed['work'] === null );
+$plain = $run( 'plainlength', true );
+check( 'a length somebody set by hand drops the work even where it is exactly the length of the body: only the length of download() is the kernel\'s', $plain['work'] === null && strlen( $plain['out'] ) === 14 );
+
+$streamLate = $run( 'filelate', true, [ '-d', 'zlib.output_compression=1', '-d', 'display_errors=1' ] );
+check( 'a file with php\'s compression on that cannot be turned off - the output has begun - is sent as it is, the work is dropped and the log says so', $streamLate['work'] === null && substr_count( $streamLate['out'], 'Work after the response is dropped' ) === 1 );
+$streamHandler = $run( 'filehandler', true );
+check( 'a file behind a buffer with a handler that cannot be ended is sent as it is, the work is dropped and the log says so', $streamHandler['work'] === null && substr_count( $streamHandler['out'], 'Work after the response is dropped' ) === 1 );
+$streamRemovable = $run( 'fileremovable', true );
+check( '...one that can be ended does not stand in the way: output() ends it before the file goes out, and the work runs - although the question before the response says no, which for a file is no promise', $streamRemovable['work'] !== null && str_starts_with( $streamRemovable['out'], $bytes ) === true && $streamRemovable['can'] === '0' );
+foreach( [ 'filenestedhandler' => 'a handler', 'filenestedbytes' => 'bytes' ] as $case => $what ) {
+
+	$nested = $run( $case, true );
+	check( '...but one with '. $what. ' below a buffer that cannot be ended stays between the file and the client, whose length is then not the told one: the work is dropped and the log says so', $nested['work'] === null && substr_count( $nested['out'], 'Work after the response is dropped' ) === 1 );
+}
+$headBuffered = $run( 'fileheadbuffered', true );
+check( '...but the answer to HEAD ends no buffer, so a buffer with a handler stands in its way as it does in the way of a body: the work is dropped and the log says so', $headBuffered['work'] === null && substr_count( $headBuffered['out'], 'Work after the response is dropped' ) === 1 );
+
 $fail = $run( 'fail', true );
 check( 'work that ends the request with Runtime::fail() ends it: the work after it does not run', $fail['work'] === null && str_contains( $fail['out'], 'first work' ) === true );
 
@@ -127,13 +199,21 @@ $appData = [ "./nino/uid" => $sb ];
 foreach( [ "path" => $sb, "configpath" => $sb . "/private", "contentpath" => $sb . "/private", "publicpath" => $sb . "/public" ] as $n => $v ) $appData["./nino/filesystem/" . $n] = $v;
 $appData["/nino/dir"] = "";
 if( isset( $_GET["work"] ) ) \Nino\Http::afterResponse( $appData, static function() use ( $sb ): void { for( $wait = 0; $wait < 200 && is_file( $sb . "/gate" ) === false; $wait++ ) usleep( 50000 ); file_put_contents( $sb . "/served.txt", "x", FILE_APPEND ); } );
-$request = [ "/nino/http/request" => [ "method" => "GET", "rawMethod" => "GET" ], "/nino/http/response" => [ "statusCode" => 200, "header" => [ "Content-Type" => "text/html" ], "body" => str_repeat( "<p>Grüße aus dem Test</p>", 200 ) ] ];
+$response = [ "statusCode" => 200, "header" => [ "Content-Type" => "text/html" ], "body" => str_repeat( "<p>Grüße aus dem Test</p>", 200 ) ];
+// A file, and the work that says whether the client had left by the time it ran
+if( isset( $_GET["file"] ) ) {
+	register_shutdown_function( static function() use ( $sb ): void { file_put_contents( $sb . "/iua.txt", ignore_user_abort() . "\n", FILE_APPEND ); } );
+	$response = [ "statusCode" => 200, "header" => [ "Content-Type" => "application/octet-stream" ], "body" => "", "file" => $sb . "/" . $_GET["file"] ];
+	if( isset( $_GET["nowork"] ) === false )
+		\Nino\Http::afterResponse( $appData, static function() use ( $sb ): void { file_put_contents( $sb . "/aborted.txt", "aborted=" . connection_aborted() . "\n", FILE_APPEND ); } );
+}
+$request = [ "/nino/http/request" => [ "method" => "GET", "rawMethod" => "GET" ], "/nino/http/response" => $response ];
 \Nino\Http::output( $appData, $request );
 ' );
 $probe = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int) substr( (string) stream_socket_get_name( $probe, false ), (int) strrpos( (string) stream_socket_get_name( $probe, false ), ':' ) + 1 );
 fclose( $probe );
-$server = proc_open( [ PHP_BINARY, '-d', 'zlib.output_compression=1', '-S', '127.0.0.1:'. $port, $router ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes, $sandbox, [ 'NINO_ROOT' => dirname( __DIR__ ), 'NINO_SANDBOX' => $sandbox ] + $_ENV + [ 'PATH' => (string) getenv( 'PATH' ) ] );
+$server = proc_open( [ PHP_BINARY, '-d', 'zlib.output_compression=1', '-S', '127.0.0.1:'. $port, $router ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes, $sandbox, [ 'NINO_ROOT' => dirname( __DIR__ ), 'NINO_SANDBOX' => $sandbox ] + array_diff_key( (array) getenv(), [ 'PHP_CLI_SERVER_WORKERS' => 1 ] ) );
 // The server is there when it takes a connection: asked until it does (a fuse of ten seconds, no verdict)
 for( $ready = 0; $ready < 200; $ready++ ) {
 	$try = @stream_socket_client( 'tcp://127.0.0.1:'. $port, $errno, $errstr, 1 );
@@ -145,6 +225,10 @@ for( $ready = 0; $ready < 200; $ready++ ) {
 
 	usleep( 50000 );
 }
+// A file of 64 MiB that takes no room on the disk: a client that leaves after the first of it leaves the server with a great deal still to write
+$big = fopen( $sandbox. '/big.bin', 'wb' );
+ftruncate( $big, 64 * 1024 * 1024 );
+fclose( $big );
 $fetch = static function( string $path ) use ( $port ): array {
 	$socket = stream_socket_client( 'tcp://127.0.0.1:'. $port, $errno, $errstr, 5 );
 	fwrite( $socket, "GET ". $path. " HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n" );
@@ -168,6 +252,33 @@ $full = str_repeat( '<p>Grüße aus dem Test</p>', 200 );
 $withWork = $fetch( '/?work=1' );
 file_put_contents( $sandbox. '/gate', '1' );
 $plain = $fetch( '/' );
+// The server answers one request at a time: a request made after a download is served when that download's script has ended, work included.
+// The client leaves after a piece of the file, and the mark of the work says whether it ran and that the client had gone
+@unlink( $sandbox. '/aborted.txt' );
+$leave = static function( string $path, int $after ) use ( $port ): int {
+	$socket = stream_socket_client( 'tcp://127.0.0.1:'. $port, $errno, $errstr, 5 );
+	stream_set_timeout( $socket, 30 );
+	fwrite( $socket, "GET ". $path. " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" );
+	while( ( $line = fgets( $socket ) ) !== false && $line !== "\r\n" );
+	$got = 0;
+	while( $got < $after && feof( $socket ) === false && ( $piece = fread( $socket, 65536 ) ) !== false && $piece !== '' )
+		$got += strlen( $piece );
+	fclose( $socket );
+	return $got;
+};
+$left = $leave( '/?file=big.bin', 1048576 );
+$fetch( '/' );
+$whole = $fetch( '/?file=data.bin' );
+$fetch( '/' );
+$marks = (string) @file_get_contents( $sandbox. '/aborted.txt' );
+check( 'a download the client leaves after a piece of it: the script goes on to the work, which runs once and finds the client gone', $left >= 1048576 && $marks === "aborted=1\naborted=0\n" );
+$ignored = (string) @file_get_contents( $sandbox. '/iua.txt' );
+@unlink( $sandbox. '/iua.txt' );
+$fetch( '/?file=data.bin&nowork=1' );
+$fetch( '/' );
+check( 'a client that goes away ends the script of a file only where no work waits: with asked-for work the script ignores it (and runs the work), without it the abort is left as it is', $ignored === "1\n1\n" && (string) @file_get_contents( $sandbox. '/iua.txt' ) === "0\n" );
+check( '...and the download that is read to its end has the whole file, the length of it, and its work ran with the client still there', $whole['body'] === $bytes && $whole['length'] === strlen( $bytes ) && stripos( $whole['headers'], 'Content-Encoding' ) === false );
+
 fclose( $serverPipes[1] ?? STDIN );
 proc_terminate( $server );
 check( 'on a server that compresses every page, the response that carries work is whole and not compressed, as long as its body, and the client has it before the work is done', $withWork['body'] === $full && $withWork['length'] === strlen( $full ) && stripos( $withWork['headers'], 'Content-Encoding' ) === false && $withWork['worked'] === false );
@@ -179,9 +290,20 @@ foreach( [ 'html', 'json', 'head', 'banner', 'length', 'encoded', 'empty' ] as $
 }
 
 // The decision alone, for what a child cannot make: a stream, and a server that ends the connection itself
-$request = [ '/nino/http/response' => [ 'statusCode' => 200, 'body' => 'x', 'header' => [] ], './nino/http/stream' => [ 'path' => '/x' ] ];
+$stream = static fn( string $method = 'GET' ): array => [ '/nino/http/request' => [ 'rawMethod' => $method ], '/nino/http/response' => [ 'statusCode' => 200, 'body' => '', 'header' => [ 'Content-Length' => '3000' ] ], './nino/http/stream' => [ 'path' => '/x', 'start' => 0, 'length' => 3000 ] ];
+$request = $stream();
 \Nino\Http::afterResponse( $appData, static function(): void {} );
-check( 'a response that streams a file is sent as it is and the work is dropped', \Nino\Http::prepareAfter( $appData, $request ) === [] && isset( $request['/nino/http/response']['header']['Content-Length'] ) === false && isset( $appData['./nino/http/after'] ) === false );
+check( 'a response that streams a file keeps its work, tells the length of the file and says Connection: close', count( \Nino\Http::prepareAfter( $appData, $request ) ) === 1 && $request['/nino/http/response']['header'] === [ 'Content-Length' => '3000', 'Connection' => 'close' ] && isset( $appData['./nino/http/after'] ) === false );
+$request = $stream();
+$request['/nino/http/response']['header']['Content-Encoding'] = 'gzip';
+\Nino\Http::afterResponse( $appData, static function(): void {} );
+check( '...but not one that somebody else said an encoding for', \Nino\Http::prepareAfter( $appData, $request ) === [] );
+$request = $stream();
+\Nino\Http::prepareAfter( $appData, $request );
+check( 'a response that streams a file and asked for no work is not touched: no Connection, no length of the kernel', $request['/nino/http/response']['header'] === [ 'Content-Length' => '3000' ] );
+$request = [ '/nino/http/request' => [ 'rawMethod' => 'GET' ], '/nino/http/response' => [ 'statusCode' => 304, 'body' => '', 'header' => [] ] ];
+\Nino\Http::afterResponse( $appData, static function(): void {} );
+check( 'a status without a body on a server that ends no connection still drops the work', \Nino\Http::prepareAfter( $appData, $request ) === [] && $request['/nino/http/response']['header'] === [] );
 $request = [ '/nino/http/response' => [ 'statusCode' => 200, 'body' => 'x', 'header' => [] ] ];
 check( 'nothing asked for, nothing decided: the response is not touched', \Nino\Http::prepareAfter( $appData, $request ) === [] && $request['/nino/http/response']['header'] === [] );
 
