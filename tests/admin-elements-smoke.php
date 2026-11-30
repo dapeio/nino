@@ -2267,6 +2267,10 @@ check( '...the texts of the project are as they were, byte for byte', $titleText
 check( '...and the text still goes before the saved title', ( $pickTitles( $body['types'] ?? [], 'type', 'title' )['tt-both'] ?? null ) === 'Services' );
 [ $status, $body ] = $askTitles( 'en_US', 'types/save', [ 'uri' => 'tt-array', 'title' => '', 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ] ] ] );
 check( 'types/save of a type whose stored title is no text answers a text, and no warning', $status === 200 && is_string( $body['title'] ?? null ) === true && ninoWarnings() === [] );
+check( '...and the file holds a title that is a text: the name of the type, the array is gone', ( \Nino\Filesystem::getFileContent( $appData, '/elements/tt-array.php', [] )['title'] ?? null ) === 'tt-array' );
+$keptBefore = \Nino\Filesystem::getFileContent( $appData, '/elements/tt-both.php', [] );
+[ $status, $body ] = $askTitles( 'en_US', 'types/save', [ 'uri' => 'tt-both', 'title' => '', 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ] ] ] );
+check( 'types/save with an empty title keeps the title the file stores where that is a text', $status === 200 && ( $keptBefore['title'] ?? null ) === 'Geschrieben' && ( \Nino\Filesystem::getFileContent( $appData, '/elements/tt-both.php', [] )['title'] ?? null ) === $keptBefore['title'] );
 
 echo "\n";
 
@@ -2299,9 +2303,10 @@ check( 'types/create still takes a slug alone: 2027 is refused', $status === 400
 // Outside the type folder: a file the names below would reach, and one that a nested name would
 \Nino\Filesystem::putFileContent( $appData, '/outside.php', [ 'title' => 'Outside', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
 \Nino\Filesystem::putFileContent( $appData, '/elements/a/b.php', [ 'title' => 'Nested', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
-$guarded = [ 'outside' => $sandbox. '/private/outside.php', 'nested' => $sandbox. '/private/elements/a/b.php', 'year' => $sandbox. '/private/elements/2024.php' ];
+$guarded = [ 'outside' => \Nino\Filesystem::path( $appData, '/outside.php' ), 'nested' => $sandbox. '/private/elements/a/b.php', 'year' => $sandbox. '/private/elements/2024.php' ];
 $guardedBytes = static fn(): array => array_map( static fn( string $file ): string|false => @file_get_contents( $file ), $guarded );
 $guardedBefore = $guardedBytes();
+check( '...the files guarded below are there to be compared', in_array( false, $guardedBefore, true ) === false );
 $typesBefore = \Nino\Modules\Elements\Admin::types( $appData );
 
 foreach( [ '../outside' => '../outside', 'a/b' => 'a/b', 'a\\b' => 'a\\b', 'NUL' => "a\0b", 'dot' => '.', 'dotdot' => '..', 'empty' => '', '.php' => 'x.php', 'unknown' => '2025', 'up and in' => '2024/../2024', 'padded' => ' 2024', 'number as text with a sign' => '+2024', 'float' => '2024.0' ] as $label => $name ) {
@@ -2321,6 +2326,18 @@ check( '...and no warning was raised', ninoWarnings() === [] );
 
 [ $status, $body ] = $numeric( 'types/delete', [ 'uri' => '2024', 'confirm' => '2024' ] );
 check( 'types/delete removes a type whose name is no slug, with its elements', $status === 200 && ( $body['uri'] ?? null ) === '2024' && ( $body['elements'] ?? null ) === 1 && \Nino\Filesystem::fileExists( $appData, '/elements/2024.php' ) === false && in_array( '2024', \Nino\Modules\Elements\Admin::types( $appData ), true ) === false );
+
+// A file whose name holds a dot and ends in .php twice is the type of the name before the last .php, read and written in its own file:
+// the file of that name outside the type folder (in the public root, where a virtual path outside the private folders lands) stays as it was
+\Nino\Filesystem::putFileContent( $appData, '/elements/x.php.php', [ 'title' => 'Dotted', 'model' => [ 'title' => [ 'type' => 'string' ] ], '*' => [ '*' => [] ] ] );
+\Nino\Filesystem::putFileContent( $appData, '/x.php', [ 'title' => 'Outside', 'model' => [] ] );
+$outsideDotted = (string) file_get_contents( \Nino\Filesystem::path( $appData, '/x.php' ) );
+[ $status, $body ] = $numeric( 'types/get', [ 'uri' => 'x.php' ] );
+check( 'types/get of the type x.php opens the file x.php.php of the type folder', $status === 200 && ( $body['title'] ?? null ) === 'Dotted' );
+[ $status ] = $numeric( 'types/save', [ 'uri' => 'x.php', 'title' => 'Dotted saved', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
+$dottedSaved = \Nino\Filesystem::getFileContent( $appData, '/elements/x.php.php', [] )['title'] ?? null;
+[ $deleted ] = $numeric( 'types/delete', [ 'uri' => 'x.php', 'confirm' => 'x.php' ] );
+check( '...types/save writes it and types/delete removes it, and the file x.php beside the type folder is as it was', $status === 200 && $dottedSaved === 'Dotted saved' && $deleted === 200 && is_file( $sandbox. '/private/elements/x.php.php' ) === false && (string) file_get_contents( \Nino\Filesystem::path( $appData, '/x.php' ) ) === $outsideDotted );
 
 // --- The answers of elements/types and elements/list, byte for byte ---------------------------
 
@@ -2479,6 +2496,14 @@ foreach( $asked as $name => [ $who, $locale, $content, $action, $data, $expected
 
 	check( 'elements/list '. $name. ' is readList() and the keys of the panel: '. ( $expectedStatus === 200 ? 'the columns and the rows' : 'the refusal, with its sentence and its code' ),
 		$expectedStatus === 200 ? ( $result['ok'] === true && $panel === [ 'columns' => $result['columns'], 'elements' => $result['elements'] ] ) : ( $result['ok'] === false && $result['status'] === $expectedStatus && $panel === [ 'error' => $result['error'], 'code' => $result['code'] ] && $result['params'] === [] && $result['field'] === '' && $result['fields'] === [] ) );
+}
+
+// An account that may change one field of one type: the panel's types are readTypes() for that account, in the language of the session
+foreach( [ 'types-narrow-de' => 'de_DE', 'types-narrow-en' => 'en_US' ] as $name => $language ) {
+	$askBytes( 'ans-narrow', $language, $language, 'elements/types', [] );
+	$public = \Nino\Elements::readTypes( $answers, [ 'locale' => $language ] );
+	$panel = json_decode( $gotBytes[$name], true );
+	check( 'elements/types '. $name. ' is readTypes() for the account signed in, which may change one field', $public['ok'] === true && $panel['types'] === $public['types'] );
 }
 
 // A type whose next number lies above an element written by hand: the panel says the number after it

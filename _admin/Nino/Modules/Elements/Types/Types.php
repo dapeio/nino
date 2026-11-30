@@ -587,7 +587,9 @@ namespace Nino\Modules\Elements {
 					if( is_array( $oldModel[$key] ?? null ) === true && array_key_exists( 'label', $oldModel[$key] ) === true )
 						$newModel[$key]['label'] = $oldModel[$key]['label'];
 
-				$typeData['title'] = ( $title !== '' ) ? $title : ( $typeData['title'] ?? $typeUri );
+				// An empty title keeps the title the file stores where that is a text, and writes the name of the type for one that is
+				// none or no text (a hand-written array): the file holds its title as a string, which is what the form edits
+				$typeData['title'] = ( $title !== '' ) ? $title : self::_storedTitle( $typeData, $typeUri );
 				$typeData['model'] = $newModel;
 
 				// Switching numbering on seeds the counter past every element this
