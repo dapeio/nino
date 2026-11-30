@@ -458,6 +458,7 @@ const shellNodes = {
 	'admin-nav-ui-toggle' : settingsToggle,
 	'admin-nav-ui-menu' : settingsMenu,
 	'admin-nav-wrap' : railNav,
+	'admin-bar-wrap' : node( 'admin-bar-wrap', {} ),
 	'admin-user-logout' : node( 'admin-user-logout', {} ),
 	'admin-content-dashboard' : dashboardPane,
 	'admin-content-users' : usersPane,
@@ -549,7 +550,12 @@ browser.arrive = function() {
 const shellContext = vm.createContext( shell );
 load( '_admin/assets/Nino.admin.js', shellContext );
 load( '_admin/assets/script.js', shellContext );
+// What the shell asks of the block that keeps the room of the bars: which rail it gives
+const kept = [];
+shell.Nino.adminUi.keepClear = function( rail ) { kept.push( rail ); return true };
 shell.Nino.admin.onReady();
+
+check( 'the shell asks the shared block to keep the room of its rail, once: the rail of the page, whose height the stylesheet then keeps clear', kept.length === 1 && kept[0] === shellNodes['admin-bar-wrap'] );
 
 check( 'the page load selects the panel the hash names without adding an entry - the address is only made true to the screen', browser.entries.join() === '#users' && browser.at === 0 );
 check( 'the rail says which panel is open rather than only painting it', railLinks.users.getAttribute('aria-current') === 'page' );

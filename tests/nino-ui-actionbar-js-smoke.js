@@ -425,4 +425,156 @@ console.log( '\n... a thing that was never saved says nothing of being saved\n' 
 		&& ( fire( w.save, 'click' ), w.answer( true ), w.state.hidden === false && w.state.dataset.state === 'ok' ) );
 }
 
+console.log( '\n... the room of the bars is kept on the root, for the scroll padding of the stylesheet\n' );
+
+/**
+ *	Nino.admin.js in a page that has a root, a rail and an observer of sizes: the observer is a stand-in that keeps what it was
+ *	asked to watch and the function it reports to, and every element is given the box and the position a layout would give it
+ *
+ *	@param		{boolean}		observer		Whether the window has a ResizeObserver at all
+ *	@param		{boolean}		[rooted]		false for a document that has no root element
+ *
+ *	@return		{Object}
+ */
+function roomPage( observer, rooted ) {
+
+	const body = element('body');
+	const root = element('html');
+	const set = {};
+	const seen = [];
+	const reports = [];
+
+	root.style = { setProperty : function( name, value ) { set[name] = String( value ) }, removeProperty : function( name ) { delete set[name] } };
+	root.clientWidth = 1000;
+
+	const win = {
+		console : console,
+		document : {
+			documentElement : rooted === false ? null : root, body : body, createElement : element, createElementNS : function( space, tag ) { return element( tag ) },
+			querySelectorAll : function( selector ) { return body.querySelectorAll( selector ) },
+		},
+		getComputedStyle : function( el ) { return { position : el.position ?? 'static' } },
+		Nino : { content : { getText : function( key ) { return fills( '_admin/text/en_US.php' )[key] ?? '' } } },
+	};
+
+	if( observer === true )
+		win.ResizeObserver = class { constructor( fn ) { reports.push( fn ) } observe( el ) { seen.push( el ) } };
+
+	win.window = win;
+	load( '_admin/assets/Nino.admin.js', vm.createContext( win ) );
+
+	// What a layout gives an element: its size and how it is placed, and how often the page asked
+	const shape = function( el, width, height, position ) {
+		el.position = position;
+		el.reads = 0;
+		el.getBoundingClientRect = function() { el.reads++; return { width : width, height : height } };
+		return el;
+	};
+
+	return { ui : win.Nino.adminUi, body : body, root : root, set : set, seen : seen, reports : reports, shape : shape, report : function( entries ) { reports[0]( entries ?? [] ) } };
+}
+
+{
+	const page = roomPage( true );
+	const { ui, body, set, seen, reports, shape } = page;
+	const rail = shape( element('aside'), 1000, 116.016, 'sticky' );
+	body.appendChild( rail );
+
+	check( 'keepClear() watches the rail, with one observer, and says so', ui.keepClear( rail ) === true && reports.length === 1 && seen[0] === rail );
+	check( '...a second call makes no second observer', ui.keepClear( rail ) === false && reports.length === 1 );
+
+	// The observer reports after the layout: nothing is worked out before
+	check( 'nothing is set before the observer has reported', Object.keys( set ).length === 0 );
+
+	page.report();
+	check( 'a rail that sticks to the head over the whole width is its height', set['--nino-admin-rail-room'] === '116.016px' );
+	check( '...and with no bar at the foot there is no room of the bar: the token of the stylesheet is the room', ( '--nino-admin-actionbar-room' in set ) === false );
+
+	const saved = ui.actionBar( { primary : button('Save'), status : true } );
+	const listed = ui.listActions( [ button('New'), button('Scan') ] );
+	const adopted = ui.actionBar( element('div') );
+	check( 'every way to make a bar reports the bar to the observer: the options, an element, a list of buttons', seen.includes( saved.el ) && seen.includes( listed ) && seen.includes( adopted ) );
+
+	rail.reads = 0;
+	for( let n = 0; n < 5; n++ )
+		ui.actionBar( { primary : button('Save '+ n) } );
+	check( 'making a bar works out nothing: the observer does that, when the frame is laid out', rail.reads === 0 );
+
+	shape( saved.el, 1000, 63.75, 'fixed' );
+	body.appendChild( saved.el );
+	rail.reads = 0;
+	page.report( [ { target : saved.el }, { target : rail }, { target : listed } ] );
+	check( 'a bar fixed to the foot is its height', set['--nino-admin-actionbar-room'] === '63.75px' );
+	check( '...and one report reads the rail and each bar once, whatever the number of bars that changed', rail.reads === 1 && saved.el.reads === 1 );
+
+	shape( listed, 1000, 81.6, 'fixed' );
+	body.appendChild( listed );
+	page.report();
+	const higherLast = set['--nino-admin-actionbar-room'];
+	body.removeChild( saved.el );
+	body.appendChild( saved.el );
+	page.report();
+	check( 'two bars: the higher one is the room, whichever stands last in the page', higherLast === '81.6px' && set['--nino-admin-actionbar-room'] === '81.6px' );
+
+	shape( adopted, 1000, 200, 'static' );
+	body.appendChild( adopted );
+	page.report();
+	check( 'a bar that is not fixed to the foot is not counted', set['--nino-admin-actionbar-room'] === '81.6px' );
+
+	body.removeChild( listed );
+	page.report();
+	check( 'a bar that leaves the page counts no more', set['--nino-admin-actionbar-room'] === '63.75px' );
+
+	shape( saved.el, 1000, 0, 'fixed' );
+	page.report();
+	check( '...and a bar that is hidden has no size and the property goes: nothing is left of a view that is gone', ( '--nino-admin-actionbar-room' in set ) === false );
+
+	shape( rail, 225, 800, 'sticky' );
+	page.report();
+	check( 'a rail that is a column at the side of the page takes no room at the head', set['--nino-admin-rail-room'] === '0px' );
+
+	shape( rail, 1000, 116, 'static' );
+	page.report();
+	check( '...nor does one that does not stick', set['--nino-admin-rail-room'] === '0px' );
+
+	// The mark of a rail that sticks to the head is its width: 1023px is a bar over the page, 1024px a column at its side, at any height of the window
+	page.root.clientWidth = 1023;
+	page.report( [ shape( rail, 1023, 116, 'sticky' ) ] );
+	const below = set['--nino-admin-rail-room'];
+	page.root.clientWidth = 1024;
+	page.report( [ shape( rail, 225, 300, 'sticky' ) ] );
+	check( 'the rail is told by its width, not by a height: a bar of 116px at 1023px, a column of 300px at 1024px', below === '116px' && set['--nino-admin-rail-room'] === '0px' );
+}
+
+{
+	const page = roomPage( false );
+	const rail = page.shape( element('aside'), 1000, 116, 'sticky' );
+	page.body.appendChild( rail );
+	let kept = null;
+	let made = null;
+
+	try {
+		kept = page.ui.keepClear( rail );
+		made = page.ui.actionBar( { primary : button('Save') } );
+		page.ui.listActions( [ button('New') ] );
+	}
+	catch( error ) {
+		kept = error;
+	}
+
+	check( 'without a ResizeObserver nothing is kept and nothing is thrown', kept === false && made !== null && made.el.className.includes('nino-admin-actionbar') );
+	check( '...and no property is set', Object.keys( page.set ).length === 0 && rail.reads === 0 );
+
+	// A page that has not been laid out has a root of no width, and a rail of no width is no bar over it
+	const flat = roomPage( true );
+	const hollow = flat.shape( element('aside'), 0, 116, 'sticky' );
+	flat.root.clientWidth = 0;
+	flat.body.appendChild( hollow );
+	flat.ui.keepClear( hollow );
+	flat.report();
+	check( 'a rail that has no width in a page that has none is no bar at its head', flat.set['--nino-admin-rail-room'] === '0px' );
+	check( 'a document without a root has nowhere to keep the room: nothing is watched', roomPage( true, false ).ui.keepClear( element('aside') ) === false );
+	check( 'a page that has no rail has none to keep clear of', roomPage( true ).ui.keepClear( null ) === false );
+}
+
 done();

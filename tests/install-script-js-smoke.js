@@ -28,6 +28,10 @@ wrap.dataset.minPassword = '8';
 wrap.dataset.maxPassword = '71';
 root.appendChild( wrap );
 
+const rail = element('aside');
+rail.id = 'install-shell-rail';
+root.appendChild( rail );
+
 const nav = {};
 stepKeys.forEach( function( key ) {
 	nav[key] = element('span');
@@ -136,7 +140,13 @@ check( '...the script tags of the template are the page\'s words, the shell and 
 	colour has no way of reading which of the six steps the wizard is on.
 	Driven rather than read: what matters is that the mark moves with the
 	step and that it never sits on two of them at once	*/
+// What the wizard asks of the block that keeps the room of the bars: the rail it gives, and whether the bar was made by then
+const kept = [];
+const keepClear = Nino.adminUi.keepClear;
+Nino.adminUi.keepClear = function( given ) { kept.push( { rail : given, barMade : byId('install-actions-wrap') !== undefined } ); return keepClear( given ) };
 readies.forEach( fn => fn() );
+
+check( 'the wizard asks the shared block to keep the room of its rail, once and before its bar is made, so that the bar reports itself', kept.length === 1 && kept[0].rail === rail && kept[0].barMade === false && template.includes('id="install-shell-rail"') );
 
 check( 'the bar at the foot is the block of the workbench, drawn by the script: one main button, Next, and Back beside it as a button of the second kind', byId('install-actions-wrap') !== undefined && byId('install-actions-wrap').className.includes('nino-admin-actionbar')
 	&& byId('install-next').className.includes('nino-admin-btn-primary') && byId('install-back').className.includes('nino-admin-btn-secondary') && findAll( byId('install-actions-wrap'), el => el.className.includes('nino-admin-btn-primary') ).length === 1 );

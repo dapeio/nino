@@ -199,6 +199,16 @@
 		link			: 'nino-admin-linkbutton',
 	};
 
+	// What keepClear() keeps watching: the observer that tells it a bar or the rail changed its size, null until a page asks for it
+	const clearance = { watch : null };
+
+	// A bar that has been made is watched for its size, once a page keeps the room of the bars clear: it is seen as soon as it is in the page, and as it leaves it
+	const reportBar = function( bar ) {
+
+		if( clearance.watch !== null )
+			clearance.watch.observe( bar );
+	};
+
 	wn.Nino.adminUi = {
 
 		// How many search hits elementList() draws at once. The search itself
@@ -533,6 +543,7 @@
 
 			if( isElement( bar ) === true ) {
 				bar.classList.add('nino-admin-actionbar');
+				reportBar( bar );
 				return bar;
 			}
 
@@ -593,6 +604,8 @@
 				made.primary.classList.add('nino-admin-btn-primary');
 				el.appendChild( made.primary );
 			}
+
+			reportBar( el );
 
 			return made;
 		},
@@ -724,7 +737,62 @@
 			const bar = dc.createElement('div');
 			bar.className = 'nino-admin-actionbar nino-admin-list-actions';
 			buttons.forEach( function( button ) { bar.appendChild( button ) } );
+			reportBar( bar );
 			return bar;
+		},
+
+		/**
+		 *	Keep the room of the bars on the root of the page, where the stylesheet reads it for the scroll padding that holds a
+		 *	field clear of them when the keyboard, focus() or scrollIntoView() brings it into view
+		 *
+		 *	  - --nino-admin-rail-room       the height of the rail where it sticks to the head of the page: a bar over the whole
+		 *	                                 width, which is the form of the rail under 64rem and in the wizard, whose steps wrap and
+		 *	                                 make it as high as they are; 0px where it is a column at the side
+		 *	  - --nino-admin-actionbar-room  the height of the highest action bar that is fixed to the foot and has a size - two rows
+		 *	                                 where its buttons do not fit beside each other; the property is missing while there is
+		 *	                                 none, and the token of the stylesheet is the room then
+		 *
+		 *	Where the rail sticks to the head is told by its width: it is sticky and as wide as the page. Its height says nothing - the
+		 *	wizard's steps wrap it up to 180px, the root's font size at 30px makes it 222px - and the column at the side of a desktop is
+		 *	as high as the window, at every size of it. Measured in Chromium at 1023px (a bar) and 1024px (a column), in the wizard, at
+		 *	320x480 and 800x300, and with the font size of the root at 30px
+		 *
+		 *	The room is worked out when the observer says that the rail or a bar changed its size - once for everything that
+		 *	changed in a frame - and a bar that is made reports itself (actionBar(), listActions()); one that leaves the page or
+		 *	is hidden has no size and counts no more. The observer reports after the layout: where a bar grows in the very step
+		 *	in which a field takes the focus, that one move keeps the room of the bar as it was (the .5rem the stylesheet adds
+		 *	cover what was measured). Without a ResizeObserver nothing is set and the tokens of the stylesheet hold. Call it before
+		 *	the screens draw their bars: a bar that was made before is not watched
+		 *
+		 *	@param		{Element}		rail					The rail of the page
+		 *
+		 *	@return		{boolean}										Whether the room is kept
+		 */
+		keepClear : function( rail ) {
+
+			if( clearance.watch !== null || typeof wn.ResizeObserver !== 'function' || isElement( rail ) === false || isElement( dE ) === false )
+				return false;
+
+			const fit = function() {
+
+				const box = rail.getBoundingClientRect();
+				// A bar over the whole width, not a column at the side: the width tells them apart at every height of the window
+				const sticks = wn.getComputedStyle( rail ).position === 'sticky' && dE.clientWidth > 0 && box.width >= dE.clientWidth - 1;
+				const bars = Array.from( dc.querySelectorAll('.nino-admin-actionbar') ).filter( function( bar ) { return wn.getComputedStyle( bar ).position === 'fixed' } );
+				const high = bars.reduce( function( most, bar ) { return Math.max( most, bar.getBoundingClientRect().height ) }, 0 );
+
+				dE.style.setProperty( '--nino-admin-rail-room', ( sticks === true ? box.height : 0 )+ 'px' );
+
+				if( high > 0 )
+					dE.style.setProperty( '--nino-admin-actionbar-room', high+ 'px' );
+				else
+					dE.style.removeProperty('--nino-admin-actionbar-room');
+			};
+
+			clearance.watch = new wn.ResizeObserver( fit );
+			clearance.watch.observe( rail );
+
+			return true;
 		},
 
 		/**

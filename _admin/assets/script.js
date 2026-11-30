@@ -2920,6 +2920,7 @@
 			Nino.admin.mode.init();
 			Nino.admin.sessionDialog.init();
 			Nino.admin.manual.init();
+			Nino.adminUi.keepClear( dc.getElementById('admin-bar-wrap') );
 
 			// The picker's <option> values are already real ?locale=xx
 			// targets (see Admin::_localePickerHtml()) - navigating there

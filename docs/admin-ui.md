@@ -30,6 +30,8 @@ surface          [outline] [settings] [preview]                         ┤  spl
 bar ──────────── [● Changed] line   [Undo] [Redo] [Save]               ┘  saveBar()
 ```
 
+The bars lie over the edge of what scrolls: the context bar at the head of the pane, the bar at the foot, and - below 64 rem, in the setup wizard too, where from 64 rem on the rail is a column at the side - the rail as a bar over the whole width at the head of the page. A field that the Tab key, `focus()` or a refused save brings into view is scrolled clear of them: the scroller keeps free the height of the rail where it sticks to the head and of the highest bar fixed to the foot, which the page measures (`Nino.adminUi.keepClear()`), and a view sets no padding of its own for it.
+
 | Part | Rule | Block |
 |---|---|---|
 | Head | A list or form view has the head with the panel's title and the "?" of its manual - the Dashboard too. The tabs of the first level stand in the head and nowhere else. A count at a tab is a badge, not a part of the word. | `panelHead()`, `tabBadge()` |
@@ -555,6 +557,7 @@ The workbench is fully usable on a phone, with one exception: a **work surface**
 - Tabs wrap into a second row; nothing disappears behind the edge without a visible sign. The "?" stays in the row of the title.
 - Labels stand above the fields (a narrow column); fields take the full width. The (?) icon stays at the name of the field.
 - The bar stays at the bottom: the line above, the badge at the left and the buttons at the right below it; buttons become small (30 px), the words stay. No bar has more than four buttons.
+- The rail is a bar at the head of the page and sticks there; in the wizard its steps wrap in it. What the scroller keeps free is the measured height of the rail and of the highest bar at the foot, not a number written in the stylesheet and not a number of rows; a bar that grows in the very step in which a field takes the focus keeps its earlier height for that one move.
 - `split()` shows one side and the switch; a grid of cards is one column; a dialog fills the width, its title and buttons stay in sight.
 - Targets are at least 24 x 24 px (icon buttons 28 px), at least 4 px between two targets. The box of a tick may stay at 13 or 15 px: its target is the label or the cell around it (the cell of a row and of the head of a directory is 24 px, the label of a tick of a field and of a list of ticks is a row of the field's width), and a press anywhere on it ticks the box.
 

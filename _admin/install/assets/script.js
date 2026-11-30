@@ -412,6 +412,9 @@
 			if( wrap === null )
 				return;
 
+			// Before the bar is made, which reports itself to what keeps the room of the bars clear
+			Nino.adminUi.keepClear( dc.getElementById('install-shell-rail') );
+
 			const back = Nino.adminUi.button( '', Nino.install.back, { kind : 'secondary', id : 'install-back' } );
 			const next = Nino.adminUi.button( '', Nino.install.next, { kind : 'primary', id : 'install-next' } );
 			const bar = Nino.adminUi.actionBar( { id : 'install-actions-wrap', status : { fresh : true }, secondary : [ back ], primary : next } );

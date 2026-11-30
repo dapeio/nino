@@ -254,13 +254,16 @@
 html {
 	-webkit-text-size-adjust: 100%;
 	font-size:15px;
-	/* The bars lie over the edge of the scroller - the action bar fixed to the
-	   foot, the context bar pinned to the head - and a field that the Tab key
-	   brings into view is scrolled up to that edge and no further. The scroller
-	   keeps their room clear: the page on a phone, the pane (below) from a
-	   desktop's width on */
-	scroll-padding-block-start: calc(var(--nino-admin-contextbar-height) + .5rem);
-	scroll-padding-block-end: calc(var(--nino-admin-actionbar-height) + .5rem);
+	/* The bars lie over the edge of the scroller - the rail sticks to the head of
+	   a page below 64rem and the action bar is fixed to the foot, the context
+	   bar is pinned to the head of the pane from a desktop's width on - and a
+	   field that the Tab key brings into view is scrolled up to that edge and no
+	   further. The scroller keeps their room clear: the page on a phone, the
+	   pane (below) from a desktop's width on. The script measures the rail and
+	   the highest action bar (Nino.adminUi.keepClear()) and the room is as high
+	   as they are; without it the tokens are */
+	scroll-padding-block-start: calc(max(var(--nino-admin-rail-room, 0px), var(--nino-admin-contextbar-height)) + .5rem);
+	scroll-padding-block-end: calc(var(--nino-admin-actionbar-room, var(--nino-admin-actionbar-height)) + .5rem);
 }
 
 body {
@@ -570,7 +573,7 @@ a {
 	margin: 0 auto;
 	padding: var(--nino-admin-space-6) var(--nino-admin-content-inline) calc(var(--nino-admin-actionbar-height) + var(--nino-admin-space-8));
 	scroll-padding-block-start: calc(var(--nino-admin-contextbar-height) + .5rem);
-	scroll-padding-block-end: calc(var(--nino-admin-actionbar-height) + .5rem);
+	scroll-padding-block-end: calc(var(--nino-admin-actionbar-room, var(--nino-admin-actionbar-height)) + .5rem);
 }
 
 /* What the skip link jumps to takes the focus, and the keyboard sees where the
