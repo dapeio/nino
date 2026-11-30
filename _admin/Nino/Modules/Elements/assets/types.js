@@ -21,7 +21,10 @@
  *													type is a card with the words of its options as labels, its
  *													yes-or-no properties as one group of ticks and the buttons that
  *													move and remove it as icons. A save leaves the person in the
- *													form and says so as a toast.
+ *													form and says so as a toast. Back, by the link or by the history
+ *													of the browser, gives the focus to the row of the type - to New
+ *													element type from a new one - and a deletion to the next row
+ *													shown, else the one before, else the empty state.
  *
  *	@package								Dape/Nino
  *	@author									David Perchermeier <mail@dape.io>
@@ -74,6 +77,8 @@
 		// The cards of the fields on screen, in their order: { el, read(), ... } - what _storeFields() reads back
 		_cards 					: [],
 		_ready 					: false,
+		// The list is asked for and has not answered: a second showCurrent() sends no second request
+		_loading 				: false,
 		// What deleting the open type would cost, as apiGet() reported it:
 		// how many elements are in the file, and which other types' element
 		// fields point at it (any at all means the server refuses)
@@ -102,13 +107,17 @@
 		 */
 		init : function() {
 
-			if( dc.getElementById('types-list') === null )
+			if( dc.getElementById('types-list') === null || Nino.admin.types._loading === true )
 				return;
 
 			// Before the first _show*() below, which writes the address
 			const hash = Nino.admin.types._ready === false ? Nino.admin.router.current() : { panel : '', parts : [] };
 
+			Nino.admin.types._loading = true;
+
 			Nino.admin.types._apiCall( 'list', {}, function( status, response ) {
+				Nino.admin.types._loading = false;
+
 				if( status !== 200 || response === null )
 					return Nino.admin.types._showError( dc.getElementById('types-list'), status, response );
 
@@ -189,8 +198,12 @@
 		 */
 		showCurrent : function() {
 
-			if( Nino.admin.types._ready === false )
+			// A first load that failed is asked for each time the tab is shown, as the tabs next door do: without it the error
+			// stood until the page was reloaded (measured in Chromium with the list answered by a 500 once)
+			if( Nino.admin.types._ready === false ) {
+				Nino.admin.types.init();
 				return;
+			}
 
 			const hash = Nino.admin.router.current();
 			if( hash.panel === 'types' && Nino.admin.types._follow( hash.parts ) === true )
@@ -238,8 +251,10 @@
 					Nino.admin.types._openForm( null );
 				else if( known === true )
 					Nino.admin.types._openForm( parts[0] );
-				else
-					Nino.admin.types._showList();
+				// The focus stood in the form that is hidden by this move: it goes where the back link takes it, the row of the type
+				// (the name of the panel otherwise, measured in Chromium with the browser's Back)
+				else if( Nino.admin.types._showList() !== null )
+					Nino.admin.types._focusBack();
 			}, Nino.admin.types._showLevel );
 
 			return true;
@@ -279,15 +294,15 @@
 		 *
 		 *	@param		{Element|null}	[opener]	Back: the control to give the focus to; null where there is none to name
 		 *
-		 *	@return		void
+		 *	@return		{Element|null}						The element that took the focus, null where it stayed
 		 */
 		_showList : function( opener ) {
 			Nino.admin.router.set( 'types', [] );
 
 			if( opener === undefined )
-				Nino.adminUi.showLevel( 'types-list', { focus : false } );
-			else
-				Nino.adminUi.backTo( 'types-list', opener );
+				return Nino.adminUi.showLevel( 'types-list', { focus : false } );
+
+			return Nino.adminUi.backTo( 'types-list', opener );
 		},
 
 		/**
@@ -1316,6 +1331,11 @@
 				return;
 			}
 
+			// The rows as the directory shows them before the request: the type is among them or - opened by its address while
+			// the search hides it - not
+			const order = types._directory === null ? [] : types._directory.rows().map( function( row ) { return row.uri } );
+			const at = order.indexOf( uri );
+
 			types._saving = true;
 			types._status.saving();
 
@@ -1337,6 +1357,20 @@
 				types._reloadList( function() {
 					Nino.admin.router.go( 'types', [] );
 					types._showList( null );
+
+					// The focus goes to the next row of the order that is still shown - another account may have deleted it meanwhile -
+					// else the one before it. Where the type was not among the rows shown, or none of them is left shown (the search hides
+					// them), it goes to the search, as the focus of a record does. Where no type is left it goes to the empty state: the
+					// empty state is hidden while rows are shown or a search found none, and a hidden element takes no focus
+					const shown = types._directory === null ? [] : types._directory.rows().map( function( row ) { return row.uri } );
+					const kept = function( one ) { return shown.indexOf( one ) !== -1 };
+					const around = at === -1 ? null : ( order.slice( at + 1 ).find( kept ) ?? order.slice( 0, at ).reverse().find( kept ) ?? null );
+
+					if( types._types.length === 0 )
+						Nino.adminUi.showLevel( 'types-list', { focus : dc.getElementById('types-list').querySelector('.nino-admin-empty') ?? true } );
+					else if( around === null || types._directory.focusRow( around ) === false )
+						types._directory?.focusSearch();
+
 					Nino.adminUi.say( Nino.content.getText('/_admin/types/msg/deleted') );
 				} );
 				types._invalidateElements();

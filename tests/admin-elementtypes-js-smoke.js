@@ -146,6 +146,10 @@ const panel = Nino.admin.types;
 /** Answer the last request - or the last one of an action that is not answered yet - the way Nino.http.sendRequest() calls back */
 function answer( status, body, action ) {
 	const request = action === undefined ? requests[requests.length - 1] : requests.filter( function( r ) { return r.action === action && r.answered !== true } ).pop();
+	// A request that was never sent is a failed check of its own, not a crash that hides the count
+	if( request === undefined )
+		return;
+
 	request.answered = true;
 	request.callback( { status : status, responseJSON : body } );
 }
@@ -209,6 +213,17 @@ check( 'the Types tab\'s script is Nino.admin.types and has no second name, and 
 
 panel.init();
 check( 'the panel asks for the types', requests.length === 1 && requests[0].action === 'types/list' );
+answer( 500, null );
+check( 'a first load that fails says so in place of the list', findAll( list, function( el ) { return el.classList.contains('nino-admin-error') } ).length === 1 && rows().length === 0 );
+forget();
+panel.showCurrent();
+panel.showCurrent();
+check( '...and the tab shown once more asks for the types, once while that is not answered', requests.length === 1 && requests[0].action === 'types/list' );
+// A run without the retry ends with the FAIL line above, not with a request that is missing
+if( requests.length === 0 ) {
+	panel._loading = false;
+	panel.init();
+}
 answer( 200, TYPELIST );
 check( 'the types are the standard directory of the workbench: a row each, in the order the server gave, and no record under it', rows().map( function( el ) { return el.dataset.row } ).join() === 'roundtrip,roundmaker'
 	&& findAll( list, function( el ) { return el.classList.contains('nino-admin-directory') } ).length === 1 );
@@ -596,6 +611,133 @@ panel._openForm( '2024', true );
 answer( 200, got( { uri : '2024', title : 'Year', model : { title : { type : 'string' } }, elements : 1 } ), 'types/get' );
 check( 'the type 2024 opens: its form is drawn and the address names it', panel._isNew === false && panel._currentUri === '2024' && written.at(-1) === '["types","2024"]'
 	&& findAll( form, function( el ) { return el.id === 'types-form-title' } )[0]?.value === 'Year' );
+
+// --- the focus after Back through the history of the browser and after a deletion --------------------------------------------------------------
+
+const TITLES = { a1 : 'Ant', b2 : 'Bee', c3 : 'Cat', d4 : 'Ant two', z1 : 'Zed one', y2 : 'Yam', z3 : 'Zed two', x4 : 'Xi' };
+function typeOf( uri ) { return { uri : uri, title : TITLES[uri] ?? uri.toUpperCase(), fieldCount : 1 } }
+function openOf( uri ) {
+	panel._openForm( uri, true );
+	answer( 200, got( { uri : uri, title : typeOf( uri ).title, model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+}
+function newButton() { return findAll( list, function( el ) { return el.classList.contains('nino-admin-btn-primary') } )[0] }
+function shown() { return rows().map( function( el ) { return el.dataset.row } ).join() }
+// The way the shell leaves a form with unsaved input: Cancel calls the fourth argument, Discard goes on
+const leave = Nino.admin.router.leave;
+const unsaved = function( choose ) {
+	Nino.admin.router.leave = function( names, open, proceed, stay ) { ( choose === 'cancel' ? stay : proceed )() };
+};
+forget();
+panel.init();
+answer( 200, listOf( [ typeOf('alpha'), typeOf('beta'), typeOf('gamma') ] ) );
+openOf('beta');
+hash = { panel : 'types', parts : [] };
+panel.showCurrent();
+check( 'Back through the history of the browser from a type gives the focus to its row, as the back link does', form.classList.contains('admin-hidden') === true && active === rowOf('beta') );
+panel._openForm( null, true );
+panel.showCurrent();
+check( '...and from the blank form of a new type to New element type', form.classList.contains('admin-hidden') === true && active === newButton() );
+
+openOf('beta');
+typeInto( findAll( form, function( el ) { return el.id === 'types-form-title' } )[0], 'Changed' );
+active = findAll( form, function( el ) { return el.id === 'types-form-title' } )[0];
+unsaved('discard');
+panel.showCurrent();
+check( '...and after Discard of unsaved input', form.classList.contains('admin-hidden') === true && active === rowOf('beta') );
+
+openOf('beta');
+const titleField = findAll( form, function( el ) { return el.id === 'types-form-title' } )[0];
+active = titleField;
+unsaved('cancel');
+panel.showCurrent();
+check( 'Cancel on the question about unsaved input leaves the form open and the focus in its field', form.classList.contains('admin-hidden') === false && active === titleField );
+Nino.admin.router.leave = leave;
+
+// The focus stood outside the form (another tab, the page): Back moves nothing
+const outside = control('button');
+active = outside;
+panel.showCurrent();
+check( 'Back through the history, with the focus outside the form that closes, does not move the focus', form.classList.contains('admin-hidden') === true && active === outside );
+active = null;
+openOf('beta');
+active = null;
+panel.showCurrent();
+check( '...nor does it where nothing had the focus', form.classList.contains('admin-hidden') === true && active === null );
+
+questionAnswer = true;
+const deleted = function( uri, left ) {
+	openOf( uri );
+	fire( danger(), 'click' );
+	answer( 200, {}, 'types/delete' );
+	answer( 200, listOf( left.map( typeOf ) ), 'types/list' );
+};
+deleted( 'beta', [ 'alpha', 'gamma' ] );
+check( 'after a deletion the focus is on the row that took the place of the type', active === rowOf('gamma') );
+deleted( 'gamma', [ 'alpha' ] );
+check( '...on the one before it where the type was the last', active === rowOf('alpha') );
+deleted( 'alpha', [] );
+check( '...and on the empty state where no type is left', active !== null && active.classList.contains('nino-admin-empty') === true && active.textContent === text('/_admin/types/empty') );
+
+// With a search or a sort on, the next row is the next one the directory shows
+forget();
+panel._reloadList();
+answer( 200, listOf( [ 'a1', 'b2', 'c3', 'd4' ].map( typeOf ) ) );
+typeInSearch('ant');
+deleted( 'a1', [ 'b2', 'c3', 'd4' ] );
+check( 'after a deletion in a searched list (two of four types shown) the focus is on the next row that is shown, not on the next type', shown() === 'd4' && active === rowOf('d4') );
+typeInSearch('');
+fire( findAll( heads().find( function( el ) { return el.dataset.key === 'title' } ), function( el ) { return el.tagName === 'BUTTON' } )[0], 'click' );
+fire( findAll( heads().find( function( el ) { return el.dataset.key === 'title' } ), function( el ) { return el.tagName === 'BUTTON' } )[0], 'click' );
+deleted( 'b2', [ 'c3', 'd4' ] );
+check( '...and after a deletion in a list sorted by title downwards the focus is on the next row in that order', shown() === 'c3,d4' && active === rowOf('d4') );
+// What the directory shows decides where the focus goes: a row that is gone meanwhile is skipped, a search that hides the rest leads to the search
+// (the order of the list stays sorted by title, downwards: z3, z1, y2, x4)
+const ALL = [ 'z1', 'y2', 'z3', 'x4' ];
+const fresh = function( search ) {
+	findAll( list, function( el ) { return el.classList.contains('nino-admin-empty') } ).forEach( function( el ) { el.removeAttribute('tabindex') } );
+	forget();
+	panel._reloadList();
+	answer( 200, listOf( ALL.map( typeOf ) ) );
+	typeInSearch( search );
+};
+const hiddenWithTabindex = function() { return findAll( list, function( el ) { return el.classList.contains('nino-admin-empty') && el.classList.contains('nino-admin-hidden') && el.hasAttribute('tabindex') } ).length };
+fresh('');
+check( 'the list is sorted by title downwards', shown() === 'z3,z1,y2,x4' );
+deleted( 'z1', [ 'z3', 'x4' ] );
+check( 'after a deletion the focus is on the next row that is still there where the next one was deleted by somebody else meanwhile, and the empty state that is hidden takes no tabindex', active === rowOf('x4') && hiddenWithTabindex() === 0 );
+fresh('zed');
+deleted( 'z1', [ 'z3', 'y2', 'x4' ] );
+check( 'after a deletion of the last row shown in a searched list the focus is on the row shown before it, not on a row the search hides', shown() === 'z3' && active === rowOf('z3') );
+fresh('zed');
+check( 'the search shows two of four types', shown() === 'z3,z1' );
+deleted( 'y2', [ 'z3', 'z1', 'x4' ] );
+check( 'after the deletion of a type that was not among the rows shown the focus is on the search, and the empty state that is hidden takes no tabindex', active === search() && shown() === 'z3,z1' && hiddenWithTabindex() === 0 );
+fresh('yam');
+deleted( 'y2', [ 'z3', 'z1', 'x4' ] );
+check( 'after the deletion of the one type a search showed the focus is on the search, and no hidden empty state holds a tabindex', active === search() && rows().length === 0 && hiddenWithTabindex() === 0 );
+typeInSearch('');
+questionAnswer = false;
+
+// The retry after a failed load draws the level the address names
+questionAnswer = false;
+const failedLoad = function( parts ) {
+	hash = { panel : 'types', parts : parts };
+	panel._ready = false;
+	forget();
+	panel.init();
+	answer( 500, null );
+	forget();
+	panel.showCurrent();
+	if( requests.length > 0 )
+		answer( 200, listOf( ALL.map( typeOf ) ) );
+};
+failedLoad( codec.parts( 'z3' ) );
+if( requests.length > 0 )
+	answer( 200, got( { uri : 'z3', title : 'Zed two', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+check( 'the retry of a failed load opens the type the address names', panel._ready === true && panel._isNew === false && panel._currentUri === 'z3' && form.classList.contains('admin-hidden') === false );
+failedLoad( codec.parts( '@new' ) );
+check( '...and the blank form of a new type where the address names that', panel._ready === true && panel._isNew === true && form.classList.contains('admin-hidden') === false );
+hash = { panel : 'types', parts : [] };
 
 // --- text is text, and the words are in both languages -------------------------------------------------------------------------------------------
 
