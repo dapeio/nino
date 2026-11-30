@@ -48,6 +48,30 @@ if( ( $argv[1] ?? '' ) === 'first-account' ) {
 	exit( 0 );
 }
 
+// Another process of the same project that changes an account and ends: php install-smoke.php second-process <sandbox> insert|logoutall <mail>.
+// It boots from the file as a request does, does its one change with the accounts of the file, and says what it did
+if( ( $argv[1] ?? '' ) === 'second-process' ) {
+
+	$child = [ './nino/uid' => $argv[2]. '-second' ];
+	\Nino\AppData::prepare( $child );
+	$child['./nino/filesystem/path']				= $argv[2];
+	$child['./nino/filesystem/configpath']	= $argv[2]. '/private';
+	$child['./nino/filesystem/contentpath']	= $argv[2]. '/private';
+	$child['./nino/filesystem/publicpath']	= $argv[2]. '/public';
+	$child['/nino/dir']											= '';
+	$file = include $argv[2]. '/private/config.php';
+	$child['/nino/auth/user']								= (array) ( $file['/nino/auth/user'] ?? [] );
+	$child['/nino/auth/roles']							= (array) ( $file['/nino/auth/roles'] ?? [] );
+	$child['./nino/auth/baseline']					= $child['/nino/auth/user'];
+	$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+
+	echo json_encode( match( $argv[3] ) {
+		'insert'		=> \Nino\Auth::insertUser( $child, $argv[4], 'a long enough password', [ '/*' ] ),
+		'logoutall'	=> \Nino\Auth::logoutAllSessions( $child, $argv[4] ),
+	} );
+	exit( 0 );
+}
+
 // Another process of the same project, for the pin of the own account: php install-smoke.php own-account <sandbox> <own mail> <session token> <mail> <password> <current password>.
 // It boots from the file as a request does, waits for the file <sandbox>/go, then asks the account step for the own account and says what it was answered
 if( ( $argv[1] ?? '' ) === 'own-account' ) {
@@ -2689,6 +2713,75 @@ foreach( range( 1, 4 ) as $wsRound ) {
 	\Nino\AppData::writeContentData( $wsStale, [ '/nino/auth/user' ] );
 }
 check( 'six requests that each replace an entry that cannot sign in, started together, in four rounds: every round makes one account that can sign in and signs one request in', $wsStaleWon === array_fill( 0, 4, [ 1, 1 ] ) );
+
+// --- the sentence of a session that is gone is the one of the guard, wherever the account step answers it
+
+// The refusal of a visitor with no session, as the dispatcher answered it above (status and body), and the source of its words
+$gsRefusal = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
+\Nino\Auth::deny( $gsRefusal, \Nino\Auth::sessionRefusal() );
+$gsGuard = [ reset( $wsAnswers['visitor'] )[0], json_encode( reset( $wsAnswers['visitor'] )[1] ) ];
+check( 'the refusal of a visitor with no session is the refusal the guard writes from its source: the same status and the same body, byte for byte',
+	$gsGuard === [ $gsRefusal['/nino/http/response']['statusCode'], json_encode( $gsRefusal['/nino/http/response']['body'] ) ] );
+
+/** A project of the wizard with no account, a second process of it run to its end, and the answer of a request that has not seen what it did */
+$gsProject = static function( string $name ) use ( $appReset, $appProject ): array {
+	$appReset();
+	return $appProject( $name, false );
+};
+$gsSecond = static function( array $app, string $mode, string $mail ): bool {
+	$process = proc_open( [ PHP_BINARY, __FILE__, 'second-process', ninoSandboxDir( $app ), $mode, $mail ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+	$out = (string) stream_get_contents( $pipes[1] );
+	stream_get_contents( $pipes[2] );
+	proc_close( $process );
+	return $out === 'true';
+};
+$gsAnswer = static fn( array $answer ): array => [ $answer[0], json_encode( $answer[1] ) ];
+$gsDrop = static function( array &$app ): void {
+	\Nino\Filesystem::removeDir( ninoSandboxDir( $app ) );
+};
+$gsData = [ 'mail' => 'me@example.com', 'pw' => 'a long enough password' ];
+
+// The refusal of an action of the wizard with no session, and the one of the roles step, are pinned above and in admin-users-server-smoke.php
+// The first account is asked for while a second process made an account after this request saw there was none
+$gsApp = $gsProject( 'install-guard-first' );
+$gsMade = $gsSecond( $gsApp, 'insert', 'other@example.com' );
+$gsFirst = ninoCall( $gsApp, [ \Nino\Install\Install::class, 'handlePost' ], $gsData, 'accounts/create' );
+check( 'the first account asked for after a second process made one, before the request took the lock: 401 with the body of the guard\'s refusal, byte for byte, and no account of this request',
+	$gsMade === true && $gsAnswer( $gsFirst ) === $gsGuard && array_keys( (array) \Nino\AppData::stored( $gsApp, '/nino/auth/user', [] ) ) === [ 'other@example.com' ] );
+$gsDrop( $gsApp );
+
+// The entry at the address cannot sign in and is removed, which lets the lock go, and a second process makes an account in that gap
+$gsApp = $gsProject( 'install-guard-gap' );
+\Nino\Auth::insertUser( $gsApp, 'me@example.com', $wsPassword, [ '/*' ] );
+$gsApp['/nino/auth/user']['me@example.com']['status'] = 0;
+\Nino\AppData::writeContentData( $gsApp, [ '/nino/auth/user' ] );
+$gsMade = false;
+\Nino\Callbacks::registerCallback( $gsApp, '/nino/auth/user/delete', static function( array &$appData, mixed &$user ) use ( $gsSecond, &$gsMade ): void {
+	$gsMade = $gsSecond( $appData, 'insert', 'other@example.com' );
+} );
+$gsGap = ninoCall( $gsApp, [ \Nino\Install\Install::class, 'handlePost' ], $gsData, 'accounts/create' );
+check( '...and while the entry of the address that cannot sign in is removed, a second process makes an account: 401 with the body of the guard\'s refusal, byte for byte, the entry gone and the account of the other one the only one',
+	$gsMade === true && $gsAnswer( $gsGap ) === $gsGuard && array_keys( (array) \Nino\AppData::stored( $gsApp, '/nino/auth/user', [] ) ) === [ 'other@example.com' ] );
+$gsDrop( $gsApp );
+
+// The own account of a request that has no account of the session, asked for by a call of the step itself: handlePost() answers before it
+$gsApp = $gsProject( 'install-guard-own' );
+ninoCall( $gsApp, [ \Nino\Install\Accounts::class, 'apiCreate' ], $gsData );
+\Nino\Runtime::unsetSessionValue( $gsApp, './nino/auth/current' );
+\Nino\Runtime::unsetSessionValue( $gsApp, './nino/auth/token' );
+unset( $gsApp['./nino/auth/current'] );
+$gsNobody = ninoCall( $gsApp, [ \Nino\Install\Accounts::class, 'apiCreate' ], $gsData + [ 'currentPassword' => 'a long enough password' ] );
+check( '...the own account asked for by the step with no account in the session: 401 with the body of the guard\'s refusal, byte for byte', $gsAnswer( $gsNobody ) === $gsGuard );
+$gsDrop( $gsApp );
+
+// The own account, its sessions ended by a second process after the request booted
+$gsApp = $gsProject( 'install-guard-ended' );
+ninoCall( $gsApp, [ \Nino\Install\Accounts::class, 'apiCreate' ], $gsData );
+$gsMade = $gsSecond( $gsApp, 'logoutall', 'me@example.com' );
+$gsEnded = ninoCall( $gsApp, [ \Nino\Install\Install::class, 'handlePost' ], [ 'mail' => 'me@example.com', 'pw' => 'another long password', 'currentPassword' => 'a long enough password' ], 'accounts/create' );
+check( '...and the own account whose sessions a second process ended after the request booted: 401 with the body of the guard\'s refusal, byte for byte, and the account is as it was',
+	$gsMade === true && $gsAnswer( $gsEnded ) === $gsGuard && password_verify( 'a long enough password', (string) ( \Nino\AppData::stored( $gsApp, '/nino/auth/user', [] )['me@example.com']['pw'] ?? '' ) ) === true );
+$gsDrop( $gsApp );
 
 // --- the wizard asks for everything, whatever the role of the developer holds in the file
 

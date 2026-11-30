@@ -198,7 +198,7 @@ namespace Nino\Install {
 				return true;
 
 			if( \Nino\Auth::getCurrentUser( $appData ) === false ) {
-				\Nino\Http::fail( $request, 401, 'not logged in', 'session' );
+				\Nino\Auth::deny( $request, \Nino\Auth::sessionRefusal() );
 				return false;
 			}
 
@@ -1348,7 +1348,7 @@ namespace Nino\Install {
 			try {
 
 				if( self::usableUsers( $appData ) !== [] ) {
-					\Nino\Http::fail( $request, 401, 'not logged in', 'session' );
+					\Nino\Auth::deny( $request, \Nino\Auth::sessionRefusal() );
 					return;
 				}
 
@@ -1370,7 +1370,7 @@ namespace Nino\Install {
 						\Nino\Runtime::fail( 'Accounts::apiCreate(): could not lock config.php for the first account.' );
 
 					if( self::usableUsers( $appData ) !== [] ) {
-						\Nino\Http::fail( $request, 401, 'not logged in', 'session' );
+						\Nino\Auth::deny( $request, \Nino\Auth::sessionRefusal() );
 						return;
 					}
 
@@ -1422,7 +1422,7 @@ namespace Nino\Install {
 			$current = \Nino\Auth::getCurrentUser( $appData );
 
 			if( $current === false ) {
-				\Nino\Http::fail( $request, 401, 'not logged in', 'session' );
+				\Nino\Auth::deny( $request, \Nino\Auth::sessionRefusal() );
 				return;
 			}
 
@@ -1453,7 +1453,7 @@ namespace Nino\Install {
 				// An account that was deleted, switched off, logged out everywhere or given another password meanwhile
 				// is a request without a session - what the next request of this browser is
 				if( $stored === false || is_string( $token ) === false || \Nino\Auth::sessionHolds( $stored, $token ) === false ) {
-					\Nino\Http::fail( $request, 401, 'not logged in', 'session' );
+					\Nino\Auth::deny( $request, \Nino\Auth::sessionRefusal() );
 					return;
 				}
 

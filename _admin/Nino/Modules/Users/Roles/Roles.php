@@ -612,7 +612,7 @@ namespace Nino\Modules\Users {
 			$stored		= $current === false ? false : \Nino\Auth::getUser( $appData, (string) $current['mail'] );
 
 			if( $stored === false || is_string( $token ) === false || \Nino\Auth::sessionHolds( $stored, $token ) === false ) {
-				\Nino\Http::fail( $request, 401, 'not logged in', 'session' );
+				\Nino\Auth::deny( $request, \Nino\Auth::sessionRefusal() );
 				return true;
 			}
 
