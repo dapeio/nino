@@ -2196,6 +2196,7 @@ $held = $wizardTree();
 check( 'a hand-written route and one text changed: the file of that language alone is written, the route stays as it stands', $status === 200 && $writeDiff( $held, $wizardTree() ) === [ [ 'text/de_DE.php' ], [], [] ] );
 [ $status ] = $wizardSave( [ 'template' => 'page-contact' ] + $wizardPage( '/404' ) );
 check( 'one thing of the route changed - the template - writes config.php, and the route is then the writer\'s: its status an integer', $status === 200 && ( \Nino\Filesystem::getFileContent( $wizard, '/config.php', [] )['/nino/http/routes']['GET://404']['statusCode'] ?? null ) === 404 );
+\Nino\Filesystem::removeDir( $wizardDir );
 
 // More of the same, each on a project of its own: what the reader gives every language where a language file holds the address key alone, where a file of a language the site does
 // does not serve has a value of its own, where somebody put a number there, and a priority in a menu written as a string
@@ -2242,6 +2243,7 @@ $wzForm['httpUris'] = [ '' => '/x' ];
 [ $status ] = $wzSave( $wz, $wzForm );
 check( 'a language file that holds the address alone is given the new address when the address of every language changes: both languages read "/x" and the file that held the key holds it',
 	$status === 200 && $wzReads( $wz ) === [ 'de_DE' => '/x', 'en_US' => '/x' ] && ( $wzFile( $wz, 'en_US' )[$wzKey] ?? null ) === '/x' );
+\Nino\Filesystem::removeDir( $wzDir );
 
 // A file of a language the site does not serve that has a value of its own for the address: the reader hands it to a language that has none, so the keys are written, and the site reads the address the page has
 [ $wz, $wzDir ] = $wzMake();
@@ -2251,12 +2253,14 @@ check( 'a text file of a language that is not served has a value of its own for 
 [ $status ] = $wzSave( $wz, $wzPage( $wz, '/contact' ) );
 check( 'a save of that page writes the key into the files of the languages, and the site reads the address of the page - "/contact" - in both', $status === 200 && $wzReads( $wz ) === [ 'de_DE' => '/contact', 'en_US' => '/contact' ]
 	&& ( $wzFile( $wz, 'de_DE' )[$wzKey] ?? null ) === '/contact' && ( $wzFile( $wz, 'en_US' )[$wzKey] ?? null ) === '/contact' );
+\Nino\Filesystem::removeDir( $wzDir );
 // ...and the same where the other file is of a language that is served: it holds its own value, so a language with none is not left to read it
 [ $wz, $wzDir ] = $wzMake();
 \Nino\Filesystem::mutate( $wz, '/text/en_US.php', static function( array $content ) use ( $wzKey ): array { $content[$wzKey] = '/en-own'; return $content; } );
 $wzForm = $wzPage( $wz, '/contact' );
 [ $status ] = $wzSave( $wz, $wzForm );
 check( 'another served language holds a value of its own: a save of the page that has one address for every language writes the address into the file that had none, so that the site reads it in both', $status === 200 && $wzReads( $wz ) === [ 'de_DE' => '/contact', 'en_US' => '/contact' ] && ( $wzFile( $wz, 'de_DE' )[$wzKey] ?? null ) === '/contact' );
+\Nino\Filesystem::removeDir( $wzDir );
 
 // A number somebody put into another file is a text for the reader as well
 [ $wz, $wzDir ] = $wzMake();
@@ -2265,12 +2269,14 @@ $wzForm = $wzPage( $wz, '/contact' );
 $wzForm['httpUris'] = [ '' => '/kontakt' ];
 [ $status ] = $wzSave( $wz, $wzForm );
 check( 'a number in the file of another language is a text the reader takes: the file that has none is given the address, and the site reads it in both', $status === 200 && $wzReads( $wz ) === [ 'de_DE' => '/kontakt', 'en_US' => '/kontakt' ] && ( $wzFile( $wz, 'de_DE' )[$wzKey] ?? null ) === '/kontakt' );
+\Nino\Filesystem::removeDir( $wzDir );
 [ $wz, $wzDir ] = $wzMake();
 \Nino\Filesystem::mutate( $wz, '/text/en_US.php', static function( array $content ) use ( $wzKey ): array { $content[$wzKey] = "  \t"; return $content; } );
 $wzForm = $wzPage( $wz, '/contact' );
 $wzForm['httpUris'] = [ '' => '/kontakt' ];
 [ $status ] = $wzSave( $wz, $wzForm );
 check( 'blanks in the file of another language are no text for the reader: the file that has none stays without the key where the address is the one of global.php', $status === 200 && $wzReads( $wz ) === [ 'de_DE' => '/kontakt', 'en_US' => '/kontakt' ] && array_key_exists( $wzKey, $wzFile( $wz, 'de_DE' ) ) === false );
+\Nino\Filesystem::removeDir( $wzDir );
 
 // A priority in a menu that was written as a string is the priority the writer makes: a save that changes nothing leaves the route, and unticking the menu is a change
 [ $wz, $wzDir ] = $wzMake();
@@ -2284,6 +2290,7 @@ $wzForm = $wzPage( $wz, '/contact' );
 check( 'a menu with its priority written as a string: a save that changes nothing leaves config.php as it is, bytes and all', $status === 200 && $wzForm['navs'] === [ $wzMenu ] && (string) file_get_contents( $wzDir. '/private/config.php' ) === $wzBytes );
 [ $status ] = $wzSave( $wz, [ 'navs' => [] ] + $wzPage( $wz, '/contact' ) );
 check( '...and unticking the menu is written', $status === 200 && (string) file_get_contents( $wzDir. '/private/config.php' ) !== $wzBytes && isset( \Nino\Filesystem::getFileContent( $wz, '/config.php', [] )['/nino/http/routes']['GET://contact']['navs'] ) === false );
+\Nino\Filesystem::removeDir( $wzDir );
 
 echo "\n";
 

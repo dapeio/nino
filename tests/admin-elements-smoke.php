@@ -1792,12 +1792,18 @@ if( function_exists( 'posix_geteuid' ) === false || ( posix_geteuid() === 0 && $
 	echo "  skip  - POST types/delete of a type file that cannot be unlinked: no user to run the request as that may not write the folder\n";
 else {
 	chmod( $sandbox. '/private/elements', 0555 );
-	if( $nobody !== null )
-		posix_seteuid( $nobody['uid'] );
-	[ $status, $bytes ] = liveBytes( $appData, 'types/delete', [ 'uri' => 'apitrash', 'confirm' => 'apitrash' ] );
-	if( $nobody !== null )
-		posix_seteuid( 0 );
-	chmod( $sandbox. '/private/elements', 0755 );
+	$became = false;
+
+	// The user and the mode are given back whatever the request does: a throw between the two changes would end the run as nobody, with the folder closed and the sandbox left behind
+	try {
+		$became = $nobody !== null && posix_seteuid( $nobody['uid'] ) === true;
+		[ $status, $bytes ] = liveBytes( $appData, 'types/delete', [ 'uri' => 'apitrash', 'confirm' => 'apitrash' ] );
+	}
+	finally {
+		if( $became === true )
+			posix_seteuid( 0 );
+		chmod( $sandbox. '/private/elements', 0755 );
+	}
 	check( 'POST types/delete of a type file that cannot be unlinked: 500, the sentence with types_remove_failed, and the file stands', $status === 500 && $bytes === bytesOf( [ 'error' => 'could not remove the type file', 'code' => 'types_remove_failed' ] ) && $typeBytes( 'apitrash' ) === $trashBefore );
 }
 

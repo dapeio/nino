@@ -213,7 +213,12 @@ $request = [ "/nino/http/request" => [ "method" => "GET", "rawMethod" => "GET" ]
 $probe = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int) substr( (string) stream_socket_get_name( $probe, false ), (int) strrpos( (string) stream_socket_get_name( $probe, false ), ':' ) + 1 );
 fclose( $probe );
-$server = proc_open( [ PHP_BINARY, '-d', 'zlib.output_compression=1', '-S', '127.0.0.1:'. $port, $router ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes, $sandbox, [ 'NINO_ROOT' => dirname( __DIR__ ), 'NINO_SANDBOX' => $sandbox ] + array_diff_key( (array) getenv(), [ 'PHP_CLI_SERVER_WORKERS' => 1 ] ) );
+// The server gets the two names its router reads, and nothing else of this environment (the router starts no program, so it has no use of the PATH): the pins below rest on a server that answers one
+// request at a time, and PHP_CLI_SERVER_WORKERS would make it answer several (measured with 4: the check that the work ran once and the next response is compressed is red). The
+// variable is set here, so that a server that is handed it is seen at once
+putenv( 'PHP_CLI_SERVER_WORKERS=4' );
+$server = proc_open( [ PHP_BINARY, '-d', 'zlib.output_compression=1', '-S', '127.0.0.1:'. $port, $router ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes, $sandbox, [ 'NINO_ROOT' => dirname( __DIR__ ), 'NINO_SANDBOX' => $sandbox ] );
+putenv( 'PHP_CLI_SERVER_WORKERS' );
 // The server is there when it takes a connection: asked until it does (a fuse of ten seconds, no verdict)
 for( $ready = 0; $ready < 200; $ready++ ) {
 	$try = @stream_socket_client( 'tcp://127.0.0.1:'. $port, $errno, $errstr, 1 );

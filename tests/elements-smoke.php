@@ -1583,6 +1583,8 @@ $validTypeName = new ReflectionMethod( \Nino\Modules\Elements\Types::class, 'isV
 check( '...and no project can have one of its name: the workbench takes no type with it, its name is none of the form of a type of a project',
 	$validTypeName->invoke( null, trim( $placeholderType, '/' ) ) === false && $validTypeName->invoke( null, 'services' ) === true );
 
+\Nino\Filesystem::removeDir( $bareDir );
+
 
 
 echo "\n";

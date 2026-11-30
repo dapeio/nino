@@ -407,10 +407,13 @@ check( '...a feature that is off writes nothing there either', ( $outside['answe
 
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'logs/list' );
 $listed = (array) ( $body['lines'] ?? [] );
-$byFeature = array_search( date( 'Y-m-d H:i' ). '  feature:sample  Sent the document 42 to the client 7', $listed, true );
-$byAccount = array_search( date( 'Y-m-d H:i' ). '  adm@example.com  Sent the document 42 to the client 7', $listed, true );
+// The lines are looked for as the file holds them, the minute the other process wrote included: the minute of this process may be a later one (measured with a run whose list was read in the minute after the lines were written)
+$written = $linesOf();
+$byFeature = array_search( $written[0] ?? '', $listed, true );
+$byAccount = array_search( $written[1] ?? '', $listed, true );
 check( 'the workbench\'s logs/list, in a process of its own, reads the lines the other wrote: both, the one written last first, each with its key',
-	$status === 200 && $byFeature !== false && $byAccount !== false && $byAccount < $byFeature && count( (array) ( $body['keys'] ?? [] ) ) === count( $listed ) && preg_match( '/^\d{4}-\d{2}-\d{2}\.\d+$/', (string) ( $body['keys'][$byFeature] ?? '' ) ) === 1 );
+	preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}  feature:sample  Sent the document 42 to the client 7$/D', $written[0] ?? '' ) === 1 && preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}  adm@example\.com  Sent the document 42 to the client 7$/D', $written[1] ?? '' ) === 1
+	&& $status === 200 && $byFeature !== false && $byAccount !== false && $byAccount < $byFeature && count( (array) ( $body['keys'] ?? [] ) ) === count( $listed ) && preg_match( '/^\d{4}-\d{2}-\d{2}\.\d+$/', (string) ( $body['keys'][$byFeature] ?? '' ) ) === 1 );
 
 // A tree whose workbench is delivered without the Logs module: the kernel, and the directory of the modules with nothing in it
 $bare = $sandbox. '/bare';

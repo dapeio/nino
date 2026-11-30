@@ -22,6 +22,11 @@ declare(strict_types=1);
 require __DIR__. '/harness.php';
 require __DIR__. '/fixtures/faultfs.php';
 
+/** The ini setting of a transport script: php hands sendmail_path to the shell as a command line, so a path with a blank in it is quoted for the shell, inside the double quotes the ini value keeps */
+function sendmailPath( string $script ): string {
+	return 'sendmail_path="'. escapeshellarg( $script ). '"';
+}
+
 $appData = ninoSandbox( 'mail-queue' );
 $sandbox = ninoSandboxDir( $appData );
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
@@ -1343,7 +1348,7 @@ $project = $sandbox. '/project';
 \Nino\Filesystem::copyDir( $root. '/_nino', $project. '/_nino' );
 @mkdir( $project. '/private/data', 0755, true );
 file_put_contents( $project. '/private/config.php', '<?php return [];' );
-file_put_contents( $sandbox. '/sendmail.sh', "#!/bin/sh\ncat >> ". $sandbox. "/sendmail.out\n" );
+file_put_contents( $sandbox. '/sendmail.sh', "#!/bin/sh\ncat >> ". escapeshellarg( $sandbox. '/sendmail.out' ). "\n" );
 chmod( $sandbox. '/sendmail.sh', 0755 );
 $cli = [ './nino/uid' => $project ];
 \Nino\AppData::prepare( $cli );
@@ -1353,7 +1358,7 @@ $cli['/nino/mail/cap'] = 0;
 \Nino\Mail::queue( $cli, $mail( 11 ) );
 $ranBefore = \Nino\Mail::cron( $cli );
 $t0 = time();
-$out = (string) shell_exec( escapeshellarg( PHP_BINARY ). ' -d '. escapeshellarg( 'sendmail_path='. $sandbox. '/sendmail.sh' ). ' '. escapeshellarg( $project. '/_nino/Nino/MailQueue/deliver.php' ). ' 2>&1' );
+$out = (string) shell_exec( escapeshellarg( PHP_BINARY ). ' -d '. escapeshellarg( sendmailPath( $sandbox. '/sendmail.sh' ) ). ' '. escapeshellarg( $project. '/_nino/Nino/MailQueue/deliver.php' ). ' 2>&1' );
 clearstatcache();
 check( 'the command boots the project and delivers what is due, with no visitor: it says what it did and the mail went to the transport of the server', str_starts_with( trim( $out ), 'delivered 1, void 0,' ) === true && str_contains( (string) @file_get_contents( $sandbox. '/sendmail.out' ), $address( 11 ) ) === true && is_file( $project. '/private/data/mail-queue.php' ) === false );
 $t1 = time();
@@ -1363,7 +1368,7 @@ check( 'the command notes the second of its run before it delivers, a few digits
 	&& preg_match( '/^\d+$/D', (string) file_get_contents( $project. '/private/data/.mail-cron.txt' ) ) === 1 );
 
 $command = static function( array $env ) use ( $project, $sandbox ): array {
-	$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/sendmail.sh', $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, $env + [ 'PATH' => (string) getenv( 'PATH' ) ] );
+	$process = proc_open( [ PHP_BINARY, '-d', sendmailPath( $sandbox. '/sendmail.sh' ), $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, $env + [ 'PATH' => (string) getenv( 'PATH' ) ] );
 	$out = stream_get_contents( $pipes[1] );
 	$err = stream_get_contents( $pipes[2] );
 	return [ trim( $out ), trim( $err ), proc_close( $process ) ];
@@ -1453,7 +1458,7 @@ if( function_exists( 'posix_geteuid' ) === true && posix_geteuid() === 0 && $nob
 	chown( $owned. '/private', $nobody['uid'] );
 	$listing = static fn(): array => array_map( static fn( string $file ): string => $file. ':'. filemtime( $file ), array_merge( glob( $owned. '/private/data/*' ) ?: [], glob( $owned. '/private/data/.[!.]*' ) ?: [] ) );
 	$before = [ $listing(), (string) @file_get_contents( $sandbox. '/sendmail.out' ), hash_file( 'sha256', $owned. '/private/data/mail-queue.php' ) ];
-	$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/sendmail.sh', $owned. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+	$process = proc_open( [ PHP_BINARY, '-d', sendmailPath( $sandbox. '/sendmail.sh' ), $owned. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
 	$out = trim( (string) stream_get_contents( $pipes[1] ) );
 	$err = trim( (string) stream_get_contents( $pipes[2] ) );
 	$code = proc_close( $process );
@@ -1469,7 +1474,7 @@ $socket = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int) substr( (string) stream_socket_get_name( $socket, false ), strrpos( (string) stream_socket_get_name( $socket, false ), ':' ) + 1 );
 fclose( $socket );
 \Nino\Mail::queue( $cli, $mail( 12 ) );
-$server = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/sendmail.sh', '-S', '127.0.0.1:'. $port, '-t', $project ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes );
+$server = proc_open( [ PHP_BINARY, '-d', sendmailPath( $sandbox. '/sendmail.sh' ), '-S', '127.0.0.1:'. $port, '-t', $project ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes );
 $status = 0;
 $body = false;
 
@@ -1649,13 +1654,13 @@ foreach( [ \Nino\MailQueue::WAITING, \Nino\MailQueue::DUE, \Nino\MailQueue::FAIL
 clearstatcache();
 file_put_contents( $sandbox. '/sendmail.out', '' );
 $run = static function( string $script ) use ( $project, $sandbox ): array {
-	$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/'. $script, $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+	$process = proc_open( [ PHP_BINARY, '-d', sendmailPath( $sandbox. '/'. $script ), $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
 	$out = stream_get_contents( $pipes[1] );
 	$err = stream_get_contents( $pipes[2] );
 
 	return [ trim( $out ), trim( $err ), proc_close( $process ) ];
 };
-file_put_contents( $sandbox. '/refuse.sh', "#!/bin/sh\ncat >> ". $sandbox. "/sendmail.out\nexit 1\n" );
+file_put_contents( $sandbox. '/refuse.sh', "#!/bin/sh\ncat >> ". escapeshellarg( $sandbox. '/sendmail.out' ). "\nexit 1\n" );
 chmod( $sandbox. '/refuse.sh', 0755 );
 $sent = static fn(): string => (string) @file_get_contents( $sandbox. '/sendmail.out' );
 \Nino\Mail::queue( $cli, $words( 10 ), \Nino\Mail::CLIENT, 'crm-workshops/w-10' );
@@ -1712,13 +1717,13 @@ if( $fifos === false )
 else {
 
 	$gate = static function( int $code ) use ( $sandbox ): void {
-		file_put_contents( $sandbox. '/gate-fifo.sh', "#!/bin/sh\ncat >> ". $sandbox. "/sendmail.out\necho in > ". $sandbox. "/in.fifo\nread x < ". $sandbox. "/go.fifo\nexit ". $code. "\n" );
+		file_put_contents( $sandbox. '/gate-fifo.sh', "#!/bin/sh\ncat >> ". escapeshellarg( $sandbox. '/sendmail.out' ). "\necho in > ". escapeshellarg( $sandbox. '/in.fifo' ). "\nread x < ". escapeshellarg( $sandbox. '/go.fifo' ). "\nexit ". $code. "\n" );
 		chmod( $sandbox. '/gate-fifo.sh', 0755 );
 	};
 	// The deliverer is in the transport once the first fifo says so; the second lets it go on, and its end is read
 	$deliverer = static function( int $code ) use ( $gate, $project, $sandbox ): array {
 		$gate( $code );
-		$process = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/gate-fifo.sh', $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
+		$process = proc_open( [ PHP_BINARY, '-d', sendmailPath( $sandbox. '/gate-fifo.sh' ), $project. '/_nino/Nino/MailQueue/deliver.php' ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes, null, [ 'PATH' => (string) getenv( 'PATH' ) ] );
 		$in = fopen( $sandbox. '/in.fifo', 'r' );
 		fgets( $in );
 		fclose( $in );
@@ -1840,7 +1845,7 @@ if( isset( $_GET["mail"] ) ) \Nino\Mail::queue( $appData, [ "to" => "gate@exampl
 $request = \Nino\request( $appData, $_SERVER );
 \Nino\output( $appData, $request );
 ' );
-file_put_contents( $sandbox. '/gate.sh', "#!/bin/sh\nfor i in \$(seq 1 200); do [ -f ". $sandbox. "/gate ] && break; sleep 0.05; done\ncat >> ". $sandbox. "/gated.out\n" );
+file_put_contents( $sandbox. '/gate.sh', "#!/bin/sh\nfor i in \$(seq 1 200); do [ -f ". escapeshellarg( $sandbox. '/gate' ). " ] && break; sleep 0.05; done\ncat >> ". escapeshellarg( $sandbox. '/gated.out' ). "\n" );
 chmod( $sandbox. '/gate.sh', 0755 );
 @unlink( $sandbox. '/gate' );
 @unlink( $sandbox. '/gated.out' );
@@ -1848,7 +1853,7 @@ chmod( $sandbox. '/gate.sh', 0755 );
 $socket = stream_socket_server( 'tcp://127.0.0.1:0' );
 $port = (int) substr( (string) stream_socket_get_name( $socket, false ), strrpos( (string) stream_socket_get_name( $socket, false ), ':' ) + 1 );
 fclose( $socket );
-$server = proc_open( [ PHP_BINARY, '-d', 'sendmail_path='. $sandbox. '/gate.sh', '-S', '127.0.0.1:'. $port, $project. '/probe.php' ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes, $project );
+$server = proc_open( [ PHP_BINARY, '-d', sendmailPath( $sandbox. '/gate.sh' ), '-S', '127.0.0.1:'. $port, $project. '/probe.php' ], [ 1 => [ 'file', '/dev/null', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $serverPipes, $project );
 $headers = '';
 $body = '';
 
