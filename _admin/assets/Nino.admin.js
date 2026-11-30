@@ -6337,6 +6337,12 @@
 
 			search.addEventListener( 'input', drawResults );
 
+			// The box is the filter of the list below it, not a field of the entry: Enter there does nothing, and so is not the main button of the record the list stands in
+			search.addEventListener( 'keydown', function( event ) {
+				if( event.key === 'Enter' )
+					event.preventDefault();
+			} );
+
 			store.value = JSON.stringify( chosen );
 			draw();
 
@@ -8096,7 +8102,7 @@
 		 *
 		 *	With `createAnother` the form has a side button `labels.createAnother` ("Create and add another"), at the left of the main button: it sends the same save, and when that says
 		 *	done( true, { row } ) the record asks create.blank() for the next form and shows it in the same dialog - the address `@new` it has, no new entry of the history, the focus in its
-		 *	first field, the toast `labels.created`, and a blank badge, for nobody has saved that form. Ctrl+S and the submit of the form are the main button (a browser submits the form by Enter only for a form with one one-line field). A save that wrote the entry and then failed with a later
+		 *	first field, the toast `labels.created`, and a blank badge, for nobody has saved that form. Ctrl+S, the submit of the form and Enter in a one-line field are the main button, whatever the number of fields of the form. A save that wrote the entry and then failed with a later
 		 *	part says done( false, { made : true, row, error } ) with the row of the entry, which the panel has put in its directory: the form becomes the record of that entry - its key, its
 		 *	address written over, its title, steps and buttons -, the body is drawn anew with ctx.creating false, where the panel shows what was typed and not saved and marks the fields that
 		 *	were refused, the line says the error, what was not saved stays unsaved input and the next Save is the save of the entry. A row without `made` is no entry for the form; `made`
@@ -8151,6 +8157,9 @@
 
 			if( another === true && ( maker === false || typeof labels.createAnother !== 'string' || labels.createAnother === '' ) )
 				throw new TypeError( 'Nino.adminUi.record(): createAnother is for a record with create, and has labels.createAnother' );
+
+			// The types of input in which Enter is the main button: the one-line fields of HTML's implicit submission
+			const ONE_LINE = [ 'text', 'search', 'url', 'tel', 'email', 'password', 'number', 'date', 'month', 'week', 'time', 'datetime-local' ];
 
 			let current = null;       // { key, row } - and making : true for the form of an entry that is being made, whose key is null and whose row is the blank one
 			let dialog = null;        // the handle of the dialog
@@ -8396,6 +8405,24 @@
 				if( readOnly === false ) {
 					form.noValidate = true;
 					form.addEventListener( 'submit', function( event ) {
+						event.preventDefault();
+						primarySave();
+					} );
+
+					// Enter in a one-line field is the main button. The bar stands outside the form, and a browser submits a form that has no submit button
+					// by Enter only where it holds a single one-line field - a disabled one counts (measured in Chromium: Routes, Users, Images saved nothing).
+					// The key is taken here, and the browser's own submit with it, so that a form of one field saves once. A field that answers Enter itself
+					// (defaultPrevented), a held key (repeat), a composition (an IME confirming a word) and Ctrl, Cmd or Alt with it are not the main button; Shift is, as for the browser's own submit
+					form.addEventListener( 'keydown', function( event ) {
+
+						const target = event.target;
+
+						if( event.key !== 'Enter' || event.defaultPrevented === true || event.repeat === true || event.isComposing === true || event.keyCode === 229 || event.ctrlKey === true || event.metaKey === true || event.altKey === true )
+							return;
+
+						if( target === null || target.tagName !== 'INPUT' || ONE_LINE.indexOf( target.type ) === -1 )
+							return;
+
 						event.preventDefault();
 						primarySave();
 					} );

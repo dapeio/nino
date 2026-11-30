@@ -6154,6 +6154,14 @@ a {
 	max-width: none;
 }
 
+/* The fill cell that is the name of the row holds the sign "›" behind its text, and the text is a box of the line there (see above): with no width of its own it grows to
+   its whole length, past the cell into the buttons, and the frame scrolls (measured in Chromium: the Logs at 900 and 1280 px). It takes the cell less the sign. Not in a card (a card is up to 40rem) */
+@media (min-width: 40.01rem) {
+	:where(.nino-admin) .nino-admin-table td.nino-admin-table-cell-fill:has(> .nino-admin-row-chev) > .nino-admin-table-clamp {
+		max-width: calc(100% - var(--nino-admin-space-3) - 1em);
+	}
+}
+
 /* A picture of one size: what it shows fills it, a thing with no picture has the sign of "none" on a dashed frame */
 :where(.nino-admin) .nino-admin-thumb {
 	display: inline-flex;

@@ -1322,6 +1322,28 @@
 				savedRange = null;
 			} );
 
+			// Enter in the address of a link applies the link: it is not the main button of the form the editor stands in. A held key sets the link once - the
+			// repeats take nothing - and, as the link is set, the key that set it does nothing in the editor until it is let go: the linked text stays selected, and
+			// a repeat that reached the editor would replace it by a paragraph (measured in Chromium: a held Enter in the address wiped the text)
+			let armed = false;
+
+			linkInput.addEventListener( 'keydown', function( ev ) {
+				if( ev.key !== 'Enter' || ev.isComposing === true || ev.keyCode === 229 )
+					return;
+				ev.preventDefault();
+				if( ev.repeat === true )
+					return;
+				linkOk.click();
+				armed = linkbar.hidden === true;
+			} );
+
+			content.addEventListener( 'keyup', function( ev ) {
+				if( ev.key === 'Enter' )
+					armed = false;
+			} );
+
+			content.addEventListener( 'blur', function() { armed = false } );
+
 			content.addEventListener( 'input', onChange );
 
 			content.addEventListener( 'keydown', function( ev ) {
@@ -1330,6 +1352,12 @@
 				// Enter) is the composition's, not an Enter of ours
 				if( ev.isComposing === true || ev.keyCode === 229 )
 					return;
+
+				// The Enter that set the link is still down
+				if( ev.key === 'Enter' && armed === true ) {
+					ev.preventDefault();
+					return;
+				}
 
 				const shortcut = shortcutTag( ev );
 

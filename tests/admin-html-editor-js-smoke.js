@@ -16,6 +16,11 @@
  *																with the editor's session before, and runs no
  *																longer.
  *
+ *																The address of a link runs the real file over a stand-in of
+ *																an element: Enter there sets the link once, a held key does
+ *																not set it twice, the key that set it does nothing in the
+ *																editor until it is let go, and a composition is left alone.
+ *
  *	Usage: node tests/admin-html-editor-js-smoke.js
  */
 
@@ -23,7 +28,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { check, done } = require( './harness.js' );
+const vm = require('vm');
+const { check, done, element, findAll, load } = require( './harness.js' );
 
 const source = fs.readFileSync( path.join( __dirname, '../_admin/assets/html-editor.js' ), 'utf8' );
 
@@ -161,5 +167,85 @@ handle.mark( { invalid : false, describedBy : '' } );
 check( '...false and an empty id let go of them again', attributes['aria-invalid'] === undefined && attributes['aria-describedby'] === undefined && attributes['aria-required'] === 'true' );
 handle.mark( { required : false } );
 check( '...required: false takes aria-required off', Object.keys( attributes ).length === 0 );
+
+// --- The address of a link -------------------------------------------------
+
+console.log( '\nhtml-editor.js - Enter in the address of a link applies the link\n' );
+
+// The editor as the file has it, built over the stand-in of an element: a page has no selection here, so what is seen is the button that Enter presses and,
+// as the editor asks the page for its selection whenever it acts on Enter, the number of those questions
+function linkEditor() {
+
+	const doc = { createElement : tag => element( tag ), addEventListener : function() {}, removeEventListener : function() {}, documentElement : element('html'), body : element('body') };
+	const e = { asked : 0, clicks : 0 };
+	const win = { Nino : { content : { getText : key => key } }, document : doc, getSelection : function() { e.asked++; return { rangeCount : 0 } } };
+	const context = vm.createContext( { DOMParser : function() { this.parseFromString = () => ( { body : { childNodes : [] } } ) }, window : win, document : doc, Nino : win.Nino } );
+	load( '_admin/assets/html-editor.js', context );
+
+	const box = element('div');
+	win.Nino.admin.htmlEditor.create( box, '', 100, 0, 'blocks' );
+
+	const address = findAll( box, el => el.tagName === 'INPUT' )[0];
+	const ok = findAll( box, el => el.tagName === 'BUTTON' && el.textContent === '/_admin/htmleditor/label/linkok' )[0];
+	const text = findAll( box, el => String( el.className ).split(/\s+/).indexOf( 'nino-admin-richtext-content' ) !== -1 )[0];
+	e.bar = findAll( box, el => String( el.className ).split(/\s+/).indexOf( 'nino-admin-richtext-linkbar' ) !== -1 )[0];
+	ok.addEventListener( 'click', function() { e.clicks++ } );
+
+	// A key on a control: whether the editor took it from the browser
+	e.press = function( target, event ) {
+		let taken = false;
+		target.dispatchEvent( Object.assign( { type : 'keydown', key : 'Enter', bubbles : true, preventDefault : function() { taken = true } }, event ?? {} ) );
+		return taken;
+	};
+	e.enter = event => e.press( address, event );
+	e.type = event => e.press( text, event );
+	e.release = () => text.dispatchEvent( { type : 'keyup', key : 'Enter', bubbles : true } );
+	e.blur = () => text.dispatchEvent( { type : 'blur', bubbles : false } );
+
+	return e;
+}
+
+{
+	const e = linkEditor();
+
+	const taken = e.enter();
+	check( 'Enter in the address of a link presses its OK button and takes the key, so that the form the editor stands in does not save', e.clicks === 1 && taken === true );
+
+	// Each condition of the listener alone
+	const left = [ e.enter( { isComposing : true } ), e.enter( { keyCode : 229 } ), e.enter( { key : 'a' } ), e.enter( { key : 'Tab' } ) ];
+	check( '...a key of a composition (either sign of it) and any other key press nothing and are left to the browser', e.clicks === 1 && left.every( value => value === false ) );
+
+	const held = e.enter( { repeat : true } );
+	check( '...a repeat of the key takes it and presses nothing twice', e.clicks === 1 && held === true );
+}
+
+{
+	// The key that set the link does nothing in the editor until it is let go: the linked text is still selected, and an Enter there replaces it
+	const e = linkEditor();
+	e.enter();
+	const asked = e.asked;
+	const taken = e.type( { repeat : true } );
+	check( 'once the link is set, a repeat of the Enter that set it reaches the editor as nothing: the key is taken and the editor does not act on it', taken === true && e.asked === asked );
+
+	e.release();
+	e.type();
+	check( '...let go, an Enter in the editor is the editor\'s as before', e.asked === asked + 1 );
+
+	e.enter();
+	e.blur();
+	const before = e.asked;
+	e.type();
+	check( '...so is one after the editor lost the focus', e.asked === before + 1 );
+}
+
+{
+	// A link that was not set (the bar stays open) holds nothing back
+	const e = linkEditor();
+	e.bar.hidden = false;
+	e.enter();
+	const asked = e.asked;
+	e.type();
+	check( 'where Enter set no link, the next Enter in the editor is the editor\'s', e.asked === asked + 1 );
+}
 
 done();

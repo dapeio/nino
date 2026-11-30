@@ -22,7 +22,14 @@
  *															what an entry holds is never set as markup; that the buttons follow the entry after a
  *															save, that an action gets its button as
  *															opener, and that a form opens over a record and one after
- *															the other.
+ *															the other; and that Enter in a one-line field of the form
+ *															is the main button (once, in a form of one field or of
+ *															many, for every kind of input a browser counts, and in
+ *															the form of a new entry), and is nothing for a held
+ *															key, a composition, Ctrl, Cmd or Alt, a field that took
+ *															the key, a text of several lines, a select, a tick, a
+ *															button, a record that is only read and the filter box
+ *															of a list of references.
  *
  *	Usage: node tests/nino-ui-record-js-smoke.js
  */
@@ -2011,5 +2018,164 @@ function renamer( extra ) {
 	check( 'the focus that was in the form goes to the first field of the entry that it became', tag( t.dialog(), 'input' )[0].focused === true );
 }
 
+
+// --- Enter in a one-line field of a record is its main button ---------------------------------------------------------------------------------------------
+
+/**
+ *	A record of `fields` one-line fields and the other controls a form can hold (a text of several lines, a select, a tick, a button), opened on an entry. The
+ *	node stand-in has no implicit submission of a browser: what it can see is the keydown that reaches the form from the field, and whether it was taken
+ */
+function keyed( fields, extra ) {
+	const s = setup( true, Object.assign( {
+		body : function( row ) {
+			const wrap = element('div');
+			for( let i = 0; i < fields; i++ )
+				wrap.appendChild( s.h.ui.textField( { label : 'Field '+ i, value : row.name, key : 'f'+ i } ) );
+			wrap.appendChild( element('textarea') );
+			wrap.appendChild( element('select') );
+			const tick = element('input');
+			tick.type = 'checkbox';
+			wrap.appendChild( tick );
+			wrap.appendChild( element('button') );
+			return wrap;
+		},
+	}, extra ?? {} ) );
+	s.record.open( 'r03', {} );
+	return s;
+}
+
+/** A key pressed on a control: whether the form took it from the browser */
+function press( target, event ) {
+	let taken = false;
+	// The stand-in copies an event for each listener on the way up, so what a field took is read from here as each one is reached: the field first, then the form
+	target.dispatchEvent( Object.assign( { type : 'keydown', key : 'Enter', bubbles : true, get defaultPrevented() { return taken }, preventDefault : function() { taken = true } }, event ?? {} ) );
+	return taken;
+}
+
+{
+	const s = keyed( 2 );
+	typeInto( s.dialog(), 'Typed' );
+	const taken = press( tag( s.dialog(), 'input' )[1] );
+	check( 'Enter in the second of two one-line fields saves once and takes the key from the browser', s.calls.save.length === 1 && taken === true );
+	check( '...the save is the save of the main button, with what the form holds', ( s.calls.save[0] ?? {} ).key === 'r03' && ( s.calls.save[0] ?? {} ).value === 'Typed' && ( s.calls.save[0] ?? {} ).overwrite === false );
+
+	const t = keyed( 1 );
+	const takenOne = press( tag( t.dialog(), 'input' )[0] );
+	check( 'Enter in a form of one one-line field saves once and takes the key, so that the browser does not submit as well', t.calls.save.length === 1 && takenOne === true );
+
+	const u = keyed( 2 );
+	press( tag( u.dialog(), 'input' )[0], { shiftKey : true } );
+	check( 'Shift+Enter is Enter', u.calls.save.length === 1 );
+}
+
+{
+	const s = keyed( 2 );
+	const input = tag( s.dialog(), 'input' )[0];
+	const taken = [
+		press( input, { repeat : true } ),
+		press( input, { isComposing : true, keyCode : 229 } ),
+		press( input, { keyCode : 229 } ),
+		press( input, { isComposing : true } ),
+		press( input, { ctrlKey : true } ),
+		press( input, { metaKey : true } ),
+		press( input, { altKey : true } ),
+		press( input, { key : 'a' } ),
+	];
+	check( 'a held Enter, one that confirms a composition, one with Ctrl, Cmd or Alt, and another key save nothing and are left to the browser', s.calls.save.length === 0 && taken.every( value => value === false ) );
+}
+
+{
+	const s = keyed( 2 );
+	const inputs = tag( s.dialog(), 'input' );
+	// A field that answered Enter itself: the harness copies an event for each listener, so the form is given the key as the browser gives it after the field
+	const form = byClass( s.dialog(), 'nino-admin-record-body' )[0];
+	let taken = false;
+	fire( form, 'keydown', { key : 'Enter', defaultPrevented : true, target : inputs[0], preventDefault : function() { taken = true } } );
+	check( 'an Enter that a field took itself is not the main button', s.calls.save.length === 0 && taken === false );
+}
+
+{
+	const s = keyed( 2 );
+	const area = tag( s.dialog(), 'textarea' )[0];
+	const select = tag( s.dialog(), 'select' )[0];
+	const tick = tag( s.dialog(), 'input' ).find( el => el.type === 'checkbox' );
+	const button = tag( byClass( s.dialog(), 'nino-admin-record-body' )[0], 'button' )[0];
+	const taken = [ press( area ), press( select ), press( tick ), press( button ) ];
+	check( 'Enter in a text of several lines, in a select, on a tick and on a button of the form saves nothing and leaves the key to them', s.calls.save.length === 0 && taken.every( value => value === false ) );
+}
+
+{
+	// Twice at once: the second is the busy save
+	const s = keyed( 2 );
+	s.calls.answer = function() {};
+	const input = tag( s.dialog(), 'input' )[0];
+	press( input );
+	press( input );
+	check( 'Enter twice while the save is out sends one save', s.calls.save.length === 1 );
+}
+
+{
+	// A record that is only read has no form to take the key
+	const s = setup( false );
+	s.record.open( 'r03', {} );
+	const form = byClass( s.dialog(), 'nino-admin-record-body' )[0];
+	check( 'a record that is only read listens to no key', ( form.listeners.keydown ?? [] ).length === 0 );
+}
+
+{
+	// The form of an entry that is being made: Enter is the main button, "Create and add another" is a side button
+	const s = another( {
+		body : function( row ) {
+			const wrap = element('div');
+			wrap.appendChild( s.h.ui.textField( { label : 'Key', value : row.key, key : 'key' } ) );
+			wrap.appendChild( s.h.ui.textField( { label : 'Name', value : row.name, key : 'name' } ) );
+			return wrap;
+		},
+	} );
+	s.record.create( { opener : s.opener } );
+	typeAt( s.dialog(), 0, 'k9' );
+	typeAt( s.dialog(), 1, 'Nine' );
+	const taken = press( tag( s.dialog(), 'input' )[1] );
+	check( 'Enter in the form of an entry that is being made is the main button, and the form becomes the entry', taken === true && s.made.saves.length === 1 && s.made.saves[0].creating === true && s.record.creating() === false && s.record.key() === 'k9' );
+}
+
+{
+	// Every kind of input that a browser's implicit submission counts is a one-line field of the record: Enter in it saves once and takes the key. The stand-in
+	// gives every element the type '', so the kind is set here
+	const kinds = [ 'text', 'search', 'url', 'tel', 'email', 'password', 'number', 'date', 'month', 'week', 'time', 'datetime-local' ];
+	const taken = {};
+	const saved = {};
+
+	kinds.forEach( function( kind ) {
+		const s = keyed( 1, { body : function( row ) { const wrap = element('div'); const input = element('input'); input.type = kind; wrap.appendChild( input ); return wrap } } );
+		taken[kind] = press( tag( s.dialog(), 'input' )[0] );
+		saved[kind] = s.calls.save.length;
+	} );
+
+	check( 'Enter in an input of every kind a browser counts as one line saves once and takes the key: '+ kinds.join( ', ' ), kinds.every( kind => saved[kind] === 1 && taken[kind] === true ) );
+
+	const others = [ 'checkbox', 'radio', 'file', 'color', 'range', 'button', 'submit', 'reset', 'image', 'hidden' ];
+	const left = {};
+
+	others.forEach( function( kind ) {
+		const s = keyed( 1, { body : function( row ) { const wrap = element('div'); const input = element('input'); input.type = kind; wrap.appendChild( input ); return wrap } } );
+		left[kind] = press( tag( s.dialog(), 'input' )[0] ) === false && s.calls.save.length === 0;
+	} );
+
+	check( 'Enter in an input that is no line of text saves nothing and leaves the key to the browser: '+ others.join( ', ' ), others.every( kind => left[kind] === true ) );
+}
+
+{
+	// The box that filters a list of references is not a field of the entry: it answers Enter itself, and the record does not save
+	const ui = adminPage().ui;
+	const s = keyed( 1, { body : function( row ) {
+		const wrap = element('div');
+		wrap.appendChild( ui.elementList( { key : 'related', label : 'Related', value : [], limit : 0, options : [ { value : '/a', label : 'A' } ], text : { search : 'Search' } } ) );
+		return wrap;
+	} } );
+	const box = tag( s.dialog(), 'input' ).find( el => el.type === 'search' );
+	const taken = press( box );
+	check( 'Enter in the search box of a list of references is taken by the box and the record does not save', box !== undefined && taken === true && s.calls.save.length === 0 );
+}
 
 done();
