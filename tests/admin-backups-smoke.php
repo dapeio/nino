@@ -551,16 +551,24 @@ check( 'the next backup that succeeds deletes what is over the limit of each kin
 $uploadLimit = ninoCall( $appData, $list )[1]['uploadLimit'] ?? null;
 check( 'the list says how large an upload can be: the limit of php, 0 where it names none', $uploadLimit === \Nino\Images::limits()['php'] );
 
-// A feature that is on and has no directory is another case: it has no manifest and owns nothing a run could name. The backup and the restore of the panel go through, and each says in a sentence that the feature is switched on and not installed
+// A feature that is on and has no directory is another case: it has no manifest and owns nothing a run could name. The backup and the restore of the panel go through, and each answers a note - a code and the directory as its param, which the panel words - that the feature is switched on and not installed
 $appData['/nino/modules'][] = '\\Nino\\Modules\\Gone';
 unset( $appData['./nino/features/all'], $appData['./nino/features/missing'], $appData['./nino/features/rejected'] );
 ninoWarnings();
 [ $status ] = $put( $appData, $old. '.php', $archive );
 [ $nowStatus, $nowBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
-check( 'while a feature is on and its directory is not there, Back up now goes through and the answer says it in one sentence', $status === 200 && $nowStatus === 200 && is_string( $nowBody['id'] ?? null ) === true
-	&& \Nino\Backup::featureRefusal( $appData ) === null && str_contains( (string) ( $nowBody['note'] ?? '' ), 'features/Gone' ) === true && str_contains( (string) $nowBody['note'], 'not installed' ) === true );
+check( 'while a feature is on and its directory is not there, Back up now goes through and the answer carries the note of it: the code and the directory', $status === 200 && $nowStatus === 200 && is_string( $nowBody['id'] ?? null ) === true
+	&& \Nino\Backup::featureRefusal( $appData ) === null && ( $nowBody['note'] ?? null ) === [ 'code' => 'backups_feature_missing', 'params' => [ 'features/Gone' ] ] );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $nowBody['id'] ] );
-check( '...and so does the restore, with the same sentence', $status === 200 && str_contains( (string) ( $body['note'] ?? '' ), 'features/Gone' ) === true );
+check( '...and so does the restore, with the same note', $status === 200 && ( $body['note'] ?? null ) === [ 'code' => 'backups_feature_missing', 'params' => [ 'features/Gone' ] ] );
+// Several features that are on and not installed: the note names each as its directory, the first ten of them, as the names of a sentence are
+foreach( range( 1, 11 ) as $number )
+	$appData['/nino/modules'][] = '\\Nino\\Modules\\Gone'. $number;
+unset( $appData['./nino/features/all'], $appData['./nino/features/missing'], $appData['./nino/features/rejected'] );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+[ , $manyBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
+check( '...and the note of several names every directory as features/<name>, ten at the most and "..." behind them', ( $manyBody['note']['code'] ?? null ) === 'backups_feature_missing'
+	&& ( $manyBody['note']['params'] ?? null ) === [ 'features/Gone, features/Gone1, features/Gone2, features/Gone3, features/Gone4, features/Gone5, features/Gone6, features/Gone7, features/Gone8, features/Gone9, ...' ] );
 $appData['/nino/modules'] = $modulesBefore;
 unset( $appData['./nino/features/rejected'], $appData['./nino/features/all'], $appData['./nino/features/missing'] );
 @unlink( $dir. '/'. $old. '.php' );
@@ -626,6 +634,23 @@ $refused( '...and so is one where the copy holds no key of 32 bytes, with the st
 file_put_contents( $keyCopy, $keyBytes );
 unlink( $dir. '/2002-03-03.php' );
 unset( $appData['/nino/admin/backups'] );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+
+// A key in config.php that is none, while a good copy of the key is there: a request of the workbench (see \Nino\Admin\Admin::guard()) reconciles the copy with config.php
+// and leaves it as it is, so that the archives the project made are still opened with it: the project's own archive is taken by an upload, and not answered as one of another key
+$configKept	= \Nino\Filesystem::getFileContent( $appData, '/config.php', [] );
+$keyKept		= $appData['/nino/backup/key'];
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => 'not a key' ] + $configKept );
+$appData['/nino/backup/key'] = 'not a key';
+ninoWarnings();
+\Nino\Modules\Backups::maybeRun( $appData );
+ninoWarnings();
+check( 'a key in config.php that is none is not copied over the copy of the key by a request of the workbench: the copy holds the bytes it held', (string) file_get_contents( $keyCopy ) === $keyBytes );
+[ $keptStatus, $keptBody ] = $put( $appData, '2025-03-05-050607-manual.php', $archive );
+check( '...and the archive the project made is taken by an upload, not answered as the archive of another key', $keptStatus === 200 && ( $keptBody['code'] ?? null ) !== 'backups_upload_nokey' );
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $keyKept ] + $configKept );
+$appData['/nino/backup/key'] = $keyKept;
+@unlink( $dir. '/2025-03-05-050607-manual.php' );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 
 // An archive of the project's own key that holds what a restore does not take: the entry is a param of the code, cleaned as a name of a log line is
@@ -698,6 +723,18 @@ finally {
 }
 check( '...and the sentence of the server is cut at 240 characters in the param, while the sentence of the answer is whole', $failedLong[0] === 500 && $failedLong[1]['error'] === $longSentence && ( $failedLong[1]['params'] ?? [] ) === [ substr( $longSentence, 0, 240 ) ] && strlen( $longSentence ) > 240 );
 $refused( '...and so is the safety copy of a restore', $failedRestore, 500, "the safety snapshot could not be made: probe: the files said no \xc3\xa9", 'backups_failed', [ 'the safety snapshot could not be made: probe: the files said no ??' ] );
+\Nino\Backup::$packing = static function( string $event ) use ( $longSentence ): void {
+	if( $event === 'looked' )
+		throw new RuntimeException( $longSentence );
+};
+try {
+	$failedLongRestore = ninoCall( $appData, $restore, [ 'date' => '2004-01-01' ] );
+}
+finally {
+	\Nino\Backup::$packing = null;
+}
+check( '...and the safety copy of a restore cuts it at 240 characters in the param as well, while the sentence of the answer is whole', $failedLongRestore[0] === 500 && ( $failedLongRestore[1]['code'] ?? '' ) === 'backups_failed'
+	&& $failedLongRestore[1]['error'] === 'the safety snapshot could not be made: '. $longSentence && ( $failedLongRestore[1]['params'] ?? [] ) === [ substr( 'the safety snapshot could not be made: '. $longSentence, 0, 240 ) ] );
 unlink( $dir. '/2004-01-01.php' );
 foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
 	unlink( $snapshot );
@@ -804,6 +841,34 @@ foreach( range( 1, 12 ) as $number ) {
 	rmdir( $sandbox. '/private/assets/'. $odd( $number ) );
 }
 unlink( $dir. '/2003-01-01.php' );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+
+// A name with a line break and a mark of direction in it, which the reader of the archive takes: the file cannot be put back - a file of the project stands where its
+// folder goes - and the log of errors names it as printable ascii, in one line
+file_put_contents( $sandbox. '/private/assets/sub', 'a file where the archive has a folder' );
+$ownArchive( '2003-01-02', [ "assets/sub/x\ny\u{202E}gpj.css" => '.a { color: red; }' ] );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+ninoWarnings();
+[ $status, $body ] = ninoCall( $appData, $restore, [ 'date' => '2003-01-02' ] );
+$warned = array_values( array_filter( ninoWarnings(), static fn( string $line ): bool => str_starts_with( $line, 'Restore: ' ) === true ) );
+check( 'the warning of a file that could not be put back names it as printable ascii: a line break and a mark of direction in the name are no part of the log of errors',
+	$status === 500 && ( $body['cut'] ?? [] ) === [ 'assets/sub/x?y???gpj.css' ] && $warned === [ 'Restore: the copy of assets/sub/x?y???gpj.css is not whole: a file could not be written, the disk may be full' ] );
+// A name of more than 80 characters, with a line break and a mark of direction in it: the log of errors names the file whole - the answer's field cuts it at 80 - and cleaned
+$longName = 'assets/sub/'. str_repeat( 'p', 60 ). "\n". "\u{202E}". str_repeat( 'q', 20 ). '.css';
+$ownArchive( '2003-01-03', [ $longName => '.a { color: red; }' ] );
+\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+ninoWarnings();
+[ $status, $body ] = ninoCall( $appData, $restore, [ 'date' => '2003-01-03' ] );
+$warned = array_values( array_filter( ninoWarnings(), static fn( string $line ): bool => str_starts_with( $line, 'Restore: ' ) === true ) );
+$whole = 'assets/sub/'. str_repeat( 'p', 60 ). '?'. '???'. str_repeat( 'q', 20 ). '.css';
+check( 'the warning names a file whole where its name is longer than 80 characters, cleaned, while the field of the answer holds the first 80',
+	strlen( $whole ) > 80 && $status === 500 && ( $body['cut'] ?? [] ) === [ substr( $whole, 0, 80 ) ] && $warned === [ 'Restore: the copy of '. $whole. ' is not whole: a file could not be written, the disk may be full' ] );
+unlink( $dir. '/2003-01-03.php' );
+foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
+	unlink( $snapshot );
+unlink( $sandbox. '/private/assets/sub' );
+unlink( $dir. '/2003-01-02.php' );
 foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
 	unlink( $snapshot );
 

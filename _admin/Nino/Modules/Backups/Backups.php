@@ -410,9 +410,10 @@ namespace Nino\Modules {
 				if( self::_code( $e ) === 'source' )
 					return [ 500, $e->getMessage(), 'backups_source', [ (string) \Nino\Backup::sourceName( $e ) ] ];
 
-				// A feature whose manifest is refused, named by the run as it is cleaned for a sentence; and a key in config.php that is none
+				// A feature whose manifest is refused, named by the run as it is cleaned for a sentence: a state of the project that stands in the way of
+				// the run before it wrote anything, as for the restore (409 in both); and a key in config.php that is none
 				if( self::_code( $e ) === 'feature' && $run instanceof \stdClass )
-					return [ 500, $e->getMessage(), 'backups_feature_refused', [ \Nino\Backup::nameList( [ $run->refused ] ) ] ];
+					return [ 409, $e->getMessage(), 'backups_feature_refused', [ \Nino\Backup::nameList( [ $run->refused ] ) ] ];
 
 				if( self::_code( $e ) === 'key' )
 					return [ 500, $e->getMessage(), 'backups_key_config' ];
@@ -722,7 +723,12 @@ namespace Nino\Modules {
 		 *	deleted since - would otherwise never get one: the generation
 		 *	above only ever runs once. It goes beside the recovery secret
 		 *	rather than into a tool folder, so it survives an update that
-		 *	replaces _admin/ and is there whenever a restore is.
+		 *	replaces _admin/ and is there whenever a restore is. A text in
+		 *	config.php that is none (not base64 of 32 bytes) is never copied:
+		 *	the copy keeps the key it holds, which opens the archives made
+		 *	before, and the run ends on the key in config.php (see _create()).
+		 *	Where the entry is missing or is no text, a new key is made, written
+		 *	to config.php and copied
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -772,6 +778,11 @@ namespace Nino\Modules {
 			// before this copy existed (or whose copy was lost/deleted since)
 			// never gets one otherwise, since the block above only ran once,
 			// on first-ever bootstrap
+			// A key in config.php that is none - not base64 of 32 bytes - is not copied: the copy is what opens the archives made before,
+			// and a value that opens nothing would take its place at the next request of the workbench (the run then ends on the key, see _create())
+			if( strlen( (string) base64_decode( (string) $appData['/nino/backup/key'], true ) ) !== 32 )
+				return;
+
 			\Nino\Filesystem::forceDir( $appData, dirname( self::KEY_PATH ) );
 
 			$keyPath 		= self::keyPath( $appData );

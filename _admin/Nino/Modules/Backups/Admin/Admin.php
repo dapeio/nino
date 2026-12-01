@@ -30,7 +30,9 @@ namespace Nino\Modules\Backups {
 	 *											The panel opens an archive with the key of this project only,
 	 *											which is the one in config.php and, as a copy, under
 	 *											private/.auth/ - the copy follows config.php at every request
-	 *											of the workbench (see \Nino\Modules\Backups::_bootstrap()).
+	 *											of the workbench, except where the key in config.php is a text
+	 *											that is none: that is not copied (see
+	 *											\Nino\Modules\Backups::_bootstrap()).
 	 *											The workbench neither shows nor exports the key: the setup
 	 *											wizard shows it once, as the recovery key, and an archive that
 	 *											is downloaded is of use with that key kept by the person who
@@ -851,6 +853,18 @@ namespace Nino\Modules\Backups {
 		}
 
 		/**
+		 *	A name for a line of the error log: printable ascii, and whole - a path that is cut there names no file to repair, and the activity log
+		 *	cuts the line it writes (the answer's fields are cut by \Nino\Backup::names())
+		 *
+		 *	@param		string		$name					An archive name
+		 *
+		 *	@return 	string
+		 */
+		private static function _logged( string $name ): string {
+			return \Nino\Backup::names( [ $name ], 1, PHP_INT_MAX )[0];
+		}
+
+		/**
 		 *	Write the line of a restore into the activity log, for the one that
 		 *	succeeded and for the one that did not - shared with recovery.php,
 		 *	which has no account to name
@@ -1396,7 +1410,7 @@ namespace Nino\Modules\Backups {
 
 				foreach( $names as $name ) {
 					@unlink( $staging. '/'. $name );
-					trigger_error( 'Restore: '. $name. ' is in use by another process and was left as it is, with the files beside it', E_USER_WARNING );
+					trigger_error( 'Restore: '. self::_logged( $name ). ' is in use by another process and was left as it is, with the files beside it', E_USER_WARNING );
 					$inUse[] = $name;
 				}
 			};
@@ -1473,7 +1487,7 @@ namespace Nino\Modules\Backups {
 					$written = \Nino\Backup::inUse( $appData, $staging, $copies, $foreign, $listed );
 
 					foreach( $written as $one )
-						trigger_error( 'Restore: '. $one. ' was in use by another process while it was put back and may be damaged', E_USER_WARNING );
+						trigger_error( 'Restore: '. self::_logged( $one ). ' was in use by another process while it was put back and may be damaged', E_USER_WARNING );
 				}
 			}
 
@@ -1498,15 +1512,17 @@ namespace Nino\Modules\Backups {
 			// recovery page takes of an answer (see Nino.pageText.failure()): the first key, the numbers of files. Of what happened together, the
 			// worst is the code, and a copy that fell short is the worst: that restore stopped halfway and ends where it is, whatever else it
 			// says. Then a file that was written while it was in use, a callback and files that are left as they are, a callback, files that
-			// are left as they are. The log has a line for every one of them
+			// are left as they are. The log has a line for every one of them, and each name in it as the line of the error log holds a name (see
+			// _logged(), as at the two lines of the files that are in use above): refusal() and staged() take a name with a line
+			// break or a mark of direction in it, and such a name as it lies breaks the line of the error log or turns what follows it round
 			foreach( $cut as $name )
-				trigger_error( 'Restore: the copy of '. $name. ' is not whole: a file could not be written, the disk may be full', E_USER_WARNING );
+				trigger_error( 'Restore: the copy of '. self::_logged( $name ). ' is not whole: a file could not be written, the disk may be full', E_USER_WARNING );
 
 			foreach( $held as $name )
-				trigger_error( 'Restore: '. $name. ' was being written by another request for as long as the restore waits, and is as it was', E_USER_WARNING );
+				trigger_error( 'Restore: '. self::_logged( $name ). ' was being written by another request for as long as the restore waits, and is as it was', E_USER_WARNING );
 
 			foreach( $took as $name )
-				trigger_error( 'Restore: '. $name. ' was taken out of the staging by a callback that then failed, and was not put back', E_USER_WARNING );
+				trigger_error( 'Restore: '. self::_logged( $name ). ' was taken out of the staging by a callback that then failed, and was not put back', E_USER_WARNING );
 
 			$fields = array_filter( [ 'features' => $thrown, 'files' => $inUse, 'taken' => $took, 'written' => $written, 'cut' => $cut, 'waiting' => $held ] );
 

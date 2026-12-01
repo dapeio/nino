@@ -1706,12 +1706,18 @@ foreach( $source as $file ) {
 	if( str_ends_with( $path, '/_nino/Nino/Elements/Elements.php' ) === true && preg_match_all( "/^\\s*'\\/\\^.*\\/[a-z]*'\\s*=>\\s*'([a-z][a-z0-9_]*)',?\$/m", $text, $patterns ) > 0 )
 		foreach( $patterns[1] as $code )
 			$codes[$code] = true;
+	// A refusal that travels as an array before a caller hands it to Http::fail() - [ status, sentence, code, ... ], what a backup and a restore answer - and the
+	// notice or the note of a backup or a restore, which carries its code under 'code' and is no failure
+	if( preg_match_all( "/\\[\\s*[1-5]\\d\\d\\s*,[^\\]\\n]*?,\\s*'([a-z][a-z0-9_]*)'/", $text, $carried ) > 0 )
+		foreach( $carried[1] as $code )
+			$codes[$code] = true;
+	if( preg_match_all( "/'code'\\s*=>\\s*'(backups_[a-z0-9_]*)'/", $text, $noticed ) > 0 )
+		foreach( $noticed[1] as $code )
+			$codes[$code] = true;
 }
 // The ones Admin builds from the type of a field, from a failed upload and from
-// the images the kernel refuses, and the one a restore carries in its answer, where nothing failed and so no Http::fail()
-// names it: the notice of a backup that comes from another version of Nino -
-// and the ones a restore that cannot start or cannot open its archive hands its callers, who pass them on
-foreach( [ 'int_range', 'text_invalid', 'text_too_long', 'text_too_large', 'bool', 'lines', 'lines_ip', 'invalid_value', 'upload_too_large', 'upload_partial', 'upload_missing', 'upload_server', 'image_too_large', 'image_type', 'image_too_many_pixels', 'image_unreadable', 'post_too_large', 'csrf', 'session', 'already_top', 'already_bottom', 'backups_restored_other_version', 'backups_busy', 'backups_clock', 'backups_hook', 'backups_source', 'backups_snapshot_held', 'backups_held', 'backups_snapshot_raw', 'backups_companions_left', 'backups_disk', 'backups_restore_partial', 'backups_restore_callback', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written', 'backups_restore_busy', 'backups_restore_waiting', 'backups_key', 'backups_key_wrong', 'backups_feature_refused', 'backups_off', 'backups_key_config', 'backups_archive_entry', 'backups_unreadable', 'backups_failed' ] as $code )
+// the images the kernel refuses
+foreach( [ 'int_range', 'text_invalid', 'text_too_long', 'text_too_large', 'bool', 'lines', 'lines_ip', 'invalid_value', 'upload_too_large', 'upload_partial', 'upload_missing', 'upload_server', 'image_too_large', 'image_type', 'image_too_many_pixels', 'image_unreadable', 'post_too_large', 'csrf', 'session', 'already_top', 'already_bottom' ] as $code )
 	$codes[$code] = true;
 
 // The refusals of the recovery page are worded in the table of that page - it has no text files of the project to ask, which may be what is broken - and

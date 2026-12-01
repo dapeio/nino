@@ -288,6 +288,23 @@ check( 'a backup that lacks files the request held open says so in its toast, af
 	toasts().length === 1 && toasts()[0] === text('/_admin/backups/msg/created').replace( '%s', when('2024-05-03 10:15') ) + ' '+ text('/_admin/error/backups_held').replace( '%s', 'data/ledger.sqlite, data/ledger.sqlite-wal' )
 	&& text('/_admin/error/backups_held').includes( '%s' ) === true );
 
+// A feature that is switched on and not installed: the answer carries a note - a code and its params, worded the way a failure's is - and the toast says it after "created"
+requests.length = 0;
+fire( nowButton(), 'click' );
+answer( 200, { id : '2024-05-03-101500', note : { code : 'backups_feature_missing', params : [ 'features/Gone' ] } } );
+answer( 200, { archives : [ archive('2024-05-03-101500'), archive('2024-05-03'), archive('2024-05-02'), archive('2024-05-01') ], enabled : true } );
+check( 'a backup made while a feature is switched on and not installed says so in its toast, after the sentence that it was made, with the directory',
+	toasts().length === 1 && toasts()[0] === text('/_admin/backups/msg/created').replace( '%s', when('2024-05-03 10:15') ) + ' '+ text('/_admin/error/backups_feature_missing').replace( '%s', 'features/Gone' )
+	&& text('/_admin/error/backups_feature_missing').includes( '%s' ) === true );
+
+// A backup that carries a notice and a note: the toast says the notice first
+requests.length = 0;
+fire( nowButton(), 'click' );
+answer( 200, { id : '2024-05-03-101500', notice : { code : 'backups_held', params : [ 'data/ledger.sqlite' ] }, note : { code : 'backups_feature_missing', params : [ 'features/Gone, features/Other' ] } } );
+answer( 200, { archives : [ archive('2024-05-03-101500'), archive('2024-05-03'), archive('2024-05-02'), archive('2024-05-01') ], enabled : true } );
+check( '...and a backup that carries a notice as well says the notice before the note, with every directory the note names',
+	toasts().length === 1 && toasts()[0] === text('/_admin/backups/msg/created').replace( '%s', when('2024-05-03 10:15') ) + ' '+ text('/_admin/error/backups_held').replace( '%s', 'data/ledger.sqlite' ) + ' '+ text('/_admin/error/backups_feature_missing').replace( '%s', 'features/Gone, features/Other' ) );
+
 requests.length = 0;
 fire( nowButton(), 'click' );
 answer( 500, { error : 'backup encryption key is invalid' } );
@@ -587,6 +604,24 @@ const groupOf = function( index ) { return manyGroups[index] ?? { title : '', li
 check( '...a field of more than ten names shows ten and a line that says how many more there are in all', groupOf( 1 ).lines.length === 11 && groupOf( 1 ).lines.slice( 0, 10 ).join() === many.slice( 0, 10 ).join()
 	&& groupOf( 1 ).lines[10] === text('/_admin/backups/named/more').replace( '%s', '5' ) && groupOf( 0 ).lines.join() === 'vault' );
 fire( dialogButtons( manyDialog )[0], 'click' );
+
+// The note of a feature that is switched on and not installed is said after the notice, by a restore that succeeded and by one that went through
+[ [ 200, { ok : true, restoredDate : '2024-05-03' }, text('/_admin/backups/msg/restored').replace( '%s', when('2024-05-03') ) ],
+	[ 500, { error : 'x', code : 'backups_restore_callback', params : [ 'vault', 'pre-restore-2024-05-03-101600' ], features : [ 'vault' ], totals : { features : 1 } }, text('/_admin/error/backups_restore_callback').replace( '%s', 'vault' ).replace( '%s', 'pre-restore-2024-05-03-101600' ) ] ].forEach( function( [ status, body, first ] ) {
+
+	dialogs.filter( function( dialog ) { return dialog.open === true } ).forEach( function( dialog ) { dialog.close() } );
+	mount.innerHTML = '';
+	requests.length = 0;
+	reloaded = 0;
+	panel.init();
+	answer( 200, { archives : [ archive('2024-05-03') ] } );
+	pressRestore('2024-05-03');
+	answer( status, Object.assign( { notice : { code : 'backups_restored_other_version', params : [ '1.8.0', '1.9.0' ] }, note : { code : 'backups_feature_missing', params : [ 'features/Gone' ] } }, body ) );
+	const noted = dialogs[dialogs.length - 1];
+	check( 'a restore answered '+ status+ ' that carries the note of a feature that is not installed says it in its dialog, after the notice', noted.open === true
+		&& dialogText( noted ) === first+ ' '+ text('/_admin/error/backups_restored_other_version').replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' )+ ' '+ text('/_admin/error/backups_feature_missing').replace( '%s', 'features/Gone' ) );
+	fire( dialogButtons( noted )[0], 'click' );
+} );
 
 // Every code of a restore that went through ends in that dialog - the sentence of the code, the names, one choice - and none of the others does: the five of wentThrough()
 [ [ 'backups_restore_callback', [ 'vault', 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_waiting', [ 2, 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_inuse', [ 2, 'pre-restore-2024-05-03-101600' ] ],

@@ -2637,18 +2637,20 @@ namespace Nino {
 		}
 
 		/**
-		 *	The one sentence a backup or a restore adds to its answer where a feature is switched on and its directory is not there
-		 *	(see \Nino\Features::missing()): what the archive holds of it is what the project has, and that is no folder
+		 *	The note a backup or a restore adds to its answer where a feature is switched on and its directory is not there (see
+		 *	\Nino\Features::missing()): without its manifest the data it keeps below data/ cannot be named (see manifest()), and an archive
+		 *	made while it is missing does not hold them. A code and its params, as a notice has them, which the panel words in the
+		 *	interface language: the directories as features/<name>, cleaned as names of a sentence are
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	string|null							The sentence, null where every feature that is on is installed
+		 *	@return 	array|null							[ 'code' => 'backups_feature_missing', 'params' => [ the directories as features/<name> ] ], null where every feature that is on is installed
 		 */
-		public static function missingNote( array &$appData ): ?string {
+		public static function missingNote( array &$appData ): ?array {
 
 			$missing = \Nino\Features::missing( $appData );
 
-			return $missing === [] ? null : 'the feature '. implode( ', ', array_map( static fn( string $name ): string => 'features/'. $name, $missing ) ). ' is switched on but not installed: its folder is not in the archive';
+			return $missing === [] ? null : [ 'code' => 'backups_feature_missing', 'params' => [ self::nameList( array_map( static fn( mixed $name ): string => 'features/'. $name, $missing ) ) ] ];
 		}
 
 		/**
