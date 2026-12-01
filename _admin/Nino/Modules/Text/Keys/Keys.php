@@ -844,7 +844,8 @@ namespace Nino\Modules\Text {
 		 *	sends neither. A format that is set converts every stored value to it
 		 *	(see _reshaped()); 'auto' only forgets the choice, the values
 		 *	stay as they are. A limit below the longest text the key holds is
-		 *	refused: the editor would cut the text at it on the next keystroke.
+		 *	refused, counted as the field counts it (see _longest()); the limit
+		 *	the key has is kept where a text is longer than it (see _limitShort()).
 		 *	A key of the system (see _isSystem()) keeps its shape: a request that
 		 *	changes whether it is global, or leaves it another format than it has
 		 *	(plain is always allowed for a /_nino/webpage/ key), is
@@ -905,16 +906,9 @@ namespace Nino\Modules\Text {
 				return;
 			}
 
-			if( $limit !== null && $entry !== null ) {
-
-				$longest = 0;
-				foreach( $entry['values'] as $value )
-					$longest = max( $longest, \Nino\Text::visibleLength( (string) $value ) );
-
-				if( $limit < $longest ) {
-					\Nino\Http::fail( $request, 400, 'limit below the current text', 'keys_limit_short', [ $longest ], 'maxlength' );
-					return;
-				}
+			if( self::_limitShort( $entry, $limit, $format ) === true ) {
+				\Nino\Http::fail( $request, 400, 'limit below the current text', 'keys_limit_short', [ self::_longest( $entry, $format ) ], 'maxlength' );
+				return;
 			}
 
 			// The early refusals above were made on what this request read before it held any lock; every one that depends on the
@@ -929,15 +923,8 @@ namespace Nino\Modules\Text {
 				if( self::_isSystem( $key ) === true && self::_reshapes( $appData, $key, $entry, $isGlobal, $formatPosted, $format ) === true )
 					return [ 'refuse' => [ 400, 'the shape of a key of the system is not changed', 'keys_system', [ $key ], 'key' ] ];
 
-				if( $limit !== null && $entry !== null ) {
-
-					$longest = 0;
-					foreach( $entry['values'] as $value )
-						$longest = max( $longest, \Nino\Text::visibleLength( (string) $value ) );
-
-					if( $limit < $longest )
-						return [ 'refuse' => [ 400, 'limit below the current text', 'keys_limit_short', [ $longest ], 'maxlength' ] ];
-				}
+				if( self::_limitShort( $entry, $limit, $format ) === true )
+					return [ 'refuse' => [ 400, 'limit below the current text', 'keys_limit_short', [ self::_longest( $entry, $format ) ], 'maxlength' ] ];
 
 				$changes = [];
 
@@ -955,6 +942,55 @@ namespace Nino\Modules\Text {
 
 			if( $done === true )
 				\Nino\Http::ok( $request );
+		}
+
+		/**
+		 *	The longest text of a key as its field counts it - \Nino\Text::length() of the text as it is typed, in UTF-16 code units -
+		 *	which is the unit of the limit everywhere: the counter, the field and saveBatch(). Counted in characters of Unicode, an
+		 *	emoji was one where the field counts two, and a limit of 3 was taken for a text the field counts as 6 (measured on keys/save)
+		 *
+		 *	The texts are counted as the save leaves them: where it chooses another format than the key has, each text is converted to it
+		 *	the way _reshaped() writes it, so that the limit is held to the texts that will be stored and not to the ones that are replaced
+		 *
+		 *	@param		array 		$entry				An entry of \Nino\Text::entries()
+		 *	@param		string|null	$format				The format the save chooses, null where it chooses none
+		 *
+		 *	@return 	int
+		 */
+		private static function _longest( array $entry, ?string $format ): int {
+
+			$kept 		= $format ?? $entry['format'];
+			$longest 	= 0;
+
+			foreach( $entry['values'] as $value ) {
+
+				if( $value === null )
+					continue;
+
+				$stored = $kept === $entry['format'] ? (string) $value : \Nino\Text::sanitizeValue( (string) $value, $kept );
+				$longest = max( $longest, \Nino\Text::length( \Nino\Text::typed( $stored, $kept ), $kept ) );
+			}
+
+			return $longest;
+		}
+
+		/**
+		 *	Whether a limit a request names is below the longest text of the key: a limit that changes to under the text is refused,
+		 *	the limit the key has already is kept as it is - a text written longer by a writer that holds no limit (an import, the
+		 *	details of a page) left the form of the key no save of its format or of its switches otherwise, since the form posts its limit
+		 *
+		 *	@param		array|null	$entry				An entry of \Nino\Text::entries(), null for a key with no text
+		 *	@param		int|null		$limit				The limit posted, null for automatic
+		 *	@param		string|null	$format				The format the save chooses, null where it chooses none (see _longest())
+		 *
+		 *	@return 	bool
+		 */
+		private static function _limitShort( ?array $entry, ?int $limit, ?string $format ): bool {
+
+			if( $limit === null || $entry === null || ( $entry['maxlengthSet'] === true && $entry['keyLimit'] === $limit ) )
+				return false;
+
+			return $limit < self::_longest( $entry, $format );
 		}
 
 		/**

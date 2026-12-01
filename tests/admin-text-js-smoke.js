@@ -191,7 +191,7 @@ function world( locale, hash, session ) {
 			// The shell's registry of unsaved input: what the panels register under their names, and how often they asked it to look again
 			dirty : { entries : registry, register : ( name, entry ) => { registry[name] = entry }, refresh : () => { counts.refresh++ }, guard : ( names, proceed ) => { counts.guard++; proceed() } },
 			// The rich-text editor, which keeps what it is given and says what a field marked it with
-			htmlEditor : { create : ( mount, value ) => { mount.setAttribute( 'data-editor', 'yes' ); mount.dataset.editor = 'yes'; let held = String( value ?? '' ); const marks = {}; return { getValue : () => held, setValue : v => { held = v }, focus(){}, mark : state => Object.assign( marks, state ), marks : marks, destroy(){} } } },
+			htmlEditor : { create : ( mount, value ) => { mount.setAttribute( 'data-editor', 'yes' ); mount.dataset.editor = 'yes'; let held = String( value ?? '' ); const marks = {}; return { getValue : () => held, setValue : v => { held = v }, limit(){}, focus(){}, mark : state => Object.assign( marks, state ), marks : marks, destroy(){} } } },
 		},
 	};
 
@@ -577,7 +577,9 @@ function textPage( response, options ) {
 		let kept = String( value ?? '' );
 		const marks = {};
 		const editor = { maxlength : maxlength, format : format, given : String( value ?? '' ), marks : marks, destroyed : false, mount : mount, box : box,
-			getValue : () => kept, setValue : v => { kept = v }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true } };
+			getValue : () => kept, setValue : v => { kept = v }, limit : ( to, counted ) => { editor.maxlength = to; editor.counted = counted }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true },
+			// What is typed into the editor: it keeps no more than it takes, cutting the end of the text, and then the field hears the input
+			edit : v => { kept = v.length > editor.maxlength ? v.slice( 0, editor.maxlength ) : v; fire( mount, 'input' ) } };
 		editors.push( editor );
 		return editor;
 	} };
@@ -1152,9 +1154,38 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const entry = response.keys.find( e => e.key === RICH );
 	entry.maxlength = 25;
 	entry.limits = { de_DE : 25, en_US : 12 };
+	// The server names for a language at least the length of the text it holds
+	entry.values.en_US = 'Advice';
 	const w = inRow( ROW, response );
 	w.openRow( RICH );
 	check( 'the editor of each language is built with the limit of that language', w.editors.length === 2 && w.editors[0].maxlength === 25 && w.editors[1].maxlength === 12 );
+}
+
+{
+	// A rich text over the limit of its key: counted against that limit, with the hint under it, as a plain text is - and the box the hint stands
+	// under is described by it, as the box of a plain text is
+	const response = fullResponse();
+	const entry = response.keys.find( e => e.key === RICH );
+	entry.maxlength = 30;
+	entry.keyLimit = 22;
+	entry.limits = { de_DE : 25, en_US : 30 };
+	const w = inRow( ROW, response );
+	const d = w.openRow( RICH );
+	const hintOf = code => byClass( w.fieldOf( d, code ), 'admin-text-over' )[0];
+	const [ de, en ] = w.editors;
+	check( 'a rich text over the limit of its key counts to that limit and takes what its language holds, with the hint that names the limit, and its box is described by the hint',
+		en.maxlength === 30 && en.counted === 22 && hintOf( 'en_US' ) !== undefined && hintOf( 'en_US' ).hidden === false && hintOf( 'en_US' ).textContent === F( '/_admin/text/hint/over-limit', 22 )
+		&& en.marks.describedBy === hintOf( 'en_US' ).id && hintOf( 'en_US' ).id !== '' );
+	check( '...a rich text within the limit of its key has no hint and its box no description', de.counted === 22 && hintOf( 'de_DE' ).hidden === true && de.marks.describedBy === '' );
+	en.setValue( 'Short' );
+	fire( en.mount, 'input' );
+	check( '...shortened under the limit of the key the hint goes, and so does the description', hintOf( 'en_US' ).hidden === true && en.marks.describedBy === '' );
+	const plain = inRow( ROW, ( function() { const r = fullResponse(); const e = r.keys.find( k => k.key === TITLE ); e.values.de_DE = 'x'.repeat( 29 ); e.maxlength = 29; e.keyLimit = 10; e.limits = { de_DE : 29, en_US : 10 }; return r } )() );
+	const p = plain.openRow( TITLE );
+	const plainHint = byClass( plain.fieldOf( p, 'de_DE' ), 'admin-text-over' )[0];
+	check( 'the box of a plain text over the limit of its key is described by the hint, and is not once the text is within it',
+		plainHint.hidden === false && plain.controlOf( p, 'de_DE' ).attributes['aria-describedby'] === plainHint.id && plainHint.id !== ''
+		&& ( plain.type( p, 'de_DE', 'x'.repeat( 9 ) ), plainHint.hidden === true && plain.controlOf( p, 'de_DE' ).attributes['aria-describedby'] === undefined ) );
 }
 
 {
@@ -1671,7 +1702,9 @@ function keysPage( response, options ) {
 		let kept = String( value ?? '' );
 		const marks = {};
 		const editor = { maxlength : maxlength, format : format, given : String( value ?? '' ), marks : marks, destroyed : false, mount : mount, box : box,
-			getValue : () => kept, setValue : v => { kept = v }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true } };
+			getValue : () => kept, setValue : v => { kept = v }, limit : ( to, counted ) => { editor.maxlength = to; editor.counted = counted }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true },
+			// What is typed into the editor: it keeps no more than it takes, cutting the end of the text, and then the field hears the input
+			edit : v => { kept = v.length > editor.maxlength ? v.slice( 0, editor.maxlength ) : v; fire( mount, 'input' ) } };
 		editors.push( editor );
 		return editor;
 	} };
@@ -1866,6 +1899,16 @@ const K1 = '/template/page-services/intro/title', K2 = '/template/page-services/
 
 	check( 'a format and a limit that were set are said as they are, a format that was not as "Automatic: ..." with the format that is at work', k.cells( K1 )[3].textContent === W('/_admin/keys/format/lines') && k.cells( K1 )[4].textContent === '90'
 		&& k.cells( K3 )[3].textContent === W('/_admin/keys/format/blocks') && k.cells( K3 )[4].textContent === F('/_admin/keys/col/auto',150) );
+}
+
+{
+	// a limit that was set under the text its key holds is said in the table as the limit that was set, as the form of the key says it - not as the length
+	// maxlength is lifted to
+	const response = keysResponse();
+	Object.assign( response.keys.find( e => e.key === K1 ), { maxlengthSet : true, maxlength : 20, keyLimit : 10 } );
+	const k = keysRow( 'template/page-services', response );
+
+	check( 'the column of the table says the limit that was set for a key whose text is longer than it', k.cells( K1 )[4].textContent === '10' );
 }
 
 {
@@ -2299,6 +2342,75 @@ const saidAt = ( d, control ) => findAll( d, el => has( el, 'nino-admin-field-er
 	choose( i.format( i.record() ), 'auto' );
 	i.save( i.record() );
 	check( '...going back to "automatic" asks nothing, whatever the format that was set', i.writes().length === 2 && i.dialog() === i.record() && i.writes()[1].payload.format === 'auto' );
+}
+
+{
+	// A key whose text an import wrote longer than its limit: the form shows the limit set for the key, and a save of a switch posts that limit -
+	// not the length of the text, which maxlength is lifted to
+	const response = keysResponse();
+	Object.assign( response.keys.find( e => e.key === K3 ), { maxlengthSet : true, maxlength : 20, keyLimit : 10 } );
+	const k = keysRecord( PAGE, K3, response );
+	check( 'the limit of a key whose text is longer than it is shown as the limit that was set', k.limit( k.record() ).value === '10' );
+	tick( k.hidden( k.record() ) );
+	k.save( k.record() );
+	check( '...and a save of a switch posts that limit', k.writes().filter( c => c.endpoint === 'save' ).length === 1 && k.writes()[0].payload.maxlength === 10 && k.writes()[0].payload.blacklisted === true );
+}
+
+{
+	// A limit typed in the form under the rich text a key holds: the editor takes what it holds and counts to the typed limit, as the plain field keeps
+	// its text. Measured in Chromium, the editor took the typed limit as what it takes, and the next edit - a Backspace - cut the end of the text, which Save wrote
+	const response = keysResponse();
+	const entry = response.keys.find( e => e.key === K5 );
+	const text = 'Ein Text von vierzig Zeichen, ungefaehr.';
+	Object.assign( entry, { values : { de_DE : text, en_US : 'x' }, maxlengthSet : true, maxlength : 40, keyLimit : 10, limits : { de_DE : 40, en_US : 10 } } );
+	const k = keysRecord( PAGE, K5, response );
+	const d = k.record();
+	const editor = k.editors[0];
+	const shownHint = () => byClass( d, 'admin-text-over' ).filter( el => el.hidden === false )[0];
+	typeKey( k.limit( d ), '5' );
+	const typed = shownHint();
+	check( 'a limit typed under a rich text counts to that limit, takes what the editor holds, and says the text is over it',
+		editor.maxlength >= text.length && editor.counted === 5 && typed !== undefined && typed.textContent === F( '/_admin/text/hint/over-limit', 5 ) && editor.marks.describedBy === typed.id );
+	editor.edit( editor.getValue().slice( 0, -1 ) );
+	check( '...and a character deleted takes that one character and no more', editor.getValue() === text.slice( 0, -1 ) && editor.maxlength >= text.length - 1 && editor.counted === 5 );
+	// What the editor takes does not shrink with what it holds: the deleted character comes back (an undo, a character typed), and one typed in the middle
+	// finds its room, with the end of the text where it was
+	editor.edit( text );
+	check( '...and what is given back to it, an undo or a typed character, is taken whole: the end of the text is not lost', editor.getValue() === text && editor.counted === 5 );
+	editor.edit( text.slice( 0, -1 ) );
+	editor.edit( text.slice( 0, 6 )+ 'Q'+ text.slice( 6, -1 ) );
+	check( '...a character typed in the middle after a deletion keeps the end of the text', editor.getValue() === text.slice( 0, 6 )+ 'Q'+ text.slice( 6, -1 ) );
+}
+
+{
+	// The description of the box of a field: what is said of it - the badge that says the text is the same in every language, the hint that it is over its limit -
+	// follows the text that is written into it, stays when a refusal is said and comes back when the refusal goes
+	const w = textPage( fullResponse() );
+	const T = w.h.admin.textKeys;
+	const long = 'x'.repeat( 30 );
+	const ids = ( id, text ) => [ 'nino-admin-note-'+ id+ '-badge', 'nino-admin-note-'+ id+ '-over' ].join(' ');
+
+	// A rich text of a key that is one text for all languages, over its limit
+	const rich = T.valueField( { entry : textEntry( '/project/probe/rich/all', { '*' : long }, { html : true, format : 'inline', maxlength : 30, keyLimit : 10, limits : { '*' : 30 } } ), value : long, label : 'All', id : 'probe-rich', locale : '*', fills : null } );
+	const editor = w.editors[ w.editors.length - 1 ];
+	element('div').appendChild( rich.el );
+	check( 'the box of a rich text over the limit of its key is described by the badge of the key and by the hint', editor.marks.describedBy === ids( 'probe-rich' ) );
+	rich.write( 'short' );
+	check( '...a text written into it that is within the limit takes the hint away, and the badge stays', editor.marks.describedBy === 'nino-admin-note-probe-rich-badge' && byClass( rich.el, 'admin-text-over' )[0].hidden === true );
+	rich.write( long );
+	rich.fail( 'Too long' );
+	check( '...a refusal said at it describes it by the refusal and by what was said of it before', editor.marks.describedBy === 'probe-rich-error '+ ids( 'probe-rich' ) );
+	rich.release();
+	check( '...and the refusal gone, by what was said of it', editor.marks.describedBy === ids( 'probe-rich' ) );
+
+	// The same for a plain text
+	const plain = T.valueField( { entry : textEntry( '/project/probe/plain/all', { '*' : long }, { maxlength : 30, keyLimit : 10, limits : { '*' : 30 } } ), value : long, label : 'All', id : 'probe-plain', locale : '*', fills : null } );
+	const described = () => plain.control.attributes['aria-describedby'];
+	element('div').appendChild( plain.el );
+	check( 'the box of a plain text over the limit of its key is described by the badge and the hint', described() === ids( 'probe-plain' ) );
+	plain.fail( 'Too long' );
+	plain.release();
+	check( '...and the refusal that goes gives them back', described() === ids( 'probe-plain' ) && plain.control.attributes['aria-invalid'] === undefined );
 }
 
 {

@@ -981,6 +981,25 @@
 				wrapper.addEventListener( 'input', handle.release, { once : true } );
 			};
 
+			// A text that is longer than the limit of its key - it was there before the limit was lowered, a writer that holds no limit
+			// wrote it, or a lower limit is typed in the form of the key - is counted against the limit of the key, which is what it is
+			// over, and says under its field that it can be made shorter and not longer: the field takes what it holds and no more. The hint
+			// describes the box that is typed into; its id is one of a note, which an error leaves in the description
+			const over = Nino.adminUi.el( 'p', 'nino-admin-hint admin-text-over' );
+			over.id = 'nino-admin-note-'+ id+ '-over';
+			over.hidden = true;
+
+			const overLimit = function( length ) {
+				const beyond = length > keyLimit;
+				over.hidden = beyond === false;
+				over.textContent = beyond === true ? Nino.adminUi.format( Nino.content.getText('/_admin/text/hint/over-limit'), keyLimit ) : '';
+			};
+
+			// What the box is described by while no refusal stands at it: the badge and the hint, where there are
+			const notes = function() {
+				return [ badge === null ? '' : badge.id, over.hidden === true ? '' : over.id ].filter( Boolean ).join(' ');
+			};
+
 			if( writable === false ) {
 
 				const el = Nino.adminUi.el( 'div', 'nino-admin-field admin-text-field' );
@@ -1034,28 +1053,59 @@
 
 				const editor = Nino.admin.htmlEditor.create( mount, value, limit, 0, entry.format );
 
-				if( badge !== null ) {
+				// The editor counts what a person sees, in the unit of the server, and takes what the language holds - the number the server
+				// named, which a limit typed in the form does not lower, and never less than the text it holds - so that a limit typed under the
+				// text cuts nothing and a deleted character, an undo or a typed one finds its room: the plain field keeps the text it holds the same
+				// way. It counts to the limit of the key where that is lower, as the plain field does, with the hint under it
+				let named = limit;
+
+				const count = function() {
+
+					const held = T.lengthOf( entry, editor.getValue() );
+
+					editor.limit( Math.max( limit, held, named ), keyLimit < limit ? keyLimit : limit );
+					overLimit( held );
+
+					if( error === null )
+						editor.mark( { describedBy : notes() } );
+				};
+
+				if( badge !== null )
 					name.appendChild( badge );
-					editor.mark( { describedBy : badge.id } );
-				}
 
 				if( typeof options.fills === 'function' )
 					name.appendChild( Nino.adminUi.fillsButton( { load : options.fills, opener : function() { return mount.querySelector('[contenteditable]') ?? mount } }, null, label ) );
+
+				mount.addEventListener( 'input', count );
+				count();
 
 				el.appendChild( name );
 				el.appendChild( mount );
 				if( meta.firstChild !== null )
 					el.appendChild( meta );
+				el.appendChild( over );
+
+				// The limit the editor takes and counts to, as for the plain field below
+				handle.setLimit = function( to, own ) {
+					limit = to;
+					keyLimit = own ?? to;
+
+					// The server names what the language holds after a save, with the limit of the key
+					if( own !== undefined )
+						named = to;
+
+					count();
+				};
 
 				handle.el = el;
 				handle.control = mount;
 				handle.read = function() { return editor.getValue() };
-				handle.write = function( text ) { editor.setValue( String( text ) ) };
+				handle.write = function( text ) { editor.setValue( String( text ) ); count() };
 				handle.focus = function() { editor.focus() };
 				handle.destroy = function() { editor.destroy() };
 				handle.fail = function( sentence ) {
 					refuse( el, null, sentence, function( on ) {
-						editor.mark( { invalid : on, describedBy : on === true ? error.id : ( badge === null ? '' : badge.id ) } );
+						editor.mark( { invalid : on, describedBy : on === true ? [ error.id, notes() ].filter( Boolean ).join(' ') : notes() } );
 					} );
 				};
 
@@ -1080,25 +1130,31 @@
 				field.dataset.locale = String( options.locale );
 			control.spellcheck = single === false;
 
-			if( badge !== null ) {
+			if( badge !== null )
 				field.children[0].appendChild( badge );
-				control.setAttribute( 'aria-describedby', badge.id );
-			}
 
-			// A text that is longer than the limit of its key - it was there before the limit was lowered - is counted against the limit of the
-			// key, which is what it is over, and says that it can be made shorter and not longer: the field takes what it holds and no more
+			// What the box is described by, where no refusal stands at it: an error takes the place of all but the notes (fieldError())
+			const describe = function() {
+				const said = notes();
+				if( said === '' )
+					control.removeAttribute('aria-describedby');
+				else
+					control.setAttribute( 'aria-describedby', said );
+			};
+
+			// Counted against the limit of the key where that is below what the language holds (see overLimit())
 			const counter = Nino.adminUi.el( 'span', 'nino-admin-char-counter' );
-			const over = Nino.adminUi.el( 'p', 'nino-admin-hint admin-text-over' );
 			const count = function() {
 
 				const length = control.value.length;
 				const shown = keyLimit < limit ? keyLimit : limit;
-				const beyond = length > keyLimit && keyLimit < limit;
 
 				counter.textContent = length+ ' / '+ shown;
 				counter.classList.toggle( 'is-limit', length >= shown );
-				over.hidden = beyond === false;
-				over.textContent = beyond === true ? Nino.adminUi.format( Nino.content.getText('/_admin/text/hint/over-limit'), keyLimit ) : '';
+				overLimit( length );
+
+				if( error === null )
+					describe();
 			};
 
 			control.addEventListener( 'input', count );
@@ -1127,10 +1183,7 @@
 					if( on === true )
 						return;
 					control.removeAttribute('aria-invalid');
-					if( badge === null )
-						control.removeAttribute('aria-describedby');
-					else
-						control.setAttribute( 'aria-describedby', badge.id );
+					describe();
 				} );
 			};
 

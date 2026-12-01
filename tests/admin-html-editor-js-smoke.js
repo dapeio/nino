@@ -29,7 +29,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { check, done, element, findAll, load } = require( './harness.js' );
+const { check, done, element, findAll, fire, load } = require( './harness.js' );
 
 const source = fs.readFileSync( path.join( __dirname, '../_admin/assets/html-editor.js' ), 'utf8' );
 
@@ -246,6 +246,95 @@ function linkEditor() {
 	const asked = e.asked;
 	e.type();
 	check( 'where Enter set no link, the next Enter in the editor is the editor\'s', e.asked === asked + 1 );
+}
+
+
+// --- The limit -------------------------------------------------------------
+
+console.log( '\nhtml-editor.js - the limit is counted in the unit of the server, and a cut keeps a character whole\n' );
+
+// The editor as the file has it, over a stand-in of the page that has the one thing a cut needs: a text in the box, which a walker reads node by node and a
+// range cuts. What is typed is put into the text and the box is told with an input event, as in a page: the cut is the editor's own
+function cuttingEditor( maxlength, held ) {
+
+	const nodes = [ { nodeType : 3, data : held } ];
+	const doc = { createElement : tag => element( tag ), addEventListener : function() {}, removeEventListener : function() {}, documentElement : element('html'), body : element('body') };
+
+	doc.createTreeWalker = function() {
+		let at = 0;
+		return { nextNode : () => nodes[at++] ?? null };
+	};
+	doc.createRange = function() {
+		const range = { setStart : ( node, offset ) => { range.node = node; range.offset = offset }, setEndAfter : function() {}, selectNodeContents : function() {}, collapse : function() {},
+			deleteContents : function() { range.node.data = range.node.data.slice( 0, range.offset ); nodes.splice( nodes.indexOf( range.node ) + 1 ) } };
+		return range;
+	};
+
+	const win = { Nino : { content : { getText : key => key } }, document : doc, getSelection : () => ( { rangeCount : 0, removeAllRanges : function() {}, addRange : function() {} } ) };
+	const context = vm.createContext( { DOMParser : function() { this.parseFromString = () => ( { body : { childNodes : [] } } ) }, window : win, document : doc, Nino : win.Nino, NodeFilter : { SHOW_TEXT : 4, SHOW_ELEMENT : 1 } } );
+	load( '_admin/assets/html-editor.js', context );
+
+	const box = element('div');
+	const editor = win.Nino.admin.htmlEditor.create( box, '', maxlength, 0, 'inline' );
+	const content = findAll( box, el => String( el.className ).split(/\s+/).indexOf( 'nino-admin-richtext-content' ) !== -1 )[0];
+
+	Object.defineProperty( content, 'textContent', { get : () => nodes.map( node => node.data ).join(''), set : function() {} } );
+	content.lastChild = { nodeType : 3 };
+
+	return {
+		editor : editor,
+		text : () => nodes.map( node => node.data ).join(''),
+		counter : () => findAll( box, el => String( el.className ).split(/\s+/).indexOf( 'nino-admin-char-counter' ) !== -1 )[0].textContent,
+		// The text becomes what the browser made of a key or a paste, and the box hears it
+		typed : function( text ) { nodes[0].data = text; fire( content, 'input' ) },
+	};
+}
+
+{
+	const e = cuttingEditor( 4, '' );
+	e.typed( 'abc\u{1F600}' );
+	check( 'an emoji typed where one unit is left is cut whole: the text keeps its three characters and not half of the emoji', e.text() === 'abc' );
+	e.typed( 'abcd\u{1F600}' );
+	check( '...a text cut where no pair is, is cut where the limit is', e.text() === 'abcd' );
+	e.typed( 'a\u{1F600}b\u{1F600}' );
+	check( '...an emoji that ends at the limit stays whole, the one after it goes whole', e.text() === 'a\u{1F600}b' );
+	e.typed( '\u{1F600}\u{1F600}\u{1F600}' );
+	check( '...and one emoji of three that fit the limit twice: the two that fit stay', e.text() === '\u{1F600}\u{1F600}' );
+}
+
+{
+	const e = cuttingEditor( 1, '' );
+	e.typed( '\u{1F600}' );
+	check( 'a limit of one unit holds no emoji, and keeps none of its halves', e.text() === '' );
+}
+
+{
+	// The limit that is lowered under the text the editor holds: the caller names at least the length of the text, so that the next edit - a deletion -
+	// takes one character and not the end of the text (measured in Chromium: a limit of 5 typed under a text of 40, and a Backspace, left five characters)
+	const text = 'x'.repeat( 40 );
+	const e = cuttingEditor( 20, '' );
+	e.editor.limit( 40, 5 );
+	e.typed( text.slice( 0, 39 ) );
+	check( 'a text of 40 under a limit of 5 that is named with its own length is kept by an edit that deletes a character, and counts to the limit of 5', e.text() === text.slice( 0, 39 ) && e.counter() === '39 / 5' );
+	e.editor.limit( 5 );
+	e.typed( text.slice( 0, 38 ) );
+	check( '...and is cut at the next edit where the limit named is the 5', e.text() === 'xxxxx' );
+}
+
+{
+	// The counter counts to the limit the caller names, the field takes the larger one: a text over the limit of its key
+	const doc = { createElement : tag => element( tag ), addEventListener : function() {}, removeEventListener : function() {}, documentElement : element('html'), body : element('body') };
+	const win = { Nino : { content : { getText : key => key } }, document : doc, getSelection : function() { return { rangeCount : 0 } } };
+	const context = vm.createContext( { DOMParser : function() { this.parseFromString = () => ( { body : { childNodes : [] } } ) }, window : win, document : doc, Nino : win.Nino } );
+	load( '_admin/assets/html-editor.js', context );
+	const box = element('div');
+	const editor = win.Nino.admin.htmlEditor.create( box, '', 30, 0, 'inline' );
+	const counter = findAll( box, el => String( el.className ).split(/\s+/).indexOf( 'nino-admin-char-counter' ) !== -1 )[0];
+	const built = counter.textContent;
+	editor.limit( 30, 10 );
+	const named = counter.textContent;
+	editor.limit( 12 );
+	check( 'the counter counts to the limit it was built with, to the smaller one limit() names, and to the limit alone where none is named', built === '0 / 30' && named === '0 / 10' && counter.textContent === '0 / 12' );
 }
 
 done();

@@ -917,6 +917,103 @@ check( '...and nothing was written', $meta() === [] );
 check( 'a limit that is exactly as long as the text is fine', $status === 200 && ( $meta()['/project/notes/page/body'] ?? null ) === [ 'maxlength' => 13 ] );
 callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSave', [ 'key' => '/project/notes/page/body', 'global' => false, 'blacklisted' => false, 'maxlength' => null ] );
 
+// The text a limit is held to is counted as its field counts it, in UTF-16 code units (\Nino\Text::length()): three emoji are six, an entity of a plain text
+// is the characters the field shows, a line break is one
+\Nino\Filesystem::mutate( $appData, '/text/de_DE.php', static fn( array $content ): array => $content + [
+	'[[/project/notes/units/emoji]]' => "\u{1F600}\u{1F600}\u{1F600}", '[[/project/notes/units/amp]]' => 'a &amp; b', '[[/project/notes/units/crlf]]' => "ab\r\ncd" ] );
+$unitsSaved = static function( string $key, int $limit ) use ( &$appData ): array {
+	[ $status, $body ] = callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSave', [ 'key' => $key, 'global' => false, 'blacklisted' => false, 'maxlength' => $limit ] );
+	return [ $status, $body['params'] ?? null ];
+};
+check( 'a limit under the length the field counts is refused with that length: three emoji are six, so 3 and 5 are refused and 6 is taken',
+	$unitsSaved( '/project/notes/units/emoji', 3 ) === [ 400, [ 6 ] ] && $unitsSaved( '/project/notes/units/emoji', 5 ) === [ 400, [ 6 ] ] && $unitsSaved( '/project/notes/units/emoji', 6 ) === [ 200, null ] );
+check( '...a plain "a &amp; b" is the nine characters its field shows, and "ab", a line break and "cd" are five',
+	$unitsSaved( '/project/notes/units/amp', 5 ) === [ 400, [ 9 ] ] && $unitsSaved( '/project/notes/units/crlf', 5 ) === [ 200, null ] );
+\Nino\Text::setMeta( $appData, '/project/notes/units/emoji', null, 4 );
+$unitsEntry = \Nino\Text::entry( $appData, '/project/notes/units/emoji' );
+check( '...and a limit that was set under the text is lifted, in the answer, to the length the field counts', $unitsEntry['maxlength'] === 6 && $unitsEntry['keyLimit'] === 4 && $unitsEntry['limits']['de_DE'] === 6 );
+
+// A key whose text is longer than the limit set for it - written by an import, or by the details of a page - keeps that limit through a save of its
+// shape: the form of the key posts its limit with every save, and a save of the format or of a switch is no lowering of the limit
+[ $status ] = callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSave', [ 'key' => '/project/notes/units/emoji', 'global' => false, 'blacklisted' => true, 'format' => 'plain', 'maxlength' => 4 ] );
+check( 'a save of the shape of a key that posts the limit it has, under its text, is taken, and the limit stays', $status === 200 && ( $meta()['/project/notes/units/emoji'] ?? null ) === [ 'format' => 'plain', 'maxlength' => 4 ] );
+check( '...a limit lowered under the text is refused as before', $unitsSaved( '/project/notes/units/emoji', 3 ) === [ 400, [ 6 ] ] && ( $meta()['/project/notes/units/emoji'] ?? null ) === [ 'format' => 'plain', 'maxlength' => 4 ] );
+callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiDelete', [ 'key' => '/project/notes/units/emoji' ] );
+callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiDelete', [ 'key' => '/project/notes/units/amp' ] );
+callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiDelete', [ 'key' => '/project/notes/units/crlf' ] );
+
+// A save that chooses another format converts the texts to it (see _reshaped()), and the limit is held to the texts as the save leaves them: a text that
+// the conversion makes longer than the limit is refused, and one that it makes fit is taken
+\Nino\Filesystem::mutate( $appData, '/text/de_DE.php', static fn( array $content ): array => $content + [
+	'[[/project/notes/units/lines]]' => 'ab<br>cd', '[[/project/notes/units/inline]]' => 'a &amp; b', '[[/project/notes/units/plain]]' => 'a &amp; b', '[[/project/notes/units/said]]' => 'say &quot;hi&quot; &#91;x&#93;' ] );
+\Nino\Text::setMeta( $appData, '/project/notes/units/lines', 'lines', null );
+\Nino\Text::setMeta( $appData, '/project/notes/units/inline', 'inline', null );
+\Nino\Text::setMeta( $appData, '/project/notes/units/plain', 'plain', null );
+\Nino\Text::setMeta( $appData, '/project/notes/units/said', 'plain', null );
+$reshapedSaved = static function( string $key, string $format, int $limit ) use ( &$appData ): array {
+	[ $status, $body ] = callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSave', [ 'key' => $key, 'global' => false, 'blacklisted' => false, 'format' => $format, 'maxlength' => $limit ] );
+	return [ $status, $body['params'] ?? null ];
+};
+check( 'a key of lines that is made plain counts its text as plain: "ab", a break and "cd" are four in lines and five in plain, so a limit of 4 is refused with 5 and 5 is taken',
+	$reshapedSaved( '/project/notes/units/lines', 'plain', 4 ) === [ 400, [ 5 ] ] && $reshapedSaved( '/project/notes/units/lines', 'plain', 5 ) === [ 200, null ] );
+check( '...an inline "a &amp; b" is five characters and the plain text it is made is nine, so a limit of 5 is refused with 9 and 9 is taken',
+	$reshapedSaved( '/project/notes/units/inline', 'plain', 5 ) === [ 400, [ 9 ] ] && $reshapedSaved( '/project/notes/units/inline', 'plain', 9 ) === [ 200, null ] );
+check( '...and a plain "a &amp; b" that is made inline is five, so a limit of 5 that is under its nine as plain is taken',
+	$reshapedSaved( '/project/notes/units/plain', 'inline', 5 ) === [ 200, null ] );
+
+// The text is counted as it is typed: a plain text keeps its quotes and brackets as entities in its file, and the field shows the characters
+check( 'a plain text stored with entities is counted as the field shows it: twelve characters, so a limit of 11 is refused with 12 and 12 is taken',
+	$unitsSaved( '/project/notes/units/said', 11 ) === [ 400, [ 12 ] ] && $unitsSaved( '/project/notes/units/said', 12 ) === [ 200, null ] );
+
+// A limit that is not set is not a limit to keep: the limit a key has by its texts is derived, and a limit posted that equals it is a limit like any other
+\Nino\Filesystem::mutate( $appData, '/text/de_DE.php', static fn( array $content ): array => $content + [ '[[/project/notes/units/long]]' => str_repeat( 'y', 2300 ) ] );
+$derived = \Nino\Text::entry( $appData, '/project/notes/units/long' );
+check( 'the limit a key has by its texts, which is capped under a long text, is not kept: a save that posts it is refused with the length of the text',
+	$derived['maxlengthSet'] === false && $derived['keyLimit'] === 2000 && $unitsSaved( '/project/notes/units/long', 2000 ) === [ 400, [ 2300 ] ] );
+
+// The limit that is kept is the one the files hold under the lock: another request that raises it between the first look and the lock makes the limit posted
+// a lowering under the text
+\Nino\Filesystem::mutate( $appData, '/text/de_DE.php', static fn( array $content ): array => $content + [ '[[/project/notes/units/race]]' => str_repeat( 'r', 20 ) ] );
+\Nino\Text::setMeta( $appData, '/project/notes/units/race', 'plain', 10 );
+$raised = false;
+FaultFs::on( [ 'uid' => static function( string $path ) use ( &$raised, &$appData ): ?int {
+
+	// The first lock file the step looks at: another request raises the limit to 25 there
+	if( $raised === false && str_contains( $path, '.lock' ) === true ) {
+		$raised = true;
+		$fail = FaultFs::$fail;
+		FaultFs::off();
+		$other = $appData;
+		\Nino\Text::setMeta( $other, '/project/notes/units/race', 'plain', 25 );
+		FaultFs::on( $fail );
+	}
+
+	return null;
+} ] );
+[ $status, $body ] = callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSave', [ 'key' => '/project/notes/units/race', 'global' => false, 'blacklisted' => true, 'maxlength' => 10 ] );
+FaultFs::off();
+check( 'a limit that is kept is the one the files hold under the lock: posted as it was read after another request raised it, it is refused with the length of the text and the raised limit stays',
+	$raised === true && $status === 400 && ( $body['params'] ?? null ) === [ 20 ] && ( $meta()['/project/notes/units/race'] ?? null ) === [ 'format' => 'plain', 'maxlength' => 25 ] );
+
+// A limit that is refused on what the request read is refused before the step, which takes the locks of the files: the refusal opens no more lock files than a
+// request that is refused for a key nobody holds, and a limit that is taken opens more
+$locksOf = static fn(): int => count( array_filter( FaultFs::$log, static fn( array $line ): bool => str_contains( (string) ( $line[1] ?? '' ), '.lock' ) === true ) );
+$locksOfSave = static function( string $key, int $limit ) use ( &$appData, $locksOf ): array {
+	FaultFs::on( [] );
+	[ $status ] = callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSave', [ 'key' => $key, 'global' => false, 'blacklisted' => false, 'maxlength' => $limit ] );
+	$locks = $locksOf();
+	FaultFs::off();
+	return [ $status, $locks ];
+};
+[ , $lockedByUnknown ] = $locksOfSave( '/project/notes/units/nobody', 12 );
+[ $refused, $lockedByRefusal ] = $locksOfSave( '/project/notes/units/said', 5 );
+[ $taken, $lockedByWrite ] = $locksOfSave( '/project/notes/units/said', 12 );
+check( 'a limit under the text is refused before the step takes any lock, as a key nobody holds is, where a limit that is taken locks the files of the step',
+	$refused === 400 && $taken === 200 && $lockedByRefusal === $lockedByUnknown && $lockedByWrite > $lockedByRefusal );
+
+foreach( [ 'lines', 'inline', 'plain', 'said', 'long', 'race' ] as $unitsKey )
+	callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiDelete', [ 'key' => '/project/notes/units/'. $unitsKey ] );
+
 // Narrowing converts every stored value, in every locale file
 callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSaveBatch', [ 'items' => [ [ 'key' => '/project/notes/page/body', 'locale' => 'en_US', 'value' => '<p>One</p><ol><li>a</li><li>b</li></ol><p><strong>Two</strong></p>' ] ] ] );
 callDev( $appData, \Nino\Modules\Text\Keys::class, 'apiSave', [ 'key' => '/project/notes/page/body', 'global' => false, 'blacklisted' => false, 'format' => 'plain' ] );
@@ -2423,13 +2520,13 @@ check( 'a global key is read by its star: two emoji fit its limit of 4, three ar
 	&& ( $ok['results'][$starKey]['ok'] ?? false ) === true && ( $ok['results'][$starKey]['limit'] ?? 0 ) === 4 && ( $ok['results'][$starKey]['keyLimit'] ?? 0 ) === 4
 	&& ( $no['results'][$starKey]['params'] ?? [] ) === [ 4, 6 ] && ( $no['results'][$starKey]['locale'] ?? '' ) === '*' && array_key_exists( 'limit', $no['results'][$starKey] ) === false && array_key_exists( 'keyLimit', $no['results'][$starKey] ) === false );
 
-// ...whichever language the item names for it: a global key has the one limit, which counts an emoji as two where maxlength counts it as one
+// ...whichever language the item names for it: a global key has the one limit, which counts an emoji as two, and so does maxlength
 \Nino\Text::setMeta( $appData, $starKey, 'plain', 2 );
 \Nino\Text::saveBatch( $appData, [ [ 'key' => $starKey, 'locale' => '*', 'value' => "\u{1F600}\u{1F600}\u{1F600}" ] ], false );
 $starAfter = \Nino\Text::entry( $appData, $starKey );
 [ , $named ] = callDev( $appData, \Nino\Modules\Text\Admin::class, 'apiSaveBatch', [ 'items' => [ [ 'key' => $starKey, 'locale' => 'de_DE', 'value' => "\u{1F600}\u{1F600}\u{1F600}" ] ] ] );
-check( 'the limit of a global key is the one of its star, named whichever language the item carries: three emoji over a limit of 2 are written as long as they do not grow, where maxlength counts them as three characters and not six',
-	$starAfter['limits'] === [ '*' => 6 ] && $starAfter['maxlength'] === 3 && ( $named['results'][$starKey]['ok'] ?? false ) === true && ( $named['results'][$starKey]['limit'] ?? 0 ) === 6 && ( $named['results'][$starKey]['keyLimit'] ?? 0 ) === 2 );
+check( 'the limit of a global key is the one of its star, named whichever language the item carries: three emoji over a limit of 2 are written as long as they do not grow, and maxlength counts them as six, as the field does',
+	$starAfter['limits'] === [ '*' => 6 ] && $starAfter['maxlength'] === 6 && ( $named['results'][$starKey]['ok'] ?? false ) === true && ( $named['results'][$starKey]['limit'] ?? 0 ) === 6 && ( $named['results'][$starKey]['keyLimit'] ?? 0 ) === 2 );
 \Nino\Text::setMeta( $appData, $starKey, 'plain', 4 );
 
 // The limit a written text answers is the one entries() gives afterwards - a set limit, a derived one that rises, one that falls with the longest text, a global key - without a second read

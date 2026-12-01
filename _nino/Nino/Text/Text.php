@@ -131,7 +131,6 @@ namespace Nino {
 
 					$values[$locale]	= (string) $value;
 					$longest 					= max( $longest, strlen( $values[$locale] ) );
-					$visible 					= max( $visible, self::visibleLength( $values[$locale] ) );
 					$detected 				= max( $detected, (int) array_search( \Nino\Html::detectFormat( $values[$locale] ), \Nino\Html::FORMATS, true ) );
 				}
 
@@ -153,7 +152,11 @@ namespace Nino {
 
 					// What the language may hold: the limit, and the text it already has where that is longer - a text that was
 					// there before the limit was lowered stays as it is and is not made longer
-					$limits[$locale] = max( $limit ?? self::maxlength( $longest ), $shown === null ? 0 : self::length( $shown, $format ) );
+					$units = $shown === null ? 0 : self::length( $shown, $format );
+					$limits[$locale] = max( $limit ?? self::maxlength( $longest ), $units );
+
+					// The longest text as its field counts it (see length()), which a limit that is set is lifted to
+					$visible = max( $visible, $units );
 				}
 
 				// The languages that have no text for a key that is one text for each (see isEmpty()): every language of the

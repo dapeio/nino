@@ -877,7 +877,7 @@
 						title : [ place, field.label ].filter( function( part, at, parts ) { return at === 0 || part !== parts[at - 1] } ).join(' › '),
 						text : shown.length > 200 ? shown.slice( 0, 200 )+ '…' : shown,
 						format : entry.formatSet === true ? formatWord : Nino.adminUi.format( word('/_admin/keys/col/auto'), formatWord ),
-						limit : entry.maxlengthSet === true ? String( entry.maxlength ) : Nino.adminUi.format( word('/_admin/keys/col/auto'), entry.maxlength ),
+						limit : entry.maxlengthSet === true ? String( typeof entry.keyLimit === 'number' ? entry.keyLimit : entry.maxlength ) : Nino.adminUi.format( word('/_admin/keys/col/auto'), entry.maxlength ),
 						hidden : entry.blacklisted === true,
 						states : states,
 						// What a person looks for: every language's text, whole
@@ -1250,14 +1250,16 @@
 
 		/**
 		 *	What a key's shape was when it was drawn, as the controls hold it: the format ('auto' where none was chosen), the limit as typed ('' for automatic),
-		 *	whether it is global and whether it is hidden
+		 *	whether it is global and whether it is hidden. The limit is the one set for the key (keyLimit), not maxlength, which is lifted to the longest
+		 *	text: a text written longer than the limit by an import showed its own length here, and a save of the format or of a switch wrote that length
+		 *	as the limit of the key (measured in Chromium: a limit of 10 under a text of 20 became 20)
 		 *
 		 *	@param		{Object}	entry					Key entry
 		 *
 		 *	@return		{Object}									{ format, limit, global, hidden }
 		 */
 		_shapeOf : function( entry ) {
-			return { format : entry.formatSet === true ? entry.format : 'auto', limit : entry.maxlengthSet === true ? String( entry.maxlength ) : '', global : entry.global === true, hidden : entry.blacklisted === true };
+			return { format : entry.formatSet === true ? entry.format : 'auto', limit : entry.maxlengthSet === true ? String( typeof entry.keyLimit === 'number' ? entry.keyLimit : entry.maxlength ) : '', global : entry.global === true, hidden : entry.blacklisted === true };
 		},
 
 		/**

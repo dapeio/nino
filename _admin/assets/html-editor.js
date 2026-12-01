@@ -99,6 +99,28 @@
 	}
 
 	/**
+	 *	Where a text is cut that is to keep no more than a number of characters: the
+	 *	number counts UTF-16 code units, as the counter and the server do, and a cut
+	 *	between the two units of one character - an emoji where one unit is left -
+	 *	keeps neither of them. Cut there, the text ended on half a character, and a
+	 *	save sent it as a lone surrogate that the server cannot read as json: measured
+	 *	in Chromium, the request came back with no result and the record said "not
+	 *	saved" with no reason
+	 *
+	 *	@param		{string}		text
+	 *	@param		{number}		offset				How many units of the text are kept
+	 *
+	 *	@return		{number}										The offset of the cut, never inside a character
+	 */
+	function cutAt( text, offset ) {
+
+		const before = text.charCodeAt( offset - 1 );
+		const after = text.charCodeAt( offset );
+
+		return offset > 0 && before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF ? offset - 1 : offset;
+	}
+
+	/**
 	 *	Whether a text ends in white space - or, for a node that has no text of
 	 *	its own, its last text does
 	 *
@@ -420,7 +442,7 @@
 		 *	@param		{number}		rows					Minimum height in lines of text, 0 for the stylesheet's default
 		 *	@param		{string}		[format]			'inline' (the five tags), 'lines' (and line breaks) or 'blocks' (and paragraphs and lists) - see PROFILES; 'inline' where left out
 		 *
-		 *	@return		{Object}									{ getValue(), setValue( html ), focus(), mark( state ), destroy() }
+		 *	@return		{Object}									{ getValue(), setValue( html ), limit( to, counted ), focus(), mark( state ), destroy() }
 		 */
 		create : function( container, value, maxlength, rows, format ) {
 
@@ -681,10 +703,13 @@
 				select( newRange );
 			}
 
+			// The number the counter counts to: maxlength, or a smaller one a caller names with limit()
+			let shown = maxlength;
+
 			function updateCounter() {
 				const len = content.textContent.length;
-				counter.textContent = len + ' / ' + maxlength;
-				counter.classList.toggle( 'is-limit', len >= maxlength );
+				counter.textContent = len + ' / ' + shown;
+				counter.classList.toggle( 'is-limit', len >= shown );
 			}
 
 			/**
@@ -702,7 +727,7 @@
 				let remaining = maxlength, node, cutNode = null, cutOffset = 0;
 
 				while( ( node = walker.nextNode() ) !== null ) {
-					if( remaining <= node.data.length ) { cutNode = node; cutOffset = remaining; break; }
+					if( remaining <= node.data.length ) { cutNode = node; cutOffset = cutAt( node.data, remaining ); break; }
 					remaining -= node.data.length;
 				}
 
@@ -1497,6 +1522,24 @@
 
 				setValue : function( html ) {
 					load( content, html, profile );
+					updateCounter();
+				},
+
+				/**
+				 *	The number of characters the text takes and the one the counter counts
+				 *	to: a text that is longer than a limit it is held to - a limit lowered
+				 *	under it - is counted against that limit while it takes what it holds.
+				 *	The next edit cuts the end of a text that is longer than the number it
+				 *	takes, so a caller whose text may stay names at least its length
+				 *
+				 *	@param		{number}		to						The most the text takes
+				 *	@param		{number}		[counted]			The number the counter counts to, to where it is left out
+				 *
+				 *	@return		void
+				 */
+				limit : function( to, counted ) {
+					maxlength = to;
+					shown = counted ?? to;
 					updateCounter();
 				},
 
