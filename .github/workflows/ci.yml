@@ -29,10 +29,14 @@ jobs:
         with:
           node-version: '22'
 
+      # Every check from here on runs whatever the one before it said
+      # (!cancelled(): a red step does not skip the next), so one run names
+      # every red check and not only the first; the job is red all the same
       - name: Lint all PHP files
         run: find . -name "*.php" -not -path "./.git/*" -print0 | xargs -0 -n1 php -l
 
       - name: Lint all JS files
+        if: ${{ !cancelled() }}
         run: find . -name "*.js" -not -path "./.git/*" -print0 | xargs -0 -n1 node --check
 
       # app/ and features/ hold nothing but their .htaccess in a checkout, and
@@ -40,12 +44,14 @@ jobs:
       # and PHPStan - phpstan.neon analyses both - stops with "Path ... does
       # not exist" before http-smoke.php gets to name what is missing
       - name: Check the directories a checkout ships
+        if: ${{ !cancelled() }}
         run: for dir in app features; do [ -f "$dir/.htaccess" ] || { echo "::error file=$dir/.htaccess::$dir/.htaccess is missing - it is what keeps $dir/ in a checkout and what denies it to a browser"; exit 1; }; done
 
       # Static analysis - phpstan.neon holds level and paths, the baseline
       # next to it the findings that were open when the check arrived, so
       # only something new fails here
       - name: Analyse PHP with PHPStan
+        if: ${{ !cancelled() }}
         run: phpstan analyse --no-progress --memory-limit=1G
 
       # Undefined names, unused code, == where === was meant: what
@@ -53,25 +59,52 @@ jobs:
       # else - there is no package.json, ESLint is a check and not a
       # dependency of the product
       - name: Analyse JS with ESLint
+        if: ${{ !cancelled() }}
         run: npx --yes eslint@9.39.0 .
 
       # Every PHP suite of tests/ is a script named <module>-smoke.php, run in
-      # alphabetical order: a suite more is no edit of this file. || exit 1
-      # because a bare loop answers with the last file's status alone, so a
-      # failure in the middle would be reported as green
+      # alphabetical order: a suite more is no edit of this file. Each suite
+      # runs whatever the one before it said; the loop names the red ones
+      # with their file at the end and only then fails - a bare loop would
+      # answer with the last file's status alone and report a red one in the
+      # middle as green. The line "=== <file>" tells in the log where a suite
+      # begins
       - name: Run the PHP smoke tests
-        run: for test in tests/*-smoke.php; do php "$test" || exit 1; done
+        if: ${{ !cancelled() }}
+        run: |
+          failed=''
+          for test in tests/*-smoke.php; do
+            echo "=== $test"
+            php "$test" || failed="$failed $test"
+          done
+          for test in $failed; do echo "::error file=$test::$test failed"; done
+          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
 
       # A feature's own tests travel with it - features/<Name>/tests/ - and
       # run against this checkout (see tests/harness.php). A checkout ships
       # no feature of its own, so the loop has to survive an empty glob
       - name: Run every feature's own smoke tests
-        run: for test in features/*/tests/*-smoke.php; do [ -e "$test" ] || continue; php "$test" || exit 1; done
+        if: ${{ !cancelled() }}
+        run: |
+          failed=''
+          for test in features/*/tests/*-smoke.php; do
+            [ -e "$test" ] || continue; echo "=== $test"
+            php "$test" || failed="$failed $test"
+          done
+          for test in $failed; do echo "::error file=$test::$test failed"; done
+          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
 
       - name: Run frontend smoke tests
-        # || exit 1: a bare loop answers with the last file's status alone,
-        # so a failure in the middle would be reported as green
-        run: for test in tests/*-js-smoke.js; do node "$test" || exit 1; done
+        if: ${{ !cancelled() }}
+        # The loop collects the red suites like the PHP one above
+        run: |
+          failed=''
+          for test in tests/*-js-smoke.js; do
+            echo "=== $test"
+            node "$test" || failed="$failed $test"
+          done
+          for test in $failed; do echo "::error file=$test::$test failed"; done
+          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
 
   # The gate against a kernel change that breaks a feature: every feature of
   # the catalogue (dapeio/nino-features) is copied into this checkout and its
@@ -121,7 +154,10 @@ jobs:
             }
           '
 
+      # From here on as in the job above: every check runs whatever the one
+      # before it said, and each loop names its red suites at the end
       - name: Validate every feature's manifest against this kernel
+        if: ${{ !cancelled() }}
         run: |
           php -r '
             require "_nino/Nino.php";
@@ -134,13 +170,30 @@ jobs:
           '
 
       - name: Run every feature's own smoke tests against this checkout
-        run: for test in features/*/tests/*-smoke.php; do [ -e "$test" ] || continue; php "$test" || exit 1; done
+        if: ${{ !cancelled() }}
+        run: |
+          failed=''
+          for test in features/*/tests/*-smoke.php; do
+            [ -e "$test" ] || continue; echo "=== $test"
+            php "$test" || failed="$failed $test"
+          done
+          for test in $failed; do echo "::error file=$test::$test failed"; done
+          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
 
       # A feature pins its browser scripts in tests/*-js-smoke.js, against the
       # scripts of the workbench in this checkout: a kernel change that breaks
       # one of them shows here, on the change itself
       - name: Run every feature's own JavaScript smoke tests against this checkout
-        run: for test in features/*/tests/*-js-smoke.js; do [ -e "$test" ] || continue; node "$test" || exit 1; done
+        if: ${{ !cancelled() }}
+        run: |
+          failed=''
+          for test in features/*/tests/*-js-smoke.js; do
+            [ -e "$test" ] || continue; echo "=== $test"
+            node "$test" || failed="$failed $test"
+          done
+          for test in $failed; do echo "::error file=$test::$test failed"; done
+          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
 
       - name: Analyse the features with PHPStan
+        if: ${{ !cancelled() }}
         run: phpstan analyse --no-progress --memory-limit=1G
