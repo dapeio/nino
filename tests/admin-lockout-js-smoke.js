@@ -136,10 +136,19 @@ check( 'the number form was not rebuilt: what was typed is still there', mount.q
 
 // A refusal keeps the row and says why
 const second = findAll( rows()[0], function( el ) { return el.tagName === 'BUTTON' } )[0];
+
+// A browser takes the focus from a button that is switched off while it has it (measured in Chromium: the page has it then): the stand-in does the same
+let switchedOff = false;
+Object.defineProperty( second, 'disabled', { get : function() { return switchedOff }, set : function( value ) { switchedOff = value; if( value === true ) second.focused = false } } );
+// ...and a button that is switched off takes no focus: the stand-in does that too
+const takeFocus = second.focus;
+second.focus = function() { if( switchedOff === false ) takeFocus.call( second ) };
+second.focus();
 fire( second, 'click' );
+check( 'the button of the row that is switched off while the request is on its way has lost the focus, as in a browser', second.disabled === true && second.focused === false );
 answer( 500, { error : 'could not lift the lock' } );
 check( 'a refused unlock keeps the row', rows().length === 1 && lockedText().includes( 'b@example.com' ) );
-check( '...and the button is usable again', second.disabled === false );
+check( '...and the button can be pressed, and has the focus: a refusal never leaves it on the page', second.disabled === false && second.focused === true );
 check( '...and the status line says what happened, with the status', statusText() === '(500) could not lift the lock' );
 
 // Last one: the empty state takes the list's place

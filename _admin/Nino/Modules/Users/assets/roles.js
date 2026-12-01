@@ -49,6 +49,8 @@
 		_line					: null,
 		_loading			: false,
 		_ready				: false,
+		// The sentence the list says of a role that was gone when it was deleted, until another role opens
+		_note					: null,
 
 		/**
 		 *	Load the roles and the assignable permissions, render the list,
@@ -281,6 +283,12 @@
 		 *	@return		void
 		 */
 		_openRole : function( id, opened ) {
+
+			// What the list said of a role that was gone is not a word about the one that opens
+			if( Nino.admin.roles._note !== null && Nino.admin.roles._note.parentNode !== null )
+				Nino.admin.roles._note.parentNode.removeChild( Nino.admin.roles._note );
+
+			Nino.admin.roles._note = null;
 
 			Nino.admin.roles._current = id === null ? null : ( Nino.admin.roles._roles.find( function( r ) { return r.id === id } ) ?? null );
 			Nino.admin.roles._renderForm();
@@ -1206,6 +1214,42 @@
 		},
 
 		/**
+		 *	Whether a refusal says that the role is not there: another person deleted it since the list was read
+		 *
+		 *	@param		{number}		status
+		 *	@param		{*}					response
+		 *
+		 *	@return		{boolean}
+		 */
+		_isGone : function( status, response ) {
+			return status === 404 && response !== null && typeof response === 'object' && response.code === 'roles_unknown';
+		},
+
+		/**
+		 *	A role that is gone leaves the list as after a deletion, the form is left for the list, and the list says the sentence of the refusal as an alert at its head: what was
+		 *	typed in the form has nowhere to go. The next role that opens takes the sentence away
+		 *
+		 *	@param		{string}		id						The role that was the form's
+		 *	@param		{number}		status
+		 *	@param		{*}					response
+		 *
+		 *	@return		void
+		 */
+		_drop : function( id, status, response ) {
+
+			Nino.admin.roles._roles = Nino.admin.roles._roles.filter( function( r ) { return r.id !== id } );
+			Nino.admin.roles._current = null;
+			Nino.admin.roles._renderList();
+			Nino.admin.roles._showList();
+
+			const note = Nino.adminUi.notice( Nino.adminUi.api.errorText( status, response, '/_admin/roles/error/save' ) );
+
+			note.setAttribute( 'role', 'alert' );
+			dc.getElementById('roles-list').insertBefore( note, dc.getElementById('roles-list').firstChild );
+			Nino.admin.roles._note = note;
+		},
+
+		/**
 		 *	Delete the current role, after confirmation, and return to the list
 		 *
 		 *	@return		void
@@ -1226,10 +1270,16 @@
 
 					Nino.admin.roles._apiCall( 'delete', { id : role.id }, function( status, response ) {
 
-						if( status !== 200 ) {
+						// A role that another person deleted first is gone all the same: it leaves the list as after a deletion, and the list says the sentence of the refusal
+						const gone = Nino.admin.roles._isGone( status, response );
+
+						if( status !== 200 && gone === false ) {
 							Nino.admin.roles._line.error( status, response, '/_admin/roles/error/save' );
 							return;
 						}
+
+						if( gone === true )
+							return Nino.admin.roles._drop( role.id, status, response );
 
 						Nino.admin.roles._roles = Nino.admin.roles._roles.filter( function( r ) { return r.id !== role.id } );
 						Nino.admin.roles._current = null;

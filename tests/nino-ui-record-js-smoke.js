@@ -501,6 +501,216 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	check( 'Reload asks the caller for the entry as it is now and shows it', s.calls.reload.join() === 'r03' && tag( s.first(), 'input' )[0].value === 'Item 3' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
 }
 
+{
+	// The entry was taken away by another person: the panel has taken its row out of the directory and says gone. The record closes with no question about what was typed, the directory says
+	// the sentence, the entry of the history that the record made is taken back, and the focus goes to the row that took the place, as after a deletion
+	const gone = ( error ) => ( finished, row, ctx, s ) => {
+		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
+		finished( false, error === undefined ? { gone : true } : { gone : true, error : error } );
+	};
+
+	const s = setup( true );
+	s.calls.answer = ( finished, row, ctx ) => gone( 'It is gone.' )( finished, row, ctx, s );
+	s.record.open( 'r05', {} );
+	typeInto( s.dialog(), 'Typed' );
+	check( 'the record holds unsaved input before the save', s.h.dirty.isDirty( [ 'submissions' ] ) === true );
+	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
+	check( 'a save that says gone closes the record with no question about the unsaved input, and the entry of the history it made is taken back', s.dialog() === null && s.record.isOpen() === false && s.h.dirty.isDirty( [ 'submissions' ] ) === false && s.h.went.join() === '-1' );
+	check( '...the directory says the sentence the save gave, and the row of the entry is gone', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && rowEl( s, 'r05' ) === undefined );
+	check( '...the place of the sentence is a polite live region that stands from the start - the sentence is read out though the focus moved first - and the sentence in it is no second status', byClass( s.mount, 'nino-admin-directory-notice' )[0].attributes.role === 'status' && byClass( s.mount, 'nino-admin-notice' )[0].attributes.role === undefined );
+	check( '...the focus is on the row that took its place, as after a deletion, and nothing was saved twice', rowEl( s, 'r06' ).focused === true && s.calls.save.length === 1 );
+
+	// The last row of a directory: the focus goes to the one before it
+	const t = setup( true );
+	t.calls.answer = ( finished, row, ctx ) => gone( 'Gone.' )( finished, row, ctx, t );
+	t.directory.setRows( t.rows().slice( 0, 3 ) );
+	t.record.open( 'r03', {} );
+	typeInto( t.dialog(), 'Typed' );
+	fire( buttonOf( t.dialog(), 'Save' ), 'click' );
+	check( 'a record of the last row gives the focus to the row before it', t.dialog() === null && rowEl( t, 'r02' ).focused === true );
+
+	// gone without a sentence closes all the same and says nothing
+	const u = setup( true );
+	u.calls.answer = ( finished, row, ctx ) => gone()( finished, row, ctx, u );
+	u.record.open( 'r05', {} );
+	typeInto( u.dialog(), 'Typed' );
+	fire( buttonOf( u.dialog(), 'Save' ), 'click' );
+	check( 'a save that says gone with no error closes the record, and the directory says nothing', u.dialog() === null && byClass( u.mount, 'nino-admin-notice' ).length === 0 );
+
+	// The save that the question about unsaved input asks for: the question is not left standing, and no record is open
+	const v = setup( true );
+	v.calls.answer = ( finished, row, ctx ) => gone( 'It is gone.' )( finished, row, ctx, v );
+	const vshown = [];
+	v.h.dirty._show = name => { vshown.push( name ) };
+	v.h.dirty._focusProblem = name => { vshown.push( name ) };
+	v.record.open( 'r05', {} );
+	typeInto( v.dialog(), 'Typed' );
+	v.h.dirty.guard( [ 'submissions' ], () => {}, () => {} );
+	fire( buttonOf( v.dialog(), '/_admin/common/label/save' ), 'click' );
+	check( 'the Save of the question about unsaved input, answered gone, closes the record and leaves no dialog open, and the shell is not asked to show the panel', v.h.dialogs.filter( d => d.open === true ).length === 0 && v.record.isOpen() === false && vshown.length === 0 );
+
+	// A failed save that is no gone one keeps the record, and a gone that says false is no deletion
+	const w = setup( true );
+	w.calls.answer = ( finished ) => finished( false, { error : 'Not saved.' } );
+	w.record.open( 'r05', {} );
+	typeInto( w.dialog(), 'Typed' );
+	fire( buttonOf( w.dialog(), 'Save' ), 'click' );
+	check( 'a save that fails with no gone keeps the record open, with the sentence in its line', w.record.isOpen() === true && byClass( w.dialog(), 'nino-admin-status' )[0].textContent === 'Not saved.' && byClass( w.mount, 'nino-admin-notice' ).length === 0 );
+
+	// A directory that cannot say the sentence is a mistake of the caller: the record stays as it was
+	let real = null;
+	const lacking = { rows : () => real.directory.rows(), reveal : key => real.directory.reveal( key ), focusRow : key => real.directory.focusRow( key ), focusSearch : () => real.directory.focusSearch() };
+	const x = setup( true, { directory : lacking } );
+	real = x;
+	x.calls.answer = ( finished, row, ctx ) => gone( 'It is gone.' )( finished, row, ctx, x );
+	x.record.open( 'r05', {} );
+	typeInto( x.dialog(), 'Typed' );
+	let thrown = null;
+	try { fire( buttonOf( x.dialog(), 'Save' ), 'click' ) } catch( error ) { thrown = error }
+	check( 'gone from a directory with no notice( text ) is a TypeError of the caller, and the record stays as it was, with the sentence in its line', thrown !== null && thrown.name === 'TypeError' && thrown.message.indexOf( 'notice' ) !== -1 && x.record.isOpen() === true
+		&& byClass( x.dialog(), 'nino-admin-status' )[0].textContent === 'It is gone.' && x.h.dirty.isDirty( [ 'submissions' ] ) === true );
+}
+
+{
+	// The Save of the question about unsaved input says gone, by every way that asks it: the cross, Escape, Back, a typed address. The shell shows the panel for a save that failed (its
+	// show() reads the address, as the panel's showCurrent() does): it is wired here as in the shell, and it must not be asked - the question is settled
+	const ways = {
+		'the cross' : s => fire( buttonOf( s.dialog(), 'Close' ), 'click' ),
+		'Escape' : s => escape( s.dialog() ),
+		'Back' : s => { s.h.back(); s.h.router.arrive(); s.record.follow() },
+		// ...to another entry: the record that the address names opens when the question is settled, and the address stays the one that was typed
+		'a typed address' : s => { s.h.box.history.pushState( { nino : s.h.index() + 1 }, '', '#submissions/submissions/r09' ); s.h.router.arrive(); s.record.follow() },
+	};
+
+	Object.keys( ways ).forEach( way => {
+
+		const s = setup( true );
+		const shown = [];
+
+		s.h.dirty._show = name => { shown.push( name ); try { s.record.follow() } catch( error ) { shown.push( error.message ) } };
+		s.h.dirty._focusProblem = name => { shown.push( name ) };
+		s.calls.answer = ( finished, row ) => {
+			s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
+			finished( false, { gone : true, error : 'It is gone.' } );
+		};
+		s.record.open( 'r05', {} );
+		typeInto( s.dialog(), 'Typed' );
+
+		const before = s.h.went.length;
+
+		ways[way]( s );
+		check( way+ ': the question about the unsaved input is asked', s.dialog() !== null && s.record.isOpen() === true && buttonOf( s.dialog(), '/_admin/common/label/save' ) !== undefined );
+		fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
+
+		const steps = s.h.went.slice( before ).filter( step => step === -1 ).length;
+
+		const opens = way === 'a typed address' ? 'r09' : null;
+
+		check( way+ ': Save of an entry that is gone closes the question and the record of it, and the shell is not asked to show the panel', s.h.dirty._asking === false && shown.length === 0 && s.record.key() === opens
+			&& s.h.dialogs.filter( d => d.open === true ).length === ( opens === null ? 0 : 1 ) && ( opens === null || ( titleOf( s.dialog() ) === 'Item 9' && s.h.hash() === '#submissions/submissions/r09' ) ) );
+		check( way+ ': the history is taken back once at most - by the cross and Escape, which own the entry, once; by Back and a typed address, which moved it, not at all', steps === ( way === 'the cross' || way === 'Escape' ? 1 : 0 ) );
+		check( way+ ': the sentence stands over the directory and the focus is on a row', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && ( opens !== null || rowEl( s, 'r06' ).focused === true ) );
+
+		// The record that opens next asks about its input as any other: the closed one left no flag behind
+		s.record.open( 'r08', {} );
+		typeInto( s.dialog(), 'Next' );
+		fire( buttonOf( s.dialog(), 'Close' ), 'click' );
+		check( way+ ': the next record asks about its own input', s.record.isOpen() === true && s.dialog() !== null && buttonOf( s.dialog(), '/_admin/common/label/save' ) !== undefined );
+	} );
+}
+
+{
+	// The delete of an entry that another person took away first: done( false, { gone : true, error } ) closes the record as a deletion does - the focus on the row that took its place -
+	// with the sentence over the directory and no toast of a deletion
+	let s = null;
+	const said = [];
+	const run = ( row, opener, finished ) => {
+		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
+		finished( false, { gone : true, error : 'It is gone.' } );
+	};
+
+	s = setup( true, { danger : { label : 'Delete', run : run } } );
+
+	const say = s.h.ui.say;
+
+	s.h.ui.say = function( words, options ) { said.push( words ); return say.call( this, words, options ) };
+	s.record.open( 'r05', {} );
+	fire( buttonOf( s.dialog(), 'Delete' ), 'click' );
+	check( 'a delete that says gone closes the record, the history entry it made is taken back, and the focus is on the row that took its place', s.dialog() === null && s.record.isOpen() === false && s.h.went.join() === '-1' && rowEl( s, 'r06' ).focused === true && rowEl( s, 'r05' ) === undefined );
+	check( '...the directory says the sentence, and nothing is said as deleted', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && said.length === 0 );
+
+	// A directory that cannot say the sentence: the mistake of the caller, the sentence in the line of the record
+	let real = null;
+	const lacking = { rows : () => real.directory.rows(), reveal : key => real.directory.reveal( key ), focusRow : key => real.directory.focusRow( key ), focusSearch : () => real.directory.focusSearch() };
+	const x = setup( true, { directory : lacking, danger : { label : 'Delete', run : ( row, opener, finished ) => finished( false, { gone : true, error : 'It is gone.' } ) } } );
+	real = x;
+	x.record.open( 'r05', {} );
+	let thrown = null;
+	try { fire( buttonOf( x.dialog(), 'Delete' ), 'click' ) } catch( error ) { thrown = error }
+	check( 'a delete that says gone from a directory with no notice( text ) is a TypeError of the caller, and the record stays', thrown !== null && thrown.name === 'TypeError' && x.record.isOpen() === true );
+}
+
+{
+	// Ctrl+S is the save of the registry's entry, with no question: the record that answers gone leaves as after a deletion - the address is the directory's and the entry of the
+	// history it made is taken back once, since nobody has gone anywhere else
+	const s = setup( true );
+	const shown = [];
+
+	s.h.dirty._show = name => { shown.push( name ) };
+	s.h.dirty._focusProblem = name => { shown.push( name ) };
+	s.calls.answer = ( finished, row ) => {
+		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
+		finished( false, { gone : true, error : 'It is gone.' } );
+	};
+	s.record.open( 'r05', {} );
+	typeInto( s.dialog(), 'Typed' );
+
+	const before = s.h.went.length;
+
+	s.h.dirty.shortcut( { ctrlKey : true, key : 's', preventDefault : () => {} } );
+	check( 'Ctrl+S of a record whose entry is gone saves once and closes the record', s.calls.save.length === 1 && s.record.isOpen() === false && s.dialog() === null && shown.length === 0 );
+	check( '...the entry of the history the record made is taken back once, so that the address is the directory\'s and Back does not stand on the entry that is gone', s.h.went.slice( before ).join() === '-1' );
+	check( '...the sentence stands over the directory and the focus is on the row that took its place', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && rowEl( s, 'r06' ).focused === true );
+}
+
+{
+	// An answer that comes late: the record went on to another entry. The directory says the sentence, and the record that is open is left alone with what was typed in it
+	const s = setup( true );
+	let late = null;
+
+	s.calls.answer = ( finished, row ) => { late = () => {
+		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
+		finished( false, { gone : true, error : 'It is gone.' } );
+	} };
+	s.record.open( 'r05', {} );
+	typeInto( s.dialog(), 'Typed' );
+	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
+	check( 'the save of r05 is on its way', late !== null && s.calls.save.length === 1 );
+	// What goes on while it waits: the record shows another entry
+	s.record.open( 'r08', {} );
+	check( 'the record that is open is the one of another entry', s.record.key() === 'r08' );
+	typeInto( s.dialog(), 'Of the other' );
+	late();
+	check( 'a gone answer of the entry that was saved leaves the record of the other one open, with what was typed in it', s.record.isOpen() === true && s.record.key() === 'r08' && tag( s.dialog(), 'input' )[0].value === 'Of the other' && s.h.dirty.isDirty( [ 'submissions' ] ) === true );
+	check( '...the row of the gone entry leaves the directory and the sentence stands over it', rowEl( s, 'r05' ) === undefined && byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' );
+}
+
+{
+	// Save and continue, answered gone: the record is closed and nothing goes on to the entry after it
+	const s = setup( true );
+
+	s.calls.answer = ( finished, row ) => {
+		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
+		finished( false, { gone : true, error : 'It is gone.' } );
+	};
+	s.record.open( 'r05', {} );
+	typeInto( s.dialog(), 'Typed' );
+	let thrown = null;
+	try { fire( buttonOf( s.dialog(), 'Save and continue' ), 'click' ) } catch( error ) { thrown = error }
+	check( 'Save and continue of an entry that is gone closes the record and goes on to nothing: no dialog, no error', thrown === null && s.h.dialogs.filter( d => d.open === true ).length === 0 && s.record.isOpen() === false && s.record.key() === null && s.calls.save.length === 1 );
+}
+
+
 
 // --- deleting ---------------------------------------------------------------------------
 
@@ -1960,6 +2170,18 @@ function renamer( extra ) {
 	typeAt( s.dialog(), 0, 'c' );
 	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
 	check( 'a conflict answered to the save of a form that makes an entry offers no Reload and no Overwrite: the error is in the line and the form stays', s.h.dialogs.filter( d => d.open ).length === 1 && byClass( s.dialog(), 'nino-admin-status' )[0].textContent === 'Taken.' && s.record.creating() === true && tag( s.dialog(), 'input' )[0].value === 'c' && s.reloaded === undefined );
+}
+
+{
+	// gone is no answer for the form of an entry that is being made: it is a refused save - the record stays, with the sentence in its line
+	const s = maker( { prefix : [] } );
+
+	s.calls.answer = ( finished ) => finished( false, { gone : true, error : 'Not there.' } );
+	s.record.create( { opener : s.opener } );
+	typeAt( s.dialog(), 0, 'c' );
+	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+	check( 'a save of the form that makes an entry that says gone keeps the form, with what was typed and the sentence in its line, and no sentence over the directory', s.record.creating() === true && s.dialog() !== null && tag( s.dialog(), 'input' )[0].value === 'c'
+		&& byClass( s.dialog(), 'nino-admin-status' )[0].textContent === 'Not there.' && byClass( s.mount, 'nino-admin-notice' ).length === 0 );
 }
 
 {

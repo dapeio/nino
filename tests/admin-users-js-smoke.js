@@ -781,16 +781,85 @@ console.log('Admin Users');
 // --- a refusal that says the accounts the panel holds are out of date --------------------------------------------------------------
 
 {
-	// Another request deleted the account after the list was read: the server answers 404 users_unknown, with no field
+	// Another request deleted the account after the list was read: the server answers 404 users_unknown, with no field. The record has nothing to save into: it closes with no question about
+	// what was typed, the table says the sentence - which says that it was not saved - and the focus goes to the row that took its place
+	const w = world();
+	w.open();
+	const d = w.openRow('b@example.com');
+	w.type( w.field( d, 'name' ), 'Changed' );
+	check( 'the record holds unsaved input before the save', w.h.dirty.isDirty() === true );
+	w.save( d );
+	const requested = w.requests.length;
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	check( 'a save of an account that is gone closes the record, with no question about the unsaved input and no toast', w.record() === null && w.asking() === null && w.toasts.length === 0 && w.h.dirty.isDirty() === false );
+	check( '...the table says the sentence of the account that is gone and that what was typed was not saved, and the account leaves it', w.notice().join() === text('/_admin/users/error/gone') && text('/_admin/users/error/gone') !== '' && text('/_admin/users/error/gone') !== text('/_admin/error/users_unknown')
+		&& w.ids().join() === 'me@example.com,a@example.com' );
+	check( '...the focus goes to the row that took its place, as after a deletion, and nothing more is asked of the server', w.focused() === w.row('a@example.com') && requested === w.requests.length );
+	check( '...and the entry of the history that the record made is taken back, as the cross does', w.h.went.at(-1) === -1 );
+}
+
+{
+	// The last row of the table: the focus goes to the one before it
+	const w = world();
+	w.open();
+	const d = w.openRow('a@example.com');
+	w.type( w.field( d, 'name' ), 'Changed' );
+	w.save( d );
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	check( 'the focus of a record that was the last row goes to the row before it', w.record() === null && w.focused() === w.row('b@example.com') && w.ids().join() === 'me@example.com,b@example.com' );
+}
+
+{
+	// The save that the question about unsaved input asks for says gone. The shell shows the panel for a save that failed, which would read the address of the account that is gone and
+	// take the history back a second time: it is wired as in the shell here, and must not be asked
+	const w = world();
+	const shown = [];
+
+	w.h.dirty._show = name => { shown.push( name ); w.panel.showCurrent() };
+	w.h.dirty._focusProblem = name => { shown.push( name ) };
+	w.open();
+	const d = w.openRow('b@example.com');
+	w.type( w.field( d, 'name' ), 'Changed' );
+	w.close( d );
+	check( 'the cross of a record with input asks first', w.record() === d && w.asking() !== null );
+	w.answerAsk('/_admin/common/label/save');
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	check( '...and the Save of that question, answered gone, closes the record, leaves no question open and does not ask the shell to show the panel', w.record() === null && w.asking() === null && shown.length === 0 && w.ids().join() === 'me@example.com,a@example.com' );
+	check( '...the history is taken back once, the table says the sentence and the focus is on the row that took its place', w.h.went.filter( step => step === -1 ).length === 1 && w.notice().join() === text('/_admin/users/error/gone') && w.focused() === w.row('a@example.com') );
+	// Another account opens as any other does: the closed record left nothing of its own behind (no way out left open by the guard)
+	const next = w.openRow('a@example.com');
+	w.type( w.field( next, 'name' ), 'Typed' );
+	w.close( next );
+	check( '...and the next record asks about its input as any other does', w.record() === next && w.asking() !== null );
+}
+
+{
+	// A gone answer that comes late: the record shows another account by then. It is left alone with what was typed, the table says the sentence and loses the row
 	const w = world();
 	w.open();
 	const d = w.openRow('b@example.com');
 	w.type( w.field( d, 'name' ), 'Changed' );
 	w.save( d );
-	const requested = w.requests.length;
-	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	check( 'a save of an account that is gone says so in the line of the record and marks no field', w.lineOf( d ).textContent === text('/_admin/error/users_unknown') && errorsOf( d ).length === 0 && w.record() === d && w.toasts.length === 0 );
-	check( '...and the account leaves the table, with nothing more asked of the server', w.ids().join() === 'me@example.com,a@example.com' && requested === w.requests.length );
+	const late = w.last();
+	// While the save is on its way the record goes on to another account: the question about the unsaved input is answered with Discard
+	fire( w.edit('a@example.com'), 'click', { currentTarget : w.edit('a@example.com') } );
+	w.answerAsk('/_admin/common/label/discard');
+	check( 'the record shows another account while the save of the first is on its way', w.record() !== null && w.titleOf( w.record() ) === 'a@example.com' );
+	w.type( w.field( w.record(), 'name' ), 'Of the other' );
+	late.callback( { status : 404, responseJSON : { error : 'unknown user', code : 'users_unknown' } } );
+	check( 'the gone answer of the first account leaves the record of the other one open, with what was typed in it', w.record() !== null && w.titleOf( w.record() ) === 'a@example.com' && w.field( w.record(), 'name' ).value === 'Of the other' && w.asking() === null );
+	check( '...the first account leaves the table and the table says the sentence, naming the account that was not saved, as a late refusal does', w.ids().join() === 'me@example.com,a@example.com' && w.notice().join() === w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', text('/_admin/users/error/gone') ) );
+}
+
+{
+	// A save that fails for another reason keeps the record open with its sentence: only an account that is gone closes it
+	const w = world();
+	w.open();
+	const d = w.openRow('b@example.com');
+	w.type( w.field( d, 'name' ), 'Changed' );
+	w.save( d );
+	w.answer( 500, null );
+	check( 'a save that fails with no reason keeps the record open, with the sentence in its line and the unsaved input asked about', w.record() === d && w.lineOf( d ).dataset.state === 'error' && w.notice().length === 0 && w.ids().length === 3 );
 }
 
 for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
@@ -1268,7 +1337,8 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	fire( w.button( d, DELETE ), 'click' );
 	w.answerAsk( '/_admin/users/confirm/delete-title' );
 	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	check( 'a delete of an account that is gone says so in the line of the record, and the account leaves the table', w.lineOf( d ).textContent === text('/_admin/error/users_unknown') && w.record() === d && w.ids().join() === 'me@example.com,a@example.com' && w.toasts.length === 0 );
+	check( 'a delete of an account that is gone is a delete: the record closes, the account leaves the table and the focus goes to the row that took its place', w.record() === null && w.ids().join() === 'me@example.com,a@example.com' && w.focused() === w.row('a@example.com') );
+	check( '...the table says the sentence of the refusal, and no line of a record says an error', w.notice().join() === text('/_admin/error/users_unknown') && w.last().action === 'users/delete' && w.toasts.length === 0 );
 }
 
 // --- an account that a refusal marked as beyond reach is back within it ----------------------------------------------------------------

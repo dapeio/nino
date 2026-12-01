@@ -508,6 +508,28 @@ console.log('\nAdmin Roles - the drill-down');
 	check( 'a deleted role leaves the focus nothing to stand on in the form: it goes to the name of the panel, and the deletion is a toast', list.classList.contains('admin-hidden') === false && focusedNow() === paneTitle
 		&& toasts.length === 1 && toasts[0] === text('/_admin/common/msg/deleted') );
 
+	// A role that another person deleted first: the server says 404 roles_unknown. The role is gone from the list as after a deletion of this form, and the list says the sentence
+	drilled._roles.push( { id : 'gone-one', label : 'Gone one', users : 0, perms : [] }, { id : 'kept-one', label : 'Kept one', users : 0, perms : [] } );
+	drilled._renderList();
+	drilled._showList();
+	fire( linkOf('gone-one'), 'click' );
+	toasts.length = 0;
+	drilled._delete();
+	sent[sent.length - 1].callback( { status : 500, responseJSON : null } );
+	check( 'a role delete that fails for another reason keeps the role in its list and the form open, with the sentence in the line of the bar', linkOf('gone-one') !== undefined && form.classList.contains('admin-hidden') === false );
+	drilled._delete();
+	sent[sent.length - 1].callback( { status : 404, responseJSON : { error : 'unknown role', code : 'roles_unknown', params : [ 'gone-one' ] } } );
+	const said = findAll( list, function( el ) { return hasClass( el, 'nino-admin-notice' ) } );
+	check( 'a role that is gone leaves the list, and the list is shown with the focus where a deletion leaves it', linkOf('gone-one') === undefined && linkOf('kept-one') !== undefined && drilled._current === null
+		&& list.classList.contains('admin-hidden') === false && form.classList.contains('admin-hidden') === true && focusedNow() === paneTitle );
+	check( '...and says the sentence of the refusal as an alert at the head of the list, with no toast of a deletion', said.length === 1 && said[0].textContent === Nino.adminUi.format( text('/_admin/error/roles_unknown'), 'gone-one' ) && said[0].attributes.role === 'alert' && list.children[0] === said[0] && toasts.length === 0 );
+	fire( linkOf('kept-one'), 'click' );
+	check( '...and the next role that opens takes the sentence away', findAll( list, function( el ) { return hasClass( el, 'nino-admin-notice' ) } ).length === 0 );
+	drilled._showList();
+	drilled._roles.splice( -2 );
+	drilled._renderList();
+	drilled._showList();
+
 	// What a role is called is only ever text
 	drilled._roles.push( { id : 'markup', label : '<img src=x onerror=1>', users : 0, perms : [] } );
 	drilled._renderList();

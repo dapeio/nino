@@ -229,6 +229,8 @@
 
 				if( code !== 200 || response === null ) {
 					button.disabled = false;
+					// A button that was disabled while it had the focus has lost it (measured in Chromium: the focus is on the page): the row keeps it
+					button.focus();
 					status.error( code, response, '/_admin/lockout/error/unlock' );
 					return;
 				}
