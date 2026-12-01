@@ -582,6 +582,12 @@ $writeTree = static function() use ( $sandbox ): array {
 	ksort( $files );
 	return $files;
 };
+// What the kernel's writers do after a write (see \Nino\Filesystem::putFileContent()), for a file this suite writes past them: with opcache on the command line
+// a file that $writeAged made old is compiled once and handed back as it was for opcache.revalidate_freq seconds after a write by hand (3 checks red without it)
+$writeForget = static function( string $path ): void {
+	if( function_exists( 'opcache_invalidate' ) === true )
+		opcache_invalidate( $path, true );
+};
 $writeAged = static function() use ( $sandbox ): void {
 	foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $sandbox, FilesystemIterator::SKIP_DOTS ) ) as $file )
 		if( $file->isFile() === true )
@@ -732,12 +738,13 @@ callDev( $appData, \Nino\Modules\Language\Admin::class, 'apiSave', [ 'fields' =>
 
 // Another writer's change that lands while a save is on its way: the Texts panel writes a text file under that file's lock alone. A file of the text that is planted with a
 // hook gives the content it has and, once, writes another text of the project - at the moment the save reads it
-$staleEffect = static function( string $file, string $from, string $to ) use ( $sandbox ): bool {
+$staleEffect = static function( string $file, string $from, string $to ) use ( $sandbox, $writeForget ): bool {
 	$path = $sandbox. '/private'. $file;
 	file_put_contents( $path, str_replace( $from, $to, (string) file_get_contents( $path ) ) );
+	$writeForget( $path );
 	return true;
 };
-$stalePlant = static function( string $file, callable $effect ) use ( &$appData, $sandbox ): callable {
+$stalePlant = static function( string $file, callable $effect ) use ( &$appData, $sandbox, $writeForget ): callable {
 	$content = \Nino\Filesystem::getFileContent( $appData, $file, [] );
 	$fired = false;
 	$GLOBALS['ninoHook']['stale'] = static function() use ( $content, $effect, &$fired ): array {
@@ -747,6 +754,7 @@ $stalePlant = static function( string $file, callable $effect ) use ( &$appData,
 		return $content;
 	};
 	file_put_contents( $sandbox. '/private'. $file, '<?php return ( $GLOBALS[\'ninoHook\'][\'stale\'] ?? static fn(): array => [] )();' );
+	$writeForget( $sandbox. '/private'. $file );
 	unset( $appData['./nino/filesystem/cache'] );
 	return static function() use ( &$appData, $file, $content ): void {
 		unset( $GLOBALS['ninoHook'], $appData['./nino/filesystem/cache'] );

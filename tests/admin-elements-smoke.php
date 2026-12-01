@@ -1789,7 +1789,8 @@ foreach( $refusals as [ $label, $action, $data, $expectedStatus, $expectedBody ]
 // The write failures of the type editor: a 500 with its code and nothing written. A save and a create fail where the lock of the
 // type file cannot be taken - a directory stands in the place of the lock file, which no account, root included, can open as a file.
 // A delete fails where the file cannot be unlinked, which only a directory without write access does and which root is never refused:
-// run as root, the request runs as the user nobody for that one call (the same change of user the suites of the filesystem make)
+// run as root, the request runs as the user nobody for that one call: the effective user is changed and given back, as admin-backups-smoke.php does
+// (filesystem-atomic-smoke.php becomes nobody for good, in a process of its own)
 $lockOf = static fn( string $virtual ): string => $sandbox. '/private/data/.locks/'. sha1( $virtual ). '.lock';
 // The lock file a write left there is taken away first: a directory cannot be made over it
 $blockLock = static function( string $virtual ) use ( $lockOf ): void {

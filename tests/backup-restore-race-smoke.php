@@ -365,7 +365,9 @@ if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'loop', 'restore
 		$appData	= raceBoot( $sandbox );
 		$answers	= [];
 
-		// A workbench request takes the lock of the daily backup for a moment, and a restore that does not get it at once is turned away (backups_busy): it asks once more
+		// A workbench request takes the lock of the daily backup for a moment, and a restore that does not get it at once is turned away (backups_busy): it waits
+		// until that request lets go of the lock and asks once more. Bounded by the holds and not by the tries: 400 tries without a wait were 2-5 ms (measured),
+		// shorter than a request that holds the lock and is put off the CPU, and every restore after the 400th was turned away at its first try
 		$retries	= 0;
 		$began		= microtime( true );
 
@@ -374,7 +376,12 @@ if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'loop', 'restore
 			do {
 				$answer		= \Nino\Modules\Backups\Admin::restore( $appData, $archive );
 				$turned		= is_array( $answer ) === true && ( $answer[2] ?? '' ) === 'backups_busy';
-				$retries += $turned === true ? 1 : 0;
+
+				if( $turned === true ) {
+					$retries++;
+					\Nino\Filesystem::lockFile( $appData, \Nino\Modules\Backups::LOCK_PATH );
+					\Nino\Filesystem::unlockFile( $appData, \Nino\Modules\Backups::LOCK_PATH );
+				}
 			} while( $turned === true && $retries < 400 );
 
 			$answers[] = $answer === true ? 'true' : $answer[0]. ' '. ( $answer[2] ?? '' );
@@ -921,13 +928,11 @@ $before		= count( glob( $locksDir. '/*.lock' ) ?: [] );
 
 @unlink( $release );
 $release	= $picsDir. '/race-release';
-$holder		= raceStart( [ 'holder', $picsDir, '/images/elements/p17.bin', $release, '6' ], $holderPipes );
+$holder		= raceStart( [ 'holder', $picsDir, '/images/elements/p17.bin', $release, '0' ], $holderPipes );
 fgets( $holderPipes[1] );
 
 \Nino\Backup::$lockWait = 3.0;
-$began		= microtime( true );
 $answer		= \Nino\Modules\Backups\Admin::restore( raceBoot( $picsDir ), (string) $archived );
-$took			= microtime( true ) - $began;
 \Nino\Backup::$lockWait = 10.0;
 
 touch( $release );
@@ -944,7 +949,9 @@ for( $i = 0; $i < 300; $i++ ) {
 
 $after		= count( glob( $locksDir. '/*.lock' ) ?: [] );
 
-check( 'a picture whose lock another process holds is put back without waiting for it: 200, and every picture is the archive\'s', $answer === true && $restored === 300 && $took < 2.0 );
+// The holder lets go only after the restore answered: a restore that waited for that lock would have been refused when its 3 seconds were up, so the answer
+// tells it and not the time it took (a bound of 2 seconds was red on a loaded machine: 2 of 8 runs)
+check( 'a picture whose lock another process holds is put back without waiting for it: 200, and every picture is the archive\'s', $answer === true && $restored === 300 );
 check( '...and the pictures have no lock file: the locks the restore made are those of config.php, the texts, the elements, the template and the data', $locked === 0 && $after - $before <= 8 );
 
 \Nino\Filesystem::removeDir( $picsDir );

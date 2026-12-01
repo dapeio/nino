@@ -865,9 +865,14 @@ function fakeUploadedFile( bool $alpha = false, int $variant = 0, int $width = 3
 function callUploadImage( array &$appData, array $data, bool $alpha = false, int $variant = 0, int $width = 300, int $height = 150 ): array {
 	$path = fakeUploadedFile( $alpha, $variant, $width, $height );
 	$_FILES['file'] = [ 'tmp_name' => $path, 'error' => UPLOAD_ERR_OK, 'name' => 'test.jpg', 'size' => filesize( $path ) ];
-	$response = ninoCall( $appData, [ \Nino\Modules\Elements\Admin::class, 'apiUploadImage' ], $data );
-	@unlink( $path );
-	return $response;
+
+	// Gone on a throw as well, as php takes the file of an upload away at the end of the request: a callback of the suite throws through the call
+	try {
+		return ninoCall( $appData, [ \Nino\Modules\Elements\Admin::class, 'apiUploadImage' ], $data );
+	}
+	finally {
+		@unlink( $path );
+	}
 }
 
 \Nino\Elements::insertElementType( $appData, '/imagedemo', [

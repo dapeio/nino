@@ -1881,7 +1881,9 @@ for( $i = 0; $i < 200 && $headers === ''; $i++ ) {
 check( 'a request that queues a mail is answered whole, with its length and its connection closed, while the transport has not been asked: the answer does not wait for the mail', $headers !== '' && isset( $length[1] ) === true && (int) $length[1] === strlen( $body ) && stripos( $headers, 'Connection: close' ) !== false && $gated === false );
 file_put_contents( $sandbox. '/gate', '1' );
 
-for( $i = 0; $i < 200 && is_file( $sandbox. '/gated.out' ) === false; $i++ )
+// Waited for until the mail is in it and not until the file is there: the shell makes the file before cat has written a byte, and a file that is
+// read in between is read empty (2 of 45 runs with eight busy processes on four cores)
+for( $i = 0; $i < 200 && str_contains( (string) @file_get_contents( $sandbox. '/gated.out' ), 'gate@example.com' ) === false; $i++ )
 	usleep( 50000 );
 
 proc_terminate( $server );
