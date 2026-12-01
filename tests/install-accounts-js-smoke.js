@@ -181,6 +181,11 @@ answer = { status : 200, response : { users : [ 'admin@example.com' ] } };
 // Enter in a field is the step's own action, as the button is
 typed( 'enter@example.com', 'a-long-enough-password', 'a-long-enough-password' );
 calls = [];
+let enterTaken = false;
+[ { repeat : true }, { isComposing : true }, { isComposing : true, keyCode : 229 }, { keyCode : 229 }, { ctrlKey : true }, { metaKey : true }, { altKey : true }, { defaultPrevented : true } ].forEach( function( extra ) {
+	fire( byId('accounts-add-form'), 'keydown', Object.assign( { key : 'Enter', target : byId('accounts-add-pw'), preventDefault : function() { enterTaken = true } }, extra ) );
+} );
+check( 'a held Enter - one account for every repeat, measured in Chromium -, one that confirms a composition, one with Ctrl, Cmd or Alt and one that the field took itself make no account and leave the key to the browser', calls.length === 0 && enterTaken === false );
 fire( byId('accounts-add-form'), 'keydown', { key : 'Enter', target : byId('accounts-add-pw') } );
 check( 'Enter in a field makes the account, as the button does', calls.length === 1 && calls[0].action === 'accounts/create' );
 

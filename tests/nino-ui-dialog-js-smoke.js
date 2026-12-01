@@ -26,7 +26,10 @@
  *															longer in the page gives the focus to the name of the
  *															panel; that onClose is called once on every way out
  *															with the answer; that a required select is checked in
- *															a form and a number field takes step, limits and unit.
+ *															a form and a number field takes step, limits and unit;
+ *															that Enter sends a form and answers a question with a
+ *															word to type as it saves a record - in a one-line
+ *															field, not held, composed or with Ctrl, Cmd or Alt.
  *
  *	Usage: node tests/nino-ui-dialog-js-smoke.js
  */
@@ -239,6 +242,69 @@ console.log('Nino.adminUi dialogs - confirm, formDialog, pickDialog, propertiesD
 
 	sent[0].ctl.close();
 	check( 'close() from the caller closes it, and the focus goes back to what asked', dialog.open === false && opener.focused === true );
+}
+
+
+// --- formDialog() and confirm(): which Enter is the main button ---------------------------------------------------------------------------------------
+// The rule of the form of a record: Enter in a one-line field, with Shift too. The stand-in has no implicit submission of a browser: what it can see is the
+// keydown that reaches the form from the control, and whether anybody on the way took it
+
+/** A key pressed on a control: whether it was taken from the browser */
+function press( target, event ) {
+	let taken = false;
+	target.dispatchEvent( Object.assign( { type : 'keydown', key : 'Enter', bubbles : true, get defaultPrevented() { return taken }, preventDefault : function() { taken = true } }, event ?? {} ) );
+	return taken;
+}
+
+/** A form in a dialog of a one-line field, a select, a tick and a field with a (?), whose send is idle at once */
+function keyed() {
+	const w = world();
+	const sent = [];
+	w.ui.formDialog( { title : 'Copy', fields : [
+		{ key : 'name', label : 'Name', value : 'x' },
+		{ key : 'kind', label : 'Kind', type : 'select', options : [ { value : 'a', label : 'A' } ], value : 'a' },
+		{ key : 'tick', label : 'Tick', type : 'check', value : false },
+		{ key : 'about', label : 'About', help : 'What it is' },
+	], submit : 'Copy', cancel : 'Cancel', onSubmit : ( values, ctl ) => { sent.push( values ); ctl.idle() } } );
+	const form = tag( w.dialogs[0], 'form' )[0];
+	return { sent : sent, form : form, name : tag( form, 'input' )[0], select : tag( form, 'select' )[0], tick : tag( form, 'input' ).find( el => el.type === 'checkbox' ), help : tag( form, 'button' )[0] };
+}
+
+{
+	const f = keyed();
+	const taken = [ press( f.name, { isComposing : true, keyCode : 229 } ), press( f.name, { keyCode : 229 } ), press( f.name, { isComposing : true } ), press( f.name, { ctrlKey : true } ), press( f.name, { metaKey : true } ), press( f.name, { altKey : true } ) ];
+	check( 'in a form in a dialog, Enter that confirms a composition and Enter with Ctrl, Cmd or Alt send nothing and are left to the browser', f.sent.length === 0 && taken.every( value => value === false ) );
+
+	check( '...a held Enter sends nothing either, and is taken: the browser would submit a form of one field at every repeat', press( f.name, { repeat : true } ) === true && f.sent.length === 0 );
+
+	const left = [ press( f.select ), press( f.tick ), press( f.help ) ];
+	check( '...Enter in a select, on a tick and on a button of the form sends nothing and leaves the key to them', f.tick !== undefined && f.help !== undefined && f.sent.length === 0 && left.every( value => value === false ) );
+
+	let own = false;
+	fire( f.form, 'keydown', { key : 'Enter', defaultPrevented : true, target : f.name, preventDefault : function() { own = true } } );
+	check( '...an Enter that a field took itself sends nothing', f.sent.length === 0 && own === false );
+
+	// A held Enter in a text of several lines is its own line break: it is not taken and sends nothing
+	let kept = false;
+	fire( f.form, 'keydown', { key : 'Enter', repeat : true, target : { tagName : 'TEXTAREA', type : 'textarea' }, preventDefault : function() { kept = true } } );
+	check( '...a held Enter in a text of several lines is not taken and sends nothing', f.sent.length === 0 && kept === false );
+
+	check( '...and Enter and Shift+Enter in the one-line field send, each once, and take the key', press( f.name ) === true && press( f.name, { shiftKey : true } ) === true && f.sent.length === 2 );
+}
+
+{
+	const w = world();
+	const answers = [];
+	w.ui.confirm( 'destructive', asked( { typed : 'legal', onChoose : ok => answers.push( ok ) } ) );
+	const field = tag( w.dialogs[0], 'input' )[0];
+	field.value = 'legal';
+	fire( field, 'input' );
+	const taken = [ press( field, { repeat : true } ), press( field, { isComposing : true, keyCode : 229 } ), press( field, { ctrlKey : true } ), press( field, { metaKey : true } ), press( field, { altKey : true } ) ];
+	check( 'in a question with a word to type, a held Enter, one that confirms a composition and one with Ctrl, Cmd or Alt answer nothing and are left to the browser', answers.length === 0 && w.dialogs[0].open === true && taken.every( value => value === false ) );
+	let own = false;
+	fire( field, 'keydown', { key : 'Enter', defaultPrevented : true, target : field, preventDefault : function() { own = true } } );
+	check( '...and so does an Enter that the field took itself', answers.length === 0 && own === false );
+	check( '...and Enter answers yes', press( field ) === true && answers.join() === 'true' );
 }
 
 

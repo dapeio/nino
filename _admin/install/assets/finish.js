@@ -109,7 +109,7 @@
 			// Enter in a field is the main button of the step: the one of the bar
 			form.addEventListener( 'submit', function( ev ) { ev.preventDefault(); Nino.install.next() } );
 			form.addEventListener( 'keydown', function( ev ) {
-				if( ev.key === 'Enter' && ev.target !== null && ev.target.tagName === 'INPUT' ) {
+				if( Nino.adminUi._mainEnter( ev ) === true ) {
 					ev.preventDefault();
 					Nino.install.next();
 				}

@@ -89,7 +89,7 @@
 
 			form.appendChild( card );
 			form.addEventListener( 'keydown', function( ev ) {
-				if( ev.key === 'Enter' && ev.target !== null && ev.target.tagName === 'INPUT' ) {
+				if( Nino.adminUi._mainEnter( ev ) === true ) {
 					ev.preventDefault();
 					self._create( function() {} );
 				}

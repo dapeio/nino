@@ -2016,6 +2016,29 @@ function renamer( extra ) {
 	tag( t.dialog(), 'input' )[1].focus();
 	fire( buttonOf( t.dialog(), 'Create thing' ), 'click' );
 	check( 'the focus that was in the form goes to the first field of the entry that it became', tag( t.dialog(), 'input' )[0].focused === true );
+
+	// A field that is disabled while the save runs gives the focus to the page (Chromium, after Ctrl+S and Enter in a field): the stand-in disables
+	// nothing that moves the focus, so the save gives it to the page here
+	const u = maker( { prefix : [] } );
+	const answer = u.calls.answer;
+
+	u.calls.answer = function( finished, row, ctx ) { u.h.body.focus(); answer( finished, row, ctx ) };
+	u.record.create( { opener : u.opener } );
+	typeAt( u.dialog(), 0, 'f2' );
+	tag( u.dialog(), 'input' )[1].focus();
+	fire( buttonOf( u.dialog(), 'Create thing' ), 'click' );
+	check( '...so does the focus that was in the form and went to the page while the save ran', u.record.creating() === false && tag( u.dialog(), 'input' )[0].focused === true );
+
+	// A focus that the person put on an element outside the form while the save ran - the cross of the record - stays there
+	const v = maker( { prefix : [] } );
+	const reply = v.calls.answer;
+
+	v.calls.answer = function( finished, row, ctx ) { buttonOf( v.dialog(), 'Close' ).focus(); reply( finished, row, ctx ) };
+	v.record.create( { opener : v.opener } );
+	typeAt( v.dialog(), 0, 'f3' );
+	tag( v.dialog(), 'input' )[1].focus();
+	fire( buttonOf( v.dialog(), 'Create thing' ), 'click' );
+	check( '...and a focus that went to an element outside the form while the save ran stays there', v.record.creating() === false && buttonOf( v.dialog(), 'Close' ).focused === true && tag( v.dialog(), 'input' )[0].focused !== true );
 }
 
 

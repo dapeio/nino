@@ -170,9 +170,9 @@
 
 			const shown = { handle : null, form : form, user : user, pw : pw, waiting : [ callback ], signedIn : false };
 
-			// Enter in a field is the answer that goes on
+			// Enter in a field is the answer that goes on, as Nino.adminUi._mainEnter() says
 			form.addEventListener( 'keydown', function( ev ) {
-				if( ev.key === 'Enter' && ev.target !== null && ev.target.tagName === 'INPUT' ) {
+				if( Nino.adminUi._mainEnter( ev ) === true ) {
 					ev.preventDefault();
 					shown.handle.close( 'login', true );
 				}

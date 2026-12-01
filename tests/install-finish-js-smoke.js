@@ -112,6 +112,20 @@ check( 'the step draws a form of the blocks of the workbench: novalidate, the re
 	byId('finish-form').noValidate === true && [ 'finish-pw', 'finish-pw2' ].every( id => field(id).type === 'password' && field(id).autocomplete === 'new-password' && field(id).getAttribute('aria-required') === 'true' )
 	&& findAll( byId('finish-content'), el => el.tagName === 'BUTTON' && /nino-admin-btn-(primary|secondary|danger)/.test( el.className ) ).length === 0 && findAll( byId('finish-content'), el => el.className === 'nino-admin-help' ).length >= 2 );
 
+// Enter in a field is the main button of the step; a held Enter, one that confirms a composition and one with Ctrl, Cmd or Alt are not, and are left to the browser
+{
+	const next = Nino.install.next;
+	let nexts = 0;
+	let taken = false;
+	Nino.install.next = function() { nexts++ };
+	const enter = extra => fire( byId('finish-form'), 'keydown', Object.assign( { key : 'Enter', target : field('finish-pw2'), preventDefault : function() { taken = true } }, extra ) );
+	[ { repeat : true }, { isComposing : true }, { isComposing : true, keyCode : 229 }, { keyCode : 229 }, { ctrlKey : true }, { metaKey : true }, { altKey : true }, { defaultPrevented : true } ].forEach( enter );
+	check( 'a held Enter, one that confirms a composition, one with Ctrl, Cmd or Alt and one that the field took itself do not end the wizard and leave the key to the browser', nexts === 0 && taken === false );
+	enter( {} );
+	check( '...and Enter in a field is the main button of the step', nexts === 1 && taken === true );
+	Nino.install.next = next;
+}
+
 submit( { login : true, targets : [] } );
 check( 'the end posts the password, the applications that went through the step and the language the page speaks', posted.action === 'finish/complete' && posted.payload.password === 'a recovery password' && ( posted.payload.applications || [] ).join() === 'website' && posted.payload.lang === 'en' );
 check( '...and calls back that it went through, which releases the bar', outcome[0] === true );

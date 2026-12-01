@@ -1130,8 +1130,9 @@ that of an `<input>` - or a `body` element of your own. A required field that is
 and a `validate( value )` that answers a sentence are said at the field with
 `fieldError()` and the dialog stays open; so does a send that is on its way, until
 `onSubmit( values, ctl )` answers with `ctl.close()`, or says what the server refused with
-`ctl.fail( key, text )`. Enter sends; Escape and Cancel close at once where nothing was
-changed and ask once whether to discard where something was.
+`ctl.fail( key, text )`. Enter in a one-line field sends, as in the form of a record;
+Escape and Cancel close at once where nothing was changed and ask once whether to
+discard where something was.
 
 ```js
 Nino.adminUi.formDialog( {

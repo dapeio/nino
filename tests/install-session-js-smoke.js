@@ -14,7 +14,7 @@
 'use strict';
 
 const vm 		= require('vm');
-const { check, done, load, element, documentOf, findAll } = require( './harness.js' );
+const { check, done, load, element, documentOf, findAll, fire } = require( './harness.js' );
 
 // --- the page: a token field, and the places a dialog draws into ---------------------------
 
@@ -242,6 +242,19 @@ routes = [ answerOnce( login, [ 403, false ] ), answerOnce( session, [ 200, { us
 requests.length = 0;
 press( 'login' );
 check( '...one that is refused 403 asks for the token of the session, so that the next try is sent with it', requests.map( label ).join() === 'login anonymous-2,session anonymous-2' && csrf.value === 'anonymous-3' && open.open === true );
+
+// Enter in a field is Sign in, the answer the guard of the dialog checks; a held Enter, one that confirms a composition and one with Ctrl, Cmd or Alt are not,
+// and are left to the browser. The stand-in's close() is not the dialog's, and asks no guard: what the form asks of it is read here
+const closeOf = open.handle.close;
+const closed = [];
+let enterTaken = false;
+open.handle.close = function( value, ask ) { closed.push( value+ ( ask === true ? ' asked' : '' ) ) };
+const enter = extra => fire( open.options.content, 'keydown', Object.assign( { key : 'Enter', target : typed.pw, preventDefault : function() { enterTaken = true } }, extra ) );
+[ { repeat : true }, { isComposing : true }, { isComposing : true, keyCode : 229 }, { keyCode : 229 }, { ctrlKey : true }, { metaKey : true }, { altKey : true }, { defaultPrevented : true } ].forEach( enter );
+check( '...a held Enter, one that confirms a composition, one with Ctrl, Cmd or Alt and one that the field took itself answer nothing and leave the key to the browser', closed.length === 0 && enterTaken === false );
+enter( {} );
+check( '...and Enter in a field is Sign in, asked as the button is', closed.join() === 'login asked' && enterTaken === true );
+open.handle.close = closeOf;
 
 // Left empty, nothing goes out
 requests.length = 0;

@@ -1510,8 +1510,13 @@ submitLogin();
 lastRequest().callback( { status : 503 } );
 check( 'any other status says what was answered, in place of the sentence before it', fieldErrors().map( el => el.textContent ).join() === 'error 503 text' );
 
-// Enter in a field is the answer that goes on
+// Enter in a field is the answer that goes on; a held Enter, one that confirms a composition and one with Ctrl, Cmd or Alt are not, and are left to the browser
 const beforeEnter = requested.length;
+let enterTaken = false;
+[ { repeat : true }, { isComposing : true }, { isComposing : true, keyCode : 229 }, { keyCode : 229 }, { ctrlKey : true }, { metaKey : true }, { altKey : true }, { defaultPrevented : true } ].forEach( function( extra ) {
+	fire( inside( el => el.tagName === 'FORM' )[0], 'keydown', Object.assign( { key : 'Enter', target : field('admin-session-pw'), preventDefault : function() { enterTaken = true } }, extra ) );
+} );
+check( 'a held Enter, one that confirms a composition, one with Ctrl, Cmd or Alt and one that the field took itself ask for no login and leave the key to the browser', requested.length === beforeEnter && enterTaken === false );
 fire( inside( el => el.tagName === 'FORM' )[0], 'keydown', { key : 'Enter', target : field('admin-session-pw') } );
 check( 'Enter in a field asks for the login as the main answer does', requested.length === beforeEnter + 1 );
 
