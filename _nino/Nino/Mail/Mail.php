@@ -516,7 +516,7 @@ namespace Nino {
 		 *	command notes a run - a request, deliverQueued() and the work after a response do not - so the answer is whether the cron
 		 *	job runs, and not whether anybody delivers. A run that is older than CRON_STALE seconds is one that stayed away; the clock is
 		 *	the site's, and a time that lies ahead of it is answered as it stands. Read from the disk at every call, since another
-		 *	process writes it
+		 *	process writes it. A null that is no 'never ran' is told by cronUnreadable()
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -533,6 +533,35 @@ namespace Nino {
 			$note = trim( (string) @file_get_contents( $file ) );
 
 			return $note !== '' && ctype_digit( $note ) === true && strlen( $note ) <= 18 && (int) $note > 0 ? (int) $note : null;
+		}
+
+		/**
+		 *	Whether the note of the command of the outbox is there and cron() cannot tell the second of a run from it: the file cannot be
+		 *	read (its mode, or its owner is another user - the files of the outbox are 0600), or it holds no number. cron() answers null for
+		 *	that as it does for a command that never ran, and for a screen that tells the operator the two are not alike: one asks the
+		 *	operator to put the line in the crontab, the other to look at the file. Where the note is not there it is false - there is
+		 *	nothing to read - and so it is where the folder of the outbox belongs to another user than this process and holds no note: the
+		 *	command writes nothing there (MailQueue::foreignOwner()), so that is a matter of the folder and the outbox tells it, and a note
+		 *	that is there in such a folder is judged by what this process can read of it, as any other. A directory in
+		 *	the place of the file is no note that cannot be read: the command says it on the error stream. Read from the disk at every call
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	bool										true where the file of the note is there and cron() cannot read a second from it; false where it is not there, where there is no folder for it, and where cron() answers a second
+		 */
+		public static function cronUnreadable( array &$appData ): bool {
+
+			$file = \Nino\Filesystem::path( $appData, \Nino\MailQueue::CRON );
+
+			if( $file === '' )
+				return false;
+
+			clearstatcache( true, $file );
+
+			if( is_file( $file ) === false )
+				return false;
+
+			return @file_get_contents( $file ) === false || self::cron( $appData ) === null;
 		}
 
 		/**

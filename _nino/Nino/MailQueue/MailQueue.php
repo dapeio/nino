@@ -582,8 +582,8 @@ namespace Nino {
 
 		/**
 		 *	What became of a mail the deliverer took. Where the file cannot be read or written when it is settled - the owner of the file is
-	 *	another user, the disk is full - a mail that went out stays with its lease and goes out a second time after it: the window
-	 *	between the answer of the transport and this call, which a wrong configuration of the cron job widens
+		 *	another user, the disk is full - a mail that went out stays with its lease and goes out a second time after it: the window
+		 *	between the answer of the transport and this call, which a wrong configuration of the cron job widens
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$token				The deliverer

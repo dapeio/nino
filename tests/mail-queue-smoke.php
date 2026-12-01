@@ -1414,6 +1414,61 @@ $padded = \Nino\Mail::cron( $cli );
 unlink( $cronFile );
 check( 'a note that is no number - letters, 0, nothing - is no run, one that is a number with a line feed behind it is the second, and a file that is not there is no run', $garbage === null && $zero === null && $empty === null && $padded === 1234567890 && \Nino\Mail::cron( $cli ) === null );
 
+// A note that is there and cannot be read is not a command that never ran: cron() answers null for both, cronUnreadable() tells them apart. Root reads
+// every file, so what cannot be read is measured as the user 'nobody' (seteuid, back at the end); a file of a mode that nobody lacks is 0600 of root's
+$unreadable = static function() use ( $cli ): bool {
+	$data = $cli;
+
+	return \Nino\Mail::cronUnreadable( $data );
+};
+file_put_contents( $cronFile, '1234567890' );
+$fine = $unreadable();
+file_put_contents( $cronFile, 'abc' );
+$noNumber = $unreadable();
+file_put_contents( $cronFile, '' );
+$emptyNote = $unreadable();
+unlink( $cronFile );
+$never = $unreadable();
+mkdir( $cronFile );
+$directory = $unreadable();
+rmdir( $cronFile );
+check( 'a note that holds a second is no unreadable note, one that holds no number - letters, nothing - is, and a note that is not there, or is a directory, is none', $fine === false && $noNumber === true && $emptyNote === true && $never === false && $directory === false );
+
+$nobodyUser = function_exists( 'posix_getpwnam' ) === true ? posix_getpwnam( 'nobody' ) : false;
+
+if( function_exists( 'posix_seteuid' ) === true && posix_geteuid() === 0 && $nobodyUser !== false ) {
+
+	file_put_contents( $cronFile, '1234567890' );
+	chmod( $cronFile, 0600 );
+	posix_seteuid( $nobodyUser['uid'] );
+	clearstatcache();
+	$foreign = [ \Nino\Mail::cron( $cli ), $unreadable() ];
+	posix_seteuid( 0 );
+	clearstatcache();
+	$mine = [ \Nino\Mail::cron( $cli ), $unreadable() ];
+	chmod( $cronFile, 0000 );
+	chown( $cronFile, $nobodyUser['uid'] );
+	posix_seteuid( $nobodyUser['uid'] );
+	clearstatcache();
+	$closed = [ \Nino\Mail::cron( $cli ), $unreadable() ];
+	posix_seteuid( 0 );
+	chmod( $cronFile, 0600 );
+	unlink( $cronFile );
+	clearstatcache();
+	check( 'a note of another user (0600) and one with the mode 0 cannot be read by the webserver: cron() answers null and cronUnreadable() true; the owner of the note reads it, and cronUnreadable() is false', $foreign === [ null, true ] && $mine === [ 1234567890, false ] && $closed === [ null, true ] );
+
+	// A folder of another user with no note in it is the folder's matter, not the note's: the command writes nothing there and there is nothing to read
+	chmod( $project. '/private/data', 0755 );
+	chown( $project. '/private/data', $nobodyUser['uid'] );
+	clearstatcache();
+	$foreignFolder = $unreadable();
+	chown( $project. '/private/data', 0 );
+	clearstatcache();
+	check( 'a folder of the outbox that belongs to another user and holds no note has no unreadable note: the note is not there', $foreignFolder === false && is_file( $cronFile ) === false );
+}
+else
+	echo "  not run - this needs root and a user 'nobody': a note that cannot be read is measured as that user\n";
+
 // A project with no private/data has no outbox: the command makes no folder - as root it would make one the webserver cannot write in - and notes nothing
 $bare = $sandbox. '/bare';
 \Nino\Filesystem::copyDir( $root. '/_nino', $bare. '/_nino' );
@@ -1429,6 +1484,7 @@ $bareData = [ './nino/uid' => $bare ];
 foreach( [ 'path' => $bare, 'configpath' => $bare. '/private', 'contentpath' => $bare. '/private', 'publicpath' => $bare. '/public' ] as $name => $value )
 	$bareData['./nino/filesystem/'. $name] = $value;
 check( 'a project with no private/data: the command ends with 0, makes no folder and notes no run', $codeBare === 0 && $errBare === '' && str_starts_with( $outBare, 'delivered 0, void 0,' ) === true && file_exists( $bare. '/private/data' ) === false && \Nino\Mail::cron( $bareData ) === null );
+check( '...and has no unreadable note either', \Nino\Mail::cronUnreadable( $bareData ) === false );
 
 // The note is the command's alone: a delivery in the process of a request, and what a request does after its response, leave it as it is
 $cronBefore = \Nino\Mail::cron( $appData );
