@@ -22,7 +22,7 @@ declare(strict_types=1);
  *									require $root. '/tests/harness.php';
  *
  *								check()				One assertion, one line of output
- *								ninoSandbox()		A fresh, isolated project directory
+ *								ninoSandbox()		A fresh, isolated project directory, removed when the process that made it ends
  *								ninoSandboxDir()	The directory of a sandbox
  *								ninoWarnings()		The warnings raised since the last call
  *								ninoErrors()		Every error one call raises, with its level, and the Failure that ended it
@@ -55,6 +55,10 @@ $GLOBALS['ninoChecks']		= 0;
 $GLOBALS['ninoFailures']	= 0;
 $GLOBALS['ninoWarnings']	= [];
 $GLOBALS['ninoStarted']		= microtime( true );
+$GLOBALS['ninoSandboxes']	= [];
+$GLOBALS['ninoEnding']		= false;
+$GLOBALS['ninoSignal']		= 0;
+$GLOBALS['ninoProcess']		= getmypid();
 
 /**
  *	One assertion, one line of output
@@ -81,7 +85,8 @@ function check( string $label, bool $condition ): void {
  *	A fresh, isolated project directory to run against: $appData with every
  *	filesystem path pointing into it, the directory it is served from ('', the
  *	domain root), two locales, and no modules - the
- *	test switches on what it tests. The directory is removed by ninoDone().
+ *	test switches on what it tests. The directory is removed when the process
+ *	that made it ends (see ninoOwn()).
  *
  *	@param		string		$name					Names the temp directory, eg. 'features'
  *
@@ -94,6 +99,8 @@ function ninoSandbox( string $name ): array {
 	do {
 		$sandbox = sys_get_temp_dir(). '/nino-'. preg_replace( '/[^a-z0-9-]/', '-', strtolower( $name ) ). '-smoke-'. bin2hex( random_bytes( 6 ) );
 	} while( @mkdir( $sandbox, 0755, true ) === false && is_dir( $sandbox ) === true );
+
+	ninoOwn( $sandbox );
 
 	$appData = [ './nino/uid' => $sandbox ];
 	\Nino\AppData::prepare( $appData );
@@ -111,6 +118,67 @@ function ninoSandbox( string $name ): array {
 	$appData['./nino/test/sandbox']						= $sandbox;
 
 	return $appData;
+}
+
+/**
+ *	A sandbox this process made, to be removed when the process ends: after ninoDone(), an exit() of the suite, an exception nothing
+ *	catches, a fatal error (also one for memory), and SIGTERM or SIGINT where pcntl and posix are there (a timeout that ends a run sends
+ *	SIGTERM). A process that is killed (SIGKILL) leaves its sandboxes
+ *
+ *	Each sandbox carries the process that made it: a child of pcntl_fork() inherits the list and the shutdown functions and leaves the
+ *	sandboxes of its parent where they are. The handlers of the two signals end the process with exit( 128 + the signal ), which runs the
+ *	shutdown functions. Only the process that included the harness sets them. A child of pcntl_fork() inherits them, restores the default
+ *	for the signal and sends it to itself, so that it ends by the signal as it would without a harness: the shutdown functions of the suite,
+ *	inherited, would otherwise run in it and remove what belongs to its parent. A child that makes a sandbox of its own sets no handlers: it
+ *	ends by the signal and leaves that sandbox where it is, as a process without the harness does (measured)
+ *
+ *	SIGHUP is left alone: a run that is to outlive its terminal starts under nohup, which hands the process a SIGHUP that is ignored, and php
+ *	cannot see that disposition (pcntl_signal_get_handler() answers the default and /proc/self/status is no way to ask for it), so a handler
+ *	would end such a run when the terminal closes
+ *
+ *	The handlers are set without restart_syscalls: a process that waits in flock() ends on the signal. A process that waits in a read of a
+ *	pipe (fgets()) or for a child (proc_close()) goes on waiting, since php takes the call up once more after the handler (measured with a
+ *	child blocked in each of them: flock(), sleep(), usleep() and stream_select() end on the signal, fgets() and proc_close() end when
+ *	the call returns). A timeout signals the whole group, so the child it waits for ends and the call returns
+ *
+ *	Filesystem is loaded here: a process that ran out of memory cannot load it in the removal
+ *
+ *	@param		string		$sandbox			The directory
+ *
+ *	@return 	void
+ */
+function ninoOwn( string $sandbox ): void {
+
+	$pid = getmypid();
+
+	class_exists( \Nino\Filesystem::class );
+
+	// The first sandbox of the process that included the harness
+	if( $pid === $GLOBALS['ninoProcess'] && in_array( $pid, $GLOBALS['ninoSandboxes'], true ) === false && function_exists( 'pcntl_async_signals' ) === true && function_exists( 'posix_kill' ) === true ) {
+
+		pcntl_async_signals( true );
+
+		foreach( [ SIGTERM, SIGINT ] as $signal )
+			pcntl_signal( $signal, static function( int $signal ) use ( $pid ): void {
+
+				if( getmypid() !== $pid ) {
+					pcntl_signal( $signal, SIG_DFL );
+					posix_kill( getmypid(), $signal );
+					return;
+				}
+
+				// An exit() inside a shutdown function ends all that are left, the removal among them: the first signal of a process that is
+				// ending waits for the removal, a second one does not
+				if( $GLOBALS['ninoEnding'] === true && $GLOBALS['ninoSignal'] === 0 ) {
+					$GLOBALS['ninoSignal'] = $signal;
+					return;
+				}
+
+				exit( 128 + $signal );
+			}, false );
+	}
+
+	$GLOBALS['ninoSandboxes'][$sandbox] = $pid;
 }
 
 /**
@@ -677,6 +745,40 @@ function ninoDone( array &$appData ): never {
 
 	exit( $GLOBALS['ninoFailures'] === 0 ? 0 : 1 );
 }
+
+// A shutdown function that is registered when the harness is included, so before every one the kernel and the suite register after it
+// (a suite that registers one before it includes the harness runs that one first). It registers the removal of the sandboxes from within
+// itself: php runs a function registered during the shutdown after every one registered before, the kernel's own among them
+// (Runtime::handleShutdown() writes the log of a fatal into the sandbox, and a removal registered with the first sandbox would run before
+// it and leave the directory there). The removal registers itself once more, so that a function registered by a shutdown function of the
+// suite is run before the last pass (a function registered by that one is not: measured, the directory is there once more); nothing in the
+// kernel or in a suite registers one at the end. The memory limit is lifted for it: after a fatal for memory the limit is still used up
+register_shutdown_function( static function(): void {
+
+	$GLOBALS['ninoEnding'] = true;
+
+	register_shutdown_function( static function(): void {
+
+		ini_set( 'memory_limit', '-1' );
+
+		$remove = static function(): void {
+
+			foreach( $GLOBALS['ninoSandboxes'] as $directory => $owner )
+				if( $owner === getmypid() )
+					\Nino\Filesystem::removeDir( (string) $directory );
+		};
+
+		$remove();
+
+		register_shutdown_function( static function() use ( $remove ): void {
+
+			$remove();
+
+			if( $GLOBALS['ninoSignal'] !== 0 )
+				exit( 128 + $GLOBALS['ninoSignal'] );
+		} );
+	} );
+} );
 
 // Warnings are recorded, not printed: the kernel raises E_USER_WARNING for
 // what it skips (a manifest it cannot read, a unit key claimed twice) and a

@@ -1060,6 +1060,7 @@ $bootstrap = '
 	$appData["/nino/error/log"] = false;
 	$appData["/nino/error/display"] = false;
 	\Nino\Runtime::init( $appData );
+	register_shutdown_function( static function() use ( $sandbox ): void { \Nino\Filesystem::removeDir( $sandbox ); } );
 ';
 
 $notice = runIsolated( $bootstrap. '

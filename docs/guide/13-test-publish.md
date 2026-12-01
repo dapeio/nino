@@ -101,7 +101,7 @@ Die Helfer kommen aus `tests/harness.php` von Nino:
 
 | Helfer | Was er tut |
 |---|---|
-| `ninoSandbox( $name )` | legt ein leeres Wegwerf-Projekt an und gibt dessen `$appData` zurück, mit allen Pfaden und `/nino/dir` (leer: das Projekt läuft an der Wurzel der Domain) |
+| `ninoSandbox( $name )` | legt ein leeres Wegwerf-Projekt an und gibt dessen `$appData` zurück, mit allen Pfaden und `/nino/dir` (leer: das Projekt läuft an der Wurzel der Domain); es verschwindet, wenn der Prozess endet, der es angelegt hat; ein Prozess, der abgeschossen wird (SIGKILL), lässt es liegen |
 | `check( $label, $bedingung )` | eine Prüfung, eine Zeile Ausgabe |
 | `ninoWarnings()` | die Warnungen seit dem letzten Aufruf |
 | `ninoVisit( $appData, $uri, $methode )` | baut eine Anfrage der Webseite |
