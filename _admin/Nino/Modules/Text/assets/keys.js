@@ -1762,6 +1762,10 @@
 			const fitting = wanted.every( function( field ) { return T.lengthOf( entry, typed.texts[field.code] ) <= T.limitOf( entry, field.code ) } );
 			const early = reshaped === true && lowered === true && shape.global === entry.global && fitting === true;
 
+			// The focus is read before the fields are locked: Chromium moves the focus of a field that is disabled to the page, so that after a save by
+			// Enter or Ctrl+S in a field document.activeElement is the body (measured in Chromium). The button is not locked and keeps the focus
+			const held = dc.activeElement ?? null;
+
 			view.lock( true );
 
 			const finish = function() {
@@ -1792,7 +1796,7 @@
 						return;
 					}
 
-					keys._after( ctx, view, key, carry, function( made ) {
+					keys._after( ctx, view, key, carry, held, function( made ) {
 
 						if( conflicts.length > 0 ) {
 
@@ -1890,14 +1894,14 @@
 		 *	@param		{Object}		view
 		 *	@param		{string}		key
 		 *	@param		{Object}		carry					See view.draw()
+		 *	@param		{?Element}	held					The element that had the focus when the save began, before its fields were locked
 		 *	@param		{Function}	then					then( row ) - the row as it is stored now
 		 *
 		 *	@return		void
 		 */
-		_after : function( ctx, view, key, carry, then ) {
+		_after : function( ctx, view, key, carry, held, then ) {
 
 			const keys = Nino.admin.keys;
-			const held = dc.activeElement ?? null;
 
 			keys._stale = false;
 
@@ -1906,7 +1910,8 @@
 
 			view.draw( carry );
 
-			if( held !== null && held !== undefined && view.wrap.contains( held ) === false && held.isConnected === false && ctx.bar !== null && ctx.bar.primary !== undefined )
+			// Only where nothing took the focus during the save: a person who moved it meanwhile (Tab, a click) keeps it where it is
+			if( ( dc.activeElement === null || dc.activeElement === dc.body ) && held !== null && held !== undefined && view.wrap.contains( held ) === false && held.isConnected === false && ctx.bar !== null && ctx.bar.primary !== undefined )
 				ctx.bar.primary.focus();
 
 			then( keys._find( key ) );
