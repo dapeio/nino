@@ -142,7 +142,7 @@ $sentences = [
 	'Images' 		=> [ 'images_alt_plain' => 0, 'images_alt_long' => 1, 'slots_size_large' => 1, 'slots_label' => 0, 'slots_invalid' => 0, 'slots_exists' => 0 ],
 	'Language'	=> [ 'language_none' => 0, 'language_native' => 0, 'translations_invalid' => 0, 'language_no_native' => 0, 'language_is_native' => 0, 'language_native_empty' => 1 ],
 	'Features'	=> [ 'features_settings' => 0, 'features_required_by' => 2 ],
-	'Elements'	=> [ 'types_invalid_key' => 1, 'elements_save_failed' => 0, 'elements_wrong_type' => 1, 'elements_missing_key' => 1, 'elements_value_refused' => 1 ],
+	'Elements'	=> [ 'types_invalid_key' => 1, 'types_numeric_key' => 1, 'elements_save_failed' => 0, 'elements_wrong_type' => 1, 'elements_missing_key' => 1, 'elements_value_refused' => 1 ],
 	'Users'			=> [ 'users_invalid_name' => 0, 'users_incomplete' => 0, 'users_own_role' => 0 ],
 	'Text'			=> [ 'text_invalid' => 0, 'text_too_long' => 2, 'text_too_large' => 2 ],
 ];

@@ -172,6 +172,7 @@ return [
 	'[[/_admin/error/types_confirm]]'	=> 'Gib zur Bestätigung die URI des Elementtyps ein.',
 	'[[/_admin/error/types_referenced]]'	=> 'Andere Elementtypen verweisen noch auf diesen (%s). Entferne zuerst diese Felder.',
 	'[[/_admin/error/types_invalid_key]]'	=> 'Der Feldname „%s“ ist ungültig: höchstens 64 Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, am Anfang kein Punkt – Namen mit einem Punkt davor gehören dem Kernel.',
+	'[[/_admin/error/types_numeric_key]]'	=> 'Der Feldname „%s“ ist eine ganze Zahl, und ein Feld mit so einem Namen rückt an den Anfang des Typs. Füge einen Buchstaben hinzu.',
 	'[[/_admin/error/types_renames]]'	=> 'Die Umbenennungen konnten nicht gelesen werden. Jede nennt ein Feld und seinen neuen Namen.',
 	'[[/_admin/error/types_rename_unknown]]'	=> 'Das Feld „%s“ gibt es im gespeicherten Typ nicht, es lässt sich also nicht umbenennen.',
 	'[[/_admin/error/types_rename_missing]]'	=> 'Der neue Name „%s“ ist kein Feld des Modells.',

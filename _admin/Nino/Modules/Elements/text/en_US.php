@@ -172,6 +172,7 @@ return [
 	'[[/_admin/error/types_confirm]]'	=> 'Type the uri of the element type to confirm.',
 	'[[/_admin/error/types_referenced]]'	=> 'Other element types still refer to this one (%s). Remove those fields first.',
 	'[[/_admin/error/types_invalid_key]]'	=> 'The field key “%s” is not valid: at most 64 letters, digits, dots, hyphens and underscores, and no dot at the start - keys with a dot in front are the kernel’s own.',
+	'[[/_admin/error/types_numeric_key]]'	=> 'The field key “%s” is a whole number, and a field with such a key moves to the front of the type. Add a letter to it.',
 	'[[/_admin/error/types_renames]]'	=> 'The renames could not be read. Each one names a field and its new name.',
 	'[[/_admin/error/types_rename_unknown]]'	=> 'The field “%s” does not exist in the saved type, so it cannot be renamed.',
 	'[[/_admin/error/types_rename_missing]]'	=> 'The new name “%s” is not a field of the model.',

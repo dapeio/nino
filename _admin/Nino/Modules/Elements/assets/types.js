@@ -1541,6 +1541,16 @@
 			const invalid = function( name, expected ) { return Nino.adminUi.format( text('/_admin/types/error/invalid'), name, text( expected ) ) };
 			const problems = [];
 
+			// A key PHP turns into an integer array key: 0 or a whole number without a plus, a leading zero or a decimal point, within
+			// the 64 bits ('-0', '007', '1.5' and '9223372036854775808' stay text). The server refuses a new one by the same rule
+			// (\Nino\Modules\Elements\Types::_refuseKeys()): the form puts the keys 0 to 4294967294 of an answer in front of all others
+			const whole = function( key ) {
+				if( /^(0|-?[1-9][0-9]*)$/.test( key ) === false )
+					return false;
+				const digits = key.replace( '-', '' );
+				return digits.length < 19 || ( digits.length === 19 && digits <= ( key.charAt(0) === '-' ? '9223372036854775808' : '9223372036854775807' ) );
+			};
+
 			if( types._uriField !== null ) {
 
 				const uri = types._uriField.querySelector('input').value.trim();
@@ -1567,6 +1577,8 @@
 					problems.push( { field : place, text : missing( text('/_admin/types/label/fieldname') ) } );
 				else if( ( field.originalKey === undefined || key !== field.originalKey ) && /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/.test( key ) === false ) // the form of \Nino\Modules\Elements\Types::FIELD_KEY
 					problems.push( { field : place, text : invalid( text('/_admin/types/label/fieldname'), '/_admin/types/expect/key' ) } );
+				else if( ( field.originalKey === undefined || key !== field.originalKey ) && whole( key ) === true )
+					problems.push( { field : place, text : Nino.adminUi.format( text('/_admin/error/types_numeric_key'), key ) } );
 				else if( Object.prototype.hasOwnProperty.call( seen, key ) === true )
 					problems.push( { field : place, text : Nino.adminUi.format( text('/_admin/types/error/field-twice'), key ) } );
 

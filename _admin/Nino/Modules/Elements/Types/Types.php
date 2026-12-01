@@ -643,6 +643,12 @@ namespace Nino\Modules\Elements {
 		 *	other character has no place in the name of a field a template fills, a request names and a file stores. A field the type
 		 *	already has under a key that does not fit (written by hand) is not asked about again, so that the type can still be saved
 		 *
+		 *	A new key that is a whole number ('5', '0', '-1') is refused as well. PHP turns such a key into an integer array key at
+		 *	the first assignment (measured on the whole 64-bit range, '-9223372036854775808' to '9223372036854775807'; '007', '1.5',
+		 *	'-0' and a number beyond the range stay text), and the form reads the keys of the answer back with Object.keys(), which
+		 *	puts the keys 0 to 4294967294 in front of every other key: the field moves to the front of the type, and the next save writes
+		 *	that order into the file. A field the type has under such a key already is not asked about, and is not moved
+		 *
 		 *	@param		array 		&$request			(reference) Current server request, where the refusal is said
 		 *	@param		array 		$oldModel			The model the type has
 		 *	@param		array 		$newModel			The cleaned model that is posted
@@ -655,6 +661,12 @@ namespace Nino\Modules\Elements {
 
 				if( preg_match( self::FIELD_KEY, (string) $key ) !== 1 && array_key_exists( $key, $oldModel ) === false ) {
 					\Nino\Http::fail( $request, 400, 'the field key "'. substr( (string) $key, 0, 64 ). '" is not valid: at most 64 letters, digits, dots, hyphens and underscores, no dot at the start', 'types_invalid_key', [ substr( (string) $key, 0, 64 ) ], 'model' );
+					return true;
+				}
+
+				// is_int(): the keys of $newModel are the keys of an array, so PHP has made an integer of every key it reads as one
+				if( is_int( $key ) === true && array_key_exists( $key, $oldModel ) === false ) {
+					\Nino\Http::fail( $request, 400, 'the field key "'. $key. '" is a whole number: a field with such a key moves to the front of the type, so add a letter to it', 'types_numeric_key', [ (string) $key ], 'model' );
 					return true;
 				}
 			}

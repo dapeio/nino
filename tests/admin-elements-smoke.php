@@ -128,6 +128,31 @@ check( '...and nothing of them reached the type file', str_contains( $typeAfter,
 check( 'a rename to a key of another form is refused as a new key is, and nothing is moved', $status === 400 && ( $body['code'] ?? null ) === 'types_invalid_key' && (string) file_get_contents( $sandbox. '/private/elements/testtype.php' ) === $typeAfter );
 foreach( [ 'de_DE', 'en_US' ] as $lang )
 	check( 'the refusal has its sentence in '. $lang, is_string( ( require __DIR__. '/../_admin/Nino/Modules/Elements/text/'. $lang. '.php' )['[[/_admin/error/types_invalid_key]]'] ?? null ) === true );
+// A new key that is a whole number is refused: PHP makes an integer array key of it, and the form lists such keys first, so the field would move to the front of the type
+$keyBytes = (string) file_get_contents( $sandbox. '/private/elements/testtype.php' );
+foreach( [ '5', '0', '-1', '4294967295', '9223372036854775807', '-9223372036854775808', ' 5' ] as $whole ) {
+	[ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [ 'uri' => 'testtype', 'title' => 'Test Type', 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ], $whole => [ 'type' => 'string' ], 'zeta' => [ 'type' => 'string' ] ] ] );
+	check( 'a new field key of "'. $whole. '" is refused with the code, the key and the field of the request, and nothing is written', $status === 400 && ( $body['code'] ?? null ) === 'types_numeric_key' && ( $body['field'] ?? null ) === 'model' && ( $body['params'] ?? null ) === [ trim( $whole ) ] && (string) file_get_contents( $sandbox. '/private/elements/testtype.php' ) === $keyBytes );
+}
+[ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiCreate' ], [ 'uri' => 'numbered', 'title' => 'Numbered', 'model' => [ '5' => [ 'type' => 'string' ] ] ] );
+check( 'apiCreate refuses a key of a whole number as well, and no type file is made', $status === 400 && ( $body['code'] ?? null ) === 'types_numeric_key' && ( $body['params'] ?? null ) === [ '5' ] && is_file( $sandbox. '/private/elements/numbered.php' ) === false );
+// What stays text in PHP and in the script keeps its place and is a key: a leading zero, a decimal point, a letter behind the digits, a sign alone, a number beyond 64 bits
+foreach( [ '007', '1.5', '5a', '-0', '9223372036854775808', '1e3' ] as $text ) {
+	[ $status ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [ 'uri' => 'testtype', 'title' => 'Test Type', 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ], $text => [ 'type' => 'string' ], 'zeta' => [ 'type' => 'string' ] ] ] );
+	[ , $body ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiGet' ], [ 'uri' => 'testtype' ] );
+	check( 'a new field key of "'. $text. '" is a key: it is saved, and the type reads it back in the place it was written', $status === 200 && array_map( 'strval', array_keys( $body['model'] ?? [] ) ) === [ 'name', $text, 'zeta' ] );
+}
+ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [ 'uri' => 'testtype', 'title' => 'Test Type', 'model' => [ 'name' => [ 'type' => 'string', 'locale' => true ] ] ] );
+$keyBytes = (string) file_get_contents( $sandbox. '/private/elements/testtype.php' );
+[ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [ 'uri' => 'testtype', 'title' => 'Test Type', 'model' => [ '5' => [ 'type' => 'string', 'locale' => true ] ], 'renames' => [ 'name' => '5' ] ] );
+check( 'a rename to a key of a whole number is refused as a new key is, and nothing is moved', $status === 400 && ( $body['code'] ?? null ) === 'types_numeric_key' && ( $body['params'] ?? null ) === [ '5' ] && (string) file_get_contents( $sandbox. '/private/elements/testtype.php' ) === $keyBytes );
+file_put_contents( $sandbox. '/private/elements/numeric.php', '<?php return [ \'title\' => \'Numeric\', \'model\' => [ \'a\' => [ \'type\' => \'string\' ], 5 => [ \'type\' => \'string\' ], \'z\' => [ \'type\' => \'string\' ] ], \'*\' => [ \'*\' => [] ] ];' );
+[ $status ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [ 'uri' => 'numeric', 'title' => 'Numeric 2', 'model' => [ 'a' => [ 'type' => 'string' ], '5' => [ 'type' => 'string' ], 'z' => [ 'type' => 'string' ] ] ] );
+check( 'a type that has the key 5 already can still be saved: only a new key is refused', $status === 200 && str_contains( (string) file_get_contents( $sandbox. '/private/elements/numeric.php' ), "'Numeric 2'" ) );
+[ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [ 'uri' => 'numeric', 'title' => 'Numeric 2', 'model' => [ 'a' => [ 'type' => 'string' ], '5' => [ 'type' => 'string' ], '6' => [ 'type' => 'string' ], 'z' => [ 'type' => 'string' ] ] ] );
+check( '...and gets no second one beside it', $status === 400 && ( $body['code'] ?? null ) === 'types_numeric_key' && ( $body['params'] ?? null ) === [ '6' ] );
+foreach( [ 'de_DE', 'en_US' ] as $lang )
+	check( 'the refusal of a key of a whole number has its sentence in '. $lang. ', with a place for the key', substr_count( (string) ( ( require __DIR__. '/../_admin/Nino/Modules/Elements/text/'. $lang. '.php' )['[[/_admin/error/types_numeric_key]]'] ?? '' ), '%s' ) === 1 );
 file_put_contents( $sandbox. '/private/elements/handmade.php', '<?php return [ \'title\' => \'Hand\', \'model\' => [ \'.old\' => [ \'type\' => \'string\' ] ], \'*\' => [ \'*\' => [] ] ];' );
 [ $status ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [ 'uri' => 'handmade', 'title' => 'Hand 2', 'model' => [ '.old' => [ 'type' => 'string' ] ] ] );
 check( 'a type that holds such a field by hand can still be saved: only a new key is refused', $status === 200 );

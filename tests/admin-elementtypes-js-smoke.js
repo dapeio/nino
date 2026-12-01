@@ -390,6 +390,20 @@ save();
 check( 'a name with a dot in front is refused at its field, in the same words: the keys with a dot belong to the kernel', requests.length === 0 && sentences().length === 1 && sentences()[0].textContent === Nino.adminUi.format( text('/_admin/types/error/invalid'), text('/_admin/types/label/fieldname'), text('/_admin/types/expect/key') ) );
 typeInto( ofCard( cards()[0], 'own' ), 'title' );
 
+// A new name that is a whole number puts its field at the front of the type once the server has answered: said at the field before anything is sent
+[ '5', '0', '-1', ' 5', '9223372036854775807' ].forEach( function( whole ) {
+	typeInto( ofCard( cards()[0], 'own' ), whole );
+	forget();
+	save();
+	check( 'a new name of "'+ whole+ '" is refused at its field in the sentence of the server, which says what to do; nothing is sent and the focus is on the field', requests.length === 0 && sentences().length === 1
+		&& sentences()[0].textContent === Nino.adminUi.format( text('/_admin/error/types_numeric_key'), whole.trim() ) && lineState().textContent === text('/_admin/types/error/fields') && active === ofCard( cards()[0], 'own' ) );
+} );
+[ '007', '1.5', '5a', '-0', '9223372036854775808', '-9223372036854775809' ].forEach( function( kept ) {
+	typeInto( ofCard( cards()[0], 'own' ), kept );
+	check( 'a new name of "'+ kept+ '" is a key: the form finds nothing wrong with it', panel._problems().length === 0 );
+} );
+typeInto( ofCard( cards()[0], 'own' ), 'title' );
+
 // the numbers and the reference
 pick( ofCard( cards()[1], 'type' ), 'image' );
 typeInto( ofCard( cards()[1], 'width' ), '' );
