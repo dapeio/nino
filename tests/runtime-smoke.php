@@ -1940,6 +1940,28 @@ foreach( array_merge( glob( $kernelRoot. '/_admin/templates/*.tpl' ), glob( $ker
 		$rootAbsoluteTemplates[] = substr( $shippedTemplate, strlen( $kernelRoot ) + 1 );
 check( 'no template the kernel ships writes an address from the domain root'. ( $rootAbsoluteTemplates === [] ? '' : ' - '. implode( ', ', $rootAbsoluteTemplates ) ), $rootAbsoluteTemplates === [] );
 
+echo "\nFilesystem::getFileContent - a php file that breaks after a read\n";
+
+// The three contents differ in size, so a rewrite inside the same second is
+// still told apart by the fingerprint
+$brokenFile = \Nino\Filesystem::path( $appData, '/data/broken-after-read.php' );
+$readBroken = static function() use ( &$appData ): string {
+	try {
+		return var_export( \Nino\Filesystem::getFileContent( $appData, '/data/broken-after-read.php', 'DEFAULT' ), true );
+	} catch( \Throwable $e ) {
+		return get_class( $e );
+	}
+};
+\Nino\Filesystem::putFileContent( $appData, '/data/broken-after-read.php', 'good' );
+check( 'a php file reads as what it returns', $readBroken() === "'good'" );
+file_put_contents( $brokenFile, '<?php return "bro' );
+clearstatcache( true, $brokenFile );
+check( 'the file, broken after that read, throws on the next', $readBroken() === \ParseError::class );
+check( '...and on the one after it, and the one after that: the old content is not answered as if nothing had happened', $readBroken() === \ParseError::class && $readBroken() === \ParseError::class );
+file_put_contents( $brokenFile, '<?php return "repaired and longer";' );
+clearstatcache( true, $brokenFile );
+check( '...and the repaired file is read as what it returns after the repair', $readBroken() === "'repaired and longer'" );
+
 echo "\n";
 
 // --- Cleanup ------------------------------------------------------------

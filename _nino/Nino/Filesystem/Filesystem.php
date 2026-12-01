@@ -77,13 +77,23 @@ namespace Nino {
 
 			if( $appData['./nino/filesystem/cache'][$filename]['fstat'] !== $fingerprint ) {
 
-				$appData['./nino/filesystem/cache'][$filename]['fstat'] 	= $fingerprint;
-				$appData['./nino/filesystem/cache'][$filename]['content']	= ( substr( $filename, -4 ) === '.php' )
+				// The fingerprint is stored only once the include has returned: a
+				// file that is broken after an earlier read throws on this read,
+				// and with the new fingerprint already in the slot the next read
+				// of the request found it equal and answered the old content as
+				// if nothing had happened. Kept back, every read of the broken
+				// file meets the same throw, and the repaired file is read anew.
+				// Measured with a probe: good file, then a parse error, then two
+				// more reads of the same request.
+				$read = ( substr( $filename, -4 ) === '.php' )
 					? include $path
 					: (string) @file_get_contents( $path );
 
 				if( substr( $filename, -5 ) === '.json' )
-					$appData['./nino/filesystem/cache'][$filename]['content'] = json_decode( $appData['./nino/filesystem/cache'][$filename]['content'], true );
+					$read = json_decode( $read, true );
+
+				$appData['./nino/filesystem/cache'][$filename]['content']	= $read;
+				$appData['./nino/filesystem/cache'][$filename]['fstat'] 	= $fingerprint;
 			}
 
 			$content = $appData['./nino/filesystem/cache'][$filename]['content'];

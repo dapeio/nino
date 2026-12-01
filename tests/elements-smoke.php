@@ -1585,6 +1585,32 @@ check( '...and no project can have one of its name: the workbench takes no type 
 
 \Nino\Filesystem::removeDir( $bareDir );
 
+// A type file that is there and returns no array answers as a type file that is not there: false, and the log says so once
+$typeForms = [
+	'missing'	=> null,
+	'integer'	=> '<?php return 5;',
+	'string'	=> '<?php return "text";',
+	'null'		=> '<?php return null;',
+	'true'		=> '<?php return true;',
+	'object'	=> '<?php return new stdClass;',
+	'no return'	=> '<?php $x = 1;',
+];
+foreach( $typeForms as $form => $code ) {
+	$formApp	= ninoSandbox( 'elements-typeform' );
+	$formFile	= \Nino\Filesystem::path( $formApp, '/elements/formtype.php' );
+	if( $code !== null ) {
+		@mkdir( dirname( $formFile ), 0777, true );
+		file_put_contents( $formFile, $code );
+	}
+	ninoWarnings();
+	try {
+		$formAnswers = [ \Nino\Elements::queryElements( $formApp, '/formtype', [] ), \Nino\Elements::getElement( $formApp, '/formtype/a', 'en_US' ) ];
+	} catch( \Throwable $e ) {
+		$formAnswers = [ get_class( $e ) ];
+	}
+	check( 'a type file that is '. $form. ' answers false to a query and a read, each with one entry in the log', $formAnswers === [ false, false ] && count( ninoWarnings() ) === 2 );
+}
+
 
 
 echo "\n";

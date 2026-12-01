@@ -2031,8 +2031,17 @@ namespace Nino {
 
 			$file = \Nino\Filesystem::getFileContent( $appData, $typeFile, false );
 
-			if( $file === false )
+			// A type file that is there and returns no array (return 5, a
+			// string, null, true, an object, or no return at all) is as
+			// unusable as one that is not there, and is answered the same way:
+			// without this the return type threw a TypeError at every caller.
+			// Measured on each of those forms against a missing file.
+			if( is_array( $file ) === false ) {
+
 				trigger_error( 'Invalid element php file \''. $typeFile. '\'' );
+
+				return false;
+			}
 
 			return $file;
 		}
