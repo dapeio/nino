@@ -220,7 +220,7 @@ foreach( [ 'apiApplicationPlan' => [ 'application' => 'site' ], 'apiApplicationA
 	check( $method. ' is 401 without a session', array_slice( ninoCall( $bare, [ \Nino\Modules\Features\Admin::class, $method ], $data ), 0, 2 ) === [ 401, [ 'error' => 'not logged in', 'code' => 'session' ] ] );
 	\Nino\Filesystem::removeDir( ninoSandboxDir( $bare ) );
 
-	check( $method. ' is 403 for an account without the permission of the panel', $call( $app, $method, $data ) === [ 403, [ 'error' => 'not allowed' ] ] );
+	check( $method. ' is 403 for an account without the permission of the panel', $call( $app, $method, $data ) === [ 403, [ 'error' => 'not allowed', 'code' => 'not_allowed' ] ] );
 }
 check( '...and neither of the refusals reached for the catalogue or placed a byte', $requests === [] && glob( NINO_FEATURES_DIR. '/*' ) === [] );
 check( 'both actions are in the map the shell dispatches, behind the same csrf check as the rest', ( static function() use ( $app ): bool {

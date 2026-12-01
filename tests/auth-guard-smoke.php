@@ -710,11 +710,10 @@ if( is_array( $workbench ) === true ) {
 	}
 
 	$wbMissing = $workbench['right missing']['api'];
-	check( 'right missing: the workbench answers 403 "not allowed" with no code, the public guard the same and the code not_allowed', $wbMissing['status'] === 403 && $wbMissing['code'] === '' && json_decode( $wbMissing['bytes'], true ) === [ 'error' => 'not allowed' ]
-		&& json_decode( $mineRight['right missing']['bytes'], true ) === [ 'error' => 'not allowed', 'code' => 'not_allowed' ] );
+	check( 'right missing: the workbench (guardPerm()) answers 403 "not allowed" with the code not_allowed, byte for byte what the public guard answers', $wbMissing['status'] === 403 && $wbMissing['code'] === 'not_allowed' && $wbMissing['bytes'] === $mineRight['right missing']['bytes'] && $wbMissing['bytes'] === $allowedBytes );
 	check( 'right present: both pass with the same bytes', $workbench['right present']['api']['status'] === 200 && $workbench['right present']['api']['bytes'] === $mineRight['right present']['bytes'] );
 	check( 'refused earlier (503): the workbench leaves it as the public guard does', [ $workbench['maintenance']['api']['status'], $workbench['maintenance']['api']['bytes'] ] === [ $earlier['status'], $earlier['bytes'] ] );
-	check( 'the workbench sends no code where the public guard says refused or not_allowed - and still none in the workbench (guardPerm())', $workbench['right missing']['api']['code'] === '' && $workbench['maintenance']['api']['code'] === '' );
+	check( 'a request that another callback refused before the guard was asked stays as it was in the workbench: no code, where the public guard says refused', $workbench['maintenance']['api']['code'] === '' );
 	check( 'control: the workbench\'s guard on a passing request does write (a "Login" line, the base texts, the backup of the day), which the public guard did not', $workbench['writes']['changed'] === true && $workbench['writes']['log'] === true );
 	check( 'scoped()/isScoped()/isDescribed() of the workbench answer what \\Nino\\Auth answers', $workbench['scoped'] === $scoped );
 	check( 'Admin::megabytes() answers what Images::megabytes() does', $workbench['megabytes'] === [ 8, 0.5, 1.5 ] );

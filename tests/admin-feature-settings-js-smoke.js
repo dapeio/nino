@@ -220,8 +220,8 @@ check( 'a feature the list no longer holds leaves an error line instead of a for
 const before = requests.length;
 Nino.admin['other-settings'].showCurrent();
 check( 'the tab asks again the next time it is shown', requests.length === before + 1 );
-answer( 403, { error : 'not allowed' } );
-check( 'a refused list is told with its status', findAll( otherTab.mount, function( el ) { return hasClass( el, 'nino-admin-error' ) } )[0].textContent === '(403) not allowed' );
+answer( 403, { error : 'not allowed', code : 'not_allowed' } );
+check( 'a refused list is told in the sentence of the workbench for a missing right', findAll( otherTab.mount, function( el ) { return hasClass( el, 'nino-admin-error' ) } )[0].textContent === text('/_admin/error/not_allowed') && text('/_admin/error/not_allowed') !== '' );
 Nino.admin['other-settings'].showCurrent();
 answer( 200, listAnswer( [ ENTRY ] ) );
 check( 'a list that answers without the feature is told as a 404, not as a 200', findAll( otherTab.mount, function( el ) { return hasClass( el, 'nino-admin-error' ) } )[0].textContent.indexOf( '(404) ' ) === 0 );

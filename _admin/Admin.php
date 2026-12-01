@@ -878,7 +878,7 @@ namespace Nino\Admin {
 				return false;
 
 			if( self::permitted( $appData, $perm ) === false ) {
-				\Nino\Http::fail( $request, 403, 'not allowed' );
+				\Nino\Http::fail( $request, 403, 'not allowed', 'not_allowed' );
 				return false;
 			}
 

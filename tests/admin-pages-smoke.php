@@ -352,8 +352,8 @@ $keeperBefore = $keeperFile();
 $keeperAnswers = [];
 foreach( [ '/home', '/ordinary', '/unknown' ] as $keeperUri )
 	$keeperAnswers[$keeperUri] = ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'uri' => $keeperUri ], 'routes/delete' );
-check( 'through handlePost, without the right the page at "/" is answered as every other page is: 403, not allowed, no code and no word of the target, nothing written',
-	$keeperAnswers['/home'][0] === 403 && ( $keeperAnswers['/home'][1]['error'] ?? '' ) === 'not allowed' && isset( $keeperAnswers['/home'][1]['code'] ) === false && $keeperAnswers['/home'][1] === $keeperAnswers['/ordinary'][1] && $keeperAnswers['/home'][1] === $keeperAnswers['/unknown'][1] && $keeperFile() === $keeperBefore );
+check( 'through handlePost, without the right the page at "/" is answered as every other page is: 403, not allowed with the code not_allowed and no word of the target, nothing written',
+	$keeperAnswers['/home'][0] === 403 && ( $keeperAnswers['/home'][1]['error'] ?? '' ) === 'not allowed' && ( $keeperAnswers['/home'][1]['code'] ?? '' ) === 'not_allowed' && $keeperAnswers['/home'][1] === $keeperAnswers['/ordinary'][1] && $keeperAnswers['/home'][1] === $keeperAnswers['/unknown'][1] && $keeperFile() === $keeperBefore );
 \Nino\Auth::logoutUser( $appData );
 \Nino\Auth::deleteUser( $appData, 'keeperright@example.com' );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );

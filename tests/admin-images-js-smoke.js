@@ -706,9 +706,9 @@ console.log('Admin Images');
 	fire( w.alts( d )[0], 'input' );
 	fire( w.button( d, SAVE ), 'click' );
 	w.answer( 200, { filename : 'logo/dark.500x100.webp', url : '/public/images/logo/dark.500x100.webp', bytes : 4000, belowTarget : false, source : { width : 3000, height : 2000 } } );
-	w.answer( 403, { error : 'not allowed' } );
+	w.answer( 403, { error : 'not allowed', code : 'not_allowed' } );
 
-	const sentence = text('/_admin/images/error/partial').replace( '%s', '(403) not allowed' );
+	const sentence = text('/_admin/images/error/partial').replace( '%s', text('/_admin/error/not_allowed') );
 	check( 'the picture is written and the alt text is refused: the sentence says the truth - the image is saved, the alt text is not - at the alt text and in the bar, not "saving failed"',
 		byClass( d, 'nino-admin-field-error' ).length === 1 && byClass( d, 'nino-admin-field-error' )[0].textContent.indexOf( sentence.slice( 0, 20 ) ) === 0 && byClass( d, 'nino-admin-status' )[0].textContent === sentence
 		&& byClass( d, 'nino-admin-status' )[0].dataset.state === 'error' );
@@ -1253,7 +1253,7 @@ const SCAN_SLOT = '/_admin/slots/label/scan';
 	v.field( v.dialog(), 'label' ).value = 'Other';
 	fire( v.field( v.dialog(), 'label' ), 'input' );
 	fire( v.button( v.dialog(), SAVE_SLOT ), 'click' );
-	v.answer( 403, { error : 'not allowed' } );
+	v.answer( 403, { error : 'not allowed', code : 'not_allowed' } );
 	check( 'a refusal that names no field is said in the line of the bar alone, and the row stays as it was', errorsOf( v.dialog() ).length === 0 && byClass( v.dialog(), 'nino-admin-status' )[0].dataset.state === 'error' && v.panel._find( LOGO ).label === 'Logo' );
 
 	// A refusal that names the label stands at the label
@@ -1304,7 +1304,7 @@ const SCAN_SLOT = '/_admin/slots/label/scan';
 	fire( w.button( d, DELETE_SLOT ), 'click' );
 	w.ask( true );
 	check( 'confirming sends slots/delete for the slot, and for nothing else', w.requests.length === asked + 1 && w.requests[asked].action === 'slots/delete' && JSON.stringify( w.requests[asked].payload ) === JSON.stringify( { uri : '/logo/dark' } ) );
-	w.answer( 403, { error : 'not allowed' } );
+	w.answer( 403, { error : 'not allowed', code : 'not_allowed' } );
 	check( 'a refusal is said in the bar and the record stays, the row with it', w.dialog() === d && byClass( d, 'nino-admin-status' )[0].dataset.state === 'error' && w.panel._find('/logo/dark') !== null );
 
 	fire( w.button( d, DELETE_SLOT ), 'click' );

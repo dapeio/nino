@@ -615,7 +615,7 @@ namespace Nino\Modules\Users {
 			[ $allowed, $isSelf ] = self::authorize( $appData, $username, self::MANAGE_PERM );
 
 			if( $allowed === false ) {
-				\Nino\Http::fail( $request, 403, 'not allowed' );
+				\Nino\Http::fail( $request, 403, 'not allowed', 'not_allowed' );
 				return;
 			}
 
@@ -764,7 +764,7 @@ namespace Nino\Modules\Users {
 			[ $allowed, $isSelf ] = self::authorize( $appData, $username, self::MANAGE_PERM );
 
 			if( $allowed === false ) {
-				\Nino\Http::fail( $request, 403, 'not allowed' );
+				\Nino\Http::fail( $request, 403, 'not allowed', 'not_allowed' );
 				return;
 			}
 
@@ -945,7 +945,7 @@ namespace Nino\Modules\Users {
 		private static function _refuseOwnRoleChange( array &$appData, array &$request, string $username ): bool {
 
 			if( \Nino\Auth::checkPermission( $appData, self::MANAGE_PERM ) === false ) {
-				\Nino\Http::fail( $request, 403, 'not allowed' );
+				\Nino\Http::fail( $request, 403, 'not allowed', 'not_allowed' );
 				return true;
 			}
 

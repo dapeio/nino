@@ -2671,7 +2671,7 @@ check( 'a logged-out request is 401 with the code "session"', $status === 401 &&
 
 \Nino\Auth::loginUser( $appData, 'plain3@example.com', 'plain password' );
 [ $status, $body ] = callAdminPost( $appData, 'elements/types' );
-check( 'a permission refusal stays exactly as it was - no code, so no re-login is offered for it', $status === 403 && $body === [ 'error' => 'not allowed' ] );
+check( 'a permission refusal carries the code not_allowed, which is no end of a session, so no re-login is offered for it', $status === 403 && $body === [ 'error' => 'not allowed', 'code' => 'not_allowed' ] );
 
 ninoUser( $appData, 'wrongpw@example.com', [], 'a long enough password' );
 [ $status, $body ] = callUsers( $appData, 'apiSave', [ 'username' => 'wrongpw@example.com', 'mail' => 'wrongpw@example.com', 'currentPassword' => 'not it' ] );

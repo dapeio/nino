@@ -1647,7 +1647,7 @@ $appData['/nino/auth/roles']		= [];
 
 \Nino\Auth::loginUser( $appData, 'editor@example.com', 'correct horse battery staple' );
 foreach( $panelActions as $method => $data )
-	check( $method. ' is 403 without the permission', callFeatures( $appData, $method, $data ) === [ 403, [ 'error' => 'not allowed' ] ] );
+	check( $method. ' is 403 without the permission', callFeatures( $appData, $method, $data ) === [ 403, [ 'error' => 'not allowed', 'code' => 'not_allowed' ] ] );
 
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 

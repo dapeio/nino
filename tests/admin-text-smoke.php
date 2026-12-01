@@ -2324,7 +2324,7 @@ foreach( [ '/_nino/webpage/contact/name', '/_admin/legacy/word/name', $KK ] as $
 	[ $status, $body ] = $keyPost( 'keys/delete', [ 'key' => $keysTarget ] );
 	$keysRefused[] = [ $status, $body, $keySnapshot() === $was ];
 }
-check( 'without the right of the tab keys/delete of a key of the system is answered as the delete of any other key is: 403, no code, nothing of the target in it, nothing written', $keysRefused[0][0] === 403 && isset( $keysRefused[0][1]['code'] ) === false && $keysRefused[0] === $keysRefused[1] && $keysRefused[0] === $keysRefused[2] && $keysRefused[0][2] === true );
+check( 'without the right of the tab keys/delete of a key of the system is answered as the delete of any other key is: 403, the code not_allowed, nothing of the target in it, nothing written', $keysRefused[0][0] === 403 && ( $keysRefused[0][1]['code'] ?? '' ) === 'not_allowed' && $keysRefused[0] === $keysRefused[1] && $keysRefused[0] === $keysRefused[2] && $keysRefused[0][2] === true );
 check( '...the right of the tab is the one of \Nino\Modules\Text\Keys, and it is not the right of the Text panel', \Nino\Modules\Text\Keys::MANAGE_PERM === '/_admin/keys/manage' && \Nino\Modules\Text\Keys::MANAGE_PERM !== \Nino\Modules\Text\Admin::MANAGE_PERM );
 
 // An account that holds the right of the tab: every action answers, and does what it is for

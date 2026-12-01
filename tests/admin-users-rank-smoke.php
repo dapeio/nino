@@ -446,10 +446,10 @@ $bad = [];
 foreach( [ 'users/create', 'users/delete', 'users/role', 'users/status' ] as $action ) {
 	$was = $store();
 	[ $status, $body ] = $post( $action, $actionsOf[$action]( 'tmp@example.com' ) );
-	if( $status !== 403 || array_key_exists( 'code', $body ?? [] ) === true || $store() !== $was )
+	if( $status !== 403 || ( $body['error'] ?? '' ) !== 'not allowed' || ( $body['code'] ?? '' ) !== 'not_allowed' || $store() !== $was )
 		$bad[] = $action. ': '. $status;
 }
-check( 'without the permission to manage users users/create, users/delete, users/role and users/status are 403 - no code, nothing written'. ( $bad === [] ? '' : ' - '. implode( ', ', $bad ) ), $bad === [] );
+check( 'without the permission to manage users users/create, users/delete, users/role and users/status are 403 "not allowed" with the code not_allowed, nothing written'. ( $bad === [] ? '' : ' - '. implode( ', ', $bad ) ), $bad === [] );
 foreach( [ 'users/delete', 'users/role', 'users/status' ] as $action ) {
 	$was = $store();
 	[ $status ] = $post( $action, $actionsOf[$action]( 'ed.renamed@example.com' ) );

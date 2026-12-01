@@ -217,6 +217,7 @@ return [
 	// Ein Panel bringt seine eigenen Codes mit Präfix seines Kürzels in seinem text/ mit
 	'[[/_admin/error/session]]'	=> 'Deine Sitzung ist abgelaufen.',
 	'[[/_admin/error/csrf]]'	=> 'Das Sitzungs-Token dieser Seite gilt nicht mehr. Lade die Seite neu.',
+	'[[/_admin/error/not_allowed]]'	=> 'Dein Konto darf das nicht. Lade die Seite neu, um zu sehen, was es darf.',
 	'[[/_admin/error/post_too_large]]'	=> 'Die Anfrage ist größer, als dieser Server annimmt (PHP-Limit für eine Anfrage: %s MB).',
 	'[[/_admin/error/upload_too_large]]'	=> 'Die Datei ist größer, als dieser Server annimmt (PHP-Upload-Limit: %s MB).',
 	'[[/_admin/error/upload_partial]]'	=> 'Die Datei kam nur teilweise an. Versuche es erneut.',

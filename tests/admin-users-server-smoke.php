@@ -253,7 +253,7 @@ $targets = [
 $everyone	= array_fill_keys( array_keys( $targets ), null );
 $expected = [
 	'visitor'	=> array_map( static fn(): array => [ 401, 'session' ], $everyone ),
-	'ed'			=> array_map( static fn(): array => [ 403, null ], $everyone ),
+	'ed'			=> array_map( static fn(): array => [ 403, 'not_allowed' ], $everyone ),
 	'man'			=> [ 'unknown' => [ 404, 'users_unknown' ], 'beyond' => [ 403, 'users_account_beyond' ], 'only' => [ 403, 'users_account_beyond' ], 'scoped' => [ 403, 'users_account_beyond' ], 'within' => [ 200, null ], 'bare' => [ 200, null ] ],
 	'lead'		=> [ 'unknown' => [ 404, 'users_unknown' ], 'beyond' => [ 403, 'users_account_beyond' ], 'only' => [ 403, 'users_account_beyond' ], 'scoped' => [ 403, 'users_account_beyond_scoped' ], 'bare' => [ 200, null ] ],
 	'dev'			=> [ 'unknown' => [ 404, 'users_unknown' ], 'beyond' => [ 200, null ], 'scoped' => [ 200, null ], 'within' => [ 200, null ], 'bare' => [ 200, null ] ],
@@ -289,7 +289,7 @@ foreach( $expected as $who => $row )
 
 			$bad = $answer['status'] !== $status || $code( $answer ) !== $wanted || $answer['failure'] !== null
 				|| ( $status !== 200 && $disk() !== $before )
-				|| ( $status === 403 && $wanted === null && ( $answer['body']['error'] ?? '' ) !== 'not allowed' )
+				|| ( $status === 403 && $wanted === 'not_allowed' && ( $answer['body']['error'] ?? '' ) !== 'not allowed' )
 				|| ( $status === 200 && $done( $read( '/config.php' )['/nino/auth/user'], (array) $read( '/data/auth-tries.php' ), $mail ) === false );
 
 			if( $bad === true )
@@ -310,8 +310,8 @@ check( 'a caller without the right is told the same for an account that is not t
 // The own account: what is its own to do and what is not, for a manager and for an editor
 $ownMan	= [ 'users/save, rename' => [ 200, null ], 'users/save, name' => [ 200, null ], 'users/save, password' => [ 200, null ], 'users/save, role' => [ 400, 'users_own_role' ], 'users/save, role to none' => [ 400, 'users_own_role' ],
 	'users/delete' => [ 400, 'users_delete_self' ], 'users/logoutall' => [ 200, null ], 'users/role' => [ 400, 'users_own_role' ], 'users/role to none' => [ 400, 'users_own_role' ], 'users/status' => [ 400, 'users_status_self' ], 'lockout/unlock' => [ 200, null ] ];
-$ownEd	= [ 'users/save, rename' => [ 200, null ], 'users/save, name' => [ 200, null ], 'users/save, password' => [ 200, null ], 'users/save, role' => [ 403, null ], 'users/save, role to none' => [ 403, null ],
-	'users/delete' => [ 403, null ], 'users/logoutall' => [ 200, null ], 'users/role' => [ 403, null ], 'users/role to none' => [ 403, null ], 'users/status' => [ 403, null ], 'lockout/unlock' => [ 403, null ] ];
+$ownEd	= [ 'users/save, rename' => [ 200, null ], 'users/save, name' => [ 200, null ], 'users/save, password' => [ 200, null ], 'users/save, role' => [ 403, 'not_allowed' ], 'users/save, role to none' => [ 403, 'not_allowed' ],
+	'users/delete' => [ 403, 'not_allowed' ], 'users/logoutall' => [ 200, null ], 'users/role' => [ 403, 'not_allowed' ], 'users/role to none' => [ 403, 'not_allowed' ], 'users/status' => [ 403, 'not_allowed' ], 'lockout/unlock' => [ 403, 'not_allowed' ] ];
 $wrong	= [];
 
 foreach( [ 'man' => $ownMan, 'ed' => $ownEd ] as $who => $row )
@@ -360,7 +360,7 @@ $roleActions = [
 
 $expectedRoles = [
 	'visitor'	=> array_fill_keys( array_keys( $roleActions ), [ 401, 'session' ] ),
-	'ed'			=> array_fill_keys( array_keys( $roleActions ), [ 403, null ] ),
+	'ed'			=> array_fill_keys( array_keys( $roleActions ), [ 403, 'not_allowed' ] ),
 	'man'			=> [ [ 403, 'roles_role_beyond' ], [ 403, 'roles_role_beyond' ], [ 403, 'roles_role_beyond' ], [ 200, null ], [ 403, 'roles_role_beyond' ], [ 403, 'roles_role_beyond' ], [ 200, null ], [ 404, 'roles_unknown' ] ],
 	'dev'			=> [ [ 200, null ], [ 409, 'roles_locks_self_out' ], [ 200, null ], [ 200, null ], [ 409, 'roles_in_use' ], [ 200, null ], [ 200, null ], [ 404, 'roles_unknown' ] ],
 	// The lead holds the elements panel in detail: the role that lets in all of it is beyond it, with the name of the panel
@@ -437,11 +437,11 @@ $cases = [
 	[ 'man', 'users/save', [ 'mail' => 'ghost@example.com' ], 400, 'users_invalid_name' ],
 	[ 'man', 'users/save', [ 'username' => [ 'ghost@example.com' ], 'mail' => 'ghost@example.com' ], 400, 'users_invalid_name' ],
 	[ 'man', 'users/logoutall', [ 'username' => [ 'ghost@example.com' ] ], 400, 'users_invalid_name' ],
-	[ 'ed', 'users/logoutall', [ 'username' => [ 'ghost@example.com' ] ], 403, null ],
+	[ 'ed', 'users/logoutall', [ 'username' => [ 'ghost@example.com' ] ], 403, 'not_allowed' ],
 	[ 'man', 'users/save', [ 'username' => 'dev2@example.com', 'mail' => 'dev2@example.com', 'role' => 'nonexistent' ], 403, 'users_account_beyond' ],
 	[ 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'role' => 'nonexistent' ], 400, 'users_unknown_role' ],
 	[ 'man', 'users/save', [ 'username' => 'man@example.com', 'mail' => 'man@example.com', 'role' => 'editor', 'currentPassword' => PW ], 400, 'users_own_role' ],
-	[ 'ed', 'users/save', [ 'username' => 'ed@example.com', 'mail' => 'ed@example.com', 'role' => 'manager', 'currentPassword' => PW ], 403, null ],
+	[ 'ed', 'users/save', [ 'username' => 'ed@example.com', 'mail' => 'ed@example.com', 'role' => 'manager', 'currentPassword' => PW ], 403, 'not_allowed' ],
 	[ 'man', 'users/role', [ 'username' => 'dev2@example.com', 'role' => 'nonexistent' ], 403, 'users_account_beyond' ],
 	[ 'man', 'users/role', [ 'username' => 'ed2@example.com', 'role' => 'nonexistent' ], 400, 'users_unknown_role' ],
 	[ 'man', 'users/role', [ 'username' => 'ed2@example.com' ], 400, 'users_unknown_role' ],
@@ -686,7 +686,7 @@ $fullActive = static function() use ( $read ): array {
 $pairs = [
 	'A, two deletes of the two accounts with full access'		=> [ [ 'dev', 'users/delete', [ 'username' => 'dev2@example.com' ] ], [ 'dev2', 'users/delete', [ 'username' => 'dev@example.com' ] ], [ 401, 'session' ] ],
 	'A2, a deactivation and a role taken away'							=> [ [ 'dev', 'users/status', [ 'username' => 'dev2@example.com', 'active' => false ] ], [ 'dev2', 'users/role', [ 'username' => 'dev@example.com', 'role' => '' ] ], [ 401, 'session' ] ],
-	'A3, two saves that take the role away'								=> [ [ 'dev', 'users/save', [ 'username' => 'dev2@example.com', 'mail' => 'dev2@example.com', 'role' => '' ] ], [ 'dev2', 'users/save', [ 'username' => 'dev@example.com', 'mail' => 'dev@example.com', 'role' => '' ] ], [ 403, null ] ],
+	'A3, two saves that take the role away'								=> [ [ 'dev', 'users/save', [ 'username' => 'dev2@example.com', 'mail' => 'dev2@example.com', 'role' => '' ] ], [ 'dev2', 'users/save', [ 'username' => 'dev@example.com', 'mail' => 'dev@example.com', 'role' => '' ] ], [ 403, 'not_allowed' ] ],
 	'A4, a delete and a deactivation'												=> [ [ 'dev2', 'users/delete', [ 'username' => 'dev@example.com' ] ], [ 'dev', 'users/status', [ 'username' => 'dev2@example.com', 'active' => false ] ], [ 401, 'session' ] ],
 ];
 
@@ -824,7 +824,7 @@ $off			= \Nino\Auth::STATUS_DISABLED;
 
 // What a request without a session is told, and what a request of an account that lacks the right is told: the answers the dispatcher and guardPerm() give
 $visitor	= static fn( string $action, array $data ): array => $answerOf( $send( 'visitor', $action, $data ) );
-$refused	= [ 403, [ 'error' => 'not allowed' ] ];
+$refused	= [ 403, [ 'error' => 'not allowed', 'code' => 'not_allowed' ] ];
 
 // What a stale request does to an account that another request changed meanwhile: only its own change is made, on the account as config.php holds it
 $restore( $worldA );

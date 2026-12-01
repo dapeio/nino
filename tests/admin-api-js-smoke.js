@@ -94,8 +94,8 @@ api.onSessionLost( function( check, reason ) { handled.push( { check : check, re
 
 got = null;
 api.call( 'x/y', {}, function( status, body ) { got = [ status, body ] } );
-T.sent[3].callback( answer( 403, { error : 'not allowed' } ) );
-check( 'a 403 "not allowed" goes straight to the callback, with no check', got[0] === 403 && T.sent.length === 4 && handled.length === 0 );
+T.sent[3].callback( answer( 403, { error : 'not allowed', code : 'not_allowed' } ) );
+check( 'a 403 "not allowed" with the code the server sends goes straight to the callback, with no check and no new login', got !== null && got[0] === 403 && got[1].code === 'not_allowed' && T.sent.length === 4 && handled.length === 0 );
 
 got = null;
 api.call( 'users/save', {}, function( status, body ) { got = [ status, body ] } );
@@ -277,6 +277,8 @@ function errorText( locale, status, response, key ) {
 check( 'a code the interface has words for is said in them, with its params', errorText( 'en_US', 400, { error : 'image too large', code : 'image_too_large', params : [ 8 ] } ) === 'The image is larger than 8 MB.' );
 check( '...in German too', errorText( 'de_DE', 400, { error : 'x', code : 'image_too_many_pixels', params : [ 20 ] } ) === 'Das Bild hat mehr als 20 Megapixel.' );
 check( '...without the status number: the sentence says what happened', errorText( 'en_US', 413, { error : 'x', code : 'upload_too_large', params : [ 2 ] } ).includes( '(413)' ) === false );
+check( 'a 403 "not allowed" is told in the sentence of the workbench, in both languages, without the status number and the English word of the server', errorText( 'en_US', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === 'Your account may not do this. Reload the page to see what it may do.'
+	&& errorText( 'de_DE', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === 'Dein Konto darf das nicht. Lade die Seite neu, um zu sehen, was es darf.' );
 check( 'params are never read as replacement patterns', errorText( 'en_US', 400, { error : 'x', code : 'image_too_large', params : [ '$&' ] } ) === 'The image is larger than $& MB.' );
 check( 'a code without words falls to the server\'s own message, with the status', errorText( 'en_US', 400, { error : 'a veto the project wrote', code : 'no_such_code_yet' }, '/_admin/common/error/save' ) === '(400) a veto the project wrote' );
 check( 'a body without a message falls to the panel\'s own sentence, with the status', errorText( 'en_US', 500, null, '/_admin/common/error/save' ) === '(500) Failed to save.' );

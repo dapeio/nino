@@ -216,6 +216,7 @@ return [
 	// A panel's own codes carry its slug as a prefix and live in its own text/
 	'[[/_admin/error/session]]'	=> 'Your session has expired.',
 	'[[/_admin/error/csrf]]'	=> 'This page\'s session token is no longer valid. Reload the page.',
+	'[[/_admin/error/not_allowed]]'	=> 'Your account may not do this. Reload the page to see what it may do.',
 	'[[/_admin/error/post_too_large]]'	=> 'The request is larger than this server accepts (PHP limit for a request: %s MB).',
 	'[[/_admin/error/upload_too_large]]'	=> 'The file is larger than this server accepts (PHP upload limit: %s MB).',
 	'[[/_admin/error/upload_partial]]'	=> 'The file was only partly uploaded. Try again.',

@@ -1002,7 +1002,7 @@ foreach( $panelActions as $method => $data )
 
 \Nino\Auth::loginUser( $appData, 'editor@example.com', 'correct horse battery staple' );
 foreach( $panelActions as $method => $data )
-	check( $method. ' is 403 without the permission', callFeatures( $appData, $method, $data ) === [ 403, [ 'error' => 'not allowed' ] ] );
+	check( $method. ' is 403 without the permission', callFeatures( $appData, $method, $data ) === [ 403, [ 'error' => 'not allowed', 'code' => 'not_allowed' ] ] );
 check( 'and neither asked the catalogue for anything', $requests === [] );
 
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
@@ -1965,7 +1965,7 @@ foreach( $packageActions as $method => $data )
 
 \Nino\Auth::loginUser( $site3, 'editor@example.com', 'correct horse battery staple' );
 foreach( $packageActions as $method => $data )
-	check( $method. ' is 403 without the permission', callFeatures( $site3, $method, $data ) === [ 403, [ 'error' => 'not allowed' ] ] );
+	check( $method. ' is 403 without the permission', callFeatures( $site3, $method, $data ) === [ 403, [ 'error' => 'not allowed', 'code' => 'not_allowed' ] ] );
 check( '...and nothing was asked of the catalogue, and nothing is on the disk', $requests === [] && packagesFound( $site3Packages ) === [] );
 
 \Nino\Auth::loginUser( $site3, 'dev@example.com', 'correct horse battery staple' );

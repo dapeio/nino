@@ -623,7 +623,7 @@ namespace Nino\Modules\Users {
 				: Admin::authorize( $appData, $selfOr, $perm )[0];
 
 			if( $allowed === false ) {
-				\Nino\Http::fail( $request, 403, 'not allowed' );
+				\Nino\Http::fail( $request, 403, 'not allowed', 'not_allowed' );
 				return true;
 			}
 

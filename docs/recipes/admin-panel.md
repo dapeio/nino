@@ -236,8 +236,9 @@ action is reachable without an account; the kernel keeps no list of open
 actions and a feature cannot add one. The kernel does not check the
 permission: every action method guards itself with
 `\Nino\Admin\Admin::guardPerm( $appData, $request, self::MANAGE_PERM )` as
-its first line, and that is what answers `403` without the permission. An
-action that leaves the line out is open to every signed-in account, an
+its first line, and that is what answers `403` with the code `not_allowed`
+without the permission - a sentence of the shell, like `csrf` and `session`.
+An action that leaves the line out is open to every signed-in account, an
 editor's included.
 Core actions are merged first; a module action reusing a core action's name is
 ignored.
@@ -2317,7 +2318,7 @@ codes), `admin-elements-smoke.php`, `admin-text-smoke.php` and
 `admin-pages-smoke.php`. They MUST exercise:
 
 - unauthenticated rejection (`401`, with the code `session`) and a missing
-  permission (`403`, without one),
+  permission (`403`, with the code `not_allowed`),
 - the code, params and field of every failure a person can cause - and that
   each code has text in both languages,
 - successful list and save,
