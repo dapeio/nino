@@ -40,6 +40,7 @@ if( $case === "head" ) $method = "HEAD";
 if( $case === "banner" ) \Nino\Callbacks::registerCallback( $appData, "/nino/http/output", static function( array &$appData, array &$request ): void { $request["/nino/http/response"]["body"] .= "<div class=banner>Wartung</div>"; } );
 if( $case === "length" ) $response["header"]["Content-Length"] = "5";
 if( $case === "encoded" ) $response["header"]["Content-Encoding"] = "gzip";
+if( $case === "chunked" ) $response["header"]["Transfer-Encoding"] = "chunked";
 if( $case === "empty" ) { $response["statusCode"] = 304; $response["body"] = ""; }
 $wanted = [];
 if( str_starts_with( $case, "file" ) ) { $response["file"] = $sandbox . "/data.bin"; $response["body"] = ""; $response["header"]["Content-Type"] = "application/octet-stream"; }
@@ -116,8 +117,12 @@ check( 'a HEAD request sends no body, tells the length of the page a GET gets, a
 $session = $run( 'session', true );
 check( 'the session of the visitor is closed before the work, so that the next request of the same browser does not queue behind it', ( $session['work'][1] ?? '' ) === 'session: '. PHP_SESSION_NONE );
 
-foreach( [ 'length' => 'a length somebody else set', 'encoded' => 'an encoding somebody else set', 'empty' => 'a status without a body' ] as $case => $what )
-	check( 'with '. $what. ' the response goes out as it is and the work does not run in this request', $run( $case, true )['work'] === null && str_contains( $run( $case, true )['out'], 'Fatal' ) === false );
+foreach( [ 'length' => 'a length somebody else set', 'encoded' => 'an encoding somebody else set', 'chunked' => 'a chunking somebody else set', 'empty' => 'a status without a body' ] as $case => $what ) {
+
+	$dropped = $run( $case, true );
+	check( 'with '. $what. ' the response goes out as it is and the work does not run in this request', $dropped['work'] === null && str_contains( $dropped['out'], 'Fatal' ) === false );
+	check( '...and the log says so, once: '. $what, substr_count( $dropped['out'], 'Work after the response is dropped for this request: '. $what ) === 1 && substr_count( $dropped['out'], 'WARN: ' ) === 1 );
+}
 
 $compressed = $run( 'html', true, [ '-d', 'zlib.output_compression=1' ] );
 check( 'a page php compresses itself is not compressed for the response that carries work: the compression is off for it, and the length is its body\'s', $length( $compressed['work'] ) === '14' && $compressed['out'] === '<p>Grüße</p>' );
@@ -165,12 +170,12 @@ $gone = $run( 'filegone', true );
 check( 'the 404 of a file that is not there says so once, in the log, and the work still runs', substr_count( $gone['out'], 'answered as a 404' ) === 1 && $gone['work'] !== null );
 
 $mismatch = $run( 'downloadlength', true );
-check( 'a download whose length was changed to one that is not its body\'s has a length somebody else set: the work does not run', $mismatch['work'] === null );
+check( 'a download whose length was changed to one that is not its body\'s has a length somebody else set: the work does not run, and the log says so', $mismatch['work'] === null && substr_count( $mismatch['out'], 'Work after the response is dropped for this request: a length somebody else set' ) === 1 );
 
 $changed = $run( 'downloadbody', true );
-check( 'a download whose body a callback of the output changed has a length that is not the one it told: the work does not run', $changed['work'] === null );
+check( 'a download whose body a callback of the output changed does not tell the length of the download: the kernel tells the length of the body, and the work runs', ( $changed['work'][0] ?? '' ) === 'Content-Length: 12' && explode( "\nWARN: ", $changed['out'] )[0] === "a;b\n1;2\n3;4\n" );
 $plain = $run( 'plainlength', true );
-check( 'a length somebody set by hand drops the work even where it is exactly the length of the body: only the length of download() is the kernel\'s', $plain['work'] === null && strlen( $plain['out'] ) === 14 );
+check( 'a length somebody set by hand drops the work even where it is exactly the length of the body: only the length of download() is the kernel\'s', $plain['work'] === null && strlen( explode( "\nWARN: ", $plain['out'] )[0] ) === 14 && substr_count( $plain['out'], 'a length somebody else set' ) === 1 );
 
 $streamLate = $run( 'filelate', true, [ '-d', 'zlib.output_compression=1', '-d', 'display_errors=1' ] );
 check( 'a file with php\'s compression on that cannot be turned off - the output has begun - is sent as it is, the work is dropped and the log says so', $streamLate['work'] === null && substr_count( $streamLate['out'], 'Work after the response is dropped' ) === 1 );
@@ -208,6 +213,13 @@ if( isset( $_GET["file"] ) ) {
 		\Nino\Http::afterResponse( $appData, static function() use ( $sb ): void { file_put_contents( $sb . "/aborted.txt", "aborted=" . connection_aborted() . "\n", FILE_APPEND ); } );
 }
 $request = [ "/nino/http/request" => [ "method" => "GET", "rawMethod" => "GET" ], "/nino/http/response" => $response ];
+// A download, and another answer after it in the same request, without work
+if( isset( $_GET["download"] ) ) \Nino\Http::download( $request, "a;b\n1;2\n", "list.csv", "text/csv; charset=utf-8" );
+if( ( $_GET["download"] ?? "" ) === "fail" ) \Nino\Http::fail( $request, 400, "refused after all" );
+if( ( $_GET["download"] ?? "" ) === "ok" ) \Nino\Http::ok( $request, [ "ok" => true, "note" => "longer than the download" ] );
+if( ( $_GET["download"] ?? "" ) === "redirect" ) \Nino\Http::redirect( $appData, $request, "/elsewhere", 303 );
+// A status without a body, with the work asked for that cannot go out with it
+if( isset( $_GET["s304"] ) ) { ini_set( "display_errors", "1" ); $request["/nino/http/response"]["statusCode"] = 304; $request["/nino/http/response"]["body"] = ""; }
 \Nino\Http::output( $appData, $request );
 ' );
 $probe = stream_socket_server( 'tcp://127.0.0.1:0' );
@@ -284,14 +296,38 @@ $fetch( '/' );
 check( 'a client that goes away ends the script of a file only where no work waits: with asked-for work the script ignores it (and runs the work), without it the abort is left as it is', $ignored === "1\n1\n" && (string) @file_get_contents( $sandbox. '/iua.txt' ) === "0\n" );
 check( '...and the download that is read to its end has the whole file, the length of it, and its work ran with the client still there', $whole['body'] === $bytes && $whole['length'] === strlen( $bytes ) && stripos( $whole['headers'], 'Content-Encoding' ) === false );
 
+// The whole of a response, read to the end of the connection: what a server sent, whatever length it told
+$whole = static function( string $path ) use ( $port ): array {
+	$socket = stream_socket_client( 'tcp://127.0.0.1:'. $port, $errno, $errstr, 5 );
+	stream_set_timeout( $socket, 30 );
+	fwrite( $socket, "GET ". $path. " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" );
+	[ $head, $body ] = explode( "\r\n\r\n", (string) stream_get_contents( $socket ), 2 ) + [ '', '' ];
+	fclose( $socket );
+	return [ 'head' => $head, 'body' => $body, 'length' => preg_match( '/^Content-Length: *(\d+)\r?$/mi', $head, $told ) === 1 ? (int) $told[1] : null ];
+};
+$download = $whole( '/?download=1' );
+check( 'a download tells its own length, the length of its bytes', $download['body'] === "a;b\n1;2\n" && $download['length'] === 8 );
+check( '...and says it is an attachment under its name, of the type it was given', stripos( $download['head'], 'Content-Disposition: attachment; filename="list.csv"' ) !== false && stripos( $download['head'], 'Content-Type: text/csv' ) !== false );
+foreach( [ 'fail' => 'a fail()', 'ok' => 'an ok()', 'redirect' => 'a redirect()' ] as $then => $what ) {
+	$after = $whole( '/?download='. $then );
+	check( $what. ' after a download in the same request does not tell the length of the download: the length the client is told, if any, is that of the bytes it gets', $after['body'] !== "a;b\n1;2\n" && ( $after['length'] === null || $after['length'] === strlen( $after['body'] ) ) );
+	check( '...and is not an attachment under the name of the download, nor of its type: a browser does not save it as the file', stripos( $after['head'], 'Content-Disposition' ) === false && stripos( $after['head'], 'text/csv' ) === false );
+}
+// A 304 whose asked-for work is dropped carries no body: the line about it goes to the log, and is not dumped into the response (the router turns the display of errors on for it, as a development install has it)
+foreach( glob( $sandbox. '/private/data/.counters/after-response-dropped/*.php' ) ?: [] as $dropped )
+	@unlink( $dropped );
+$notModified = $whole( '/?s304=1&work=1' );
+check( 'a 304 whose work is dropped is sent as a 304 with no body and no length', str_starts_with( $notModified['head'], 'HTTP/1.1 304' ) === true && $notModified['body'] === '' && $notModified['length'] === null );
+
 fclose( $serverPipes[1] ?? STDIN );
 proc_terminate( $server );
 check( 'on a server that compresses every page, the response that carries work is whole and not compressed, as long as its body, and the client has it before the work is done', $withWork['body'] === $full && $withWork['length'] === strlen( $full ) && stripos( $withWork['headers'], 'Content-Encoding' ) === false && $withWork['worked'] === false );
 check( '...the work ran, once, and the next response is compressed again', @file_get_contents( $sandbox. '/served.txt' ) === 'x' && stripos( $plain['headers'], 'Content-Encoding: gzip' ) !== false );
 
-foreach( [ 'html', 'json', 'head', 'banner', 'length', 'encoded', 'empty' ] as $case ) {
+foreach( [ 'html', 'json', 'head', 'banner', 'length', 'encoded', 'chunked', 'empty' ] as $case ) {
 	$plain = $run( $case, false );
-	check( 'without asked-for work, "'. $case. '" is sent as it always was: no length of the kernel, no work', $plain['work'] === null && ( $case === 'length' || $case === 'encoded' || $case === 'empty' || str_contains( $plain['out'], 'Content-Length' ) === false ) );
+	check( 'without asked-for work, "'. $case. '" is sent as it always was: no length of the kernel, no work', $plain['work'] === null && ( $case === 'length' || $case === 'encoded' || $case === 'chunked' || $case === 'empty' || str_contains( $plain['out'], 'Content-Length' ) === false ) );
+	check( '...and nothing is dropped, so the log says nothing of it', str_contains( $plain['out'], 'Work after the response is dropped' ) === false );
 }
 
 // The decision alone, for what a child cannot make: a stream, and a server that ends the connection itself
@@ -309,6 +345,13 @@ check( 'a response that streams a file and asked for no work is not touched: no 
 $request = [ '/nino/http/request' => [ 'rawMethod' => 'GET' ], '/nino/http/response' => [ 'statusCode' => 304, 'body' => '', 'header' => [] ] ];
 \Nino\Http::afterResponse( $appData, static function(): void {} );
 check( 'a status without a body on a server that ends no connection still drops the work', \Nino\Http::prepareAfter( $appData, $request ) === [] && $request['/nino/http/response']['header'] === [] );
+// A body that is no string never reaches prepareAfter() from output(), which encodes it first: asked directly - as a suite does that serves a request in its own process - the work is dropped all the same, and no line is written for it
+foreach( glob( $sandbox. '/private/data/.counters/after-response-dropped/*.php' ) ?: [] as $dropped )
+	@unlink( $dropped );
+ninoWarnings();
+$request = [ '/nino/http/request' => [ 'rawMethod' => 'GET' ], '/nino/http/response' => [ 'statusCode' => 200, 'body' => [ 'a' => 1 ], 'header' => [] ] ];
+\Nino\Http::afterResponse( $appData, static function(): void {} );
+check( 'a body that is no string drops the work and writes no line into the log', \Nino\Http::prepareAfter( $appData, $request ) === [] && $request['/nino/http/response']['header'] === [] && ninoWarnings() === [] );
 $request = [ '/nino/http/response' => [ 'statusCode' => 200, 'body' => 'x', 'header' => [] ] ];
 check( 'nothing asked for, nothing decided: the response is not touched', \Nino\Http::prepareAfter( $appData, $request ) === [] && $request['/nino/http/response']['header'] === [] );
 

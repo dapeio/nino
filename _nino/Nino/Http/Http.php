@@ -319,7 +319,8 @@ namespace Nino {
 		 *	it undone and asks with the next one. That is a status without a body on a server that ends no connection,
 		 *	a length somebody else set (a download tells its own), an encoding or a chunking somebody else set, a page
 		 *	php compresses itself, and a buffer that stays between the output and the client - one with a handler of its
-		 *	own or one that holds bytes, where output() cannot end it before a file. A response without asked-for work
+		 *	own or one that holds bytes, where output() cannot end it before a file. Each of these says why in the log, once an
+		 *	hour for the site, with no address and nothing of the request. A response without asked-for work
 		 *	is sent byte for byte as it always was
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -467,9 +468,16 @@ namespace Nino {
 			// file, or of the range of it. What is made of a file and is no stream - the refusal of a range, the 404 - is a body like any other
 			$stream = isset( $request['./nino/http/stream'] ) === true;
 
-			if( is_string( $response['body'] ?? null ) === false
-				|| in_array( (int) ( $response['statusCode'] ?? 200 ), [ 204, 205, 304 ], true ) === true )
+			// A body that is no string is no response output() sends - it encodes the body first - so this way is reached by a caller
+			// that asks before the response is made, a suite that serves a request in its own process: it gets no work, and no line
+			if( is_string( $response['body'] ?? null ) === false )
 				return [];
+
+			// Every other way the work is dropped says so in the log, once an hour (see _dropped()): the work is lost for this request,
+			// and nothing else would tell whoever asked for it why
+
+			if( in_array( (int) ( $response['statusCode'] ?? 200 ), [ 204, 205, 304 ], true ) === true )
+				return self::_dropped( $appData, 'a status without a body' );
 
 			// A stream is asked what any response is asked, with one difference: output() ends the buffers from the top before the file goes
 			// out and turns php's compression off, so the buffers it ends do not count. What stays in the way is what output() cannot end -
@@ -495,8 +503,12 @@ namespace Nino {
 
 				if( $name === 'content-length' && $told !== null && (string) $value === $told && $told === (string) strlen( $response['body'] ) )
 					$tells = true;
-				else if( in_array( $name, [ 'content-length', 'content-encoding', 'transfer-encoding' ], true ) === true )
-					return [];
+				else if( $name === 'content-length' )
+					return self::_dropped( $appData, 'a length somebody else set' );
+				else if( $name === 'content-encoding' )
+					return self::_dropped( $appData, 'an encoding somebody else set' );
+				else if( $name === 'transfer-encoding' )
+					return self::_dropped( $appData, 'a chunking somebody else set' );
 			}
 
 			if( $stream === false && $tells === false )
@@ -563,8 +575,21 @@ namespace Nino {
 		private static function _dropped( array &$appData, string $why ): array {
 
 			// Said once an hour: a server that drops the work of every request would fill the log with it
-			if( \Nino\Feature::count( $appData, 'after-response-dropped', 'site', 1, 3600 ) === true )
-				trigger_error( 'Work after the response is dropped for this request: '. $why, E_USER_WARNING );
+			if( \Nino\Feature::count( $appData, 'after-response-dropped', 'site', 1, 3600 ) === false )
+				return [];
+
+			// The line is for the log and for nothing the client reads: where errors are displayed the handler dumps the line into the
+			// output, which is the body of the response - a body for a 204 or a 304, bytes past a length the response tells, a response
+			// that begins with the dump (measured with php -S and '/nino/error/display' on, before and after the response is sent)
+			// Only a buffer that was started here is thrown away: where ob_start() does not start one, ob_end_clean() would empty the
+			// buffer that was on top before, which holds bytes of the response
+			$level = ob_get_level();
+			$own = ob_start();
+
+			trigger_error( 'Work after the response is dropped for this request: '. $why, E_USER_WARNING );
+
+			if( $own === true && ob_get_level() > $level )
+				ob_end_clean();
 
 			return [];
 		}
@@ -632,7 +657,11 @@ namespace Nino {
 			$answersFile = ( $request['/nino/http/response']['statusCode'] ?? 200 ) === 200 && isset( $request['/nino/http/response']['file'] ) === true;
 
 			// Catch json output
+			$wasEncoded = false;
+
 			if( $answersFile === false && is_string( $request['/nino/http/response']['body'] ) === false ) {
+
+				$wasEncoded = true;
 
 				/*	JSON_INVALID_UTF8_SUBSTITUTE, because json_encode() answers
 					false for one malformed byte anywhere in the body and the
@@ -677,6 +706,27 @@ namespace Nino {
 
 			if( $answersFile === true )
 				self::_finalizeFile( $request );
+
+			// The length download() told is the length of the download alone: an answer that follows it in the same request - a fail(),
+			// a redirect(), an ok(), a callback of the output that writes into the body - is not that long, and a client reads as many
+			// bytes as it is told (measured with php -S: download() of 8 bytes, then fail(), sent "Content-Length: 8" before 75 bytes).
+			// The length goes with the answer that is not the download's; one that somebody set to another value is theirs and stays,
+			// and so does the length of a file that streams, which _finalizeFile() told. The name it is saved under and the type go with
+			// it where the answer is plainly another: a status other than 200 or a body that was encoded (a browser saved the json of a
+			// fail() as "list.csv"). A string body at 200 that is not as long - a callback of the output that adds to the download - is
+			// the download still, and keeps both
+			$told = $request['./nino/http/download'] ?? null;
+
+			if( $told !== null && isset( $request['./nino/http/stream'] ) === false && is_string( $request['/nino/http/response']['body'] ) === true
+				&& $told !== (string) strlen( $request['/nino/http/response']['body'] ) && ( $request['/nino/http/response']['header']['Content-Length'] ?? null ) === $told ) {
+
+				unset( $request['/nino/http/response']['header']['Content-Length'] );
+
+				if( $wasEncoded === true || ( $request['/nino/http/response']['statusCode'] ?? 200 ) !== 200 )
+					foreach( (array) ( $request['./nino/http/download-header'] ?? [] ) as $name => $value )
+						if( ( $request['/nino/http/response']['header'][$name] ?? null ) === $value )
+							unset( $request['/nino/http/response']['header'][$name] );
+			}
 
 			$request['/nino/http/response']['header'] = array_merge( self::DEFAULT_HEADERS, $request['/nino/http/response']['header'] );
 		}
@@ -986,7 +1036,10 @@ namespace Nino {
 		 *	Answer the bytes of a file as a download: an attachment the browser saves under a name, which nothing draws - the body is not read for
 		 *	calls or fills, whatever it holds (a csv or a page of html that is a document of the project is a document, not a template). Sets the
 		 *	status 200, Content-Type, Content-Disposition: attachment, X-Content-Type-Options: nosniff, Cache-Control: private, no-store and
-		 *	Content-Length, and marks the response raw, which Html::response() leaves as it is.
+		 *	Content-Length, and marks the response raw, which Html::response() leaves as it is. An answer that follows in the same request - fail(),
+		 *	redirect(), ok(), a body written by hand or by a callback of the output - does not carry that length: output() takes it off where the
+		 *	body is not as long as it says, and with it the name and the type of the download where the answer is another one (a status other
+		 *	than 200, a body that was encoded).
 		 *
 		 *	The name is made harmless: what stands before the last slash or backslash goes, so do control characters, quotes and backslashes (a line
 		 *	break in a header is a second header), and one that is empty afterwards is "download". The header says it as `filename` with an ASCII
@@ -1044,6 +1097,9 @@ namespace Nino {
 
 			// The length this call told, for prepareAfter(): it is the kernel's own only while the header still says it and it is the length of the body
 			$request['./nino/http/download'] = (string) strlen( $bytes );
+
+			// What marks the response as a download, for _finalizeResponse(): an answer that follows is saved under no name
+			$request['./nino/http/download-header'] = [ 'Content-Disposition' => $disposition, 'Content-Type' => $contentType ];
 		}
 
 		/**
