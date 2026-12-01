@@ -33,6 +33,8 @@
  *	Usage: require it from tests/<name>-js-smoke.js and run that with node.
  */
 
+/* global setImmediate */
+
 'use strict';
 
 const fs = require('fs');
@@ -43,6 +45,9 @@ const started = Date.now();
 
 let checks = 0;
 let failures = 0;
+
+// Whether done() has printed the summary
+let summed = false;
 
 // The element that has the focus: one in the whole suite, as a page has one -
 // a suite that builds several pages shares it, so a focus() in one page takes
@@ -82,8 +87,64 @@ function check( label, condition ) {
 function done() {
 	const seconds = ( ( Date.now() - started ) / 1000 ).toFixed( 1 );
 	console.log( '\n'+ checks+ ' checks, '+ failures+ ' failed, '+ seconds+ 's' );
+	summed = true;
 	process.exitCode = failures === 0 ? 0 : 1;
 }
+
+/**
+ *	A suite that ends before its end is a failed check, with the line of the suite it ended at, and the summary follows: a throw - a check
+ *	reads a request the script never sent - or a promise left rejected would otherwise end the run in a stack with no FAIL line and no
+ *	count. The status is 1, set before anything is printed. A suite that waits for something that never comes, or exits before done(),
+ *	is told by the listener of the exit event below, where a check has run
+ *
+ *	The work is done when the other listeners of the event have run: a suite that has a listener of its own, which counts the throw and
+ *	prints the summary, is not counted a second time, and its summary stays the only one. A throw after the summary is a FAIL line
+ *	and the status, no second summary
+ *
+ *	@param		{*}				error
+ *	@param		{string}	[origin]		'unhandledRejection' for a promise
+ *
+ *	@return		{void}
+ */
+function stopped( error, origin ) {
+	process.exitCode = 1;
+	const after = summed;
+	setImmediate( function() {
+		process.exitCode = 1;
+		if( after === false && summed === true )
+			return;
+		try {
+			const stack = String( error?.stack ?? '' );
+			const at = /[\w.-]+-smoke\.js:\d+/.exec( stack );
+			const message = String( error?.message ?? error ).replace( /\s+/g, ' ' ).slice( 0, 160 );
+			check( 'the suite runs to its end - it '+ ( origin === 'unhandledRejection' ? 'left a promise rejected: "' : 'threw "' )+ message+ '"'+ ( at !== null ? ' at '+ at[0] : '' ), false );
+			if( after === false )
+				done();
+		}
+		catch( problem ) {
+			process.exitCode = 1;
+		}
+	} );
+}
+
+process.on( 'uncaughtException', stopped );
+
+// A suite that ends with no summary after a check has run - it waits for what never comes, or exits before done() - fails a check and gets its
+// summary. A process that ran no check is no suite that was cut short (a script that uses this file as a library, a suite that refuses to start
+// and exits with its own status and sentence): it gets no line, and its status stays. A status the process set itself, other than 0, stays too
+process.on( 'exit', function() {
+	if( summed === true || checks === 0 )
+		return;
+	const own = Number( process.exitCode ) || 0;
+	try {
+		check( 'the suite runs to its end - it ended without reaching done()', false );
+		done();
+	}
+	catch( problem ) {
+		// The status is set below, whatever could not be written
+	}
+	process.exitCode = own !== 0 ? own : 1;
+} );
 
 
 // --- the files -------------------------------------------------------------
