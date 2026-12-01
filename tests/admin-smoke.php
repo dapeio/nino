@@ -165,6 +165,11 @@ $appData = ninoSandbox( 'admin' );
 $sandbox = ninoSandboxDir( $appData );
 mkdir( $sandbox. '/private/text', 0777, true );
 
+// The day of the daily backup, taken once and fixed through the key the module reads it from: a suite that crosses midnight is a run of one day, and the checks
+// below name this day, not date(), which moves under them
+$suiteDay = date( 'Y-m-d' );
+$appData['./nino/backups/today'] = $suiteDay;
+
 // A key already longer than MAX_MAXLENGTH - MAXLENGTH_BUFFER, to prove the computed
 // maxlength is capped at MAX_MAXLENGTH rather than growing past it
 $longValue = str_repeat( 'x', 1900 );
@@ -2290,7 +2295,7 @@ callUsers( $appData, 'apiList' ); // ensures the backup key exists even on a fro
 check( 'the backup key exists in config.php', isset( $appData['/nino/backup/key'] ) === true );
 
 $backupDir 	= $sandbox. '/private/.backups';
-$today 			= $backupDir. '/'. date( 'Y-m-d' ). '.php';
+$today 			= $backupDir. '/'. $suiteDay. '.php';
 $nestedBackupImage = '/images/elements/backup/nested.jpg';
 $nestedBackupBytes = 'nested-image-bytes';
 \Nino\Filesystem::putFileContent( $appData, $nestedBackupImage, $nestedBackupBytes );
@@ -2343,7 +2348,7 @@ check( 'a stale restore-key copy is repaired from the locked config value', file
 
 $staleFile = $backupDir. '/2020-01-01.php';
 file_put_contents( $staleFile, $prefix. 'x'. $suffix );
-$recentDays = array_map( static fn( int $back ): string => $backupDir. '/'. date( 'Y-m-d', strtotime( "-$back days" ) ). '.php', [ 1, 2, 3 ] );
+$recentDays = array_map( static fn( int $back ): string => $backupDir. '/'. date( 'Y-m-d', strtotime( "$suiteDay -$back days" ) ). '.php', [ 1, 2, 3 ] );
 foreach( $recentDays as $recent )
 	file_put_contents( $recent, $prefix. 'x'. $suffix );
 unlink( $today ); // force a fresh create+prune cycle, same as a new calendar day would
@@ -2354,6 +2359,36 @@ check( 'a backup beyond the newest three daily ones gets pruned on the next crea
 unlink( $recentDays[0] );
 unlink( $recentDays[1] );
 check( 'a fresh backup for today exists after the prune cycle', is_file( $today ) === true );
+
+// The cleanup counts an archive of the other kind that is dated later than the present as older than the rest, and the present is the day the run wrote under: with
+// that day set to one far behind the clock, the archive of the clock's day is the later one and goes first, the oldest of the others stays
+$seamDay	= '2000-01-01';
+$handKept	= [ $backupDir. '/1999-12-31-120000.php', $backupDir. '/1999-12-30-120000.php', $backupDir. '/1999-12-29-120000.php' ];
+$handLate	= $backupDir. '/'. $suiteDay. '-000001.php';
+foreach( [ ...$handKept, $handLate ] as $hand )
+	file_put_contents( $hand, $prefix. 'x'. $suffix );
+$appData['./nino/backups/today'] = $seamDay;
+callUsers( $appData, 'apiList' );
+check( 'the cleanup of the archives dates the present by the day the run wrote under, not by the clock: the archive dated after it goes, the oldest one before it stays',
+	is_file( $backupDir. '/'. $seamDay. '.php' ) === true && is_file( $handLate ) === false && is_file( $handKept[0] ) === true && is_file( $handKept[1] ) === true && is_file( $handKept[2] ) === true );
+$appData['./nino/backups/today'] = $suiteDay;
+foreach( [ ...$handKept, $handLate, $backupDir. '/'. $seamDay. '.php' ] as $hand )
+	if( is_file( $hand ) === true )
+		unlink( $hand );
+callUsers( $appData, 'apiList' );
+check( 'the archive of the suite\'s day is made once the seam is put back to it', is_file( $today ) === true );
+
+// The answer of the panel to "does the next backup delete this archive" counts the same present: with it behind the clock, the archive of the clock's day is the later
+// one and the one that drops
+foreach( [ ...$handKept, $handLate ] as $hand )
+	file_put_contents( $hand, $prefix. 'x'. $suffix );
+$appData['./nino/backups/today'] = $seamDay;
+$dropsLate = \Nino\Modules\Backups::retention( $appData, basename( $handLate, '.php' ) );
+$dropsOld = \Nino\Modules\Backups::retention( $appData, basename( $handKept[2], '.php' ) );
+$appData['./nino/backups/today'] = $suiteDay;
+foreach( [ ...$handKept, $handLate ] as $hand )
+	unlink( $hand );
+check( 'retention() dates the present by the same day: the archive dated after it drops, the oldest one before it does not', $dropsLate['drops'] === true && $dropsOld['drops'] === false && $dropsLate['keep'] === 3 );
 
 echo "\n";
 
@@ -2621,7 +2656,7 @@ check( 'a tile carries the fill key its panel labels it with', ( $tilesByPanel['
 $imagedemo = array_values( array_filter( $body['elements'], fn( $e ) => $e['type'] === 'imagedemo' ) )[0] ?? null;
 check( 'elements includes imagedemo with its final count (item1 remains, item2 was deleted above)', $imagedemo !== null && $imagedemo['count'] === 1 );
 
-check( 'lastBackup is today\'s date (Backup::maybeRun already ran via Admin::guard() many times above)', $body['lastBackup'] === date( 'Y-m-d' ) );
+check( 'lastBackup is today\'s date (Backup::maybeRun already ran via Admin::guard() many times above)', $body['lastBackup'] === $suiteDay );
 check( 'recentActivity is non-empty (at least the Login line from earlier)', is_array( $body['recentActivity'] ) && count( $body['recentActivity'] ) > 0 );
 
 unset( $appData['./nino/auth/current'] );

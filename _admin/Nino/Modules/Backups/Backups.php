@@ -305,7 +305,7 @@ namespace Nino\Modules {
 				else
 					self::_noteAttempt( $dir, $today, 'the archive of the day lacks files that the request held open', 'held', \Nino\Backup::nameList( $held ) );
 
-				self::_prune( $dir, self::_keep( $appData, 'daily' ), self::_keep( $appData, 'manual' ), basename( $path ) );
+				self::_prune( $dir, self::_keep( $appData, 'daily' ), self::_keep( $appData, 'manual' ), basename( $path ), $appData );
 
 				// Through the kernel's writer, which needs nothing of the workbench's
 				// shell: this call is made from a request outside the workbench as
@@ -388,7 +388,7 @@ namespace Nino\Modules {
 				// of a daily archive that lacks files stays: the day's archive is still the one
 				if( ( self::_readAttempt( $dir )['code'] ?? '' ) !== 'held' )
 					@unlink( $dir. '/'. self::ATTEMPT_FILE );
-				self::_prune( $dir, self::_keep( $appData, 'daily' ), self::_keep( $appData, 'manual' ), $id. '.php' );
+				self::_prune( $dir, self::_keep( $appData, 'daily' ), self::_keep( $appData, 'manual' ), $id. '.php', $appData );
 
 				return $id;
 
@@ -1310,10 +1310,11 @@ namespace Nino\Modules {
 		 *	@param		int				$daily				How many daily archives to keep
 		 *	@param		int				$manual				How many archives made by hand to keep
 		 *	@param		string		$written			File name of the archive just written
+		 *	@param		array 		$appData			App data, for the day the run counts as today (see _today()); without the key the day is the clock's
 		 *
 		 *	@return 	void
 		 */
-		private static function _prune( string $dir, int $daily, int $manual, string $written ): void {
+		private static function _prune( string $dir, int $daily, int $manual, string $written, array $appData = [] ): void {
 
 			// Read, not globbed (see RotatingLog::prune()); the name carries
 			// the date and the time, so sorting it sorts by age
@@ -1326,7 +1327,10 @@ namespace Nino\Modules {
 					$hands[] = $name;
 			}
 
-			foreach( [ [ $days, $daily, date( 'Y-m-d' ). '.php', 10 ], [ $hands, $manual, date( 'Y-m-d-His' ). '.php', 17 ] ] as [ $names, $keep, $today, $length ] )
+			// The day is the one the run wrote under (see _today()); only the time of day is the clock's
+			$day = self::_today( $appData );
+
+			foreach( [ [ $days, $daily, $day. '.php', 10 ], [ $hands, $manual, $day. date( '-His' ). '.php', 17 ] ] as [ $names, $keep, $today, $length ] )
 				foreach( self::_doomed( $names, $keep, $written, $today, $length ) as $name )
 					@unlink( $dir. '/'. $name );
 		}
@@ -1383,8 +1387,10 @@ namespace Nino\Modules {
 
 			$keep = self::_keep( $appData, $manual === true ? 'manual' : 'daily' );
 
-			// Nothing was written: the first $keep of the kind stay
-			return [ 'drops' => in_array( $id. '.php', self::_doomed( $names, $keep, '', date( $manual === true ? 'Y-m-d-His' : 'Y-m-d' ). '.php', $manual === true ? 17 : 10 ), true ), 'keep' => $keep ];
+			// Nothing was written: the first $keep of the kind stay. The day is the one the run counts as today (see _today())
+			$day = self::_today( $appData );
+
+			return [ 'drops' => in_array( $id. '.php', self::_doomed( $names, $keep, '', $day. ( $manual === true ? date( '-His' ) : '' ). '.php', $manual === true ? 17 : 10 ), true ), 'keep' => $keep ];
 		}
 
 		/**
