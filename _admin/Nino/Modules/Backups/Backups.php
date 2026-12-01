@@ -247,9 +247,8 @@ namespace Nino\Modules {
 				\Nino\Filesystem::forceDir( $appData, self::BACKUPS_DIR );
 
 				// Taken once: a run that starts before midnight and ends after it
-				// is an attempt of the day it started. The key is the test's
-				// clock
-				$today 	= (string) ( $appData['./nino/backups/today'] ?? date( 'Y-m-d' ) );
+				// is an attempt of the day it started
+				$today 	= self::_today( $appData );
 				$dir 		= self::dir( $appData );
 				$path 	= $dir. '/'. $today. '.php';
 
@@ -430,6 +429,20 @@ namespace Nino\Modules {
 		}
 
 		/**
+		 *	The day of the daily backup: the one name maybeRun() writes the archive under and missed() and lacking() look for it and its note under. The key holds the
+		 *	day where a test fixes it. Read from here by all three: where one of them read date() on its own, a run that crossed midnight was an attempt of one day
+		 *	and a note of the next, and the panel said the day's backup was missing
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	string								The day, Y-m-d
+		 */
+		private static function _today( array &$appData ): string {
+
+			return (string) ( $appData['./nino/backups/today'] ?? date( 'Y-m-d' ) );
+		}
+
+		/**
 		 *	Why today's automatic backup is missing, while it is: the attempt
 		 *	maybeRun() made today failed or was cut short, and no archive of
 		 *	the day exists. Shared by the Backups panel, which says so
@@ -440,9 +453,10 @@ namespace Nino\Modules {
 		 */
 		public static function missed( array &$appData ): ?array {
 
-			$dir = self::dir( $appData );
+			$dir 		= self::dir( $appData );
+			$today 	= self::_today( $appData );
 
-			if( is_file( $dir. '/'. date( 'Y-m-d' ). '.php' ) === true )
+			if( is_file( $dir. '/'. $today. '.php' ) === true )
 				return null;
 
 			$note = self::_readAttempt( $dir );
@@ -460,7 +474,7 @@ namespace Nino\Modules {
 					$note['reason'] = 'the request ended while the feature "'. $run['feature']. '" handed over its data';
 			}
 
-			return $note === null || $note['date'] !== date( 'Y-m-d' ) ? null : [ 'reason' => $note['reason'] ]
+			return $note === null || $note['date'] !== $today ? null : [ 'reason' => $note['reason'] ]
 				+ ( isset( $note['code'] ) === true ? [ 'code' => $note['code'] ] : [] )
 				+ ( ( $note['code'] ?? '' ) === 'source' ? [ 'file' => $note['file'] ?? '', 'retry' => ( $note['retried'] ?? false ) !== true ] : [] )
 				+ ( ( $note['code'] ?? '' ) === 'feature' ? [ 'file' => $note['file'] ?? '' ] : [] );
@@ -477,10 +491,11 @@ namespace Nino\Modules {
 		 */
 		public static function lacking( array &$appData ): ?array {
 
-			$dir	= self::dir( $appData );
-			$note = self::_readAttempt( $dir );
+			$dir		= self::dir( $appData );
+			$today	= self::_today( $appData );
+			$note 	= self::_readAttempt( $dir );
 
-			if( $note === null || ( $note['code'] ?? '' ) !== 'held' || $note['date'] !== date( 'Y-m-d' ) || is_file( $dir. '/'. date( 'Y-m-d' ). '.php' ) === false )
+			if( $note === null || ( $note['code'] ?? '' ) !== 'held' || $note['date'] !== $today || is_file( $dir. '/'. $today. '.php' ) === false )
 				return null;
 
 			return [ 'file' => $note['file'] ?? '' ];

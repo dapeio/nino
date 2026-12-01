@@ -80,6 +80,9 @@ if( ( $argv[1] ?? '' ) === 'daily-backup' || ( $argv[1] ?? '' ) === 'daily-backu
 	$appData['./nino/filesystem/contentpath']	= $argv[2]. '/private';
 	$appData['./nino/filesystem/publicpath']	= $argv[2]. '/public';
 
+	// The day the parent fixed for its backups: this process is a request of that day, whatever the clock says by the time it runs
+	$appData['./nino/backups/today'] = (string) getenv( 'NINO_SMOKE_TODAY' );
+
 	if( $argv[1] === 'daily-backup' ) {
 
 		// The code of the run is read before the limit is taken, so that the megabyte is the run's to pack with and not what loading its classes costs:
@@ -216,6 +219,12 @@ stream_wrapper_register( 'ninofull', NinoFullStream::class );
 
 $appData = ninoSandbox( 'admin-system' );
 $sandbox = ninoSandboxDir( $appData );
+
+// The day of the daily backup, taken once and fixed through the key the module reads it from (maybeRun(), missed() and lacking() all read it): a run that
+// crosses midnight is a run of one day. The checks below name this day, not date(), which moves under them. Measured: with the clock passing midnight between
+// the first backup check and the note checks, six checks went red from the missed() ones on
+$today = date( 'Y-m-d' );
+$appData['./nino/backups/today'] = $today;
 
 // What the runs of THIS project leave in the system's temp directory, which is the mark of the project in the name (Backup::_tempId()): the directory is shared with
 // whatever else runs on the machine, and a backup or a restore of another project beside this suite is none of its files
@@ -549,11 +558,11 @@ echo json_encode( [
 
 $standalone = json_decode( (string) shell_exec( 'php '. escapeshellarg( $standaloneDriver ). ' 2>/dev/null' ), true ) ?? [];
 
-check( '...and still finds the archives from there', in_array( date( 'Y-m-d' ), $standalone['dates'] ?? [], true ) === true );
+check( '...and still finds the archives from there', in_array( $today, $standalone['dates'] ?? [], true ) === true );
 
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiList' ] );
 $dates = array_column( $body['archives'] ?? [], 'id' );
-check( 'apiList finds today\'s backup without reading config.php\'s own copy of the dir/key', count( $dates ) === 1 && $dates[0] === date( 'Y-m-d' ) );
+check( 'apiList finds today\'s backup without reading config.php\'s own copy of the dir/key', count( $dates ) === 1 && $dates[0] === $today );
 
 /*	"Back up now": one more archive, named by date and time, beside the daily
 	one. Today's Y-m-d.php is the state before the day's work - the first
@@ -570,17 +579,17 @@ $timedFiles	= static function() use ( $nowDir ): array {
 
 	return $found;
 };
-$dailyFile	= $nowDir. '/'. date( 'Y-m-d' ). '.php';
+$dailyFile	= $nowDir. '/'. $today. '.php';
 $dailyBytes	= (string) file_get_contents( $dailyFile );
 
 $nowId = \Nino\Modules\Backups::now( $appData );
 check( 'Backups::now writes an archive named by date and time', is_string( $nowId ) === true && preg_match( '/^\d{4}-\d{2}-\d{2}-\d{6}-manual$/', (string) $nowId ) === 1 && is_file( $nowDir. '/'. $nowId. '.php' ) === true );
 check( '...behind the same stub a daily archive has, and no temporary file beside it', str_starts_with( (string) file_get_contents( $nowDir. '/'. $nowId. '.php' ), \Nino\Admin\Recovery::STUB_PREFIX ) && glob( $nowDir. '/*.tmp' ) === [] );
 check( '...and leaves today\'s daily archive byte for byte as it was', (string) file_get_contents( $dailyFile ) === $dailyBytes );
-check( 'dates() lists it before today\'s date, and an archive of its own is not a snapshot', \Nino\Modules\Backups\Admin::dates( $appData ) === [ $nowId, date( 'Y-m-d' ) ] );
+check( 'dates() lists it before today\'s date, and an archive of its own is not a snapshot', \Nino\Modules\Backups\Admin::dates( $appData ) === [ $nowId, $today ] );
 
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiList' ] );
-check( 'apiList carries the archives with how they came to be and whether backups are on', array_column( $body['archives'] ?? [], 'id' ) === [ $nowId, date( 'Y-m-d' ) ] && array_column( $body['archives'] ?? [], 'kind' ) === [ 'manual', 'daily' ] && ( $body['enabled'] ?? null ) === true );
+check( 'apiList carries the archives with how they came to be and whether backups are on', array_column( $body['archives'] ?? [], 'id' ) === [ $nowId, $today ] && array_column( $body['archives'] ?? [], 'kind' ) === [ 'manual', 'daily' ] && ( $body['enabled'] ?? null ) === true );
 
 $idPattern = \Nino\Modules\Backups\Admin::ID_PATTERN;
 check( 'ID_PATTERN takes a date and time, and still turns away a time cut short and a path',
@@ -589,7 +598,7 @@ check( 'ID_PATTERN takes a date and time, and still turns away a time cut short 
 
 // Retention: the newest three daily archives and the newest three made by hand, as many as the
 // project names. A snapshot is not touched by it
-$dayName		= static fn( int $back ): string => date( 'Y-m-d', strtotime( "-$back days" ) );
+$dayName		= static fn( int $back ): string => date( 'Y-m-d', strtotime( "$today -$back days" ) );
 $keptDaily	= $dayName( 1 );
 $oldSnap		= 'pre-restore-'. $dayName( 20 ). '-120000';
 foreach( [ $dayName( 1 ), $dayName( 2 ), $dayName( 3 ), $dayName( 4 ), $oldSnap ] as $name )
@@ -633,7 +642,7 @@ check( '...a refused manifest in a directory named like a module of the kernel d
 $appData['./nino/features/rejected'] = [ 'Probe' => 'cannot be included: RuntimeException: boom (line 1)' ];
 $snapshotsBefore = glob( $nowDir. '/pre-restore-*.php' ) ?: [];
 $configBefore = (string) file_get_contents( \Nino\Filesystem::path( $appData, '/config.php' ) );
-[ $restoreRefused, $restoreBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => date( 'Y-m-d' ) ] );
+[ $restoreRefused, $restoreBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $today ] );
 check( 'the restore of the panel is refused with the backup\'s reason while a feature that is on has a refused manifest, and touches nothing',
 	$restoreRefused === 409 && str_contains( (string) ( $restoreBody['error'] ?? '' ), 'features/Probe' ) && $restoreBody['error'] === \Nino\Backup::featureRefusal( $appData )
 	&& ( glob( $nowDir. '/pre-restore-*.php' ) ?: [] ) === $snapshotsBefore && (string) file_get_contents( \Nino\Filesystem::path( $appData, '/config.php' ) ) === $configBefore );
@@ -642,7 +651,7 @@ check( '...with the same code and the directory of the feature as its param', ( 
 $appData['/nino/modules'][] = "\\Nino\\Modules\\Pro\nbe<b>%s";
 $appData['./nino/features/rejected'] = [ "Pro\nbe<b>%s" => 'cannot be included: RuntimeException: boom (line 1)' ];
 $oddRun = \Nino\Modules\Backups::now( $appData );
-[ $oddStatus, $oddBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => date( 'Y-m-d' ) ] );
+[ $oddStatus, $oddBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $today ] );
 check( 'the directory of a refused feature is one printable ascii param for a backup by hand, and the sentence holds it as it is', is_array( $oddRun ) === true && $oddRun[2] === 'backups_feature_refused' && $oddRun[3] === [ 'Pro?be<b>%s' ]
 	&& str_contains( (string) $oddRun[1], "features/Pro\nbe<b>%s" ) === true );
 check( '...and for the restore of the panel', $oddStatus === 409 && ( $oddBody['params'] ?? [] ) === [ 'Pro?be<b>%s' ] && str_contains( (string) ( $oddBody['error'] ?? '' ), "features/Pro\nbe<b>%s" ) === true );
@@ -658,12 +667,12 @@ $pruneId = \Nino\Modules\Backups::now( $appData );
 $timedNow = $timedFiles();
 check( 'by default the newest three archives made by hand are kept, the new one among them', count( $timedNow ) === 3 && in_array( $pruneId. '.php', $timedNow, true ) === true
 	&& in_array( $dayName( 1 ). '-010000.php', $timedNow, true ) === false && in_array( $dayName( 1 ). '-120000.php', $timedNow, true ) === true );
-check( '...and the newest three daily ones, by their dates', $dailyFiles() === [ date( 'Y-m-d' ). '.php', $dayName( 1 ). '.php', $dayName( 2 ). '.php' ] || $dailyFiles() === [ $dayName( 2 ). '.php', $dayName( 1 ). '.php', date( 'Y-m-d' ). '.php' ] );
+check( '...and the newest three daily ones, by their dates', $dailyFiles() === [ $today. '.php', $dayName( 1 ). '.php', $dayName( 2 ). '.php' ] || $dailyFiles() === [ $dayName( 2 ). '.php', $dayName( 1 ). '.php', $today. '.php' ] );
 check( '...the safety snapshots are left to their own sweep', is_file( $nowDir. '/'. $oldSnap. '.php' ) === true && is_file( $dailyFile ) === true );
 
 // A clock that was ahead and was set back leaves names from the future. They never push out the
 // archive that was just written - both ways of writing one - and they are the first to go
-$futureDays = array_map( static fn( int $ahead ): string => date( 'Y-m-d', strtotime( "+$ahead days" ) ), [ 1, 2, 3, 4, 5 ] );
+$futureDays = array_map( static fn( int $ahead ): string => date( 'Y-m-d', strtotime( "$today +$ahead days" ) ), [ 1, 2, 3, 4, 5 ] );
 $futureFiles = static function() use ( $nowDir, $futureDays ): array {
 	foreach( $futureDays as $day ) {
 		file_put_contents( $nowDir. '/'. $day. '.php', 'x' );
@@ -714,7 +723,7 @@ unlink( $nowDir. '/'. $dayName( 5 ). '.php' );
 $appData['/nino/admin/backups-manual'] = 1;
 $appData['/nino/admin/backups-daily'] = 1;
 \Nino\Modules\Backups::now( $appData );
-check( 'a project that names one archive of each kind keeps one of each', count( $timedFiles() ) === 1 && $dailyFiles() === [ date( 'Y-m-d' ). '.php' ] );
+check( 'a project that names one archive of each kind keeps one of each', count( $timedFiles() ) === 1 && $dailyFiles() === [ $today. '.php' ] );
 $keepNumber = static function( mixed $value ) use ( &$appData, $nowDir, $dayName, $timedFiles, $dailyFiles ): array {
 	$appData['/nino/admin/backups-manual'] = $value;
 	$appData['/nino/admin/backups-daily'] = $value;
@@ -781,7 +790,7 @@ $attemptNote	= static function( string $date, string $reason ): void {
 	global $attemptFile;
 	file_put_contents( $attemptFile, \Nino\Admin\Recovery::STUB_PREFIX. base64_encode( (string) json_encode( [ 'date' => $date, 'reason' => $reason ] ) ). \Nino\Admin\Recovery::STUB_SUFFIX );
 };
-$yesterday		= date( 'Y-m-d', strtotime( '-1 day' ) );
+$yesterday		= date( 'Y-m-d', strtotime( "$today -1 day" ) );
 @unlink( $attemptFile );
 ninoWarnings();
 
@@ -803,7 +812,7 @@ check( '...and apiList carries it', ( $listBody['missed'] ?? null ) === [ 'reaso
 check( 'the next request of the day does not try again, though nothing is in its way any more', is_file( $dailyFile ) === false && ninoWarnings() === [] );
 
 // A request that died in the attempt wrote the note before it began, without a reason
-$attemptNote( date( 'Y-m-d' ), '' );
+$attemptNote( $today, '' );
 \Nino\Modules\Backups::maybeRun( $appData );
 check( '...nor after a note that carries no reason, which is what a request that ended inside the attempt leaves', is_file( $dailyFile ) === false
 	&& ( \Nino\Modules\Backups::missed( $appData ) ?? [] ) === [ 'reason' => '' ] );
@@ -816,7 +825,7 @@ check( 'the next day the attempt is made, and with it done the note is gone', is
 
 // A run by hand always tries, and a success makes the state healthy again
 unlink( $dailyFile );
-$attemptNote( date( 'Y-m-d' ), 'backup encryption key is invalid' );
+$attemptNote( $today, 'backup encryption key is invalid' );
 $handId = \Nino\Modules\Backups::now( $appData );
 check( 'Backup now works while the day is marked, and clears the mark', is_string( $handId ) === true && is_file( $nowDir. '/'. $handId. '.php' ) === true && is_file( $attemptFile ) === false
 	&& \Nino\Modules\Backups::missed( $appData ) === null );
@@ -824,7 +833,7 @@ check( 'Backup now works while the day is marked, and clears the mark', is_strin
 check( '...after which the automatic one is tried again', is_file( $dailyFile ) === true );
 
 // The note is no archive: not offered, not swept, not readable as php output
-$attemptNote( date( 'Y-m-d' ), 'x' );
+$attemptNote( $today, 'x' );
 unlink( $dailyFile );
 $listed = \Nino\Modules\Backups\Admin::dates( $appData );
 ( new ReflectionMethod( '\Nino\Modules\Backups', '_prune' ) )->invoke( null, $nowDir, 3, 3, '2000-01-01.php' );
@@ -967,7 +976,7 @@ $appData['/nino/backup/key'] = 'not a key';
 \Nino\Modules\Backups::maybeRun( $appData );
 \Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $goodKey ] + $config );
 $appData['/nino/backup/key'] = $goodKey;
-unset( $appData['./nino/backups/today'] );
+$appData['./nino/backups/today'] = $today;
 ninoWarnings();
 $began = ( new ReflectionMethod( '\Nino\Modules\Backups', '_readAttempt' ) )->invoke( null, $nowDir );
 check( 'the note of a failed run carries the day the run began', $began === [ 'date' => '2000-01-01', 'reason' => 'backup encryption key is invalid', 'code' => 'key' ] );
@@ -994,10 +1003,10 @@ unset( $appData['./nino/features/all'], $appData['./nino/features/rejected'] );
 $late = (string) file_get_contents( $attemptFile );
 check( 'the note carries the day the attempt began, not the day it is written on', ( \Nino\Modules\Backups::missed( $appData ) ) === null
 	&& str_contains( base64_decode( substr( $late, strlen( \Nino\Admin\Recovery::STUB_PREFIX ), -strlen( \Nino\Admin\Recovery::STUB_SUFFIX ) ), true ) ?: '', $yesterday ) === true );
-$forged = str_repeat( 'X', strlen( \Nino\Admin\Recovery::STUB_PREFIX ) ). base64_encode( (string) json_encode( [ 'date' => date( 'Y-m-d' ), 'reason' => 'forged' ] ) ). \Nino\Admin\Recovery::STUB_SUFFIX;
+$forged = str_repeat( 'X', strlen( \Nino\Admin\Recovery::STUB_PREFIX ) ). base64_encode( (string) json_encode( [ 'date' => $today, 'reason' => 'forged' ] ) ). \Nino\Admin\Recovery::STUB_SUFFIX;
 file_put_contents( $attemptFile, $forged );
 check( 'a file that is no stub is no note', \Nino\Modules\Backups::missed( $appData ) === null );
-$attemptNote( date( 'Y-m-d' ), 'x' );
+$attemptNote( $today, 'x' );
 $appData['/nino/admin/backups'] = false;
 [ , $listBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiList' ] );
 unset( $appData['/nino/admin/backups'] );
@@ -1011,7 +1020,7 @@ for( $i = 0; $i < 40; $i++ )
 	fwrite( $dies, random_bytes( 1048576 ) );
 fclose( $dies );
 @mkdir( $sandbox. '/tmp', 0777, true );
-$childCommand = escapeshellarg( PHP_BINARY ). ' -d sys_temp_dir='. escapeshellarg( $sandbox. '/tmp' ). ' '. escapeshellarg( __FILE__ ). ' daily-backup '. escapeshellarg( $sandbox ). ' 2>&1';
+$childCommand = 'NINO_SMOKE_TODAY='. escapeshellarg( $today ). ' '. escapeshellarg( PHP_BINARY ). ' -d sys_temp_dir='. escapeshellarg( $sandbox. '/tmp' ). ' '. escapeshellarg( __FILE__ ). ' daily-backup '. escapeshellarg( $sandbox ). ' 2>&1';
 $first = (string) shell_exec( $childCommand );
 check( 'a request that runs out of memory in the daily backup ends, and leaves its note', str_contains( $first, 'survived' ) === false && is_file( $attemptFile ) === true
 	&& is_file( $dailyFile ) === false && ( \Nino\Modules\Backups::missed( $appData ) ?? [] ) === [ 'reason' => '' ] );
@@ -1035,7 +1044,7 @@ $burnDir = $sandbox. '/features';
 file_put_contents( $burnDir. '/Burn/feature.php', '<?php while( true ) { $spin = ( $spin ?? 0 ) + 1; }' );
 file_put_contents( $burnDir. '/Burn/Burn.php', '<?php namespace Nino\\Modules { class Burn {} }' );
 @unlink( $attemptFile );
-$timeCommand = escapeshellarg( PHP_BINARY ). ' -d max_execution_time=1 -d sys_temp_dir='. escapeshellarg( $sandbox. '/tmp' ). ' '. escapeshellarg( __FILE__ ). ' daily-backup-burn '. escapeshellarg( $sandbox ). ' '. escapeshellarg( $burnDir ). ' 2>&1';
+$timeCommand = 'NINO_SMOKE_TODAY='. escapeshellarg( $today ). ' '. escapeshellarg( PHP_BINARY ). ' -d max_execution_time=1 -d sys_temp_dir='. escapeshellarg( $sandbox. '/tmp' ). ' '. escapeshellarg( __FILE__ ). ' daily-backup-burn '. escapeshellarg( $sandbox ). ' '. escapeshellarg( $burnDir ). ' 2>&1';
 $timed = (string) shell_exec( $timeCommand );
 $ended = \Nino\Modules\Backups::stopped( $appData );
 check( 'a request ended by the time limit in the backup leaves a record that names the limit', str_contains( $timed, 'survived' ) === false && ( $ended['cause'] ?? null ) === 'time' && ( $ended['limit'] ?? null ) === 1 && ( $ended['kind'] ?? null ) === 'daily' );
@@ -1277,7 +1286,7 @@ unlink( $dailyFile );
 @unlink( $nowDir. '/attempt.php' );
 $appData['/nino/admin/backups-daily'] = 1;
 $appData['/nino/admin/backups-manual'] = 1;
-$blocked = $nowDir. '/'. date( 'Y-m-d' ). '.php';
+$blocked = $nowDir. '/'. $today. '.php';
 mkdir( $blocked );
 file_put_contents( $blocked. '/in-the-way', 'x' );
 $daysBefore = $dailyFiles();
@@ -1476,9 +1485,9 @@ check( 'the safety snapshot before the restore carries the templates and the ass
 
 // The same archive with its note rewritten to another version, one with the same
 // version and one made before there was a note
-$otherId		= date( 'Y-m-d' ). '-000001';
-$sameId			= date( 'Y-m-d' ). '-000002';
-$noNoteId		= date( 'Y-m-d' ). '-000003';
+$otherId		= $today. '-000001';
+$sameId			= $today. '-000002';
+$noNoteId		= $today. '-000003';
 $writeArchive( $otherId, array_merge( $entries, [ 'nino.php' => '<?php return '. var_export( [ 'nino' => '0.9.1', 'features' => [] ], true ). ';' ] ) );
 $writeArchive( $sameId, array_merge( $entries, [ 'nino.php' => '<?php return '. var_export( [ 'nino' => \Nino\VERSION, 'features' => [ 'other' => '9.9.9' ] ], true ). ';' ] ) );
 $writeArchive( $noNoteId, array_diff_key( $entries, [ 'nino.php' => true ] ) );
@@ -1548,7 +1557,7 @@ $lockWarnings = ninoWarnings();
 unlink( $locksDir );
 rename( $locksDir. '-aside', $locksDir );
 check( 'a lock the daily backup cannot have at all is a failure in the log, and no archive', count( $lockWarnings ) === 1 && str_contains( $lockWarnings[0], 'daily backup could not be locked' ) === true && is_file( $nowDir. '/2099-01-01.php' ) === false );
-unset( $appData['./nino/backups/today'] );
+$appData['./nino/backups/today'] = $today;
 check( '...and with the lock free again the restore runs', $status === 200 && file_get_contents( $pagesDir. '/page-probe.tpl' ) === 'probe page, as archived' );
 check( '...and gives the lock back, so the next one is not turned away', \Nino\Filesystem::lockFile( $holder, \Nino\Modules\Backups::LOCK_PATH, false ) === true );
 \Nino\Filesystem::unlockFile( $holder, \Nino\Modules\Backups::LOCK_PATH );
@@ -2396,7 +2405,7 @@ check( 'restoring an archive made on request gives the state of that moment', ( 
 	&& ( \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )[$stateKey] ?? null ) === 'afternoon' );
 
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-[ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => date( 'Y-m-d' ) ] );
+[ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $today ] );
 check( '...and the daily archive of today still gives the state before it', ( $body['ok'] ?? false ) === true
 	&& array_key_exists( $stateKey, \Nino\Filesystem::getFileContent( $appData, '/config.php', [] ) ) === false );
 unlink( $backupDir. '/'. $afternoonId. '.php' );
