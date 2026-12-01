@@ -72,6 +72,20 @@ if( ( $argv[1] ?? '' ) === 'child' ) {
 	}
 	else if( $job['role'] === 'batch' )
 		$answer = [ 'results' => \Nino\Text::saveBatch( $app, $job['items'], true, true ) ];
+	else if( $job['role'] === 'put' ) {
+
+		$gone = [];
+		$answer = [ 'before' => \Nino\Text::put( $app, $job['set'], $job['drop'] ?? [], [], $gone ), 'gone' => $gone ];
+	}
+	// A writer that takes every text lock and meta.php - the last, where the test holds it - and then sets or takes out one key of one file, as a
+	// step that was not finished leaves it
+	else if( $job['role'] === 'hand' ) {
+
+		$taken = \Nino\Journal::lock( $app, [ '/text/global.php', '/text/de_DE.php', '/text/en_US.php', '/text/fr_FR.php', \Nino\Text::META_PATH ] );
+		\Nino\Filesystem::mutate( $app, $job['file'], static fn( array $content ): array => $job['text'] === null ? array_diff_key( $content, [ '[['. $job['key']. ']]' => 1 ] ) : $content + [ '[['. $job['key']. ']]' => $job['text'] ] );
+		\Nino\Journal::unlock( $app, (array) $taken );
+		$answer = [ 'done' => true ];
+	}
 	else if( $job['role'] === 'renames' ) {
 
 		ninoBoot( $app );
@@ -362,6 +376,62 @@ check( 'a save of the shape of a key that is deleted while it waits is a 404, an
 [ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'keys', 'method' => 'apiCreate', 'data' => [ 'key' => '/template/page-home/hero/missing', 'value' => 'Von A' ] ], [ 'role' => 'keys', 'method' => 'apiScanApply', 'data' => [ 'rows' => [ [ 'key' => '/template/page-home/hero/missing', 'value' => 'Von B' ] ] ] ] );
 check( 'a scan that waits for the locks of a create of a key it was to make finds the key made and writes none of its text over it', $waited && $well && $one['status'] === 200 && $two['status'] === 200 && ( $two['body']['created'] ?? null ) === 0 && ( raceHolders( $app, '/template/page-home/hero/missing' )['/text/de_DE.php'] ?? null ) === 'Von A' );
 
+echo "\nA key that Text::put() sets and that another request renamed, deleted or made one text for all languages meanwhile is not brought back\n";
+
+$put = static fn( array $set ): array => [ 'role' => 'put', 'set' => $set ];
+
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'keys', 'method' => 'apiDelete', 'data' => [ 'key' => KW_NAME ] ], $put( [ KW_NAME => [ 'de_DE' => 'Put von B' ] ] ) );
+check( 'a put of a key that is deleted while it waits for the file is told the key is gone, and no file holds the key afterwards', $waited && $well && $one['status'] === 200 && ( $two['gone'] ?? null ) === [ KW_NAME ] && ( $two['before'] ?? null ) === [] && raceHolders( $app, KW_NAME ) === [] );
+
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'keys', 'method' => 'apiRename', 'data' => [ 'key' => KW_NAME, 'newKey' => $new. 'title' ] ], $put( [ KW_NAME => [ 'de_DE' => 'Put von B', 'en_US' => 'Put by B' ] ] ) );
+check( 'a put of a key that is renamed while it waits is told the key is gone in both languages it names, the old name is in no file, and the key stands under the new name with the texts the rename moved',
+	$waited && $well && $one['status'] === 200 && ( $two['gone'] ?? null ) === [ KW_NAME ] && raceHolders( $app, KW_NAME ) === []
+	&& raceHolders( $app, $new. 'title' ) === [ '/text/de_DE.php' => 'Firma', '/text/en_US.php' => 'Company', '/text/fr_FR.php' => 'Societe' ] );
+
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'keys', 'method' => 'apiSave', 'data' => [ 'key' => KW_NAME, 'global' => true ] ], $put( [ KW_NAME => [ 'de_DE' => 'Put von B' ] ] ) );
+check( 'a put of a key that is made one text for all languages while it waits is told the key is gone, and writes no copy that would shadow the one text', $waited && $well && $one['status'] === 200 && ( $two['gone'] ?? null ) === [ KW_NAME ] && array_keys( raceHolders( $app, KW_NAME ) ) === [ '/text/global.php' ] );
+
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'keys', 'method' => 'apiDelete', 'data' => [ 'key' => KW_SOME ] ], $put( [ KW_SOME => [ 'de_DE' => 'Put von B', 'en_US' => 'Some by B' ] ] ) );
+check( 'a put with the first text of a language, for a key that is deleted while it waits, is told the key is gone and brings no language back', $waited && $well && ( $two['gone'] ?? null ) === [ KW_SOME ] && raceHolders( $app, KW_SOME ) === [] );
+
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'keys', 'method' => 'apiDelete', 'data' => [ 'key' => KW_NAME ] ], $put( [ KW_NAME => [ 'de_DE' => 'Put von B' ], $new. 'put-new' => [ 'de_DE' => 'Neu' ] ] ) );
+check( 'the other keys of the put are written: a key that was not there when the put read the texts is created in every language, and the one that is gone is the only one told',
+	$waited && $well && ( $two['gone'] ?? null ) === [ KW_NAME ] && raceHolders( $app, KW_NAME ) === [] && raceHolders( $app, $new. 'put-new' ) === [ '/text/de_DE.php' => 'Neu', '/text/en_US.php' => '', '/text/fr_FR.php' => '' ] );
+
+kwRestore( $app, $snap );
+$gone = [ 'unset' ];
+$before = \Nino\Text::put( $app, [ KW_SOME => [ 'en_US' => 'Some', 'fr_FR' => 'Quelque' ] ], [], [], $gone );
+check( 'a put of the first text of a language, for a key that another language holds, is written and tells no key gone', $gone === [] && ( $before[KW_SOME] ?? null ) === [ 'en_US' => null, 'fr_FR' => '' ] && ( raceHolders( $app, KW_SOME )['/text/en_US.php'] ?? null ) === 'Some' && ( raceHolders( $app, KW_SOME )['/text/fr_FR.php'] ?? null ) === 'Quelque' );
+
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'keys', 'method' => 'apiCreate', 'data' => [ 'key' => $new. 'race-new', 'value' => 'A', 'values' => [ 'de_DE' => 'A', 'en_US' => 'AE', 'fr_FR' => 'AF' ] ] ], $put( [ $new. 'race-new' => [ 'en_US' => 'Put von B' ] ] ) );
+check( 'a put of a new key that another request created while it waits writes the language it names and leaves the texts of the others: the empty text that starts a language is not written over a text',
+	$waited && $well && $one['status'] === 200 && ( $two['gone'] ?? null ) === [] && raceHolders( $app, $new. 'race-new' ) === [ '/text/de_DE.php' => 'A', '/text/en_US.php' => 'Put von B', '/text/fr_FR.php' => 'AF' ] );
+
+// The check of the first text of a language reads global.php and the other languages: what each holds is what decides
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'hand', 'file' => '/text/global.php', 'key' => KW_SOME, 'text' => 'Global von A' ], $put( [ KW_SOME => [ 'de_DE' => 'Put von B', 'en_US' => 'Some by B' ] ] ) );
+check( 'a first text of a language, for a key that global.php holds as well meanwhile, is told the key is gone and is not written beside the one text; the language that held it is written',
+	$waited && $well && ( $two['gone'] ?? null ) === [ KW_SOME ] && ( raceHolders( $app, KW_SOME )['/text/en_US.php'] ?? null ) === null && ( raceHolders( $app, KW_SOME )['/text/global.php'] ?? null ) === 'Global von A' );
+
+[ $one, $two, $waited, $well ] = raceTwo( $app, $snap, $session, [ 'role' => 'hand', 'file' => '/text/de_DE.php', 'key' => KW_NAME, 'text' => null ], $put( [ KW_NAME => [ 'de_DE' => 'Put von B' ] ] ) );
+check( 'a text for a language that held one when the put read it, in a file that lacks the key meanwhile, is told the key is gone though other languages still hold it: it is no first text',
+	$waited && $well && ( $two['gone'] ?? null ) === [ KW_NAME ] && array_key_exists( '/text/de_DE.php', raceHolders( $app, KW_NAME ) ) === false );
+
+// A put that takes a key out of every language, held at the last file, holds the locks of the files it has: the put that sets a first text meanwhile waits
+// at the lock of its own file, the one the removal holds, and finds the key in no file
+kwRestore( $app, $snap );
+$hold = fopen( raceLockFile( $sandbox, '/text/fr_FR.php' ), 'c' );
+flock( $hold, LOCK_EX );
+$dropper = raceStart( $sandbox, $session, [ 'role' => 'put', 'set' => [], 'drop' => [ KW_SOME ] ] );
+$atLast = raceUntil( static fn(): bool => raceWaits( $dropper[2], $sandbox, '/text/fr_FR.php' ) );
+$setter = raceStart( $sandbox, $session, $put( [ KW_SOME => [ 'en_US' => 'Some by B' ] ] ) );
+raceUntil( static fn(): bool => raceWaits( $setter[2], $sandbox, '/text/en_US.php' ) || proc_get_status( $setter[0] )['running'] === false );
+$atEn = raceWaits( $setter[2], $sandbox, '/text/en_US.php' );
+flock( $hold, LOCK_UN );
+fclose( $hold );
+[ $dropped, $wellOne ] = raceFinish( $dropper );
+[ $set, $wellTwo ] = raceFinish( $setter );
+check( 'a first text of a language, put while another put takes the key out of every language and waits at the last, is told the key is gone: no language is left holding the key', $atLast && $atEn && $wellOne && $wellTwo && ( $dropped['before'] ?? null ) !== null && ( $set['gone'] ?? null ) === [ KW_SOME ] && raceHolders( $app, KW_SOME ) === [] );
+
 echo "\nA language file that is made while the locks are asked for is locked as well\n";
 
 kwRestore( $app, $snap );
@@ -488,6 +558,44 @@ $results = \Nino\Text::saveBatch( $app, [ [ 'key' => KW_NAME, 'locale' => 'de_DE
 rmdir( $lockFile );
 check( 'a save whose lock of one language cannot be had - one the save writes nothing in - writes none of its texts and says so of each, and holds no lock', array_column( $results, 'error' ) === [ 'could not be written', 'could not be written' ] && kwBytes( $app ) === $before
 	&& array_filter( KW_FILES, static fn( string $path ): bool => \Nino\Filesystem::isLocked( $app, $path ) === true ) === [] );
+
+echo "\nA put that removes keys holds the locks of the text files from its first write to its end\n";
+
+if( raceIdle( $sandbox ) === false ) {
+	check( 'every lock that a child held is let go before this process asks for locks', false );
+	ninoDone( $app );
+}
+
+kwRestore( $app, $snap );
+$lockFile = raceLockFile( $sandbox, '/text/fr_FR.php' );
+@unlink( $lockFile );
+mkdir( $lockFile, 0755, true );
+unset( $app['./nino/filesystem/locks'] );
+$before = kwBytes( $app );
+$gone = [ 'unset' ];
+$thrown = null;
+
+try {
+	$answer = \Nino\Text::put( $app, [ KW_SOME => [ 'de_DE' => 'Put' ] ], [ KW_NAME ], [], $gone );
+}
+catch( \Throwable $thrown ) {
+	$answer = 'threw';
+}
+
+rmdir( $lockFile );
+check( 'a put that removes a key and cannot have the lock of one text file answers null, writes nothing, tells no key gone and holds no lock', $answer === null && $thrown === null && $gone === [] && kwBytes( $app ) === $before
+	&& array_filter( KW_FILES, static fn( string $path ): bool => \Nino\Filesystem::isLocked( $app, $path ) === true ) === [] );
+
+kwRestore( $app, $snap );
+$answer = \Nino\Text::put( $app, [ KW_SOME => [ 'de_DE' => 'Put' ] ], [ KW_NAME ] );
+check( 'a put that removes a key and writes every file lets every lock go', is_array( $answer ) === true && raceHolders( $app, KW_NAME ) === [] && array_filter( KW_FILES, static fn( string $path ): bool => \Nino\Filesystem::isLocked( $app, $path ) === true ) === [] );
+
+kwRestore( $app, $snap );
+FaultFs::on( [ 'rename' => static fn( string $to ): bool => str_ends_with( $to, '/private/text/fr_FR.php' ) ] );
+$answer = \Nino\Text::put( $app, [], [ KW_NAME ] );
+FaultFs::off();
+clearstatcache();
+check( 'a put that removes a key and cannot write the last file answers null, gives the files back and lets every lock go', $answer === null && raceHolders( $app, KW_NAME ) !== [] && array_filter( KW_FILES, static fn( string $path ): bool => \Nino\Filesystem::isLocked( $app, $path ) === true ) === [] );
 
 echo "\nThe writers of the tab and Pages::put() lock the same files side by side to the end\n";
 

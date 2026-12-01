@@ -844,14 +844,26 @@ namespace Nino {
 		 *	a caller does not overrule -, else the one the caller names for it, else the one the key's texts hold. A key that is removed leaves every language file, global.php too, and the
 		 *	format and limit it had in meta.php
 		 *
+		 *	A key of $set is there if it had a text in some language when put() read the texts, and is a new key if none did. Where the
+		 *	files are written the key is looked for under the locks: a key that is there is set in a language whose file holds it, and in a language
+		 *	that had no text for it - a first text - where another language holds it and global.php does not; where neither is so, the
+		 *	key is gone, it is written in no language, and it is listed in $gone while the other keys of the call are written. A
+		 *	call that removes keys takes the locks of all the text files before it writes, in the order of
+		 *	\Nino\Journal::lock(), and keeps them to its end, so that a first text finds the key in all files or in none: a call
+		 *	that cannot have them is null and writes nothing. A new key that another request has made meanwhile keeps its texts: of the
+		 *	languages no text names, the empty one is written only where the key is not in the file
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array			$set					[ '/template/page-x/hero/title' => [ 'de_DE' => 'Titel', 'en_US' => 'Title' ] ]
 		 *	@param		array			$drop					[ '/template/page-x/hero/old' ]
 		 *	@param		array			$formats			[ key => plain, inline, lines or blocks ] - what the component that reads a key says of it
+		 *	@param		array			&$gone				(reference) The keys of $set that were there when put() read the texts and are not any more when a file is written - renamed, deleted or made one text for all languages by another request meanwhile: [] where none is. A key that is there is set in the languages named; one that is gone is not brought back, in any language, and is listed here
 		 *
-		 *	@return 	array|null								What stood there before, key => language => text - null where there was none, '*' for a global key that was removed - for every key set or removed; null where nothing was done or a file could not be written: what the call wrote before it is given back, and a file that cannot be given back is named in the log
+		 *	@return 	array|null								What stood there before, key => language => text - null where there was none, '*' for a global key that was removed - for every key set or removed; of a key that is gone only the languages that were written before it was found gone, and [] where every key of the call is gone or none was to be written; null where nothing was done or a file could not be written: what the call wrote before it is given back, and a file that cannot be given back is named in the log
 		 */
-		public static function put( array &$appData, array $set, array $drop = [], array $formats = [] ): ?array {
+		public static function put( array &$appData, array $set, array $drop = [], array $formats = [], array &$gone = [] ): ?array {
+
+			$gone = [];
 
 			$locales = \Nino\Locales::getTextLocales( $appData );
 
@@ -876,6 +888,11 @@ namespace Nino {
 			$changes = [];
 			$removals = [];
 
+			// What each key set that is there holds, language by language: a file that lacks the key under its lock is told by it from a
+			// first text of a language
+			$held = [];
+			$fillers = [];
+
 			foreach( $set as $key => $texts ) {
 
 				if( ( $entries[$key]['global'] ?? false ) === true )
@@ -883,10 +900,20 @@ namespace Nino {
 
 				$format = isset( $meta[$key]['format'] ) === true ? $meta[$key]['format']
 					: ( in_array( $formats[$key] ?? null, \Nino\Html::FORMATS, true ) === true ? $formats[$key] : ( $entries[$key]['format'] ?? \Nino\Html::detectFormat( implode( ' ', $texts ) ) ) );
+
+				if( isset( $entries[$key] ) === true )
+					$held[$key] = $entries[$key]['values'];
+
 				$named = isset( $entries[$key] ) === true ? array_keys( $texts ) : array_unique( array_merge( \Nino\Locales::getAvailableLocales( $appData ), array_keys( $texts ) ) );
 
-				foreach( $named as $locale )
+				foreach( $named as $locale ) {
+
 					$changes['/text/'. $locale. '.php']['[['. $key. ']]'] = self::sanitizeValue( $texts[$locale] ?? '', $format );
+
+					// The empty text of a language of a new key that no text names: it starts the key there and is no text to put over one
+					if( isset( $texts[$locale] ) === false )
+						$fillers['/text/'. $locale. '.php']['[['. $key. ']]'] = true;
+				}
 			}
 
 			foreach( $drop as $key )
@@ -895,60 +922,114 @@ namespace Nino {
 
 			$before = [];
 			$journal = [];
+			$lost = [];
 
-			// One file after the other, each under its own lock (a request that holds one of them is waited for, and none is held while
-			// the next is asked for): what is written is noted, so that a file that cannot be written gives back the ones before it
-			foreach( array_unique( array_merge( array_keys( $changes ), array_keys( $removals ) ) ) as $file ) {
+			// A removal takes a key out of every file, and it is the one write of this call that has to be seen whole by the others: a
+			// first text of a language, written where another language still holds the key, reads the other files without their locks, and
+			// meets a key that is being removed language after language in some of them and not in the rest. The files are locked all
+			// together - in the order of \Nino\Journal::lock(), as saveBatch() does - before the first is read, and kept until the last is
+			// written, so that a first text holds the lock of its own file, which every removal and every step of the Keys tab holds as
+			// well, and finds the key in all files or in none. A call that only sets texts needs no more than the lock of each file it
+			// writes. The locks cover the files of the texts; meta.php, which no decision here reads, is locked by its own write
+			$every = $drop !== [];
+			$taken = [];
 
-				$locale = basename( $file, '.php' ) === 'global' ? '*' : basename( $file, '.php' );
-				$put = $changes[$file] ?? [];
-				$gone = $removals[$file] ?? [];
+			if( $every === true ) {
 
-				$written = \Nino\Journal::edit( $appData, $journal, $file, static function( array $content ) use ( $put, $gone, $locale, &$before ): ?array {
+				$taken = \Nino\Journal::lock( $appData, array_merge( [ '/text/global.php' ], array_map( static fn( string $locale ): string => '/text/'. $locale. '.php', $locales ), array_keys( $changes ), array_keys( $removals ) ) );
 
-					$changed = false;
-
-					foreach( array_merge( array_keys( $put ), $gone ) as $bracket ) {
-
-						$was = is_scalar( $content[$bracket] ?? null ) === true ? (string) $content[$bracket] : null;
-
-						// A key that was not there and is not removed has no "before" to tell of in a file it does not have it in
-						if( $was !== null || isset( $put[$bracket] ) === true )
-							$before[substr( $bracket, 2, -2 )][$locale] = $was;
-					}
-
-					foreach( $put as $bracket => $text )
-						if( ( $content[$bracket] ?? null ) !== $text ) {
-							$content[$bracket] = $text;
-							$changed = true;
-						}
-
-					foreach( $gone as $bracket )
-						if( array_key_exists( $bracket, $content ) === true ) {
-							unset( $content[$bracket] );
-							$changed = true;
-						}
-
-					// A file the step has nothing to change in is an abort of the mutation, and as it should be
-					return $changed === true ? $content : null;
-				} );
-
-				if( $written === false )
-					return self::_putFailed( $appData, $journal );
+				if( is_string( $taken ) === true )
+					return null;
 			}
 
-			if( $drop !== [] ) {
+			try {
 
-				$written = \Nino\Journal::edit( $appData, $journal, self::META_PATH, static function( array $meta ) use ( $drop ): ?array {
+				// One file after the other, each under its own lock where $every is false (a request that holds one of them is waited for,
+				// and none is held while the next is asked for), under the locks taken above where it is true: what is written is noted, so
+				// that a file that cannot be written gives back the ones before it
+				foreach( array_unique( array_merge( array_keys( $changes ), array_keys( $removals ) ) ) as $file ) {
 
-					if( array_intersect_key( $meta, array_flip( $drop ) ) === [] )
-						return null;
+					$locale = basename( $file, '.php' ) === 'global' ? '*' : basename( $file, '.php' );
+					$put = $changes[$file] ?? [];
+					$removed = $removals[$file] ?? [];
+					$filler = $fillers[$file] ?? [];
 
-					return array_diff_key( $meta, array_flip( $drop ) );
-				} );
+					$written = \Nino\Journal::edit( $appData, $journal, $file, static function( array $content ) use ( &$appData, $put, $removed, $locale, $file, $held, $filler, &$before, &$lost ): ?array {
 
-				if( $written === false )
-					return self::_putFailed( $appData, $journal );
+						$changed = false;
+
+						// A key that was there when the texts were read and is not in the file under its lock has been renamed, deleted or made
+						// one text for all languages by another request, and is not written: that would bring back a key that is gone, in this
+						// language alone. A language that held no text for the key when it was read - a first text - is written where another
+						// language still holds the key, and global.php does not
+						foreach( array_keys( $put ) as $bracket ) {
+
+							$key = substr( $bracket, 2, -2 );
+
+							// A new key that another request made - created or renamed to - meanwhile has its texts: the empty text that starts
+							// a language no text names is not written over one
+							if( isset( $filler[$bracket] ) === true && array_key_exists( $bracket, $content ) === true ) {
+								unset( $put[$bracket] );
+								continue;
+							}
+
+							if( isset( $held[$key] ) === false || array_key_exists( $bracket, $content ) === true )
+								continue;
+
+							if( isset( $held[$key][$locale] ) === false && self::_putHeld( $appData, $bracket, $file ) === true )
+								continue;
+
+							$lost[$key] = true;
+							unset( $put[$bracket] );
+						}
+
+						foreach( array_merge( array_keys( $put ), $removed ) as $bracket ) {
+
+							$was = is_scalar( $content[$bracket] ?? null ) === true ? (string) $content[$bracket] : null;
+
+							// A key that was not there and is not removed has no "before" to tell of in a file it does not have it in
+							if( $was !== null || isset( $put[$bracket] ) === true )
+								$before[substr( $bracket, 2, -2 )][$locale] = $was;
+						}
+
+						foreach( $put as $bracket => $text )
+							if( ( $content[$bracket] ?? null ) !== $text ) {
+								$content[$bracket] = $text;
+								$changed = true;
+							}
+
+						foreach( $removed as $bracket )
+							if( array_key_exists( $bracket, $content ) === true ) {
+								unset( $content[$bracket] );
+								$changed = true;
+							}
+
+						// A file the step has nothing to change in is an abort of the mutation, and as it should be
+						return $changed === true ? $content : null;
+					}, false, $every );
+
+					$gone = array_keys( $lost );
+
+					if( $written === false )
+						return self::_putFailed( $appData, $journal );
+				}
+
+				if( $drop !== [] ) {
+
+					$written = \Nino\Journal::edit( $appData, $journal, self::META_PATH, static function( array $meta ) use ( $drop ): ?array {
+
+						if( array_intersect_key( $meta, array_flip( $drop ) ) === [] )
+							return null;
+
+						return array_diff_key( $meta, array_flip( $drop ) );
+					} );
+
+					if( $written === false )
+						return self::_putFailed( $appData, $journal );
+				}
+			}
+			finally {
+				\Nino\Journal::unlock( $appData, $taken );
 			}
 
 			return $before;
@@ -974,6 +1055,39 @@ namespace Nino {
 				trigger_error( 'Text::put(): a file could not be written and the files '. implode( ', ', $lost ). ' could not be given back', E_USER_WARNING );
 
 			return null;
+		}
+
+		/**
+		 *	Whether a key that a file does not hold under its lock is still there for a first text in that file's language: another
+		 *	language holds it and global.php does not
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$bracket			The key in its brackets
+		 *	@param		string		$file					The text file of the language the first text is written in
+		 *
+		 *	@return 	bool
+		 */
+		private static function _putHeld( array &$appData, string $bracket, string $file ): bool {
+
+			$global = \Nino\Journal::read( $appData, '/text/global.php', [] );
+
+			if( is_array( $global ) === true && array_key_exists( $bracket, $global ) === true )
+				return false;
+
+			foreach( \Nino\Locales::getTextLocales( $appData ) as $locale ) {
+
+				$other = '/text/'. $locale. '.php';
+
+				if( $other === $file )
+					continue;
+
+				$content = \Nino\Journal::read( $appData, $other, [] );
+
+				if( is_array( $content ) === true && array_key_exists( $bracket, $content ) === true )
+					return true;
+			}
+
+			return false;
 		}
 
 		/**

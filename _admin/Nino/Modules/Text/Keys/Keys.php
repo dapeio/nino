@@ -152,7 +152,7 @@ namespace Nino\Modules\Text {
 			if( \Nino\Admin\Admin::guardPerm( $appData, $request, self::MANAGE_PERM ) === false )
 				return;
 
-			$keys = array_merge( \Nino\Text::entries( $appData ), self::_blacklistOnly( $appData ) );
+			$keys = array_merge( \Nino\Text::entries( $appData ), self::_retiredOnly( $appData ) );
 			usort( $keys, fn( array $a, array $b ) => strcmp( $a['key'], $b['key'] ) );
 
 			\Nino\Http::ok( $request, [
@@ -247,7 +247,9 @@ namespace Nino\Modules\Text {
 		 *	/<namespace>/<category>/<part>/<name> (see
 		 *	\Nino\Text::isGrammarKey()): the server decides that, whatever the
 		 *	form sent. A key the system writes by itself, /_nino/..., is not
-		 *	created by hand
+		 *	created by hand. A name that a text, a line of the blacklist or an entry
+		 *	of meta.php holds is a 409, keys_exists, as it is for a rename (see
+		 *	_retired()): the retired key is deleted first
 		 *
 		 *	All of it or none of it (see _step()). A request that is sent once more
 		 *	after a failure that could not be given back finishes the key where
@@ -288,7 +290,7 @@ namespace Nino\Modules\Text {
 			}
 
 			// The early refusal, from what this request has read before it holds any lock; the decision is made once more under them
-			if( \Nino\Text::entry( $appData, $key ) !== null && self::_resumes( $appData, $key, $isGlobal, $value, $format, $values ) === false ) {
+			if( self::_known( $appData, $key ) === true && self::_resumes( $appData, $key, $isGlobal, $value, $format, $values ) === false ) {
 				\Nino\Http::fail( $request, 409, 'key already exists', 'keys_exists', [ $key ], 'key' );
 				return;
 			}
@@ -325,6 +327,12 @@ namespace Nino\Modules\Text {
 		 *	@return 	array|false							Virtual path => content to write, false for a key that is there and no key to finish
 		 */
 		private static function _resumes( array &$appData, string $key, bool $isGlobal, string $value, ?string $format, ?array $values ): array|false {
+
+			// A name that a line of the blacklist or an entry of meta.php holds is taken, though no text holds it: the retired key is
+			// deleted first, as a rename onto the name requires. A request that failed leaves its texts before its format and never a
+			// line of the blacklist, so a name that is retired is no key to finish
+			if( self::_retired( $appData, $key ) === true )
+				return false;
 
 			$bracket = '[['. $key. ']]';
 			$texts 	 = self::_keyTexts( $appData, $key, $isGlobal, $value, $format, $isGlobal === true ? null : ( $values ?? [ \Nino\Admin\Admin::contentLocale( $appData ) => $value ] ) );
@@ -452,21 +460,24 @@ namespace Nino\Modules\Text {
 		}
 
 		/**
-		 *	Every key that is in /text/blacklist.php and in no text file at
+		 *	Every key that is in /text/blacklist.php or has an entry in meta.php and is in no text file at
 		 *	all, shaped like a \Nino\Text::entries() entry.
 		 *
 		 *	The scan form's "ignore" writes exactly this: a key retired
-		 *	without ever being given a value (see apiScanApply()).
-		 *	\Nino\Text::entries() enumerates global.php and the locale files,
-		 *	so such a key appears in none of them - and a key nothing lists is
-		 *	a key nobody can un-ignore again. This tab is the one screen that
-		 *	sees blacklisted keys at all, so this is where they belong.
+		 *	without ever being given a value (see apiScanApply()). A name
+		 *	that only meta.php holds - the format and the limit a deleted key
+		 *	left, or one that was set before a text was - is as taken as such a
+		 *	key (see _retired()). \Nino\Text::entries() enumerates global.php
+		 *	and the locale files, so such a key appears in none of them - and a
+		 *	key nothing lists is a key nobody can un-ignore or delete. This
+		 *	tab is the one screen that sees blacklisted keys at all, so this is
+		 *	where they belong.
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
 		 *	@return 	array										Entries in \Nino\Text::entries()' shape
 		 */
-		private static function _blacklistOnly( array &$appData ): array {
+		private static function _retiredOnly( array &$appData ): array {
 
 			$known = [];
 			foreach( \Nino\Text::entries( $appData ) as $entry )
@@ -481,7 +492,7 @@ namespace Nino\Modules\Text {
 			$entries = [];
 			$meta 	 = \Nino\Text::meta( $appData );
 
-			foreach( array_keys( \Nino\Text::blacklist( $appData ) ) as $key ) {
+			foreach( array_unique( array_merge( array_keys( \Nino\Text::blacklist( $appData ) ), array_keys( $meta ) ) ) as $key ) {
 
 				if( isset( $known[$key] ) === true )
 					continue;
@@ -491,7 +502,7 @@ namespace Nino\Modules\Text {
 				$entries[] = [
 					'key' 				=> $key,
 					'global' 			=> false,
-					'blacklisted' => true,
+					'blacklisted' => isset( \Nino\Text::blacklist( $appData )[$key] ),
 					'html' 				=> $format !== 'plain',
 					'format' 			=> $format,
 					'formatSet' 	=> isset( $meta[$key]['format'] ),
@@ -725,6 +736,19 @@ namespace Nino\Modules\Text {
 		}
 
 		/**
+		 *	Whether a name is retired: no text need hold it, a line of the blacklist or an entry of meta.php does. A key that is
+		 *	created or renamed onto such a name would take the line and the format of the key that was retired
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key
+		 *
+		 *	@return 	bool
+		 */
+		private static function _retired( array &$appData, string $key ): bool {
+			return in_array( $key, self::_fresh( $appData, '/text/blacklist.php' ), true ) === true || array_key_exists( $key, self::_fresh( $appData, \Nino\Text::META_PATH ) ) === true;
+		}
+
+		/**
 		 *	The changes a step makes to the blacklist and to meta.php for a key, in that order, as the files are to be written: only
 		 *	the one that is to change is in the answer
 		 *
@@ -817,8 +841,8 @@ namespace Nino\Modules\Text {
 		}
 
 		/**
-		 *	Whether a key exists in the blacklist and nowhere else - see
-		 *	_blacklistOnly(). Such a key is still editable here (un-ignoring
+		 *	Whether a key exists in the blacklist or in meta.php and in no text file - see
+		 *	_retiredOnly(). Such a key is still editable here (un-ignoring
 		 *	and deleting are the two things that have to work on it), it just
 		 *	has no value to migrate or remove
 		 *
@@ -827,8 +851,8 @@ namespace Nino\Modules\Text {
 		 *
 		 *	@return 	bool
 		 */
-		private static function _isBlacklistOnly( array &$appData, string $key ): bool {
-			return \Nino\Text::entry( $appData, $key ) === null && isset( \Nino\Text::blacklist( $appData )[$key] ) === true;
+		private static function _isRetiredOnly( array &$appData, string $key ): bool {
+			return \Nino\Text::entry( $appData, $key ) === null && self::_retired( $appData, $key ) === true;
 		}
 
 		/**
@@ -882,7 +906,7 @@ namespace Nino\Modules\Text {
 			// \Nino\Text::entry() does not know it - but unticking "hidden" on
 			// it is precisely how it comes back, and that is a save like any
 			// other. There is simply no shape to convert
-			if( $entry === null && self::_isBlacklistOnly( $appData, $key ) === false ) {
+			if( $entry === null && self::_isRetiredOnly( $appData, $key ) === false ) {
 				\Nino\Http::fail( $request, 404, 'unknown key' );
 				return;
 			}
@@ -917,7 +941,7 @@ namespace Nino\Modules\Text {
 
 				$entry = \Nino\Text::entry( $appData, $key );
 
-				if( $entry === null && self::_isBlacklistOnly( $appData, $key ) === false )
+				if( $entry === null && self::_isRetiredOnly( $appData, $key ) === false )
 					return [ 'refuse' => [ 404, 'unknown key' ] ];
 
 				if( self::_isSystem( $key ) === true && self::_reshapes( $appData, $key, $entry, $isGlobal, $formatPosted, $format ) === true )
@@ -1058,7 +1082,8 @@ namespace Nino\Modules\Text {
 		/**
 		 *	Rename a key, moving its current value(s) and blacklist status
 		 *	to the new name - the file(s)/shape don't change, only the
-		 *	bracket key itself.
+		 *	bracket key itself. A key that stands in global.php and in language
+		 *	files as well moves in all of them.
 		 *
 		 *	The new name has to follow the grammar (see apiCreate()). A key
 		 *	of the system - /_nino/..., named after a page's Element-URI or a
@@ -1137,7 +1162,7 @@ namespace Nino\Modules\Text {
 
 				// A name that has a line of the blacklist or an entry of meta.php is taken, though no text holds it: the retired key or the
 				// left-over entry is deleted first, and a rename that failed never leaves either under the new name
-				if( in_array( $newKey, $list, true ) === true || array_key_exists( $newKey, $meta ) === true )
+				if( self::_retired( $appData, $newKey ) === true )
 					return $exists;
 				$steps 	= [];
 
@@ -1178,7 +1203,16 @@ namespace Nino\Modules\Text {
 							return $exists;
 					}
 
-					foreach( array_diff( $files, $moved ) as $file ) {
+					// A key that stands in global.php and in a language file as well reads as the text of global.php; the copy in the
+					// language is the key under its old name once global.php has let it go, so it moves with it
+					$copies = [];
+
+					if( $entry['global'] === true )
+						foreach( self::_languageFiles( $appData ) as $file )
+							if( array_key_exists( $old, self::_fresh( $appData, $file ) ) === true )
+								$copies[] = $file;
+
+					foreach( array_merge( array_diff( $files, $moved ), $copies ) as $file ) {
 
 						$content = self::_fresh( $appData, $file );
 						$content[$new] = $content[$old] ?? '';
@@ -1206,8 +1240,9 @@ namespace Nino\Modules\Text {
 		}
 
 		/**
-		 *	Delete a key entirely - its value(s) from global.php or every
-		 *	locale file, its blacklist entry if any and its format and limit. A
+		 *	Delete a key entirely - its value(s) from global.php and every
+		 *	locale file that holds it (a key that stands in both shapes leaves
+		 *	both), its blacklist entry if any and its format and limit. A
 		 *	key that only the blacklist or meta.php still holds is deleted as well.
 		 *	A key of the system (see _isSystem()) is not deleted: 400, keys_system,
 		 *	nothing written. All of it or none of it (see _step()): where a file
@@ -1248,8 +1283,10 @@ namespace Nino\Modules\Text {
 				$bracket 	= '[['. $key. ']]';
 				$steps 		= [];
 
-				// The files in the order they are written: global.php or every language, then the blacklist, then meta.php
-				foreach( $entry === null ? [] : ( $entry['global'] === true ? [ '/text/global.php' ] : self::_languageFiles( $appData ) ) as $file ) {
+				// The files in the order they are written: global.php, then every language, then the blacklist, then meta.php. A key that
+				// stands in global.php and in a language as well reads as the one text of global.php, and the copy in the language is
+				// a key of its own once global.php lets it go: it leaves every file that holds it
+				foreach( $entry === null ? [] : array_merge( [ '/text/global.php' ], self::_languageFiles( $appData ) ) as $file ) {
 
 					$content = self::_fresh( $appData, $file );
 
@@ -1432,7 +1469,7 @@ namespace Nino\Modules\Text {
 		 *	language can close
 		 *
 		 *	Retiring a key is reversible: the Text Keys list shows it (see
-		 *	_blacklistOnly()) and unticking "hidden" there brings it back.
+		 *	_retiredOnly()) and unticking "hidden" there brings it back.
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
