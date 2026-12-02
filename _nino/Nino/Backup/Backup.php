@@ -1841,7 +1841,12 @@ namespace Nino {
 
 					$name = $entry. str_replace( DIRECTORY_SEPARATOR, '/', substr( $file->getPathname(), strlen( $root. '/'. $entry ) ) );
 
-					if( self::lockPath( $name ) !== null )
+					// Not the log of errors: \Nino\Runtime::_recordError() appends to data/logs.<year>-<month>.php under the lock of that file, which the restore holds by one
+					// register of locks and the runtime of a request asks through another (the register is kept for each array of app data): the same process would open a
+					// second handle on the file and wait for the first. A notice that the restore itself raises - the files the snapshot leaves out, a file that cannot be
+					// put back - is recorded while the locks are held, and the restore would wait for ever. The file is put back like every php file below data/ (by a
+					// rename, whole); a writer of the log in another request may write over it, or be written over, which costs a line of a log and no datum
+					if( self::lockPath( $name ) !== null && preg_match( '#^data/logs\.\d{4}-\d{2}\.php$#D', $name ) !== 1 )
 						$groups[$entry][] = '/'. $name;
 				}
 
