@@ -882,7 +882,7 @@ namespace Nino\Modules\Backups {
 			// of the staging, the files written while they were in use
 			$what = '';
 
-			if( $result !== true && in_array( $result[2] ?? '', [ 'backups_restore_partial', 'backups_restore_waiting', 'backups_restore_callback', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written' ], true ) === true ) {
+			if( $result !== true && in_array( $result[2] ?? '', [ 'backups_restore_partial', 'backups_restore_waiting', 'backups_restore_callback', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written', 'backups_restore_heldleft', 'backups_restore_heldwritten' ], true ) === true ) {
 
 				$what = ' in part, the state before is the archive '. (string) end( $result[3] );
 
@@ -1120,6 +1120,26 @@ namespace Nino\Modules\Backups {
 						return self::_refused( $refused, $entry );
 				}
 
+				// A database that this very request holds - in a transaction, or open in write-ahead mode - and that the archive carries is not
+				// written over, which no wait or file left out can make safe: the process that holds it is the one that restores, and it goes on
+				// writing pages of the old state into the new content (rollback journal: the file is corrupt; write-ahead log: the state of the
+				// archive is lost). Looked at here, before anything is read or opened that could end the locks of this process (closing any
+				// descriptor of a file drops them) and before anything is made or changed: the whole restore is refused (see \Nino\Backup::heldByRequest()).
+				// A file that a feature with a hook handed over is not asked about here: the feature may put it back itself in its callback of
+				// the restore and take it out of the staging, with its own connection open as the manual's example does. What it leaves in the staging
+				// is looked at a second time after the callbacks, right before the files are copied (see _restoreFrom()). An archive of another project is not
+				// believed about what it hands over: all of its files are asked about
+				$handed = $entered === null ? array_keys( array_filter( \Nino\Backup::handedOver( $appData, $staging, self::_stampCopies( $staging ) ) ) ) : [];
+				$mine		= \Nino\Backup::heldByRequest( $appData, $staging, $handed );
+
+				if( $mine !== [] ) {
+
+					foreach( $mine as $name )
+						trigger_error( 'Restore: '. self::_logged( $name ). ' is held open by this request and the restore was refused as a whole', E_USER_WARNING );
+
+					return [ 409, 'this request holds a database the restore would write over', 'backups_restore_held', [ \Nino\Backup::nameList( $mine ) ] ];
+				}
+
 				// The way back out, before anything is touched - and a snapshot
 				// that cannot be made is a restore that does not start. Made with the key the project
 				// has now: after an archive of another project's key it is the one key that is not in
@@ -1203,6 +1223,30 @@ namespace Nino\Modules\Backups {
 				$guardFiles->exchangeArray( [] );
 				$guardDirs->exchangeArray( [] );
 			}
+		}
+
+		/**
+		 *	The 'copies' of the stamp of an unpacked archive, as _restoreFrom() reads them: the archive names of the files that features handed over whole.
+		 *	The stamp is php that the archive carries, so this is asked of an archive that is the project's own or whose code has been looked at
+		 *	(see \Nino\Backup::codeRefusal()); a stamp that cannot be read says there are none
+		 *
+		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
+		 *
+		 *	@return 	array
+		 */
+		private static function _stampCopies( string $staging ): array {
+
+			if( is_file( $staging. '/nino.php' ) === false )
+				return [];
+
+			try {
+				$stamp = include $staging. '/nino.php';
+			}
+			catch( \Throwable ) {
+				return [];
+			}
+
+			return is_array( $stamp ) === true && is_array( $stamp['copies'] ?? null ) === true ? $stamp['copies'] : [];
 		}
 
 		/**
@@ -1404,18 +1448,38 @@ namespace Nino\Modules\Backups {
 			// here, and a second time right before the files of data/ are copied - a file that is held by then is left as well, though the files beside it
 			// were taken away by the step between - and once more right after, for a file that was held while it was written: it cannot be
 			// undone, and the answer says that it may be damaged. A process that takes its lock between two of the looks is not seen
+			//
+			// A file that this very request holds is told from one that another process holds: it is the request's own (a callback of the restore
+			// that has just opened its database and begun a transaction, a hook of the safety snapshot), whatever the list of the locks says of the
+			// process, and it has the words of its own holder, not those of another process. The list of the locks names both (see \Nino\Backup::inUse())
 			$inUse		= [];
 			$written	= [];
-			$leave		= static function( array $names ) use ( $staging, &$inUse ): void {
+			$heldHere	= [];
+			$writtenHere = [];
+			$look			= static function() use ( &$appData, $staging, $copies, $foreign, $listed ): array {
 
-				foreach( $names as $name ) {
+				$own = \Nino\Backup::heldByRequest( $appData, $staging );
+
+				return [ $own, array_values( array_diff( \Nino\Backup::inUse( $appData, $staging, $copies, $foreign, $listed ), $own ) ) ];
+			};
+			$leave		= static function() use ( $staging, &$inUse, &$heldHere, $look ): void {
+
+				[ $own, $other ] = $look();
+
+				foreach( $own as $name ) {
+					@unlink( $staging. '/'. $name );
+					trigger_error( 'Restore: '. self::_logged( $name ). ' is held open by this request and was left as it is, with the files beside it', E_USER_WARNING );
+					$heldHere[] = $name;
+				}
+
+				foreach( $other as $name ) {
 					@unlink( $staging. '/'. $name );
 					trigger_error( 'Restore: '. self::_logged( $name ). ' is in use by another process and was left as it is, with the files beside it', E_USER_WARNING );
 					$inUse[] = $name;
 				}
 			};
 
-			$leave( \Nino\Backup::inUse( $appData, $staging, $copies, $foreign, $listed ) );
+			$leave();
 
 			if( \Nino\Backup::dropCompanions( $appData, $staging, $copies, $foreign, $left, $listed ) === false ) {
 				$unfinished = true;
@@ -1439,7 +1503,7 @@ namespace Nino\Modules\Backups {
 				$target = \Nino\Backup::target( $appData, $name );
 
 				if( $name === 'data' )
-					$leave( \Nino\Backup::inUse( $appData, $staging, $copies, $foreign, $listed ) );
+					$leave();
 
 				$whole	 = true;
 				$inPlace = [];
@@ -1484,7 +1548,10 @@ namespace Nino\Modules\Backups {
 
 				if( $name === 'data' ) {
 
-					$written = \Nino\Backup::inUse( $appData, $staging, $copies, $foreign, $listed );
+					[ $writtenHere, $written ] = $look();
+
+					foreach( $writtenHere as $one )
+						trigger_error( 'Restore: '. self::_logged( $one ). ' was held open by this request while it was put back and may be damaged', E_USER_WARNING );
 
 					foreach( $written as $one )
 						trigger_error( 'Restore: '. self::_logged( $one ). ' was in use by another process while it was put back and may be damaged', E_USER_WARNING );
@@ -1524,7 +1591,7 @@ namespace Nino\Modules\Backups {
 			foreach( $took as $name )
 				trigger_error( 'Restore: '. self::_logged( $name ). ' was taken out of the staging by a callback that then failed, and was not put back', E_USER_WARNING );
 
-			$fields = array_filter( [ 'features' => $thrown, 'files' => $inUse, 'taken' => $took, 'written' => $written, 'cut' => $cut, 'waiting' => $held ] );
+			$fields = array_filter( [ 'features' => $thrown, 'files' => array_merge( $heldHere, $inUse ), 'taken' => $took, 'written' => array_merge( $writtenHere, $written ), 'cut' => $cut, 'waiting' => $held ] );
 
 			// How many names 'cut' would hold had the restore not cut it short itself: a key of its own beside the fields, which fail() reads and no answer or log line carries
 			if( $cutAll > count( $cut ) )
@@ -1536,8 +1603,14 @@ namespace Nino\Modules\Backups {
 			if( $held !== [] )
 				return [ 500, 'the restore is done in part: files that another request was writing were left as they are', 'backups_restore_waiting', [ count( $held ), $snapshot ], $fields ];
 
+			if( $writtenHere !== [] )
+				return [ 500, 'the restore is done in part: files that this request held open were written and may be damaged', 'backups_restore_heldwritten', [ count( $writtenHere ), $snapshot ], $fields ];
+
 			if( $written !== [] )
 				return [ 500, 'the restore is done in part: files that were in use were written and may be damaged', 'backups_restore_written', [ count( $written ), $snapshot ], $fields ];
+
+			if( $heldHere !== [] )
+				return [ 500, 'the restore is done in part: files that this request holds open were left as they are', 'backups_restore_heldleft', [ count( $heldHere ), $snapshot ], $fields ];
 
 			if( $thrown !== [] && $inUse !== [] )
 				return [ 500, 'the restore is done in part: a feature could not restore its data and files that are in use were left as they are', 'backups_restore_both', [ $thrown[0], count( $inUse ), $snapshot ], $fields ];
@@ -1561,7 +1634,7 @@ namespace Nino\Modules\Backups {
 		 *	@return 	bool
 		 */
 		public static function wentThrough( true|array $result ): bool {
-			return $result !== true && in_array( $result[2] ?? '', [ 'backups_restore_callback', 'backups_restore_waiting', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written' ], true ) === true;
+			return $result !== true && in_array( $result[2] ?? '', [ 'backups_restore_callback', 'backups_restore_waiting', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written', 'backups_restore_heldleft', 'backups_restore_heldwritten' ], true ) === true;
 		}
 
 		/**

@@ -66,12 +66,36 @@ namespace Nino\Modules {
 					\FaultFs::on( $appData['./vault/faults'] );
 					break;
 
+				// What a module does that hands nothing over: it opens its database and begins a transaction (or leaves a connection of a database in write-ahead mode open),
+				// which stays in $GLOBALS['vaultHeld'] until the test lets it go
+				case 'hold':
+					self::hold( $appData );
+					break;
+
 				// What the callback of the manual leaves in the staging: its database of the feature of the manual, crm.sqlite
 				case 'example':
 					call_user_func_array( $appData['./vault/example-restore'], [ &$appData, &$args ] );
 					$appData['./vault/staged-after'] = is_file( $args['staging']. '/data/crm.sqlite' );
 					break;
 			}
+		}
+
+		/**
+		 *	Open the database that $appData['./vault/hold'] names, the way a request holds one: in the mode of $appData['./vault/hold-mode'], 'txn' an
+		 *	open transaction that has written (rollback journal) and 'wal' an open connection that has written and read (write-ahead log)
+		 */
+		private static function hold( array $appData ): void {
+
+			$pdo = new \PDO( 'sqlite:'. $appData['./vault/hold'], null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+			$pdo->exec( 'PRAGMA busy_timeout = 4000' );
+			$pdo->exec( ( $appData['./vault/hold-mode'] ?? 'txn' ) === 'wal' ? 'PRAGMA wal_autocheckpoint = 0' : 'BEGIN IMMEDIATE' );
+			$put = $pdo->prepare( 'INSERT INTO t ( v ) VALUES ( ? )' );
+
+			for( $row = 0; $row < 20; $row++ )
+				$put->execute( [ str_repeat( 'w', 400 ) ] );
+
+			$pdo->query( 'SELECT COUNT(*) FROM t' )->fetchColumn();
+			$GLOBALS['vaultHeld'] = $pdo;
 		}
 
 		public static function callbackBackup( array &$appData, array &$args ): void {
@@ -84,6 +108,11 @@ namespace Nino\Modules {
 			$mode		 = $appData['./vault/mode'] ?? 'files';
 
 			switch( $mode ) {
+
+				// A hook that hands nothing over and holds a database of the project while the safety snapshot of a restore is made
+				case 'hold':
+					self::hold( $appData );
+					break;
 
 				case 'files':
 					foreach( (array) ( $appData['./vault/files'] ?? [] ) as $name => $bytes ) {

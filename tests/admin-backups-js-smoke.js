@@ -531,6 +531,12 @@ answer( 409, { error : 'another request is writing a file the restore has to put
 check( '...a restore that waited for the lock of a file in vain gives the list back and names the file', listButtons().every( function( button ) { return button.disabled !== true } )
 	&& text('/_admin/error/backups_restore_busy') !== '' && messageText().indexOf( text('/_admin/error/backups_restore_busy').replace( '%s', '/text/de_DE.php' ) ) !== -1 && messageState() === 'error' );
 
+// A restore over a database that the restoring request holds is refused as a whole and names the database, in the words of the module
+pressRestore('2024-05-02');
+answer( 409, { error : 'this request holds a database the restore would write over', code : 'backups_restore_held', params : [ 'data/crm.sqlite' ] } );
+check( '...a restore that was refused because the request holds a database gives the list back and names the database', listButtons().every( function( button ) { return button.disabled !== true } )
+	&& text('/_admin/error/backups_restore_held') !== '' && messageText().indexOf( text('/_admin/error/backups_restore_held').replace( '%s', 'data/crm.sqlite' ) ) !== -1 && messageState() === 'error' );
+
 // A restore whose safety copy could not be made because a file of the project went meanwhile names the file, as text
 pressRestore('2024-05-02');
 answer( 500, { error : 'the safety snapshot could not be made', code : 'backups_source', params : [ 'data/<b>x</b>.php' ] } );
@@ -623,9 +629,10 @@ fire( dialogButtons( manyDialog )[0], 'click' );
 	fire( dialogButtons( noted )[0], 'click' );
 } );
 
-// Every code of a restore that went through ends in that dialog - the sentence of the code, the names, one choice - and none of the others does: the five of wentThrough()
+// Every code of a restore that went through ends in that dialog - the sentence of the code, the names, one choice - and none of the others does: those of wentThrough()
 [ [ 'backups_restore_callback', [ 'vault', 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_waiting', [ 2, 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_inuse', [ 2, 'pre-restore-2024-05-03-101600' ] ],
-	[ 'backups_restore_both', [ 'vault', 2, 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_written', [ 2, 'pre-restore-2024-05-03-101600' ] ] ].forEach( function( [ code, params ] ) {
+	[ 'backups_restore_both', [ 'vault', 2, 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_written', [ 2, 'pre-restore-2024-05-03-101600' ] ],
+	[ 'backups_restore_heldleft', [ 2, 'pre-restore-2024-05-03-101600' ] ], [ 'backups_restore_heldwritten', [ 2, 'pre-restore-2024-05-03-101600' ] ] ].forEach( function( [ code, params ] ) {
 
 	dialogs.filter( function( dialog ) { return dialog.open === true } ).forEach( function( dialog ) { dialog.close() } );
 	mount.innerHTML = '';

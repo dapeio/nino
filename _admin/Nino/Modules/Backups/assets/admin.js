@@ -47,7 +47,7 @@
 		_NAMED_SHOWN : 10,
 
 		// The codes of a restore that went through and left something out: the session of the account is ended, as it is for a restore that succeeded (see wentThrough() in Admin/Admin.php)
-		_WENT_THROUGH : [ 'backups_restore_callback', 'backups_restore_waiting', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written' ],
+		_WENT_THROUGH : [ 'backups_restore_callback', 'backups_restore_waiting', 'backups_restore_inuse', 'backups_restore_both', 'backups_restore_written', 'backups_restore_heldleft', 'backups_restore_heldwritten' ],
 
 		// The line above the bar, which says what a refused restore, upload or download was (see Nino.adminUi.status()); drawn again with the list
 		_line : null,

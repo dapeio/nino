@@ -1221,6 +1221,487 @@ try { $db->exec( "COMMIT" ); $say( "committed" ); } catch( Throwable $e ) { $say
 				$status === 200 && ( $body['ok'] ?? false ) === true && $useRead() === [ 'ok', 'A', 200 ] && is_file( $useDb. '-journal' ) === false && is_file( $useDb. '-wal' ) === false );
 		}
 
+		// --- A database that the restoring request itself holds -------------------------------------------------------------
+		// Never read, copied or hashed while the connection is open: closing any descriptor of the file ends the locks of this process, which is
+		// the lock that is being looked for. The database is judged through its own connection and, after it is let go, through a new one
+
+		$own			= hookProject( 'backup-hook-own' );
+		$ownData	= \Nino\Filesystem::path( $own, '/data' );
+		$own['./vault/example'] = [ \Nino\Modules\DocHook::class, 'callbackBackup' ];
+		ninoUser( $own, 'dev@example.com' );
+
+		/** The restore of the archive of the project by the real action: [ status, body ] */
+		$ownRestore = static function( string $door, string $date ) use ( &$own ): array {
+
+			if( $door === 'panel' ) {
+				\Nino\Auth::loginUser( $own, 'dev@example.com', 'correct horse battery staple' );
+
+				return ninoCall( $own, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $date ] );
+			}
+
+			\Nino\Runtime::setSessionValue( $own, \Nino\Admin\Recovery::SESSION_KEY, true );
+			$answer = ninoCall( $own, [ \Nino\Admin\Recovery::class, 'handlePost' ], [ 'date' => $date ], 'recovery/restore' );
+			\Nino\Runtime::unsetSessionValue( $own, \Nino\Admin\Recovery::SESSION_KEY );
+
+			return $answer;
+		};
+
+		$ownFile = static fn( string $base ): string => $ownData. '/'. $base;
+		$ownMake = static function( string $file, string $journal, string $epoch ): void {
+
+			foreach( [ '', '-wal', '-shm', '-journal' ] as $suffix )
+				@unlink( $file. $suffix );
+
+			$pdo = new \PDO( 'sqlite:'. $file, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+			$pdo->exec( 'PRAGMA journal_mode = '. ( $journal === 'wal' ? 'WAL' : 'DELETE' ) );
+			$pdo->exec( 'CREATE TABLE meta ( k TEXT PRIMARY KEY, v TEXT )' );
+			$pdo->exec( 'CREATE TABLE t ( id INTEGER PRIMARY KEY, v TEXT )' );
+			$pdo->exec( "INSERT INTO meta VALUES ( 'epoch', '". $epoch. "' )" );
+			$pdo->beginTransaction();
+
+			for( $row = 1; $row <= 200; $row++ )
+				$pdo->exec( "INSERT INTO t ( v ) VALUES ( '". str_repeat( 'a', 400 ). "' )" );
+
+			$pdo->commit();
+		};
+		$ownRead = static function( string $file ): array {
+
+			try {
+				$pdo = new \PDO( 'sqlite:'. $file, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+				$pdo->exec( 'PRAGMA busy_timeout = 4000' );
+
+				return [ (string) $pdo->query( 'PRAGMA integrity_check' )->fetchColumn(), (string) $pdo->query( "SELECT v FROM meta WHERE k = 'epoch'" )->fetchColumn(), (int) $pdo->query( 'SELECT COUNT(*) FROM t' )->fetchColumn() ];
+			}
+			catch( \Throwable $e ) {
+				return [ 'unreadable: '. $e->getMessage(), '', 0 ];
+			}
+		};
+
+		foreach( [ 'txn' => 'delete', 'wal' => 'wal' ] as $mode => $journal ) {
+
+			foreach( [ 'plain.db' => 'a database of a feature that hands nothing over', 'crm.sqlite' => 'a database that a feature hands over whole' ] as $base => $what ) {
+
+				$held		= $ownFile( $base );
+				$other	= $ownFile( $base === 'crm.sqlite' ? 'plain.db' : 'crm.sqlite' );
+
+				// The archive holds both databases as they are at epoch A, a state that this request then leaves with a connection of its own
+				$ownMake( $ownFile( 'plain.db' ), $journal, 'A' );
+				$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
+				$own['./vault/mode'] = 'example';
+				$ownArchive = (string) \Nino\Modules\Backups::now( $own );
+
+				foreach( [ 'plain.db', 'crm.sqlite' ] as $each ) {
+					$pdo = new \PDO( 'sqlite:'. $ownFile( $each ) );
+					$pdo->exec( "UPDATE meta SET v = 'B' WHERE k = 'epoch'" );
+					$pdo = null;
+				}
+
+				file_put_contents( $ownData. '/other.db', 'live other' );
+				$otherBefore = sha1_file( $other );
+
+				// The connection of this very request: an open transaction that has written (rollback journal), or an open connection of a database in write-ahead mode
+				$conn = new \PDO( 'sqlite:'. $held, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+				$conn->exec( 'PRAGMA busy_timeout = 4000' );
+
+				if( $mode === 'wal' )
+					$conn->exec( 'PRAGMA wal_autocheckpoint = 0' );
+				else
+					$conn->exec( 'BEGIN IMMEDIATE' );
+
+				$put = $conn->prepare( 'INSERT INTO t ( v ) VALUES ( ? )' );
+
+				for( $row = 0; $row < 20; $row++ )
+					$put->execute( [ str_repeat( 'w', 400 ) ] );
+
+				$conn->query( 'SELECT COUNT(*) FROM t' )->fetchColumn();
+				$put = null;
+
+				foreach( [ 'panel', 'recovery' ] as $door ) {
+
+					$label = ( $door === 'panel' ? 'the Backups panel' : 'the recovery page' ). ', '. $mode. ', '. $what;
+					hookSnapshotsGone( $own );
+					ninoWarnings();
+					[ $status, $body ] = $ownRestore( $door, $ownArchive );
+					$warned		 = implode( "\n", ninoWarnings() );
+					$snapshots = array_values( array_filter( hookIds( $own ), static fn( string $name ): bool => str_starts_with( $name, 'pre-restore-' ) ) );
+
+					$actor		 = $door === 'recovery' ? 'recovery.php' : 'dev@example.com';
+					$lines		 = implode( "\n", \Nino\Modules\Logs\Admin::recentLines( $own, 3 ) );
+
+					if( $base === 'plain.db' ) {
+
+						check( $label. ': this request holds the database, so the whole restore is refused: a 409 with the code of a database that this request holds and its name, in the log of errors as well',
+							$status === 409 && ( $body['code'] ?? '' ) === 'backups_restore_held' && ( $body['params'] ?? [] ) === [ 'data/'. $base ] && str_contains( $warned, 'data/'. $base. ' is held open by this request' ) === true );
+						check( '...nothing was made or written: no safety snapshot, no file of the archive put back, no leftover of the run in the temporary directory, and the other database is the bytes it was',
+							$snapshots === [] && file_get_contents( $ownData. '/other.db' ) === 'live other' && sha1_file( $other ) === $otherBefore && hookTemp( $own ) === [] );
+						check( '...the line of the activity log names the door that ran the restore (the account, or recovery.php) and says that it failed with 409, and the session of the account is still there (the Backups panel)',
+							str_contains( $lines, '  '. $actor. '  Restore Backup '. $ownArchive. ' failed (409)' ) === true && ( $door === 'recovery' || \Nino\Auth::getCurrentUser( $own ) !== false ) );
+					}
+					else {
+
+						// The file was handed over by a feature with a hook, which may put it back itself: the restore goes on and looks a second time right before it copies
+						check( $label. ': this request holds the database that a feature handed over and does not put back: the file is left as it is and named with the words of its own holder - a 500 with the code of files this request holds, the number of them, the archive that holds the state before, and no word of another process',
+							$status === 500 && ( $body['code'] ?? '' ) === 'backups_restore_heldleft' && ( $body['params'] ?? [] ) === [ 1, $snapshots[0] ?? '-' ] && ( $body['files'] ?? [] ) === [ 'data/crm.sqlite' ]
+							&& str_contains( $warned, 'data/crm.sqlite is held open by this request and was left as it is' ) === true && str_contains( $warned, 'another process' ) === false );
+						check( '...everything else of the archive is restored, and the line of the activity log names the door, the file and the archive that holds the state before, and the restore ends as one that went through does: the session of the account has ended (the Backups panel)',
+							$ownRead( $other ) === [ 'ok', 'A', 200 ] && file_get_contents( $ownData. '/other.db' ) === 'copy of other' && ( $door === 'recovery' || \Nino\Auth::getCurrentUser( $own ) === false )
+							&& str_contains( $lines, '  '. $actor. '  Restore Backup '. $ownArchive. ' failed (500) in part, the state before is the archive '. ( $snapshots[0] ?? '-' ). ', data/crm.sqlite in use and left as it is' ) === true );
+						file_put_contents( $ownData. '/other.db', 'live other' );
+					}
+				}
+
+				if( $mode === 'txn' )
+					$conn->exec( 'COMMIT' );
+
+				$conn = null;
+				check( '...the connection of the request ends its work without a failure, and the database is whole and has what the request wrote: nothing was written under its feet',
+					$ownRead( $held ) === [ 'ok', 'B', 220 ] && $ownRead( $other ) === ( $base === 'plain.db' ? [ 'ok', 'B', 200 ] : [ 'ok', 'A', 200 ] ) );
+
+				// Nothing holds it any more: the same restore puts both back
+				hookSnapshotsGone( $own );
+				[ $status, $body ] = $ownRestore( 'panel', $ownArchive );
+				check( 'the restore, repeated when the request does not hold the database, puts both back: 200, and the databases are whole and are the archive\'s',
+					$status === 200 && ( $body['ok'] ?? false ) === true && $ownRead( $held ) === [ 'ok', 'A', 200 ] && $ownRead( $other ) === [ 'ok', 'A', 200 ] );
+			}
+		}
+
+		// --- A holder that appears after the first look: a callback of the restore or a hook of the safety snapshot opens its database and begins a transaction ---
+		// Nothing is held when the restore begins, so nothing is refused; the files are looked at a second time right before they are copied, and a file that this
+		// request holds by then is not copied but left as it is, named, with the words of its own holder and not of another process
+
+		foreach( [ 'txn' => 'delete', 'wal' => 'wal' ] as $mode => $journal ) {
+
+			foreach( [ 'restore' => 'a callback of the restore', 'snapshot' => 'a hook of the safety snapshot' ] as $where => $says ) {
+
+				foreach( [ 'panel', 'recovery' ] as $door ) {
+
+					$held = $ownFile( 'plain.db' );
+					$ownMake( $held, $journal, 'A' );
+					$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
+					$own['./vault/mode'] = 'example';
+					$ownArchive = (string) \Nino\Modules\Backups::now( $own );
+					$pdo = new \PDO( 'sqlite:'. $held );
+					$pdo->exec( "UPDATE meta SET v = 'B' WHERE k = 'epoch'" );
+					$pdo = null;
+
+					file_put_contents( $ownData. '/other.db', 'live other' );
+					$own['./vault/hold']			= $held;
+					$own['./vault/hold-mode']	= $mode;
+
+					if( $where === 'restore' )
+						$own['./vault/restore'] = 'hold';
+					else
+						$own['./vault/mode'] = 'hold';
+
+					$label = ( $door === 'panel' ? 'the Backups panel' : 'the recovery page' ). ', '. $mode. ', '. $says;
+					$actor = $door === 'recovery' ? 'recovery.php' : 'dev@example.com';
+					hookSnapshotsGone( $own );
+					ninoWarnings();
+					[ $status, $body ] = $ownRestore( $door, $ownArchive );
+					$warned		 = implode( "\n", ninoWarnings() );
+					$snapshots = array_values( array_filter( hookIds( $own ), static fn( string $name ): bool => str_starts_with( $name, 'pre-restore-' ) ) );
+					$heldNow	 = $GLOBALS['vaultHeld'] ?? null;
+					unset( $own['./vault/restore'], $own['./vault/hold'], $own['./vault/hold-mode'] );
+					$own['./vault/mode'] = 'example';
+
+					check( $label. ': the database is opened by the request after the restore began: the file is not copied but left as it is, and the answer has the code of a file that this request holds, with its number, the archive that holds the state before and the name, not the code of another process',
+						$heldNow !== null && $status === 500 && ( $body['code'] ?? '' ) === 'backups_restore_heldleft' && ( $body['params'] ?? [] ) === [ 1, $snapshots[0] ?? '-' ] && ( $body['files'] ?? [] ) === [ 'data/plain.db' ] );
+					check( '...the log of errors says that this request holds it and not that another process uses it, and the line of the activity log names the door, the archive that holds the state before and the file',
+						str_contains( $warned, 'data/plain.db is held open by this request and was left as it is' ) === true && str_contains( $warned, 'another process' ) === false
+						&& str_contains( implode( "\n", \Nino\Modules\Logs\Admin::recentLines( $own, 3 ) ), '  '. $actor. '  Restore Backup '. $ownArchive. ' failed (500) in part, the state before is the archive '. ( $snapshots[0] ?? '-' ). ', data/plain.db in use and left as it is' ) === true );
+
+					if( $mode === 'txn' )
+						$heldNow?->exec( 'COMMIT' );
+
+					$heldNow = null;
+					unset( $GLOBALS['vaultHeld'] );
+					check( '...the database is whole and has what the request wrote, which nothing was written under, and the other database of the archive is put back',
+						$ownRead( $held ) === [ 'ok', 'B', 220 ] && $ownRead( $ownFile( 'crm.sqlite' ) ) === [ 'ok', 'A', 200 ] );
+				}
+			}
+		}
+
+		$own['./vault/mode'] = 'example';
+
+		// Where the list of the locks cannot be read (a system without /proc/locks) the open descriptors of this process are asked: a database that this request has open is refused, with or without a lock
+		foreach( [ 'txn' => 'delete', 'wal' => 'wal' ] as $mode => $journal ) {
+
+			$held = $ownFile( 'plain.db' );
+			$ownMake( $held, $journal, 'A' );
+			$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
+			$ownArchive = (string) \Nino\Modules\Backups::now( $own );
+			$conn = new \PDO( 'sqlite:'. $held, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+			$conn->exec( 'PRAGMA busy_timeout = 4000' );
+			$conn->exec( $mode === 'wal' ? 'PRAGMA wal_autocheckpoint = 0' : 'BEGIN IMMEDIATE' );
+			$conn->exec( "INSERT INTO t ( v ) VALUES ( 'w' )" );
+			$conn->query( 'SELECT COUNT(*) FROM t' )->fetchColumn();
+			hookSnapshotsGone( $own );
+			ninoWarnings();
+			\Nino\Backup::$locksFile = $useDir. '/no-such-list';
+			[ $status, $body ] = $ownRestore( 'panel', $ownArchive );
+			\Nino\Backup::$locksFile = null;
+			$snapshots = array_values( array_filter( hookIds( $own ), static fn( string $name ): bool => str_starts_with( $name, 'pre-restore-' ) ) );
+
+			check( 'the list of the locks cannot be read, '. $mode. ': the descriptors of the process say that this request has the database open, and the whole restore is refused as it is with the list: a 409, the file named, no snapshot',
+				$status === 409 && ( $body['code'] ?? '' ) === 'backups_restore_held' && ( $body['params'] ?? [] ) === [ 'data/plain.db' ] && $snapshots === [] );
+
+			if( $mode === 'txn' )
+				$conn->exec( 'COMMIT' );
+
+			$conn = null;
+			check( '...and the database is whole and has what the request wrote',
+				$ownRead( $held ) === [ 'ok', 'A', 201 ] );
+		}
+
+		// A holder that appears while the file is copied: the callback turns on the faults of the suite, and when the copy of the database is closed the request opens a connection
+		// and begins a transaction, as a process does in the pin of a file that is written while it is in use. Nothing can be done about the file then, and the answer says so
+		// with the words of its own holder
+		foreach( [ 'txn' => 'delete', 'wal' => 'wal' ] as $mode => $journal ) {
+
+			foreach( [ 'panel', 'recovery' ] as $door ) {
+
+				$held = $ownFile( 'plain.db' );
+				$ownMake( $held, $journal, 'A' );
+				$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
+				$own['./vault/mode'] = 'example';
+				$ownArchive = (string) \Nino\Modules\Backups::now( $own );
+				file_put_contents( $ownData. '/other.db', 'live other' );
+				$box = [ 'conn' => null ];
+				$own['./vault/restore']	= 'faults';
+				$own['./vault/faults']	= [ 'closed' => static function( string $path, string $how ) use ( &$box, $held, $mode ): void {
+
+					if( $path !== $held || str_starts_with( $how, 'w' ) === false || $box['conn'] !== null )
+						return;
+
+					$conn = new \PDO( 'sqlite:'. $held, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+					$conn->exec( 'PRAGMA busy_timeout = 4000' );
+					$conn->exec( $mode === 'wal' ? 'PRAGMA wal_autocheckpoint = 0' : 'BEGIN IMMEDIATE' );
+					$conn->exec( "INSERT INTO t ( v ) VALUES ( 'w' )" );
+					$conn->query( 'SELECT COUNT(*) FROM t' )->fetchColumn();
+					$box['conn'] = $conn;
+				} ];
+				$actor = $door === 'recovery' ? 'recovery.php' : 'dev@example.com';
+				hookSnapshotsGone( $own );
+				ninoWarnings();
+
+				try {
+					[ $status, $body ] = $ownRestore( $door, $ownArchive );
+				}
+				finally {
+					FaultFs::off();
+				}
+
+				unset( $own['./vault/restore'], $own['./vault/faults'] );
+				$warned		 = implode( "\n", ninoWarnings() );
+				$snapshots = array_values( array_filter( hookIds( $own ), static fn( string $name ): bool => str_starts_with( $name, 'pre-restore-' ) ) );
+				$lines		 = implode( "\n", \Nino\Modules\Logs\Admin::recentLines( $own, 3 ) );
+				$label		 = ( $door === 'panel' ? 'the Backups panel' : 'the recovery page' ). ', '. $mode;
+
+				check( $label. ': this request takes its lock while the file is copied: the answer has the code of a file that this request held while it was written, the number of files, the archive that holds the state before, and the name in a field of its own',
+					$box['conn'] !== null && $status === 500 && ( $body['code'] ?? '' ) === 'backups_restore_heldwritten' && ( $body['params'] ?? [] ) === [ 1, $snapshots[0] ?? '-' ] && ( $body['written'] ?? [] ) === [ 'data/plain.db' ] );
+				check( '...the log of errors says that this request held it and not that another process used it, the line of the activity log names the door and the file, and the restore ends as one that went through does (the Backups panel: the session has ended)',
+					str_contains( $warned, 'data/plain.db was held open by this request while it was put back and may be damaged' ) === true && str_contains( $warned, 'another process' ) === false
+					&& str_contains( $lines, '  '. $actor. '  Restore Backup '. $ownArchive. ' failed (500) in part, the state before is the archive '. ( $snapshots[0] ?? '-' ). ', data/plain.db written while in use and possibly damaged' ) === true
+					&& ( $door === 'recovery' || \Nino\Auth::getCurrentUser( $own ) === false ) );
+
+				if( $mode === 'txn' )
+					$box['conn']?->exec( 'COMMIT' );
+
+				$box['conn'] = null;
+			}
+		}
+
+		$own['./vault/mode'] = 'example';
+
+		// What is excepted from the first look is the files a feature with a hook handed over, of an archive that is the project's own - and a failed callback does not hide a file that this request holds
+		$ownTar = static function( array $entries ): string {
+
+			$tar = '';
+
+			foreach( $entries as $name => $bytes ) {
+
+				$header = str_pad( (string) $name, 100, "\0" ). sprintf( '%07o', 0644 ). "\0". sprintf( '%07o', 0 ). "\0". sprintf( '%07o', 0 ). "\0". sprintf( '%011o', strlen( $bytes ) ). "\0". sprintf( '%011o', 0 ). "\0"
+					. '        0'. str_repeat( "\0", 100 ). "ustar\0". '00'. str_repeat( "\0", 247 );
+				$header = substr( $header, 0, 148 ). sprintf( '%06o', array_sum( array_map( 'ord', str_split( $header ) ) ) ). "\0 ". substr( $header, 156 );
+				$tar		.= str_pad( $header, 512, "\0" ). str_pad( $bytes, (int) ( ceil( strlen( $bytes ) / 512 ) * 512 ), "\0" );
+			}
+
+			return $tar. str_repeat( "\0", 1024 );
+		};
+		$ownRaw	= (string) base64_decode( (string) $own['/nino/backup/key'], true );
+		$ownHold = static function( string $base ) use ( $ownFile, $ownMake ): \PDO {
+
+			$ownMake( $ownFile( $base ), 'delete', 'A' );
+			$conn = new \PDO( 'sqlite:'. $ownFile( $base ), null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+			$conn->exec( 'BEGIN IMMEDIATE' );
+			$conn->exec( "INSERT INTO t ( v ) VALUES ( 'w' )" );
+
+			return $conn;
+		};
+		$stamp = static fn( array $copies ): string => "<?php\nreturn ". var_export( [ 'nino' => \Nino\VERSION, 'copies' => $copies ], true ). ";\n";
+
+		// An archive that was opened with a typed key is not believed about what it hands over: the file is asked about in the first look, whatever its stamp says
+		$conn = $ownHold( 'crm.sqlite' );
+		$upload = $useDir. '/upload-typed.bin';
+		file_put_contents( $upload, ninoSealed( (string) gzencode( $ownTar( [ 'data/crm.sqlite' => 'x', 'nino.php' => $stamp( [ 'data/crm.sqlite' ] ) ] ) ), $ownRaw ) );
+		hookSnapshotsGone( $own );
+		$typed = \Nino\Modules\Backups\Admin::restoreFile( $own, $upload, $ownRaw );
+		$conn->exec( 'COMMIT' );
+		$conn = null;
+		check( 'an archive that was opened with a typed key and lists a file as handed over is not believed: the database that this request holds is refused in the first look, as a 409 that names it',
+			is_array( $typed ) === true && ( $typed[0] ?? 0 ) === 409 && ( $typed[2] ?? '' ) === 'backups_restore_held' && ( $typed[3] ?? [] ) === [ 'data/crm.sqlite' ] );
+		unlink( $upload );
+
+		// Only the files of a feature with a hook are excepted: a stamp that lists the file of a feature without one does not make it handed over
+		$conn = $ownHold( 'plain.db' );
+		$forged = \Nino\Modules\Backups::dir( $own ). '/2005-01-01.php';
+		file_put_contents( $forged, ninoSealed( (string) gzencode( $ownTar( [ 'data/plain.db' => 'x', 'nino.php' => $stamp( [ 'data/plain.db' ] ) ] ) ), $ownRaw ) );
+		hookSnapshotsGone( $own );
+		[ $status, $body ] = $ownRestore( 'panel', '2005-01-01' );
+		$conn->exec( 'COMMIT' );
+		$conn = null;
+		unlink( $forged );
+		check( 'a stamp that lists the file of a feature without a hook does not make it handed over: the database that this request holds is refused in the first look, as a 409',
+			$status === 409 && ( $body['code'] ?? '' ) === 'backups_restore_held' && ( $body['params'] ?? [] ) === [ 'data/plain.db' ] );
+
+		// The place of a file that this request holds in the answer: before a callback that failed, which the answer still names in its field
+		$ownMake( $ownFile( 'plain.db' ), 'delete', 'A' );
+		$ownMake( $ownFile( 'crm.sqlite' ), 'delete', 'A' );
+		$ownArchive = (string) \Nino\Modules\Backups::now( $own );
+		$conn = new \PDO( 'sqlite:'. $ownFile( 'crm.sqlite' ), null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+		$conn->exec( 'BEGIN IMMEDIATE' );
+		$conn->exec( "INSERT INTO t ( v ) VALUES ( 'w' )" );
+		$own['./vault/restore'] = 'throw';
+		hookSnapshotsGone( $own );
+		[ $status, $body ] = $ownRestore( 'recovery', $ownArchive );
+		unset( $own['./vault/restore'] );
+		$conn->exec( 'COMMIT' );
+		$conn = null;
+		check( 'a callback that fails and a database that this request holds: the answer is the one of the file that is held, which cannot be put right by a second restore alone, and still names the feature and the file in their fields',
+			$status === 500 && ( $body['code'] ?? '' ) === 'backups_restore_heldleft' && ( $body['features'] ?? [] ) === [ 'vault' ] && ( $body['files'] ?? [] ) === [ 'data/crm.sqlite' ] );
+
+		// Under open_basedir neither /proc/locks nor /proc/self/fd can be read, and every call on a path outside the project that is not silent is a warning, which the
+		// handler of the kernel ends the request on - in a restore after config.php was put back. The restore runs in a process of its own, with the handler of the kernel,
+		// over a project where nothing is held: it is done, and puts back a file that a feature handed over and one that none did
+		$basedirChild = $useDir. '/basedir-child.php';
+		file_put_contents( $basedirChild, <<<'PHP'
+<?php
+declare(strict_types=1);
+define( 'NINO_FEATURES_DIR', $argv[2] );
+require $argv[1]. '/tests/harness.php';
+$appData = ninoSandbox( 'open-basedir' );
+$sandbox = ninoSandboxDir( $appData );
+mkdir( $sandbox. '/private', 0755, true );
+mkdir( $sandbox. '/public', 0755, true );
+mkdir( $sandbox. '/private/data', 0755, true );
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/error/display' => true, '/nino/locales/native' => 'de_DE', '/nino/locales/available' => [ 'de_DE', 'en_US' ] ] );
+$appData['/nino/backup/key'] = $argv[3];
+$appData['/nino/modules'] = [ '\\Nino\\Modules\\Vault', '\\Nino\\Modules\\Plain' ];
+$data = \Nino\Filesystem::path( $appData, '/data' );
+file_put_contents( $data. '/vault.db', 'live vault' );
+file_put_contents( $data. '/plain.db', 'live plain' );
+\Nino\Modules::callModules( $appData, 'init' );
+ninoUser( $appData, 'dev@example.com' );
+$appData['./vault/mode'] = 'files';
+$appData['./vault/files'] = [ 'vault.db' => 'copy of vault' ];
+$id = \Nino\Modules\Backups::now( $appData );
+file_put_contents( $data. '/vault.db', 'changed' );
+file_put_contents( $data. '/plain.db', 'changed' );
+set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+$result = \Nino\Modules\Backups\Admin::restore( $appData, (string) $id );
+echo "\nRESULT ". json_encode( [ $result, file_get_contents( $data. '/vault.db' ), file_get_contents( $data. '/plain.db' ) ] ). "\n";
+PHP );
+		$basedirOut = [];
+		exec( escapeshellarg( PHP_BINARY ). ' -d '. escapeshellarg( 'open_basedir='. dirname( __DIR__ ). ':'. sys_get_temp_dir() ). ' '. escapeshellarg( $basedirChild ). ' '. escapeshellarg( dirname( __DIR__ ) ). ' '. escapeshellarg( NINO_FEATURES_DIR ). ' '. escapeshellarg( (string) $own['/nino/backup/key'] ). ' 2>&1', $basedirOut, $basedirStatus );
+		$basedirSaid = implode( "\n", $basedirOut );
+		preg_match( '/^RESULT (.*)$/m', $basedirSaid, $basedirFound );
+		check( 'under open_basedir, with the handler of the kernel, an ordinary restore is done: nothing of /proc can be read and nothing is held, so nothing is refused, no warning ends the request, and both the file a feature handed over and the file none did are the archive\'s',
+			isset( $basedirFound[1] ) === true && json_decode( $basedirFound[1], true ) === [ true, 'copy of vault', 'live plain' ] );
+
+		// What the list of the locks says of this process and of another, and of the files beside a database: the lines are made, the process is told by the link of the process
+		$ownStage = $useDir. '/stage-own';
+		mkdir( $ownStage. '/data/sub', 0755, true );
+
+		foreach( [ 'crm.sqlite', 'sub/x.db', 'data.php', 'sub/y.db-wal' ] as $staged )
+			file_put_contents( $ownStage. '/data/'. $staged, 'x' );
+
+		file_put_contents( $useData. '/data.php', '<?php return [];' );
+		@mkdir( $useData. '/sub' );
+		file_put_contents( $useData. '/sub/x.db', 'x' );
+		file_put_contents( $useData. '/sub/y.db', 'x' );
+		file_put_contents( $useData. '/sub/y.db-shm', 'x' );
+		file_put_contents( $useData. '/crm.sqlite-shm', 'x' );
+		$ownPid		= (int) basename( (string) readlink( '/proc/self' ) );
+		$ownKey		= static function( string $file ): array {
+
+			$stat = stat( $file );
+
+			return [ ( ( $stat['dev'] >> 8 ) & 0xfff ) | ( ( $stat['dev'] >> 32 ) & ~0xfff ), ( $stat['dev'] & 0xff ) | ( ( $stat['dev'] >> 12 ) & ~0xff ), $stat['ino'] ];
+		};
+		$ownLine	= static function( string $file, int $pid, string $kind = 'POSIX' ) use ( $ownKey ): string {
+
+			[ $major, $minor, $ino ] = $ownKey( $file );
+
+			return sprintf( '1: %s  ADVISORY  WRITE %d %02x:%02x:%d 1073741824 1073741824', $kind, $pid, $major, $minor, $ino );
+		};
+		$ownSees	= static function( string $text ) use ( &$use, $ownStage, $useList ): array {
+
+			file_put_contents( $useList, $text );
+			\Nino\Backup::$locksFile = $useList;
+			$names = \Nino\Backup::heldByRequest( $use, $ownStage );
+			\Nino\Backup::$locksFile = null;
+
+			return $names;
+		};
+
+		check( 'a POSIX lock of this process on the live file names the staged file, and no lock of another process, of another kind (flock) or on a file the archive does not carry does',
+			$ownPid > 0 && $ownSees( $ownLine( $useDb, $ownPid ) ) === [ 'data/crm.sqlite' ] && $ownSees( $ownLine( $useDb, $ownPid + 1 ) ) === [] && $ownSees( $ownLine( $useDb, $ownPid, 'FLOCK' ) ) === []
+			&& $ownSees( $ownLine( $useData. '/other.db', $ownPid ) ) === [] && $ownSees( '' ) === [] );
+		check( '...a lock on a file beside a database names the file the archive carries, whichever of them the archive has: the -shm of the live file names the staged main file, and the main file of a staged -wal names it',
+			$ownSees( $ownLine( $useData. '/crm.sqlite-shm', $ownPid ) ) === [ 'data/crm.sqlite' ] && $ownSees( $ownLine( $useData. '/sub/y.db', $ownPid ) ) === [ 'data/sub/y.db-wal' ]
+			&& $ownSees( $ownLine( $useData. '/sub/y.db-shm', $ownPid ) ) === [ 'data/sub/y.db-wal' ] );
+		check( '...a php file is put back by a rename and its lock is no reason: it is not asked',
+			$ownSees( $ownLine( $useData. '/data.php', $ownPid ) ) === [] );
+		check( '...the staged files of a subfolder are looked at by their name below data/, and an archive without a data folder names nothing',
+			$ownSees( $ownLine( $useData. '/sub/x.db', $ownPid ) ) === [ 'data/sub/x.db' ] && ( static function() use ( $use, $useDir ): bool { try { return \Nino\Backup::heldByRequest( $use, $useDir. '/stage-none' ) === []; } catch( \Throwable ) { return false; } } )() );
+		check( '...the files a feature restores itself are not asked about: a name that is excepted is left out, and the others of the staging are asked',
+			( static function() use ( &$use, $ownStage, $useList, $ownLine, $useDb, $ownPid, $useData ): array {
+
+				file_put_contents( $useList, $ownLine( $useDb, $ownPid ). "\n". $ownLine( $useData. '/sub/x.db', $ownPid ). "\n" );
+				\Nino\Backup::$locksFile = $useList;
+				$names = [ \Nino\Backup::heldByRequest( $use, $ownStage, [ 'data/crm.sqlite' ] ), \Nino\Backup::heldByRequest( $use, $ownStage ) ];
+				\Nino\Backup::$locksFile = null;
+
+				return $names;
+			} )() === [ [ 'data/sub/x.db' ], [ 'data/crm.sqlite', 'data/sub/x.db' ] ] );
+
+		// Where the list of the locks cannot be read, the open descriptors of the process say what the process has open: nothing is opened or closed to ask
+		$ownUnlisted = static function( ?string $fds ) use ( &$use, $ownStage, $useDir ): array {
+
+			\Nino\Backup::$locksFile	= $useDir. '/no-such-list';
+			\Nino\Backup::$fdDir			= $fds;
+			$names = \Nino\Backup::heldByRequest( $use, $ownStage );
+			\Nino\Backup::$locksFile	= null;
+			\Nino\Backup::$fdDir			= null;
+
+			return $names;
+		};
+		$ownHandle = fopen( $useDb, 'rb' );
+		check( 'where the list of the locks cannot be read, a live file that this process has open is named, with or without a lock, and one that nothing has open is not',
+			$ownUnlisted( null ) === [ 'data/crm.sqlite' ] );
+		check( '...a file that is open beside a database names the staged main file and the files that the archive carries of it',
+			( static function() use ( $ownUnlisted, $useData ): array { $beside = fopen( $useData. '/sub/y.db-shm', 'rb' ); $names = $ownUnlisted( null ); fclose( $beside ); return $names; } )() === [ 'data/crm.sqlite', 'data/sub/y.db-wal' ] );
+		check( '...where the descriptors cannot be listed either, nothing is known and nothing is named',
+			$ownUnlisted( $useDir. '/no-such-fds' ) === [] );
+		fclose( $ownHandle );
+		check( '...and once the file is closed it is named no more',
+			$ownUnlisted( null ) === [] );
+
+		foreach( [ 'data.php', 'sub/x.db', 'sub/y.db', 'sub/y.db-shm', 'crm.sqlite-shm' ] as $made )
+			@unlink( $useData. '/'. $made );
+
+		@rmdir( $useData. '/sub' );
+
 		// A writer that was killed in the middle of a transaction: a hot journal and no lock
 		$useMake( 'delete', 'A' );
 		$use['./vault/mode'] = 'example';
@@ -1506,6 +1987,46 @@ try { $db->exec( "COMMIT" ); echo "committed\n"; } catch( Throwable $e ) { echo 
 			check( 'the callback of the manual, '. $journal. ' mode, a process that holds the database in a transaction for a while: the restore is done, the callback took its file out of the staging, the database is whole and is the archive\'s (3 rows), the journal mode is what it was',
 				$ready === 'ready' && $result === true && $said === 'committed' && $state === [ 'ok', 3, $journal ] && is_file( $crm. '-journal' ) === false && ( $use['./vault/staged-after'] ?? true ) === false );
 		}
+		// The callback of the manual and a connection of this very request that is open in write-ahead mode and has read: the feature puts its database back itself
+		// and takes it out of the staging, so the restore does not look at it and goes through
+		foreach( [ '', '-wal', '-shm', '-journal' ] as $suffix )
+			@unlink( $crm. $suffix );
+
+		$pdo = new \PDO( 'sqlite:'. $crm, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+		$pdo->exec( 'PRAGMA journal_mode = WAL' );
+		$pdo->exec( 'CREATE TABLE t ( id INTEGER PRIMARY KEY, v TEXT )' );
+		$pdo->exec( "INSERT INTO t ( v ) VALUES ( 'one' ), ( 'two' ), ( 'three' )" );
+		$pdo = null;
+		$use['./vault/example']	= [ \Nino\Modules\DocHook::class, 'callbackBackup' ];
+		$use['./vault/mode']		= 'example';
+		$docArchive = (string) \Nino\Modules\Backups::now( $use );
+		$pdo = new \PDO( 'sqlite:'. $crm, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+		$pdo->exec( "INSERT INTO t ( v ) VALUES ( 'four' )" );
+		$pdo = null;
+		$conn = new \PDO( 'sqlite:'. $crm, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+		$conn->query( 'SELECT COUNT(*) FROM t' )->fetchColumn();
+		$premise = $useDir. '/stage-premise';
+		@mkdir( $premise. '/data', 0755, true );
+		file_put_contents( $premise. '/data/crm.sqlite', 'x' );
+
+		check( 'a connection of this request that is open in write-ahead mode and has read holds the database: the premise, which the restore of a file the kernel copies refuses',
+			is_readable( $lockList ) === false || \Nino\Backup::heldByRequest( $use, $premise ) === [ 'data/crm.sqlite' ] );
+
+		$use['./vault/restore']					= 'example';
+		$use['./vault/example-restore']	= [ \Nino\Modules\DocRestore::class, 'callbackRestore' ];
+		unset( $use['./vault/mode'] );
+		$use['./vault/files'] = [];
+		hookSnapshotsGone( $use );
+		$result = \Nino\Modules\Backups\Admin::restore( $use, $docArchive );
+		$conn = null;
+		$open = new \PDO( 'sqlite:'. $crm, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
+		$state = [ (string) $open->query( 'PRAGMA integrity_check' )->fetchColumn(), (int) $open->query( 'SELECT COUNT(*) FROM t' )->fetchColumn() ];
+		$open = null;
+		unset( $use['./vault/restore'], $use['./vault/example-restore'] );
+
+		check( 'the callback of the manual puts the database back itself while this request has it open: the restore is not refused, it is done, the callback took its file out of the staging, and the database is whole and is the archive\'s (3 rows)',
+			$result === true && $state === [ 'ok', 3 ] && ( $use['./vault/staged-after'] ?? true ) === false );
+
 		// The callback of the manual where a process holds the database longer than its busy timeout (5 s): it throws, the restore goes on, and the file that
 		// is held and still staged is left as it is - the answer says both, which it must not say as one of them alone
 		if( isset( $meet ) === true ) {

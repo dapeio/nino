@@ -78,11 +78,19 @@ namespace Nino {
 		// Where the system says which process this is (Linux): the pid the list of the locks names is the one this link points to, which is not what getmypid() answers in a pid namespace that sees the procfs of its host
 		private const string SELF = '/proc/self';
 
+		// Where the system lists the descriptors a process has open (Linux, and where a /proc is mounted), asked by heldByRequest() where the list of the locks cannot be read:
+		// each entry is a link that stat() follows to the file, with its device and inode, and nothing is opened to ask. FDS_NEXT is the place of systems without a /proc (macOS, the BSDs)
+		private const string FDS = '/proc/self/fd';
+		private const string FDS_NEXT = '/dev/fd';
+
 		// The free bytes a test says the disk has, in place of what the system answers (see freeSpace()): a static of the class, which no file of a project - config.php and so an archive - can set
 		public static ?int $diskFree = null;
 
 		// Where a test points inUse() instead: a static of the class, which no file of a project - config.php and so an archive - can set
 		public static ?string $locksFile = null;
+
+		// Where a test points heldByRequest() to find the descriptors of the process, in place of FDS and FDS_NEXT: a static of the class, which no file of a project - config.php and so an archive - can set
+		public static ?string $fdDir = null;
 
 		// Where a test points held() to find the link of the process: a static of the class, which no file of a project - config.php and so an archive - can set
 		public static ?string $selfLink = null;
@@ -1275,6 +1283,9 @@ namespace Nino {
 		 *	time of the check is seen, and one that comes later is the window that is left
 		 *
 		 *	An archive of another project ($foreign) is not believed about what it hands over: nothing is left out for it
+		 *
+		 *	The list names the locks of every process, this one's among them: a caller that has to tell them apart takes the files of this process
+		 *	from heldByRequest() and leaves them out of the answer (a file that this process holds is its own holder's, and no other process's)
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
@@ -2794,6 +2805,120 @@ namespace Nino {
 				unset( $held[(string) $name] );
 
 			return array_values( array_filter( array_map( 'strval', array_keys( $entries ) ), static fn( string $name ): bool => isset( $held[$name] ) === true ) );
+		}
+
+		/**
+		 *	The files of an unpacked archive that a restore would write over in place while this very process holds a lock on the live file: a
+		 *	database that a hook or a callback of this request keeps in a transaction, or open in write-ahead mode. The files below data/ that are
+		 *	no php are written over in place (see renamed()), and the process goes on writing pages that it computed from the old content: in
+		 *	rollback mode the file is corrupt afterwards, in write-ahead mode the state of the archive is lost. Another process that holds such a
+		 *	lock is told by inUse() and its file is left as it is; this process cannot be waited for or left out, since the restore runs in it, so
+		 *	a file of it is refused before anything is written, or - where the lock is taken by a callback of the restore itself - left as it is
+		 *
+		 *	How it is told: held(), which reads the locks of this process out of the list the system keeps ('/proc/locks') and is the one place
+		 *	that knows which process this is - the pid the list names is the one '/proc/self' points to, and getmypid() is not that in a pid
+		 *	namespace that sees the procfs of its host. The files themselves are never opened to ask: closing any descriptor of a file ends the
+		 *	locks this process holds on it, which is what would corrupt the database. The live files beside a database (-wal, -shm, -journal) are
+		 *	asked about with it, as in held(): a connection in write-ahead mode holds locks on its -shm
+		 *
+		 *	Where the list of the locks cannot be read (a system without /proc/locks) the descriptors of this process are asked
+		 *	instead (see _openHere()): a live file that this process has open, with or without a lock, is named - a connection that holds nothing
+		 *	is named as well, which is the safe side. Where those cannot be read either nothing is known and nothing is named: the files are put
+		 *	back as they are, as for every process whose locks cannot be seen. Under open_basedir neither the list nor the descriptors can be read
+		 *	(the calls are silent), so nothing is to be seen there
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
+		 *	@param		array 		$except				Archive names that are not asked about: the files a feature restores itself in its callback, which the kernel does not copy
+		 *
+		 *	@return 	array										The archive names, eg. 'data/crm.sqlite', of the staged files that are held, in the order of the staging
+		 */
+		public static function heldByRequest( array &$appData, string $staging, array $except = [] ): array {
+
+			$root = rtrim( $staging, DIRECTORY_SEPARATOR );
+
+			if( is_dir( $root. '/data' ) === false )
+				return [];
+
+			$data		 = \Nino\Filesystem::path( $appData, '/data' );
+			$staged	 = [];
+			$entries = [];
+			$except	 = array_flip( $except );
+
+			foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root. '/data', \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::LEAVES_ONLY ) as $file ) {
+
+				$name = 'data'. str_replace( DIRECTORY_SEPARATOR, '/', substr( $file->getPathname(), strlen( $root ) + 5 ) );
+
+				if( self::renamed( $name ) === true || isset( $except[$name] ) === true )
+					continue;
+
+				$staged[] = $name;
+				$base			= self::_companion( $name ) ?? $name;
+
+				foreach( [ '', ...self::COMPANIONS ] as $suffix )
+					$entries[$base. $suffix] = $data. substr( $base. $suffix, 4 );
+			}
+
+			if( $entries === [] )
+				return [];
+
+			$held = array_flip( @file_get_contents( self::$locksFile ?? self::LOCKS ) === false ? self::_openHere( $entries ) : self::held( $entries ) );
+
+			return array_values( array_filter( $staged, static fn( string $name ): bool => isset( $held[$name] ) === true ) );
+		}
+
+		/**
+		 *	The entries whose files this process has open, for heldByRequest() where the list of the locks cannot be read: the descriptors of the
+		 *	process ('/proc/self/fd', else '/dev/fd') are links that stat() follows to the file they are open on, so the device and the inode of each
+		 *	are compared with those of the live files, and no live file is opened or closed to ask. The files beside a database are named with it
+		 *	and it with them, as held() does
+		 *
+		 *	@param		array 		$entries			Archive name -> absolute path, see heldByRequest()
+		 *
+		 *	@return 	array										The archive names that are open, [] where the descriptors cannot be listed
+		 */
+		private static function _openHere( array $entries ): array {
+
+			// Every call on a path outside the project is silent: under open_basedir each one is a warning, and the handler of the kernel ends the request on a warning -
+			// in the middle of a restore, after config.php was put back
+			$dir = self::$fdDir ?? ( @is_dir( self::FDS ) === true ? self::FDS : self::FDS_NEXT );
+			$fds = @is_dir( $dir ) === true ? @scandir( $dir ) : false;
+
+			if( $fds === false )
+				return [];
+
+			clearstatcache();
+
+			$open = [];
+
+			foreach( $fds as $fd ) {
+
+				$stat = $fd === '.' || $fd === '..' ? false : @stat( $dir. '/'. $fd );
+
+				if( $stat !== false )
+					$open[ $stat['dev']. ':'. $stat['ino'] ] = true;
+			}
+
+			$held = [];
+
+			foreach( $entries as $name => $absolute ) {
+
+				$stat = @stat( $absolute );
+
+				if( $stat !== false && isset( $open[ $stat['dev']. ':'. $stat['ino'] ] ) === true )
+					$held[(string) $name] = true;
+			}
+
+			foreach( array_keys( $held ) as $name ) {
+
+				$base = self::_companion( (string) $name ) ?? (string) $name;
+
+				foreach( [ '', ...self::COMPANIONS ] as $suffix )
+					if( isset( $entries[$base. $suffix] ) === true )
+						$held[$base. $suffix] = true;
+			}
+
+			return array_map( 'strval', array_keys( $held ) );
 		}
 
 		/**
