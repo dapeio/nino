@@ -219,6 +219,27 @@ check( '...and with the notice that the safety copy lacks the state of files thi
 	&& Nino.recovery.text.en['/_admin/page/error/backups-snapshot-held'].includes( '%s' ) === true && Nino.recovery.text.en['/_admin/page/error/backups-snapshot-held'] !== Nino.recovery.text.de['/_admin/page/error/backups-snapshot-held'] );
 fire( restoreButton, 'click', { currentTarget : restoreButton } );
 fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
+answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code : 'backups_restore_removed', params : [ '4', 'pre-restore-2026-10-02-101500' ], removed : 4, snapshot : 'pre-restore-2026-10-02-101500' } } );
+check( '...and with the notice of the files the restore removed: said in the sentence of the table of the page, in both languages',
+	findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-removed'].replace( '%s', '4' ).replace( '%s', 'pre-restore-2026-10-02-101500' ) ) ).length >= 1
+	&& Nino.recovery.text.en['/_admin/page/error/backups-restore-removed'].includes( '%s' ) === true && Nino.recovery.text.en['/_admin/page/error/backups-restore-removed'] !== Nino.recovery.text.de['/_admin/page/error/backups-restore-removed']
+	&& Nino.recovery.text.de['/_admin/page/error/backups-restore-removed-one'] !== Nino.recovery.text.de['/_admin/page/error/backups-restore-removed'] );
+fire( restoreButton, 'click', { currentTarget : restoreButton } );
+fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
+answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code : 'backups_restore_stale', params : [ 'assets/a.css, assets/b.css', 'pre-restore-2026-10-02-101500' ], removed : 1, snapshot : 'pre-restore-2026-10-02-101500' } } );
+check( '...and with the notice of files that were left, which has two params and is none of another version: its sentence with the names and the archive, and the one file that was removed beside it',
+	findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-stale'].replace( '%s', 'assets/a.css, assets/b.css' ).replace( '%s', 'pre-restore-2026-10-02-101500' ) ) ).length >= 1
+	&& findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-removed-one'].replace( '%s', '1' ).replace( '%s', 'pre-restore-2026-10-02-101500' ) ) ).length >= 1
+	&& findAll( doc.body, el => el.textContent.includes( 'comes from' ) || el.textContent.includes( 'stammt aus' ) ).length === 0 );
+fire( restoreButton, 'click', { currentTarget : restoreButton } );
+fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
+answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code : 'backups_snapshot_raw', params : [ 'vault' ], unfit : 'assets/q?x.css', kept : 'assets/b.css', snapshot : 'pre-restore-2026-10-02-101500' } } );
+check( '...and the names the archive cannot carry and the files that were left are said beside another notice, in the sentences of the table of the page',
+	findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-unfit'].replace( '%s', 'assets/q?x.css' ) ) ).length >= 1
+	&& findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-stale'].replace( '%s', 'assets/b.css' ).replace( '%s', 'pre-restore-2026-10-02-101500' ) ) ).length >= 1
+	&& findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-snapshot-raw'].replace( '%s', 'vault' ) ) ).length >= 1 );
+fire( restoreButton, 'click', { currentTarget : restoreButton } );
+fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
 answer( 'recovery/restore', 500, { error : 'decryption failed on the server' } );
 check( 'a refused restore without a code of its own says the general sentence with the status - in the line of its card, never the English of the server',
 	findAll( byId('recovery-restore'), el => el.className.includes('nino-admin-status') ).map( el => el.textContent ).join('') === Nino.recovery.text.de['/_admin/page/error/failed'].replace( '%s', '500' ) );

@@ -105,6 +105,13 @@ namespace Nino {
 		// lowers and which no file of a project - config.php and so an archive - can set
 		public static float $lockWait = 10.0;
 
+		// The second the list of the files a restore may remove is taken to be made in, in place of the clock's (see second()): a static of the class, which a test sets
+		// so that the files it made a moment ago are older than the list. null for the clock. No file of a project - config.php and so an archive - can set it
+		public static ?int $second = null;
+
+		// Where a test lets a restore stop in the middle of its removals: called with 'removed' and the name after each file that was removed. A static of the class, which no file of a project can set
+		public static ?\Closure $sweeping = null;
+
 		// How many locks a restore holds at once, every one being a file that is open (see locksHeld()): a static of the class, which a test lowers. null for
 		// what the limit of open files of the process says
 		public static ?int $locksHeld = null;
@@ -1405,6 +1412,321 @@ namespace Nino {
 			return $whole;
 		}
 
+		// The trees of the project of which an archive holds every file that manifest() names there: nothing of them is left out but what pack() says it left out in the
+		// stamp. data/ is none of them - an archive carries only the files of it that are named (see whole()). The stamp holds the names, and a restore reads them as a
+		// promise about the manifest that runs: a change of what manifest() takes into one of these trees, as the rule of template(), block() or font() is, makes the note
+		// of every archive that exists untrue for the files it adds, and so needs another name here - or the restore removes what the old archive never held
+		private const array TREES = [ 'text', 'elements', 'templates', 'assets', 'images', 'blocks', 'fonts' ];
+
+		/**
+		 *	The trees an archive holds whole when it is made, which its stamp says (see stamp()): the trees of TREES, and the folders below data/ that the manifest
+		 *	of a feature names. A tree or folder is named only where it is there and every folder in it can be read (see _looked()): one that is missing, or that
+		 *	the run could not look into (manifest() passes over a folder it cannot open), has files the archive does not hold, and a restore that took it for whole
+		 *	would remove them. A restore removes the files of the project that were made after the archive in the trees named, and in no other place: an
+		 *	archive without the note, one of an older version and one of another project say nothing about what the project may lose
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										Archive names: 'templates', 'data/crm/pdf'
+		 */
+		public static function whole( array &$appData ): array {
+
+			$roots = [
+				'text'			=> \Nino\Filesystem::path( $appData, '/text' ),
+				'elements'	=> \Nino\Filesystem::path( $appData, '/elements' ),
+				'templates'	=> \Nino\Filesystem::path( $appData, '/templates' ),
+				'assets'		=> \Nino\Filesystem::path( $appData, '/assets' ),
+				'images'		=> \Nino\Filesystem::path( $appData, '/images' ),
+				'blocks'		=> self::target( $appData, 'blocks' ),
+				'fonts'			=> self::target( $appData, 'fonts' ),
+			];
+			$whole = [];
+
+			foreach( $roots as $tree => $root )
+				if( self::_looked( $root ) === true )
+					$whole[] = $tree;
+
+			foreach( \Nino\Features::all( $appData ) as $feature )
+				foreach( (array) ( $feature['data'] ?? [] ) as $owned ) {
+
+					$name = trim( (string) $owned, '/' );
+					$path = \Nino\Filesystem::path( $appData, '/'. $name );
+
+					if( str_starts_with( $name, 'data/' ) === true && self::_transient( substr( $name, 5 ) ) === false && is_link( $path ) === false && self::_looked( $path ) === true )
+						$whole[] = $name;
+				}
+
+			return array_values( array_unique( $whole ) );
+		}
+
+		/**
+		 *	Whether a tree is there and every folder in it can be looked into: listed, and each name in it asked for. A link is not followed, as manifest() does not
+		 *
+		 *	@param		string		$root					Absolute path
+		 *
+		 *	@return 	bool
+		 */
+		private static function _looked( string $root ): bool {
+
+			clearstatcache();
+
+			if( is_dir( $root ) === false )
+				return false;
+
+			$folders = [ $root ];
+
+			while( $folders !== [] ) {
+
+				$folder	= (string) array_pop( $folders );
+				$listed	= @scandir( $folder );
+
+				if( $listed === false )
+					return false;
+
+				foreach( $listed as $entry ) {
+
+					if( $entry === '.' || $entry === '..' )
+						continue;
+
+					$stat = @lstat( $folder. '/'. $entry );
+
+					if( $stat === false )
+						return false;
+
+					if( ( $stat['mode'] & 0170000 ) === 0040000 )
+						$folders[] = $folder. '/'. $entry;
+				}
+			}
+
+			return true;
+		}
+
+		/**
+		 *	The second the list of the files a restore may remove is made in: the clock's, or the one a test names (see $second). A file written in that second or later is
+		 *	not the file the list holds (see sweep())
+		 *
+		 *	@return 	int
+		 */
+		public static function second(): int {
+			return self::$second ?? time();
+		}
+
+		/**
+		 *	The files of the project that a restore of an archive removes: the files that were made after the archive, as the safety snapshot before the restore
+		 *	holds them. A file is one where
+		 *
+		 *	- the archive holds the tree it lies in whole ($whole, the note of the stamp), and the safety snapshot holds the file ($snapped, which is the manifest the
+		 *	  snapshot was made of: no file that came to be while the restore went on, no link, no file that is no part of a backup);
+		 *	- the archive does not have it and does not say that it left it out ($archived, $except). Of a folder below data/ a restore takes nothing away that
+		 *	  belongs to a feature that puts its data back itself - one with a callback of '/nino/admin/restore' - or that hands a copy of it over for a backup
+		 *	  (one with a callback of '/nino/admin/backup'): such a feature owns what its files are;
+		 *	- it is no temporary file of a writer (see TEMPORARY), and no file beside a database (see COMPANIONS), which an archive leaves out by design.
+		 *
+		 *	A name that is the archive's own with another spelling of the case is left: a file system that does not tell them apart has the archive's file there
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$whole				The trees the archive holds whole, see whole()
+		 *	@param		array 		$snapped			Archive name -> [ absolute path, size, mtime, inode, ctime, the second the list was made in ] of the files the safety snapshot holds
+		 *	@param		array 		$archived			The names the archive holds, as keys
+		 *	@param		array 		$except				The names the stamp of the archive says it left out, as keys
+		 *
+		 *	@return 	array										Archive name -> [ absolute path, size, mtime, inode, ctime, the second the list was made in, the tree or folder it lies in ]
+		 */
+		public static function stale( array &$appData, array $whole, array $snapped, array $archived, array $except ): array {
+
+			$trees		= array_values( array_intersect( array_map( 'strval', $whole ), self::TREES ) );
+			$folders	= [];
+
+			foreach( $whole as $name )
+				if( is_string( $name ) === true && str_starts_with( $name, 'data/' ) === true && str_contains( $name, '..' ) === false && str_ends_with( $name, '/' ) === false )
+					$folders[] = $name;
+
+			if( ( $trees === [] && $folders === [] ) || $snapped === [] )
+				return [];
+
+			// The folders that a feature with a callback owns, that lie in one of its folders or that hold one
+			$hooked		= self::_hooks( $appData )[0];
+			$features	= \Nino\Features::all( $appData );
+			$restores	= [];
+
+			foreach( \Nino\Callbacks::registered( $appData, self::RESTORE_HOOK ) as $callback ) {
+
+				$key = self::_featureOf( $features, $callback );
+
+				if( $key !== null )
+					$restores[$key] = true;
+			}
+
+			foreach( $folders as $index => $folder )
+				foreach( $features as $key => $feature ) {
+
+					if( isset( $hooked[$key] ) === false && isset( $restores[$key] ) === false )
+						continue;
+
+					foreach( (array) ( $feature['data'] ?? [] ) as $owned ) {
+
+						$owned = trim( (string) $owned, '/' );
+
+						if( $owned === 'data' || $owned === $folder || str_starts_with( $folder, $owned. '/' ) === true || str_starts_with( $owned, $folder. '/' ) === true )
+							unset( $folders[$index] );
+					}
+				}
+
+			$folded = [];
+
+			foreach( array_keys( $archived ) as $name )
+				$folded[strtolower( (string) $name )] = true;
+
+			$stale = [];
+
+			foreach( $snapped as $name => $file ) {
+
+				$name = (string) $name;
+				$tree = in_array( explode( '/', $name )[0], $trees, true ) === true ? explode( '/', $name )[0] : null;
+
+				foreach( $folders as $folder )
+					if( str_starts_with( $name, $folder. '/' ) === true && ( $tree === null || strlen( $folder ) > strlen( $tree ) ) )
+						$tree = $folder;
+
+				if( $tree === null || isset( $archived[$name] ) === true || isset( $except[$name] ) === true || isset( $folded[strtolower( $name )] ) === true )
+					continue;
+
+				// A hidden file or folder - .htaccess, .DS_Store, .git/ - is nobody's content: it is left whatever tree it lies in
+				if( preg_match( '#(?:^|/)\.#', substr( $name, strlen( $tree ) + 1 ) ) === 1 )
+					continue;
+
+				if( preg_match( self::TEMPORARY, basename( $name ) ) === 1 || ( str_starts_with( $name, 'data/' ) === true && self::_companion( $name ) !== null ) )
+					continue;
+
+				$stale[$name] = [ ...array_slice( $file, 0, 6 ), $tree ];
+			}
+
+			ksort( $stale );
+
+			return $stale;
+		}
+
+		/**
+		 *	Remove the files stale() names. Each one only where it is the file the safety snapshot holds - a regular file with the size, the time of change
+		 *	and the inode it had when the manifest of the snapshot was made, which a file that was written meanwhile, or that the restore put there under a name
+		 *	that a file system takes for the same, is not -, where the folders above it lead to it without a link, and where the lock of its writers is had (see
+		 *	lockPath()). A link is never followed and never removed. Where a file is removed, the folders it leaves empty go up to the tree or folder it lay in,
+		 *	unless the archive has the folder. Called when everything else of the archive is in place, so that a restore that stops halfway removes nothing
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$stale				What stale() answered
+		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
+		 *	@param		bool			$holds				Whether the restore holds the lock of the blocks (see lockPaths()), which this does not let go of
+		 *	@param		\Closure|null	$marker			Called with true before the first file is removed and with false where none was: the mark of the snapshot that holds what is removed, which is there before any file is gone
+		 *
+		 *	@return 	array										[ how many files were removed, the names of the files that were left: in use, changed meanwhile or not to be removed ]
+		 */
+		public static function sweep( array &$appData, array $stale, string $staging, bool $holds, ?\Closure $marker = null ): array {
+
+			$removed	= 0;
+			$kept			= [];
+			$straight	= [];
+			$marked		= false;
+			$staging	= rtrim( $staging, DIRECTORY_SEPARATOR );
+
+			clearstatcache();
+
+			foreach( $stale as $name => $file ) {
+
+				[ $absolute, $size, $mtime, $inode, $ctime, $listed, $tree ] = $file;
+
+				$name = (string) $name;
+				$rest = substr( $name, strlen( $tree ) + 1 );
+				$top	= substr( $absolute, 0, -( strlen( $rest ) + 1 ) );
+				$stat = @lstat( $absolute );
+
+				// What is gone is gone
+				if( $stat === false )
+					continue;
+
+				// A tree or a folder that is a link, or lies below one, is no place of the project to remove from: what lies behind a link is another's
+				if( isset( $straight[$tree] ) === false ) {
+
+					$straight[$tree] = true;
+
+					for( $above = $top, $levels = substr_count( $tree, '/' ) + 1; $levels > 0; $levels--, $above = dirname( $above ) )
+						if( is_link( $above ) === true )
+							$straight[$tree] = false;
+				}
+
+				if( $straight[$tree] === false ) {
+					$kept[] = $name;
+					continue;
+				}
+
+				// A file that was written in the second the list was made in, or after it, may be one the snapshot holds in another state: the mtime can be
+				// put back by the writer, the ctime cannot. It is left, and the next restore - a second later - removes it
+				if( max( $stat['mtime'], $stat['ctime'] ) >= $listed ) {
+					$kept[] = $name;
+					continue;
+				}
+
+				// A file that is not the one the snapshot holds is not the snapshot's to give back
+				if( ( $stat['mode'] & 0170000 ) !== 0100000 || [ $stat['size'], $stat['mtime'], $stat['ino'] ] !== [ $size, $mtime, $inode ] ) {
+					$kept[] = $name;
+					continue;
+				}
+
+				// Below the tree by its own folders, none of them a link: what lies behind a link is no file of the project
+				$above	= @realpath( dirname( $absolute ) );
+				$base 	= @realpath( $top );
+
+				if( $above === false || $base === false || $above !== $base. ( dirname( $rest ) === '.' ? '' : '/'. dirname( $rest ) ) ) {
+					$kept[] = $name;
+					continue;
+				}
+
+				$lock = self::lockPath( $name );
+
+				if( $lock !== null && self::lockFiles( $appData, [ $lock ] ) !== true ) {
+					$kept[] = $name;
+					continue;
+				}
+
+				if( $marked === false && $marker !== null ) {
+					$marker( true );
+					$marked = true;
+				}
+
+				try {
+					$gone = @unlink( $absolute );
+				}
+				finally {
+					if( $lock !== null && ( $lock !== \Nino\Features::LOCK_PATH || $holds === false ) )
+						\Nino\Filesystem::unlockFile( $appData, $lock );
+				}
+
+				if( $gone === false ) {
+					$kept[] = $name;
+					continue;
+				}
+
+				$removed++;
+
+				if( self::$sweeping !== null )
+					( self::$sweeping )( 'removed', $name );
+
+				for( $folder = dirname( $name ); strlen( $folder ) > strlen( $tree ); $folder = dirname( $folder ) ) {
+
+					$there = $top. substr( $folder, strlen( $tree ) );
+
+					if( is_dir( $staging. '/'. $folder ) === true || is_link( $there ) === true || @rmdir( $there ) === false )
+						break;
+				}
+			}
+
+			// The mark is for a snapshot that holds what was removed: where nothing was, there is none
+			if( $marked === true && $removed === 0 && $marker !== null )
+				$marker( false );
+
+			return [ $removed, $kept ];
+		}
+
 		// The top-level entries of an archive: manifest() makes no others, and
 		// nino.php is stamp()'s. A restore copies each one into the project, so
 		// an archive that names another would plant a file next to index.php
@@ -2514,13 +2836,16 @@ namespace Nino {
 					$features[(string) $key] = (string) $feature['version'];
 
 			// 'copies': the files a feature handed over (see stage()), the files whose companions a restore takes away; 'raw': the features whose files are in the archive as they lay;
-			// 'links': the names left out as links; 'left', only where there are any: the names of the files that were gone or that are another request's temporary files, left out
-			// (see pack()); 'held', only where there are any: the names of the files this request held a lock on, which the archive lacks (see held()). A restore reads 'nino' and
-			// 'copies' and nothing else of it, so a note that an older kernel does not know is ignored by it, and the stamp of a project that left nothing out is the one it always was
-			$left = array_values( (array) ( $notes['left'] ?? [] ) );
-			$held = array_values( (array) ( $notes['held'] ?? [] ) );
+			// 'links': the names left out as links; 'whole': the trees and folders the archive holds whole, in which a restore removes the files that were made after it (see whole());
+			// 'left', only where there are any: the names of the files that were gone or that are another request's temporary files, left out
+			// (see pack()); 'unfit', only where there are any: the names the tar cannot carry as they are, left out (see pack()); 'held', only where there are any: the names of the files this request held a lock on, which the archive lacks (see held()). A restore reads 'nino', 'copies',
+			// 'whole', 'left', 'held' and 'unfit' and nothing else of it, so a note that an older kernel does not know is ignored by it, and the archive of an older kernel has no 'whole': a restore
+			// of it removes nothing
+			$left		= array_values( (array) ( $notes['left'] ?? [] ) );
+			$held		= array_values( (array) ( $notes['held'] ?? [] ) );
+			$unfit	= array_values( (array) ( $notes['unfit'] ?? [] ) );
 
-			return '<?php return '. var_export( [ 'nino' => \Nino\VERSION, 'features' => $features, 'copies' => array_values( (array) ( $notes['copies'] ?? [] ) ), 'raw' => array_map( 'strval', array_keys( (array) ( $notes['raw'] ?? [] ) ) ), 'links' => array_values( (array) ( $notes['links'] ?? [] ) ) ] + ( $left === [] ? [] : [ 'left' => $left ] ) + ( $held === [] ? [] : [ 'held' => $held ] ), true ). ';';
+			return '<?php return '. var_export( [ 'nino' => \Nino\VERSION, 'features' => $features, 'copies' => array_values( (array) ( $notes['copies'] ?? [] ) ), 'raw' => array_map( 'strval', array_keys( (array) ( $notes['raw'] ?? [] ) ) ), 'links' => array_values( (array) ( $notes['links'] ?? [] ) ), 'whole' => self::whole( $appData ) ] + ( $left === [] ? [] : [ 'left' => $left ] ) + ( $held === [] ? [] : [ 'held' => $held ] ) + ( $unfit === [] ? [] : [ 'unfit' => $unfit ] ), true ). ';';
 		}
 
 		/**
@@ -2635,12 +2960,16 @@ namespace Nino {
 		 *	@param		string		$tar					Where the tar is made; the archive is $tar.'.gz'
 		 *	@param		array 		$notes				What stage() noted, which the stamp carries
 		 *	@param		array 		&$held				(reference) Set: the archive names of the files that were left out because this request holds a lock on them
+		 *	@param		array 		&$packed			(reference) Set: the names of the entries the tar carries, read from the tar itself
+		 *	@param		array 		&$unfit				(reference) Set: the archive names of the files the tar cannot carry under their name (PharData cuts a name at a question mark): they are left out, the stamp says so ('unfit') and a restore never removes them
 		 *
 		 *	@return 	void
 		 *
 		 *	@throws		\RuntimeException				SOURCE_FAILED if a file of the manifest cannot be read or changed while it was packed, WRITE_FAILED if the archive cannot be written
 		 */
-		public static function pack( array &$appData, array $manifest, string $tar, array $notes = [], array &$held = [] ): void {
+		public static function pack( array &$appData, array $manifest, string $tar, array $notes = [], array &$held = [], array &$packed = [], array &$unfit = [] ): void {
+
+			$unfit = array_values( array_map( 'strval', (array) ( $notes['unfit'] ?? [] ) ) );
 
 			$kinds		= self::leavable( $appData, $manifest, (array) ( $notes['companions'] ?? [] ) );
 			$entries	= self::_ordered( $manifest );
@@ -2722,6 +3051,32 @@ namespace Nino {
 				throw $source;
 			}
 
+			// What is in the tar is what the manifest names, under the names it gives: PharData keeps a name as it is given for most names and cuts others (at a
+			// question mark: 'assets/q?x.css' is 'assets/q' in the tar, in the archive and in what a restore reads back), and an entry under another name is a file
+			// the archive does not have and one that it has by the name of another. Read from the tar, not guessed from the characters of the name. A file whose name
+			// the tar cannot carry is left out and told ($unfit, the stamp): the run is made once more without it, and it is no reason to have no archive
+			$packed		= self::_tarNames( $tar );
+			$expected	= array_merge( array_diff( array_keys( $entries ), $left ), [ 'nino.php' ] );
+			$lacking	= array_values( array_diff( $expected, $packed ) );
+
+			if( $lacking !== [] ) {
+
+				@unlink( $tar );
+
+				$notes['unfit'] = array_values( array_unique( array_merge( $unfit, array_map( 'strval', $lacking ) ) ) );
+
+				// Under a name of its own: php keeps the archives it has opened by their path, and a tar that was made and removed cannot be made a second time under the same one
+				self::pack( $appData, array_filter( $manifest, static fn( string $name ): bool => in_array( $name, $notes['unfit'], true ) === false ), $tar. '.second', $notes, $held, $packed, $unfit );
+
+				if( @rename( $tar. '.second.gz', $tar. '.gz' ) === false )
+					throw new \RuntimeException( 'the backup could not be written: there was no room left, or a file could not be written', self::WRITE_FAILED );
+
+				return;
+			}
+
+			if( $unfit !== [] )
+				trigger_error( 'Backup: '. count( $unfit ). ' file(s) have a name the archive cannot carry and are left out of it: '. self::nameList( $unfit ), E_USER_NOTICE );
+
 			self::_modes( $tar );
 			self::_gzip( $tar, $tar. '.gz' );
 
@@ -2732,6 +3087,41 @@ namespace Nino {
 
 			if( $held !== [] )
 				trigger_error( 'Backup: '. count( $held ). ' file(s) are held open by this request - a database in a transaction - and are left out of the archive, which lacks that state: '. self::nameList( $held ), E_USER_WARNING );
+		}
+
+		/**
+		 *	The names of the entries of a plain tar, as its headers carry them: the prefix joined to the name as PharData joins them
+		 *
+		 *	@param		string		$tar					Absolute path of the .tar
+		 *
+		 *	@return 	array										The names of the files and folders, in the order of the tar; [] for a file that cannot be read
+		 */
+		private static function _tarNames( string $tar ): array {
+
+			$handle	= @fopen( $tar, 'rb' );
+			$names	= [];
+
+			if( $handle === false )
+				return [];
+
+			try {
+				while( strlen( $block = (string) fread( $handle, 512 ) ) === 512 && $block !== str_repeat( "\0", 512 ) ) {
+
+					$name		= rtrim( substr( $block, 0, 100 ), "\0" );
+					$prefix	= rtrim( substr( $block, 345, 155 ), "\0" );
+					$size		= (int) octdec( trim( substr( $block, 124, 12 ), "\0 " ) ?: '0' );
+
+					$names[] = $prefix === '' ? $name : $prefix. '/'. $name;
+
+					if( $block[156] !== '5' && $size > 0 )
+						fseek( $handle, (int) ( ceil( $size / 512 ) * 512 ), SEEK_CUR );
+				}
+			}
+			finally {
+				fclose( $handle );
+			}
+
+			return $names;
 		}
 
 		/**

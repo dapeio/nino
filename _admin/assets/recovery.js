@@ -218,14 +218,32 @@
 		 */
 		_notice : function( response ) {
 
-			const params = response && response.notice && Array.isArray( response.notice.params ) ? response.notice.params : [];
-			const code = response && response.notice && typeof response.notice.code === 'string' ? response.notice.code : '';
+			const notice = response && response.notice !== null && typeof response.notice === 'object' ? response.notice : {};
+			const params = Array.isArray( notice.params ) ? notice.params : [];
+			const code = typeof notice.code === 'string' ? notice.code : '';
+			const said = function( key, ...values ) { return ' '+ t( '/_admin/page/error/'+ key, ...values ) };
+			let text = '';
 
-			// The notices of a snapshot that lacks files this request held open, of a snapshot of the state as it was and of files that stand beside a database: the table of the page has their sentences
-			if( code === 'backups_snapshot_held' || code === 'backups_snapshot_raw' || code === 'backups_companions_left' )
-				return ' '+ t( '/_admin/page/error/'+ code.replace( /_/g, '-' ), ...params );
+			// The notices of a snapshot that lacks files this request held open, of a snapshot of the state as it was, of files that stand beside a database, of files that
+			// were made after the archive and were removed or left, and of names the archive cannot carry: the table of the page has their sentences
+			if( [ 'backups_snapshot_held', 'backups_snapshot_raw', 'backups_companions_left', 'backups_restore_stale', 'backups_restore_removed', 'backups_restore_removed_one', 'backups_unfit' ].indexOf( code ) !== -1 )
+				text = said( code.replace( /_/g, '-' ), ...params );
+			else if( code === 'backups_restored_other_version' && params.length === 2 )
+				text = ' '+ t( '/_admin/recovery/restore/notice', params[0], params[1] );
 
-			return params.length === 2 ? ' '+ t( '/_admin/recovery/restore/notice', params[0], params[1] ) : '';
+			// What else the restore did to the files of the project is told whichever notice is the stronger
+			const snapshot = String( notice.snapshot ?? '' );
+
+			if( Number.isInteger( notice.removed ) === true && notice.removed > 0 && code.indexOf( 'backups_restore_removed' ) !== 0 )
+				text += said( notice.removed === 1 ? 'backups-restore-removed-one' : 'backups-restore-removed', String( notice.removed ), snapshot );
+
+			if( typeof notice.kept === 'string' && code !== 'backups_restore_stale' )
+				text += said( 'backups-restore-stale', notice.kept, snapshot );
+
+			if( typeof notice.unfit === 'string' && code !== 'backups_unfit' )
+				text += said( 'backups-unfit', notice.unfit );
+
+			return text;
 		},
 
 		/**

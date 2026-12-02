@@ -1092,6 +1092,11 @@ raceFill( $put, 'A', 200 );
 \Nino\Filesystem::putFileContent( $put, '/assets/a.css', 'archived a' );
 mkdir( $sweepDir. '/public/images/elements', 0755, true );
 file_put_contents( $sweepDir. '/public/images/elements/pic.bin', 'archived pic' );
+
+// What a person or a feature named like a copy, and is no copy: in the archive, so that the restore has them as files of the archive
+foreach( [ 'private/assets/x.tmp', 'public/images/elements/photo.abcdefabcdef.tmpl', 'public/images/elements/user.ABCDEFABCDEF.tmp', 'private/assets/a.css.abcdefabcdef.tmp.keep' ] as $named )
+	file_put_contents( $sweepDir. '/'. $named, 'archived' );
+
 $archived	= \Nino\Modules\Backups::now( $sweep[0] );
 
 $gone			= [ 'private/assets/a.css.abcdefabcdef.tmp', 'public/images/elements/pic.bin.0123456789ab.tmp', 'private/templates/part-race.tpl.abcdefabcdef.tmp', 'private/config.php.abcdefabcdef.tmp', 'private/data/forms.race.php.abcdefabcdef.tmp' ];

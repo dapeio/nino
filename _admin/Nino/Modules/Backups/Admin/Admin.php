@@ -57,6 +57,9 @@ namespace Nino\Modules\Backups {
 		// How many safety snapshots a project keeps - see _pruneSnapshots()
 		private const int SNAPSHOT_KEEP = 3;
 
+		// The mark beside a snapshot whose restore removed files: the snapshot is the only place they are in
+		private const string KEPT = '.kept';
+
 		// How many of the files that could not be put back a restore that is done in part names: the rest is the entry of the archive they are in
 		private const int NAMED_FILES = 10;
 
@@ -366,7 +369,8 @@ namespace Nino\Modules\Backups {
 				return;
 
 			$held		= [];
-			$result = \Nino\Modules\Backups::now( $appData, $held );
+			$unfit	= [];
+			$result = \Nino\Modules\Backups::now( $appData, $held, $unfit );
 
 			if( is_array( $result ) === true ) {
 				\Nino\Http::fail( $request, $result[0], $result[1], (string) ( $result[2] ?? '' ), $result[3] ?? [] );
@@ -375,7 +379,19 @@ namespace Nino\Modules\Backups {
 
 			$note = \Nino\Backup::missingNote( $appData );
 
-			\Nino\Http::ok( $request, [ 'id' => $result ] + ( $held !== [] ? [ 'notice' => [ 'code' => 'backups_held', 'params' => [ \Nino\Backup::nameList( $held ) ] ] ] : [] ) + ( $note !== null ? [ 'note' => $note ] : [] ) );
+			// Files the archive lacks: the ones this request holds open, or - where there are none - the ones the archive cannot carry by their names; the second is said beside the
+			// first, as a sentence of its own, in 'unfit'
+			$notice = null;
+
+			if( $held !== [] )
+				$notice = [ 'code' => 'backups_held', 'params' => [ \Nino\Backup::nameList( $held ) ] ];
+			elseif( $unfit !== [] )
+				$notice = [ 'code' => 'backups_unfit', 'params' => [ \Nino\Backup::nameList( $unfit ) ] ];
+
+			if( $notice !== null && $unfit !== [] )
+				$notice['unfit'] = \Nino\Backup::nameList( $unfit );
+
+			\Nino\Http::ok( $request, [ 'id' => $result ] + ( $notice !== null ? [ 'notice' => $notice ] : [] ) + ( $note !== null ? [ 'note' => $note ] : [] ) );
 		}
 
 		/**
@@ -778,12 +794,25 @@ namespace Nino\Modules\Backups {
 				return;
 			}
 
-			if( $notice !== null && $actor !== false )
+			// What the restore removed that was made after the archive: its number, in the line of the log and in the answer, whichever notice there is
+			if( ( $notice['removed'] ?? 0 ) > 0 && $actor !== false )
+				\Nino\Admin\Admin::record( $appData, $actor['mail'], 'Restore Backup '. $date. ' removed '. $notice['removed']. ( $notice['removed'] === 1 ? ' file' : ' files' ). ' that '. ( $notice['removed'] === 1 ? 'was' : 'were' ). ' made after the archive (backups_restore_removed)' );
+
+			if( $notice !== null && $actor !== false && str_starts_with( $notice['code'], 'backups_restore_removed' ) === false )
 				\Nino\Admin\Admin::record( $appData, $actor['mail'], match( $notice['code'] ) {
+					'backups_restore_stale' 		=> 'Files made after the archive were not removed: '. $notice['params'][0]. ' ('. $notice['code']. ')',
+					'backups_unfit' 						=> 'The archive cannot carry the name of '. $notice['params'][0]. ', which it leaves out ('. $notice['code']. ')',
 					'backups_snapshot_held' 		=> 'The safety snapshot lacks the state of '. $notice['params'][0]. ', which this request held open ('. $notice['code']. ')',
 					'backups_snapshot_raw' 			=> 'The safety snapshot of '. $notice['params'][0]. ' is the state as it was, with all its files ('. $notice['code']. ')',
 					'backups_companions_left' 	=> 'The files an open database keeps beside itself stand beside '. $notice['params'][0]. ' files of the project, as they were ('. $notice['code']. ')',
 					default 										=> 'Backup '. $date. ' comes from Nino '. $notice['params'][0]. ', this is '. $notice['params'][1]. ' ('. $notice['code']. ')' } );
+
+			// The files that were left and the names the archive cannot carry, where another notice is the one that is said: a line each
+			if( $notice !== null && $actor !== false && $notice['code'] !== 'backups_restore_stale' && is_string( $notice['kept'] ?? null ) === true )
+				\Nino\Admin\Admin::record( $appData, $actor['mail'], 'Files made after the archive were not removed: '. $notice['kept']. ' (backups_restore_stale)' );
+
+			if( $notice !== null && $actor !== false && $notice['code'] !== 'backups_unfit' && is_string( $notice['unfit'] ?? null ) === true )
+				\Nino\Admin\Admin::record( $appData, $actor['mail'], 'The archive cannot carry the name of '. $notice['unfit']. ', which it leaves out (backups_unfit)' );
 
 			// The session ends with the restore (see above): the values of the
 			// session go, the csrf token is a new one as at any change of the
@@ -903,6 +932,10 @@ namespace Nino\Modules\Backups {
 		 *	take the same lock, and a restore that does not get it at once
 		 *	answers 409 and touches nothing - two of them would interleave two
 		 *	copies of the files and two safety snapshots
+		 *
+		 *	What was made after the archive is removed, once everything of the archive is in place and where nothing was left out or failed: the files of the
+		 *	trees that the note of the archive's stamp says it holds whole, which the safety snapshot holds - so each of them is in the way back (see
+		 *	\Nino\Backup::stale() for what is removed and what never is). The notice then carries the number as 'removed', and says the files that could not be removed
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$date					"Y-m-d", "Y-m-d-His" or "pre-restore-Y-m-d-His" (see ID_PATTERN)
@@ -1179,9 +1212,11 @@ namespace Nino\Modules\Backups {
 				$short 		= [];
 				$raw			= [];
 				$held			= [];
+				$snap			= [];
+				$unfit		= [];
 
 				try {
-					$snapshot = self::_safetySnapshot( $appData, $dir, $projectKey !== false && strlen( $projectKey ) === 32 ? $projectKey : $key, $name, $hook, $short, $raw, $held );
+					$snapshot = self::_safetySnapshot( $appData, $dir, $projectKey !== false && strlen( $projectKey ) === 32 ? $projectKey : $key, $name, $hook, $short, $raw, $held, $snap, $unfit );
 				}
 				catch( \RuntimeException $e ) {
 
@@ -1211,7 +1246,7 @@ namespace Nino\Modules\Backups {
 					return [ 500, 'the safety snapshot could not be made: '. $e->getMessage(), 'backups_failed', [ self::_said( 'the safety snapshot could not be made: '. $e->getMessage() ) ] ];
 				}
 
-				return self::_restoreFrom( $appData, '', $tmpGz, $staging, $notice, true, true, $snapshot, $raw, $entered !== null, $held );
+				return self::_restoreFrom( $appData, '', $tmpGz, $staging, $notice, true, true, $snapshot, $raw, $entered !== null, $held, $snap, $unfit );
 			}
 			finally {
 				\Nino\Backup::unlockFiles( $appData, $locks );
@@ -1223,6 +1258,24 @@ namespace Nino\Modules\Backups {
 				$guardFiles->exchangeArray( [] );
 				$guardDirs->exchangeArray( [] );
 			}
+		}
+
+		/**
+		 *	The names of the files of an unpacked archive, as the archive holds them
+		 *
+		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
+		 *
+		 *	@return 	array										Name relative to the staging, with a slash, as keys
+		 */
+		private static function _archived( string $staging ): array {
+
+			$root		= rtrim( $staging, DIRECTORY_SEPARATOR );
+			$names	= [];
+
+			foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::LEAVES_ONLY, \RecursiveIteratorIterator::CATCH_GET_CHILD ) as $file )
+				$names[str_replace( DIRECTORY_SEPARATOR, '/', substr( $file->getPathname(), strlen( $root ) + 1 ) )] = true;
+
+			return $names;
 		}
 
 		/**
@@ -1305,10 +1358,12 @@ namespace Nino\Modules\Backups {
 		 *	@param		array 		$raw					The keys of the features whose files the snapshot holds as they lie
 		 *	@param		bool			$foreign			Whether the archive is not this project's own
 		 *	@param		array 		$held					The archive names of the files the safety snapshot lacks because this request holds a lock on them
+		 *	@param		array 		$snap					The files of the project the safety snapshot holds, see _safetySnapshot(): the ones a restore may remove where the archive does not have them
+		 *	@param		array 		$unfit				The archive names of the files the safety snapshot lacks because the archive cannot carry their names: told, and never removed
 		 *
 		 *	@return 	true|array							true, or [ http status, message ]
 		 */
-		private static function _restoreFrom( array &$appData, string $gz, string $tmpGz, string $staging, ?array &$notice = null, bool $written = false, bool $unpacked = false, string $snapshot = '', array $raw = [], bool $foreign = false, array $held = [] ): true|array {
+		private static function _restoreFrom( array &$appData, string $gz, string $tmpGz, string $staging, ?array &$notice = null, bool $written = false, bool $unpacked = false, string $snapshot = '', array $raw = [], bool $foreign = false, array $held = [], array $snap = [], array $unfit = [] ): true|array {
 
 			if( $written === false && @file_put_contents( $tmpGz, $gz ) !== strlen( $gz ) )
 				return [ 500, 'the backup could not be written for unpacking' ];
@@ -1327,6 +1382,9 @@ namespace Nino\Modules\Backups {
 			$stagedStamp = $staging. '/nino.php';
 			$copies			 = [];
 			$other			 = null;
+			$trees			 = [];
+			$except			 = [];
+			$archived		 = [];
 
 			if( is_file( $stagedStamp ) === true ) {
 
@@ -1338,6 +1396,16 @@ namespace Nino\Modules\Backups {
 
 				// The files a feature handed over whole, as the archive lists them: of those, and of no other file, the companions go (see \Nino\Backup::dropCompanions())
 				$copies = is_array( $stamp ) === true ? ( $stamp['copies'] ?? [] ) : [];
+
+				// The trees the archive holds whole, and what it says it left out of them, with the names it holds - read before a callback or a file in use takes
+				// one out of the staging: where what was made after the archive is removed at the end (see \Nino\Backup::stale()). The note of an archive of this
+				// project only: one that was opened with a key that was typed says nothing a restore may rely on to take a file of the project away
+				if( $foreign === false && $snap !== [] && is_array( $stamp ) === true && is_array( $stamp['whole'] ?? null ) === true ) {
+
+					$trees		= array_values( array_filter( $stamp['whole'], 'is_string' ) );
+					$except		= array_flip( array_filter( array_merge( (array) ( $stamp['left'] ?? [] ), (array) ( $stamp['held'] ?? [] ), (array) ( $stamp['unfit'] ?? [] ) ), 'is_string' ) );
+					$archived	= self::_archived( $staging );
+				}
 			}
 
 			// The answer has one notice, and the strongest of those that apply is the one it carries: the files beside a database that stand and are to be removed by hand
@@ -1418,12 +1486,13 @@ namespace Nino\Modules\Backups {
 			// (see \Nino\Backup::target()). Copied one top-level entry at a
 			// time rather than as a single tree, so each lands wherever this
 			// project actually keeps it. What a directory of the archive holds
-			// replaces the file of the same name on disk, and a file on disk
-			// that the archive has not is left alone - for the templates, in a
-			// folder of templates/ as well, and the assets as for the texts and
-			// the elements; the folder is made where it is missing. An archive
-			// that has no blocks/ or fonts/ puts nothing there and takes
-			// nothing away: the blocks and the fonts on disk stay
+			// replaces the file of the same name on disk; the folder is made
+			// where it is missing. A file on disk that the archive has not is
+			// removed after the copy, where the archive says it holds the tree
+			// of the file whole (see below), and is left alone otherwise: an
+			// archive that does not say so - one that has no blocks/ or fonts/
+			// because it was made before there were any - puts nothing there
+			// and takes nothing away
 			//
 			// A file is written beside the file it replaces and renamed over it, under the lock its writers take (see _putBack()), so that a writer that
 			// read the file before does not write on top of what is put back and a reader never sees half a file. A database that was handed over whole
@@ -1556,6 +1625,74 @@ namespace Nino\Modules\Backups {
 					foreach( $written as $one )
 						trigger_error( 'Restore: '. self::_logged( $one ). ' was in use by another process while it was put back and may be damaged', E_USER_WARNING );
 				}
+			}
+
+			// What was made after the archive, in the trees it holds whole, goes last: everything of the archive is in place at this point, and a restore that stopped
+			// anywhere before removes nothing. Only where nothing was left out or failed - a restore that is done in part is repeated, and removes then. What the
+			// safety snapshot does not hold is no file of the list (see \Nino\Backup::stale()), so each file that goes is in the snapshot
+			$removed	= 0;
+			$kept			= [];
+
+			// Clean is what the answer would be as well: none of the fields of a restore that left something out or failed is set (see $fields below)
+			$clean		= $unfinished === false && array_filter( [ $thrown, $heldHere, $inUse, $took, $writtenHere, $written, $cut, $held ] ) === [];
+
+			if( $trees !== [] && $clean === true ) {
+
+				$stale = \Nino\Backup::stale( $appData, $trees, $snap, $archived, $except );
+
+				// The snapshot is marked before the first file goes (see _pruneSnapshots()): a restore that stops in the middle of its removals leaves the mark, and one that
+				// removed nothing takes it away
+				$backups	= self::_backupDir( $appData );
+				$marker		= $backups === false || $snapshot === '' ? null : static function( bool $on ) use ( $backups, $snapshot ): void {
+
+					if( $on === true && is_file( $backups. '/'. $snapshot. '.php' ) === true )
+						@touch( $backups. '/'. $snapshot. self::KEPT );
+					elseif( $on === false )
+						@unlink( $backups. '/'. $snapshot. self::KEPT );
+				};
+
+				if( $stale !== [] )
+					[ $removed, $kept ] = \Nino\Backup::sweep( $appData, $stale, $staging, is_dir( $staging. '/blocks' ), $marker );
+
+				// The bound of the snapshots that hold removed files is made good with this one counted: it was made before it had its mark
+				if( $removed > 0 && $backups !== false )
+					self::_pruneSnapshots( $appData, $backups );
+			}
+
+			foreach( $kept as $name )
+				trigger_error( 'Restore: '. self::_logged( $name ). ' was made after the archive and was not removed: it is in use, was written meanwhile, is too new to be told from a file the snapshot holds, lies below a link or cannot be removed', E_USER_WARNING );
+
+			// What the restore tells of the files: the notice that is there stays where it is stronger (the snapshot that lacks files, the files beside a database that stand,
+			// another version, the snapshot of the state as it was) and the rest is said beside it as sentences of their own, from the keys 'removed' (how many), 'kept' (the names
+			// of the files that were left, with 'snapshot') and 'unfit' (the names the archive cannot carry). Where there is no notice, the first of them is the notice. The params
+			// of each are one or two: the recovery page words a notice of two params as the one of another version of Nino
+			$unfitNames = $unfit === [] ? '' : \Nino\Backup::nameList( $unfit );
+
+			if( $notice === null ) {
+
+				if( $kept !== [] )
+					$notice = [ 'code' => 'backups_restore_stale', 'params' => [ \Nino\Backup::nameList( $kept ), $snapshot ] ];
+				elseif( $removed === 1 )
+					$notice = [ 'code' => 'backups_restore_removed_one', 'params' => [ '1', $snapshot ] ];
+				elseif( $removed > 1 )
+					$notice = [ 'code' => 'backups_restore_removed', 'params' => [ (string) $removed, $snapshot ] ];
+				elseif( $unfit !== [] )
+					$notice = [ 'code' => 'backups_unfit', 'params' => [ $unfitNames ] ];
+			}
+
+			if( $notice !== null ) {
+
+				if( $removed > 0 )
+					$notice['removed'] = $removed;
+
+				if( $kept !== [] )
+					$notice['kept'] = \Nino\Backup::nameList( $kept );
+
+				if( $unfit !== [] )
+					$notice['unfit'] = $unfitNames;
+
+				if( $removed > 0 || $kept !== [] )
+					$notice['snapshot'] = $snapshot;
 			}
 
 			// extractTo()/copyDir() write straight to disk, bypassing Filesystem's own
@@ -1846,10 +1983,12 @@ namespace Nino\Modules\Backups {
 		 *	@param		array 		&$short				(reference) Set where the copies the features handed over left the disk without the room for the packing: [ megabytes needed, megabytes free ]
 		 *	@param		array 		&$raw					(reference) The keys of the features whose files the snapshot holds as they lie, because their hook could not hand over a copy
 		 *	@param		array 		&$held				(reference) The archive names of the files the snapshot lacks because this request holds a lock on them (see \Nino\Backup::pack())
+		 *	@param		array 		&$snap				(reference) Set: archive name -> [ absolute path, size, mtime, inode, ctime, the second the list was made in ] of the files of the project the snapshot holds, as they were when its manifest was made - the files a restore may remove (see \Nino\Backup::stale())
+		 *	@param		array 		&$unfit				(reference) Set: the archive names of the files the snapshot lacks because the archive cannot carry their names (see \Nino\Backup::pack())
 		 *
 		 *	@return 	string									The id of the snapshot, as the list names it
 		 */
-		private static function _safetySnapshot( array &$appData, string $dir, string $key, string $name, string &$hook = '', array &$short = [], array &$raw = [], array &$held = [] ): string {
+		private static function _safetySnapshot( array &$appData, string $dir, string $key, string $name, string &$hook = '', array &$short = [], array &$raw = [], array &$held = [], array &$snap = [], array &$unfit = [] ): string {
 
 			/*	The shape Backups::_create() has, which this had drifted from:
 				the file tempnam() makes was never removed - one per restore,
@@ -1878,7 +2017,18 @@ namespace Nino\Modules\Backups {
 				// A net under the state as it IS: a hook that fails is no reason to keep a restore from happening, which is what a database that
 				// is broken needs. That feature's files are packed as they lie, with what an open database keeps beside them, and the stamp says so
 				$notes		= [];
+				$listed		= \Nino\Backup::second();
 				$whole		= \Nino\Backup::manifest( $appData );
+
+				// What the snapshot holds of the project, as it lies: a file that is made after this is no file of the snapshot, and a restore leaves it where it is
+				foreach( $whole as $absolute => $archived ) {
+
+					$stat = @lstat( $absolute );
+
+					if( $stat !== false && ( $stat['mode'] & 0170000 ) === 0100000 )
+						$snap[$archived] = [ $absolute, $stat['size'], $stat['mtime'], $stat['ino'], $stat['ctime'], $listed ];
+				}
+
 				$manifest = \Nino\Backup::stage( $appData, $whole, $tmpBase. '.staging', static function( string $feature ) use ( &$hook ): void {
 					$hook = $feature;
 				}, true, $notes );
@@ -1916,7 +2066,12 @@ namespace Nino\Modules\Backups {
 				// One pass over the files, as a backup is made (see \Nino\Backup::pack())
 				$raw = array_map( 'strval', array_keys( (array) ( $notes['raw'] ?? [] ) ) );
 
-				\Nino\Backup::pack( $appData, $manifest, $tmpTar, $notes, $held );
+				$packed = [];
+
+				\Nino\Backup::pack( $appData, $manifest, $tmpTar, $notes, $held, $packed, $unfit );
+
+				// What this request holds a lock on is not in the snapshot, and so is no file to give back, nor is a name the tar does not carry as it is
+				$snap = array_intersect_key( array_diff_key( $snap, array_flip( $held ) ), array_flip( $packed ) );
 
 				$snapshot	= $dir. '/'. $name. '.php';
 
@@ -1935,7 +2090,7 @@ namespace Nino\Modules\Backups {
 				$guardDirs->exchangeArray( [] );
 			}
 
-			self::_pruneSnapshots( $dir );
+			self::_pruneSnapshots( $appData, $dir );
 
 			return basename( $snapshot, '.php' );
 		}
@@ -1951,22 +2106,29 @@ namespace Nino\Modules\Backups {
 		 *	restores, not in days, and a project that restores twice a year
 		 *	would lose its way back out after two weeks of nothing happening.
 		 *
+		 *	A snapshot whose restore removed files (see KEPT) is not counted among the newest: it is the only archive that holds those files, and the
+		 *	next restores must not push it out. Of those the newest max( SNAPSHOT_KEEP, the number of daily archives that are kept ) stay, and the mark with each
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$dir					Absolute path to the backup directory
 		 *
 		 *	@return 	void
 		 */
-		private static function _pruneSnapshots( string $dir ): void {
+		private static function _pruneSnapshots( array &$appData, string $dir ): void {
 
-			$snapshots = glob( $dir. '/pre-restore-*.php' ) ?: [];
-
-			if( count( $snapshots ) <= self::SNAPSHOT_KEEP )
-				return;
+			$all = glob( $dir. '/pre-restore-*.php' ) ?: [];
 
 			// The name carries the timestamp, so sorting it sorts them by age
-			rsort( $snapshots );
+			rsort( $all );
 
-			foreach( array_slice( $snapshots, self::SNAPSHOT_KEEP ) as $file )
+			$marked		= array_values( array_filter( $all, static fn( string $file ): bool => is_file( substr( $file, 0, -4 ). self::KEPT ) === true ) );
+			$plain		= array_values( array_diff( $all, $marked ) );
+			$doomed		= array_merge( array_slice( $plain, self::SNAPSHOT_KEEP ), array_slice( $marked, max( self::SNAPSHOT_KEEP, \Nino\Modules\Backups::keptDaily( $appData ) ) ) );
+
+			foreach( $doomed as $file ) {
 				@unlink( $file );
+				@unlink( substr( $file, 0, -4 ). self::KEPT );
+			}
 		}
 	}
 }

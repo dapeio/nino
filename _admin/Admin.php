@@ -2738,6 +2738,10 @@ namespace Nino\Admin {
 			if( $typed !== null )
 				\Nino\Feature::forget( $appData, self::KEY_COUNTER, 'recovery' );
 
+			// The files the restore removed that were made after the archive: their number has a line of its own, as it has when the panel restores
+			if( ( $notice['removed'] ?? 0 ) > 0 )
+				Admin::record( $appData, self::LOG_ACTOR, 'Restore Backup '. $name. ' removed '. $notice['removed']. ( $notice['removed'] === 1 ? ' file' : ' files' ). ' that '. ( $notice['removed'] === 1 ? 'was' : 'were' ). ' made after the archive (backups_restore_removed)' );
+
 			if( $result !== true ) {
 				\Nino\Modules\Backups\Admin::fail( $request, $result );
 				$request['/nino/http/response']['body'] += ( $notice !== null ? [ 'notice' => $notice ] : [] );

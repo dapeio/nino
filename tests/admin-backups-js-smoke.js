@@ -821,4 +821,34 @@ check( 'with backups off there is no Back up now and the upload is the one main 
 	&& findAll( mount, function( el ) { return el.classList.contains('nino-admin-btn-primary') } ).length === 1 && findAll( mount, function( el ) { return el.className === 'nino-admin-empty' } ).length === 1 );
 
 
+// The files that a restore removed are said whichever notice is the stronger: with the sentence of the notice where the notice is the removal, and as a sentence of
+// their own beside another notice - for one file in the singular
+const removedList = function() {
+	mount.innerHTML = '';
+	requests.length = 0;
+	alerts.length = 0;
+	dialogs.length = 0;
+	reloaded = 0;
+	Nino.admin.backups._setBusy( false );
+	panel.init();
+	answer( 200, { archives : [ archive('2024-05-03') ], enabled : true } );
+	pressRestore('2024-05-03');
+};
+
+removedList();
+answer( 200, { ok : true, restoredDate : '2024-05-03', notice : { code : 'backups_restore_removed', params : [ '3' ], removed : 3 } } );
+check( 'a restore that removed files says how many, once, in the message of the restore', dialogs.length === 1 && dialogText( dialogs[0] ) === text('/_admin/backups/msg/restored').replace( '%s', when('2024-05-03') ) + ' '+ text('/_admin/error/backups_restore_removed').replace( '%s', '3' ) );
+
+// What the panel makes of each notice, as the message of the restore takes it
+check( '...and beside the notice of another version, which stays, in the singular for one file', Nino.admin.backups._noticeText( 200, { code : 'backups_restored_other_version', params : [ '1.8.0', '1.9.0' ], removed : 1 } )
+	=== ' '+ text('/_admin/error/backups_restored_other_version').replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' ) + ' '+ text('/_admin/error/backups_restore_removed_one').replace( '%s', '1' )
+	&& text('/_admin/error/backups_restore_removed_one').includes( '%s file ' ) === true && text('/_admin/error/backups_restore_removed').includes( '%s files ' ) === true );
+check( '...and beside the notice of files that were left, which has two params and is none of another version', Nino.admin.backups._noticeText( 200, { code : 'backups_restore_stale', params : [ 'assets/a.css', 'pre-restore-2024-05-03-101500' ], removed : 2 } )
+	=== ' '+ text('/_admin/error/backups_restore_stale').replace( '%s', 'assets/a.css' ).replace( '%s', 'pre-restore-2024-05-03-101500' ) + ' '+ text('/_admin/error/backups_restore_removed').replace( '%s', '2' ) );
+check( '...and the files that were left and the names the archive cannot carry are sentences of their own beside any other notice, and a notice that is one of them says it once', Nino.admin.backups._noticeText( 200, { code : 'backups_snapshot_raw', params : [ 'vault' ], kept : 'assets/a.css', snapshot : 'pre-restore-2024-05-03-101500', unfit : 'assets/q?x.css' } )
+	=== ' '+ text('/_admin/error/backups_snapshot_raw').replace( '%s', 'vault' ) + ' '+ text('/_admin/error/backups_restore_stale').replace( '%s', 'assets/a.css' ).replace( '%s', 'pre-restore-2024-05-03-101500' ) + ' '+ text('/_admin/error/backups_unfit').replace( '%s', 'assets/q?x.css' )
+	&& Nino.admin.backups._noticeText( 200, { code : 'backups_unfit', params : [ 'assets/q?x.css' ], unfit : 'assets/q?x.css' } ) === ' '+ text('/_admin/error/backups_unfit').replace( '%s', 'assets/q?x.css' ) );
+check( '...and a notice that is the removal says it once, and one that removed nothing says only its own', Nino.admin.backups._noticeText( 200, { code : 'backups_restore_removed_one', params : [ '1' ], removed : 1 } ) === ' '+ text('/_admin/error/backups_restore_removed_one').replace( '%s', '1' )
+	&& Nino.admin.backups._noticeText( 200, { code : 'backups_snapshot_raw', params : [ 'vault' ] } ) === ' '+ text('/_admin/error/backups_snapshot_raw').replace( '%s', 'vault' ) );
+
 done();

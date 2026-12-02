@@ -341,10 +341,11 @@ namespace Nino\Modules {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$held				(reference) Set: the archive names of the files the archive lacks because this request holds a lock on them (see \Nino\Backup::held())
+		 *	@param		array 		&$unfit				(reference) Set: the archive names of the files the archive lacks because it cannot carry their names (see \Nino\Backup::pack())
 		 *
 		 *	@return 	string|array						The new archive's id ("Y-m-d-His-manual"), or [ http status, message ] - and, where a write failed, a file could not be read, the archives are named by a later time than the clock says, backups are switched off, a feature's manifest is refused, the key in config.php is none or the run ends for any other reason, the code the panel words it by as a third element
 		 */
-		public static function now( array &$appData, array &$held = [] ): string|array {
+		public static function now( array &$appData, array &$held = [], array &$unfit = [] ): string|array {
 
 			if( ( $appData['/nino/admin/backups'] ?? true ) === false )
 				return [ 409, 'backups are switched off', 'backups_off' ];
@@ -375,7 +376,7 @@ namespace Nino\Modules {
 				$cause 	= null;
 
 				try {
-					self::_create( $appData, $dir, $dir. '/'. $id. '.php', $run, $held );
+					self::_create( $appData, $dir, $dir. '/'. $id. '.php', $run, $held, $unfit );
 				} catch( \Throwable $e ) {
 					$cause = self::_cause( $e );
 					throw $e;
@@ -1038,10 +1039,11 @@ namespace Nino\Modules {
 		 *	@param		string		$path					Absolute path of the backup file to write: today's, or the timed archive's
 		 *	@param		\stdClass	$run					The run this is part of, see _begin()
 		 *	@param		array 		&$held				(reference) Set: the archive names of the files the archive lacks because this request holds a lock on them (see \Nino\Backup::pack())
+		 *	@param		array 		&$unfit				(reference) Set: the archive names of the files the archive lacks because it cannot carry their names (see \Nino\Backup::pack())
 		 *
 		 *	@return 	void
 		 */
-		private static function _create( array &$appData, string $dir, string $path, \stdClass $run, array &$held = [] ): void {
+		private static function _create( array &$appData, string $dir, string $path, \stdClass $run, array &$held = [], array &$unfit = [] ): void {
 
 			// A feature that is switched on and whose manifest is refused owns data this run cannot name
 			// (Backup::manifest() reads the manifests of the features it knows): the archive would lack it
@@ -1112,7 +1114,8 @@ namespace Nino\Modules {
 
 			$tmpTar = $run->temp. '.tar';
 
-			\Nino\Backup::pack( $appData, $plan['manifest'], $tmpTar, $notes, $held );
+			$packed = [];
+			\Nino\Backup::pack( $appData, $plan['manifest'], $tmpTar, $notes, $held, $packed, $unfit );
 
 			// Sealed chunk by chunk while it is written, to a file beside the archive that a rename makes one
 			self::publish( $path, \Nino\Backup\Seal::pieces( $tmpTar. '.gz', $key ), $run );
@@ -1269,6 +1272,17 @@ namespace Nino\Modules {
 
 				throw $e;
 			}
+		}
+
+		/**
+		 *	How many daily archives the project keeps: the number that also bounds the safety snapshots of restores that removed files
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	int
+		 */
+		public static function keptDaily( array &$appData ): int {
+			return self::_keep( $appData, 'daily' );
 		}
 
 		/**

@@ -688,7 +688,7 @@
 				// An archive that lacks files this request held open is made all the same, and its notice - a code and its params,
 				// worded as a failure's is - is said with it, as a restore says its own
 				if( typeof response.notice === 'object' && response.notice !== null )
-					created += ' '+ Nino.adminUi.api.errorText( status, response.notice );
+					created += Nino.admin.backups._noticeText( status, response.notice );
 
 				// A feature that is switched on and not installed: what it keeps is in no archive, which the note says in the same words
 				if( typeof response.note === 'object' && response.note !== null )
@@ -748,12 +748,40 @@
 		},
 
 		/**
+		 *	What an answer says of its notice: the sentence of the notice and, where the notice is another than the one of the matter, a sentence of its own for each of
+		 *	the files a restore removed ('removed': how many), the files it left ('kept': their names, with 'snapshot') and the names the archive cannot carry ('unfit')
+		 *
+		 *	@param		{number}		status			The status of the answer
+		 *	@param		{Object}		notice			The notice of the answer: code, params and the keys above where they apply
+		 *
+		 *	@return		{string}								A space and the sentences
+		 */
+		_noticeText : function( status, notice ) {
+
+			const code = String( notice.code );
+			const sentence = function( said ) { return ' '+ Nino.adminUi.api.errorText( status, said ) };
+
+			let said = sentence( notice );
+
+			if( Number.isInteger( notice.removed ) === true && notice.removed > 0 && code.indexOf( 'backups_restore_removed' ) !== 0 )
+				said += sentence( { code : notice.removed === 1 ? 'backups_restore_removed_one' : 'backups_restore_removed', params : [ String( notice.removed ) ] } );
+
+			if( typeof notice.kept === 'string' && code !== 'backups_restore_stale' )
+				said += sentence( { code : 'backups_restore_stale', params : [ notice.kept, String( notice.snapshot ?? '' ) ] } );
+
+			if( typeof notice.unfit === 'string' && code !== 'backups_unfit' )
+				said += sentence( { code : 'backups_unfit', params : [ notice.unfit ] } );
+
+			return said;
+		},
+
+		/**
 		 *	Confirm, then restore the given backup date. A safety snapshot of
 		 *	the current state is taken server-side before anything is
 		 *	overwritten (see apiRestore() in Admin/Admin.php beside it)
 		 *
 		 *	@param		{string}		date
-		 *	@param		{Element}		[opener]			The button that asked, which has the focus again when the question is closed
+		 *	@param		{Element}		[opener]			The button that asked, which has the focus back when the question is closed
 		 *
 		 *	@return		void
 		 */
@@ -791,7 +819,7 @@
 								let left = Nino.adminUi.api.errorText( status, response );
 
 								if( typeof response.notice === 'object' && response.notice !== null )
-									left += ' '+ Nino.adminUi.api.errorText( status, response.notice );
+									left += Nino.admin.backups._noticeText( status, response.notice );
 
 								if( typeof response.note === 'object' && response.note !== null )
 									left += ' '+ Nino.adminUi.api.errorText( status, response.note );
@@ -818,7 +846,7 @@
 							// said with the restore in the one message the page shows before it
 							// reloads: a line in the panel would be gone with the reload
 							if( typeof response.notice === 'object' && response.notice !== null )
-								said += ' '+ Nino.adminUi.api.errorText( status, response.notice );
+								said += Nino.admin.backups._noticeText( status, response.notice );
 
 							if( typeof response.note === 'object' && response.note !== null )
 								said += ' '+ Nino.adminUi.api.errorText( status, response.note );

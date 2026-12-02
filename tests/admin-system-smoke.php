@@ -1446,16 +1446,19 @@ check( 'an archive carries the templates of the project, each as templates/<name
 check( '...and every file below assets/, nested ones at their relative path', ( $entries['assets/probe.css'] ?? null ) === '.probe { color: #123456; }' && ( $entries['assets/nested/deep.css'] ?? null ) === '.deep { color: #654321; }' );
 check( '...but not a directory that is called x.tpl, a file that is no .tpl or a link'. ( $linked === true ? '' : ' (no link could be made here)' ),
 	isset( $entries['templates/folder.tpl'] ) === false && isset( $entries['templates/notes.txt'] ) === false && isset( $entries['templates/link.tpl'] ) === false );
-check( 'the archive names the state it comes from: nino.php holds the version that runs and the features that are on, by their key', $stamped === [ 'nino' => \Nino\VERSION, 'features' => [ 'stamped' => '2.3.4' ], 'copies' => [], 'raw' => [], 'links' => [] ] );
+check( 'the archive names the state it comes from: nino.php holds the version that runs, the features that are on, by their key, and the trees the archive holds whole - the folders that were there', $stamped === [ 'nino' => \Nino\VERSION, 'features' => [ 'stamped' => '2.3.4' ], 'copies' => [], 'raw' => [], 'links' => [], 'whole' => [ 'elements', 'templates', 'assets', 'images' ] ] );
 check( '...and no file of the manifest is called that, since the note is no file of the project', in_array( 'nino.php', \Nino\Backup::manifest( $appData ), true ) === false && is_string( $pagesId ) === true );
 
 // Changed after the archive, and one more written after it: the archive's own
-// come back as they were, the one it has not stays
+// come back as they were, the one it has not is removed
 \Nino\Filesystem::putFileContent( $appData, '/templates/page-probe.tpl', 'probe page, changed after the archive' );
 \Nino\Filesystem::putFileContent( $appData, '/assets/probe.css', '.probe { color: #abcdef; }' );
 \Nino\Filesystem::putFileContent( $appData, '/assets/nested/deep.css', '.deep { color: #fedcba; }' );
 \Nino\Filesystem::putFileContent( $appData, '/templates/page-late.tpl', 'probe page, written after the archive' );
 \Nino\Filesystem::putFileContent( $appData, '/assets/late.css', '.late { color: #111111; }' );
+
+// A restore leaves a file that was written in the second its list was made in (see \Nino\Backup::sweep()): the second of the list is one that no file of this test has reached
+\Nino\Backup::$second = PHP_INT_MAX;
 
 $restoreActor = \Nino\Auth::getCurrentUser( $appData )['mail'] ?? '';
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $pagesId ] );
@@ -1463,18 +1466,18 @@ $pageSnapshots = array_values( array_diff( glob( $nowDir. '/pre-restore-*.php' )
 check( 'a restore brings the templates and the assets back as they were archived, nested ones too', $status === 200 && ( $body['ok'] ?? false ) === true
 	&& file_get_contents( $pagesDir. '/page-probe.tpl' ) === 'probe page, as archived' && file_get_contents( $assetsDir. '/probe.css' ) === '.probe { color: #123456; }'
 	&& file_get_contents( $assetsDir. '/nested/deep.css' ) === '.deep { color: #654321; }' );
-check( '...and leaves a template and an asset that were written after the archive, as the texts and the elements are treated', file_get_contents( $pagesDir. '/page-late.tpl' ) === 'probe page, written after the archive'
-	&& file_get_contents( $assetsDir. '/late.css' ) === '.late { color: #111111; }' );
+check( '...and removes a template and an asset that were written after the archive, and says how many files it removed', is_file( $pagesDir. '/page-late.tpl' ) === false && is_file( $assetsDir. '/late.css' ) === false
+	&& ( $body['notice']['code'] ?? '' ) === 'backups_restore_removed' && ( $body['notice']['removed'] ?? 0 ) === 2 );
 check( '...and the note of where the archive comes from is none of the files it puts back: nothing named nino.php is left in the project\'s root', is_file( $sandbox. '/nino.php' ) === false );
-check( '...an archive of the version that runs carries no notice, in the answer or in the activity log', isset( $body['notice'] ) === false
+check( '...an archive of the version that runs carries no notice of another version, in the answer or in the activity log', ( $body['notice']['code'] ?? '' ) !== 'backups_restored_other_version'
 	&& str_contains( implode( "\n", \Nino\Modules\Logs\Admin::recentLines( $appData, 20 ) ), 'comes from Nino' ) === false );
 
 // The most powerful action of the workbench leaves its line, with who did it and
 // which archive: the session it ends is the one the shell would ask for the
 // actor, and the activity log is none of what an archive holds
 check( 'a restore writes its line to the activity log - the account that ran it, the archive - and it is there after the files were put back',
-	$restoreActor !== '' && count( $logLines( $restoreActor, 'Restore Backup '. $pagesId ) ) === 1
-	&& str_contains( $logLines( 'Restore Backup '. $pagesId )[0], 'failed' ) === false );
+	$restoreActor !== '' && count( $logLines( $restoreActor, 'Restore Backup '. $pagesId ) ) === 2 && count( $logLines( $restoreActor, 'Restore Backup '. $pagesId. ' removed 2 files that were made after the archive' ) ) === 1
+	&& str_contains( implode( "\n", $logLines( 'Restore Backup '. $pagesId ) ), 'failed' ) === false );
 
 // The safety snapshot a restore makes holds what an archive holds: the state it
 // replaced, templates and assets with it, and the note
@@ -1726,7 +1729,7 @@ $folderId		= \Nino\Modules\Backups::now( $appData );
 $entries		= is_string( $folderId ) === true ? $readArchive( $folderId ) : [];
 $templateEntries = array_values( array_filter( array_keys( $entries ), static fn( string $name ): bool => str_starts_with( $name, 'templates/' ) ) );
 sort( $templateEntries );
-$expected		= array_merge( [ 'templates/page-late.tpl', 'templates/page-probe.tpl' ], array_map( static fn( string $name ): string => 'templates/'. $name, array_keys( $folderTemplates ) ) );
+$expected		= array_merge( [ 'templates/page-probe.tpl' ], array_map( static fn( string $name ): string => 'templates/'. $name, array_keys( $folderTemplates ) ) );
 sort( $expected );
 
 check( 'an archive carries the templates of a folder of templates/ at their relative path, in one and in two levels of depth', $templateEntries === $expected
@@ -1742,7 +1745,7 @@ check( 'what is a template is one rule for a collection and a restore: a file ca
 	&& \Nino\Backup::template( '.tpl' ) === false && \Nino\Backup::template( 'crm-portal/' ) === false && \Nino\Backup::template( '' ) === false );
 
 // The state after the archive: a template changed, a folder gone altogether,
-// and one more written into a folder that stays
+// and one more written into a folder that stays: the restore removes it
 file_put_contents( $pagesDir. '/crm-portal/list.tpl', 'changed after the archive' );
 file_put_contents( $pagesDir. '/crm-portal/deep/card.tpl', 'changed after the archive' );
 \Nino\Filesystem::removeDir( $pagesDir. '/crm-mail' );
@@ -1756,7 +1759,7 @@ foreach( $folderTemplates as $name => $bytes )
 		$identical = false;
 check( 'a restore puts the templates of the folders back byte for byte, in one and in two levels of depth', $status === 200 && ( $body['ok'] ?? false ) === true && $identical === true );
 check( '...makes the folder where it is gone', is_dir( $pagesDir. '/crm-mail' ) === true && file_get_contents( $pagesDir. '/crm-mail/mail.tpl' ) === $folderTemplates['crm-mail/mail.tpl'] );
-check( '...and leaves a template of a folder that the archive has not, as it leaves one directly in templates/', file_get_contents( $pagesDir. '/crm-portal/late.tpl' ) === 'written after the archive' );
+check( '...and removes a template of a folder that was written after the archive, as it removes one directly in templates/, and leaves the folder, which holds the archive\'s own', is_file( $pagesDir. '/crm-portal/late.tpl' ) === false && is_dir( $pagesDir. '/crm-portal' ) === true );
 
 // The recovery page runs the same restore
 file_put_contents( $pagesDir. '/crm-portal/list.tpl', 'changed again' );
@@ -1770,7 +1773,9 @@ check( 'the recovery page restores the templates of the folders the same way, a 
 // An archive made before there were folders in it: the same format with fewer
 // entries
 $flatId = date( 'Y-m-d' ). '-100001';
-$writeArchive( $flatId, array_filter( $entries, static fn( string $name ): bool => $name === 'nino.php' || preg_match( '#^templates/[^/]+$|^assets/#', $name ) === 1, ARRAY_FILTER_USE_KEY ) );
+// The stamp of such an archive has no note of the trees it holds whole: a restore of it removes nothing that it does not have
+$olderStamp = '<?php return '. var_export( [ 'nino' => \Nino\VERSION, 'features' => [], 'copies' => [], 'raw' => [], 'links' => [] ], true ). ';';
+$writeArchive( $flatId, [ 'nino.php' => $olderStamp ] + array_filter( $entries, static fn( string $name ): bool => $name !== 'nino.php' && preg_match( '#^templates/[^/]+$|^assets/#', $name ) === 1, ARRAY_FILTER_USE_KEY ) );
 file_put_contents( $pagesDir. '/page-probe.tpl', 'changed after the flat archive' );
 file_put_contents( $pagesDir. '/crm-portal/list.tpl', 'a folder the flat archive knows nothing of' );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
@@ -1846,12 +1851,14 @@ foreach( $ownFonts as $name => $bytes )
 
 check( 'a restore puts the blocks and the fonts back where the project keeps them - private/blocks/ and public/fonts/, the folder made where it is gone - byte for byte, and no blocks/ or fonts/ appears in the root', $status === 200 && ( $body['ok'] ?? false ) === true && $same === true
 	&& is_dir( $sandbox. '/blocks' ) === false && is_dir( $sandbox. '/fonts' ) === false && is_dir( $sandbox. '/private/fonts' ) === false );
-check( '...and leaves a block that the archive has not, as it leaves a template that it has not', file_get_contents( $blocksDir. '/late/block.json' ) === 'written after the archive' );
+check( '...and removes a block that was written after the archive, with the folder it leaves empty', is_file( $blocksDir. '/late/block.json' ) === false && is_dir( $blocksDir. '/late' ) === false );
 
 // An archive made before the blocks and the fonts were in it - or of a project that had none: the same format with fewer entries
 $olderId = date( 'Y-m-d' ). '-100002';
-$writeArchive( $olderId, array_diff_key( $ownEntries, $carried ) );
+$writeArchive( $olderId, [ 'nino.php' => $olderStamp ] + array_diff_key( $ownEntries, $carried, [ 'nino.php' => true ] ) );
 file_put_contents( $blocksDir. '/hero/block.json', 'kept on disk' );
+@mkdir( $blocksDir. '/late', 0755, true );
+file_put_contents( $blocksDir. '/late/block.json', 'written after the archive' );
 file_put_contents( $fontsDir. '/inter/font.json', 'kept on disk as well' );
 file_put_contents( $pagesDir. '/page-probe.tpl', 'changed after the older archive' );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
@@ -2094,7 +2101,7 @@ foreach( [ $pagesId, $otherId, $sameId, $noNoteId ] as $name )
 	unlink( $nowDir. '/'. $name. '.php' );
 foreach( array_diff( glob( $nowDir. '/pre-restore-*.php' ) ?: [], $snapshotsBefore ) as $name )
 	unlink( $name );
-foreach( [ $pagesDir. '/page-probe.tpl', $pagesDir. '/page-late.tpl', $pagesDir. '/notes.txt', $assetsDir. '/probe.css', $assetsDir. '/late.css', $assetsDir. '/nested/deep.css' ] as $name )
+foreach( [ $pagesDir. '/page-probe.tpl', $pagesDir. '/notes.txt', $assetsDir. '/probe.css', $assetsDir. '/nested/deep.css' ] as $name )
 	unlink( $name );
 if( $linked === true )
 	unlink( $pagesDir. '/link.tpl' );
@@ -2175,15 +2182,17 @@ check( 'three restores left nothing behind in the temp directory - neither their
 // the languages that have a file, once per request - goes with the cache of the filesystem, so that the next fill is the text the archive put back
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 \Nino\Filesystem::putFileContent( $appData, '/text/de_DE.php', [ '[[/restore/probe/text]]' => 'in the archive' ] );
+file_put_contents( \Nino\Filesystem::path( $appData, '/text' ). '/ja_JP.php', '<?php return [];' );
 [ , $textArchive ] = $nowCall( $appData );
 \Nino\Filesystem::putFileContent( $appData, '/text/de_DE.php', [ '[[/restore/probe/text]]' => 'written after the archive' ] );
 $restoreSeen = \Nino\Html::getFills( $appData )['[[/restore/probe/text]]'] ?? null;
+unlink( \Nino\Filesystem::path( $appData, '/text' ). '/ja_JP.php' );
+unset( $appData['./nino/locales/text'] );
 $restoreListed = \Nino\Locales::getTextLocales( $appData );
-file_put_contents( \Nino\Filesystem::path( $appData, '/text' ). '/ja_JP.php', '<?php return [];' );
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $textArchive['id'] ?? '' ] );
 check( 'a restore is seen by the fills of its own request: the text the archive put back, not the one a page made of the file before', ( $body['ok'] ?? false ) === true && $restoreSeen === 'written after the archive'
 	&& ( \Nino\Html::getFills( $appData )['[[/restore/probe/text]]'] ?? null ) === 'in the archive' );
-check( '...and by the list of the languages that have a file, which is as long as the directory is', in_array( 'ja_JP', $restoreListed, true ) === false && in_array( 'ja_JP', \Nino\Locales::getTextLocales( $appData ), true ) === true );
+check( '...and by the list of the languages that have a file, which is as long as the directory is: the file of a language the archive holds is back', in_array( 'ja_JP', $restoreListed, true ) === false && in_array( 'ja_JP', \Nino\Locales::getTextLocales( $appData ), true ) === true );
 unlink( \Nino\Filesystem::path( $appData, '/text' ). '/ja_JP.php' );
 unset( $appData['./nino/locales/text'] );
 
