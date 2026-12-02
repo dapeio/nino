@@ -770,7 +770,7 @@ namespace Nino\Modules\Features {
 		}
 
 		/**
-		 *	What the catalogue offers of one kind - features, themes or packages of blocks -, for a panel that shows them: from the catalogue that is kept on
+		 *	What the catalogue offers of one kind - features or themes -, for a panel that shows them: from the catalogue that is kept on
 		 *	disk, or, where 'refresh' is true, from the one fetched now (two requests, believed with the signature, see \Nino\Catalogue::fetch()). The offers
 		 *	are recomputed against what is on disk now, so an install since the last fetch is reflected without a new one. The answer is
 		 *	{ kind, catalogue: null } where nothing is kept, else
@@ -843,7 +843,7 @@ namespace Nino\Modules\Features {
 		}
 
 		/**
-		 *	Install a theme or a package of blocks of the catalogue, with the features it asks for that the project does not have: the kernel downloads,
+		 *	Install a theme of the catalogue, with the features it asks for that the project does not have: the kernel downloads,
 		 *	verifies, checks that no code is in it and places it (see \Nino\Catalogue::install()), and this switches the features it placed on, as an
 		 *	install of a feature does. A package that is there is refused: that is an update. Answers the package as the list would show it now, what was
 		 *	placed - { kind, key, version } in the order it was - and what is on now that was not before
@@ -864,7 +864,7 @@ namespace Nino\Modules\Features {
 		}
 
 		/**
-		 *	Update a theme or a package of blocks to the version the catalogue offers; what is installed in the version is replaced whole. A package that is not
+		 *	Update a theme to the version the catalogue offers; what is installed in the version is replaced whole. A package that is not
 		 *	there is refused: that is an install. Answers as apiPackageInstall() does
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -894,7 +894,7 @@ namespace Nino\Modules\Features {
 		private static function _packagePlace( array &$appData, array &$request, bool $update ): void {
 
 			$data		= \Nino\Admin\Admin::postData();
-			$kind		= self::_kind( $data, [ \Nino\Packages::THEME, \Nino\Packages::BLOCKS ] );
+			$kind		= self::_kind( $data, [ \Nino\Packages::THEME ] );
 			$key		= self::_packageKey( $data );
 			$version	= self::_version( $data );
 
@@ -962,7 +962,7 @@ namespace Nino\Modules\Features {
 		}
 
 		/**
-		 *	Take a theme or a package of blocks away. What uses it is no reason to keep it - a site never hangs on a package -, and a panel that asks the
+		 *	Take a theme away. What uses it is no reason to keep it - a site never hangs on a package -, and a panel that asks the
 		 *	person says what uses it before it posts this. Under the lock of the features
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -978,7 +978,7 @@ namespace Nino\Modules\Features {
 			self::_changing( $appData, $request, static function( array &$appData, array &$request ): void {
 
 				$data		= \Nino\Admin\Admin::postData();
-				$kind		= self::_kind( $data, [ \Nino\Packages::THEME, \Nino\Packages::BLOCKS ] );
+				$kind		= self::_kind( $data, [ \Nino\Packages::THEME ] );
 				$key		= self::_packageKey( $data );
 
 				if( $kind === null || $key === null ) {
@@ -1056,7 +1056,7 @@ namespace Nino\Modules\Features {
 		}
 
 		/**
-		 *	The posted key of a theme or of a package of blocks, or null when it is not one
+		 *	The posted key of a theme, or null when it is not one
 		 *
 		 *	@param		array 		$data					The posted payload
 		 *
@@ -1107,15 +1107,11 @@ namespace Nino\Modules\Features {
 			}
 
 			$package['blocks'] = $offer['blocks'];
+			$package['fonts'] = $offer['fonts'];
+			$package['parts'] = [];
 
-			if( $offer['kind'] === \Nino\Packages::THEME ) {
-
-				$package['fonts'] = $offer['fonts'];
-				$package['parts'] = [];
-
-				foreach( $offer['parts'] as $group => $part )
-					$package['parts'][] = [ 'group' => $group, 'feature' => $part['feature'], 'contract' => $part['contract'] ];
-			}
+			foreach( $offer['parts'] as $group => $part )
+				$package['parts'][] = [ 'group' => $group, 'feature' => $part['feature'], 'contract' => $part['contract'] ];
 
 			return $package;
 		}

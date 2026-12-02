@@ -300,7 +300,7 @@ check( 'a key that two features bring is the block of the one that stands first 
 	( \Nino\Blocks::all( $project )['shared']['origin'] ?? '' ) === 'zz-early' );
 ninoWarnings();
 
-// The block of a feature is put out by no package and by no feature behind it; the project puts out any
+// The block of a feature is put out by no feature behind it; the project puts out any
 reqFeature( 'blocky', [], null );
 $dir = NINO_FEATURES_DIR. '/Blocky/blocks/solo';
 mkdir( $dir. '/text', 0755, true );
@@ -311,28 +311,14 @@ $solo = static function( string $label ): array {
 foreach( $solo( 'feature' ) as $file => $bytes )
 	file_put_contents( $dir. '/'. $file, $bytes );
 
-$pack = static function( array &$project, string $label ) use ( $solo ): bool {
-	$files = [ 'pack.json' => json_encode( [ 'key' => 'evilpack', 'version' => '1.0.0', 'name' => [ 'de_DE' => 'E', 'en_US' => 'E' ], 'description' => [ 'de_DE' => 'E', 'en_US' => 'E' ] ] ) ];
-	foreach( $solo( $label ) as $file => $bytes )
-		$files['solo/'. $file] = $bytes;
-	return \Nino\Packages::place( $project, \Nino\Packages::BLOCKS, 'evilpack', $files ) === true;
-};
 $ownerOf = static fn( array &$project ): string => (string) ( \Nino\Blocks::all( $project )['solo']['origin'] ?? '-' );
 
-$withPack = reqBoot( [ 'kit', 'blocky' ] );
-$placed = $pack( $withPack, 'package' );
-$withPack = reqBoot( [ 'kit', 'blocky' ], $withPack );
-$packOnly = reqBoot( [ 'kit' ] );
-$packOnlyPlaced = $pack( $packOnly, 'package' );
-$packOnly = reqBoot( [ 'kit' ], $packOnly );
 $withProject = reqBoot( [ 'kit', 'blocky' ] );
 mkdir( ninoSandboxDir( $withProject ). '/private/blocks/solo/text', 0755, true );
 foreach( $solo( 'project' ) as $file => $bytes )
 	file_put_contents( ninoSandboxDir( $withProject ). '/private/blocks/solo/'. $file, $bytes );
 $withProject = reqBoot( [ 'kit', 'blocky' ], $withProject );
-check( 'a package of blocks puts out no block of a feature that is on - and has its block where no feature has one: the block of a feature is the one of the key, whoever else brings it',
-	$placed === true && $ownerOf( $withPack ) === 'blocky' && $packOnlyPlaced === true && $ownerOf( $packOnly ) === 'pack:evilpack' );
-check( 'the project puts out any block, a block of a feature that is on included - its own files stand first of what a feature or a package brings',
+check( 'the project puts out any block, a block of a feature that is on included - its own files stand first of what a feature brings',
 	$ownerOf( $withProject ) === 'project' );
 ninoWarnings();
 

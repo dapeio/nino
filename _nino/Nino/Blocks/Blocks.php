@@ -19,12 +19,10 @@ namespace Nino {
 	 *		text/<locale>.json	the words of the sources the template reads with ~name, one file for each language
 	 *		images/<name>.<ext>	optional: the picture of a slot of block.json, svg, webp, png or jpg, at most one for a slot
 	 *
-	 *	Blocks are read from four places: the folder blocks/ of every feature that is on, the folder blocks/ of the project's private tree, the packages of blocks that are installed
-	 *	(private/packages/blocks/<key>/<block>/, see \Nino\Packages; the origin is 'pack:' and the key of the package, the label the name in its
-	 *	pack.json), and the roots that a callback of the hook
+	 *	Blocks are read from three places: the folder blocks/ of every feature that is on, the folder blocks/ of the project's private tree, and the roots that a callback of the hook
 	 *	'/nino/blocks' adds - it is handed a list and answers it with [ 'dir' => the absolute path of a folder of blocks, 'origin'
 	 *	=> a word that says whose they are, 'label' => the same for a person: a text or a locale => text map, optional ] added, which is
-	 *	where a theme or a package of blocks puts its own. The label of a feature is the name of the feature, the
+	 *	where a theme puts its own. The label of a feature is the name of the feature, the
 	 *	one of the project is PROJECT; an entry of the hook without a label, or with one that is none, is labelled by its origin.
 	 *
 	 *	What a block may be is checked by validate(), the same for each place - a block of the project is no more trusted than one of the
@@ -49,7 +47,7 @@ namespace Nino {
 	 *	  alone: a text key of the text store - the form a person gives a key (\Nino\Text::isGrammarKey(), at most FRAME_KEY_LENGTH bytes), under
 	 *	  one of the four roots /template/, /project/, /feature/ and /module/ (FRAME_TEXT_ALLOWED, with FRAME_TEXT_EXCEPT for what the owner takes out
 	 *	  again) - and, of a logo, the picture /logo or /logo/dark. A textfill is not where a secret is kept, and whoever puts a block on a site is
-	 *	  answerable for what it shows, a block of a package among them; reads() lists what a frame reads. The block carries the KEY, never the
+	 *	  answerable for what it shows, a block of a theme among them; reads() lists what a frame reads. The block carries the KEY, never the
 	 *	  text: what is there is what the page draws, and a key that is not there is a text that is not there. An attribute, a loop, a key of the
 	 *	  configuration, the accounts or the session (/nino, /_nino, /_admin), and every source of a block of the pages are refused
 	 *	- each ~name has a text in every language, and each text is read; a ~name that is a picture has a slot of block.json with a placeholder
@@ -94,7 +92,7 @@ namespace Nino {
 
 		// The text keys a frame may read, in ONE place: a key must begin with one of FRAME_TEXT_ALLOWED and with none of FRAME_TEXT_EXCEPT. The owner decided (20.11.) that a
 		// frame reads every key of the text store - /template/, /project/, /feature/, /module/ - and that textfills are not where secrets are kept: whoever puts a block on a
-		// site, one of a package too, answers for what it shows (reads() says what a block reads, for a tool to show before it is put in). To close something again put a
+		// site, one of a theme too, answers for what it shows (reads() says what a block reads, for a tool to show before it is put in). To close something again put a
 		// prefix into FRAME_TEXT_EXCEPT, a line: /project/mail/ (the mailbox the forms go to, the sender), /template/ (the texts of the pages, those behind a password
 		// or not yet published among them), /feature/newsletter/ (the links with a token a feature puts into a mail while it is drawn)
 		private const array FRAME_TEXT_ALLOWED = [ '/template/', '/project/', '/feature/', '/module/' ];
@@ -120,11 +118,6 @@ namespace Nino {
 		public const int MAX_PICTURE = 524288;
 		public const int MAX_SIDE = 4096;
 		public const array PICTURE_TYPES = [ 'webp' => IMAGETYPE_WEBP, 'png' => IMAGETYPE_PNG, 'jpg' => IMAGETYPE_JPEG ];
-
-		// Where the packages of blocks are installed, below the private tree of the project, and the files that stand beside the folders of the blocks in one
-		public const string PACKAGES = '/packages/blocks';
-		public const string PACK = 'pack:';
-		public const array PACK_FILES = [ 'pack.json', 'preview.webp', 'LICENSE.txt' ];
 
 		// How many levels of json a file may have, how long the id of a root and the word of a source may be
 		// block.json has one level more: a variant is a name, a set, a place and its attributes
@@ -403,17 +396,14 @@ namespace Nino {
 		}
 
 		/**
-		 *	The places blocks are read from, in the order the first block of a key wins: the project's own folder, the installed packages
-		 *	of blocks by their keys, the features that are on by their keys - each after the features it requires
-		 *	(\Nino\Features::ordered()) - and what the hook adds. A package is a thing the project chose to install: it stands behind what the project wrote itself and before
-		 *	the features, so that no feature that is switched on later puts out a block of it. The origin of a package is 'pack:<key>', a name no feature, no
-		 *	project and no root of the hook can have, so that no origin is another's. An entry the hook adds that is no [ 'dir', 'origin' ] of the kind the root has
-		 *	is said once and left out
+		 *	The places blocks are read from: the project's own folder, the features that are on by their keys - each after the features it requires
+		 *	(\Nino\Features::ordered()) - and what the hook adds. Each has a rank - the project 0, a feature 1, the hook 3 - and of two blocks of a key the one of the
+		 *	lower rank stays; at one rank the first stays, of two features the one \Nino\Features::winner() names. An entry the hook adds that is no [ 'dir', 'origin' ]
+		 *	of the kind the root has is said once and left out
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	array										[ [ 'origin' => ..., 'label' => text or locale => text map, 'dir' => the path of the folder, 'own' => the path it must be inside of, so that it is no link, or '',
-		 *																	'except' => the names in the folder that are no blocks, optional ], ... ]
+		 *	@return 	array										[ [ 'origin' => ..., 'label' => text or locale => text map, 'dir' => the path of the folder, 'own' => the path it must be inside of, so that it is no link, or '' ], ... ]
 		 */
 		public static function roots( array &$appData ): array {
 
@@ -426,10 +416,6 @@ namespace Nino {
 
 			if( $content !== '' )
 				$roots[] = [ 'origin' => 'project', 'label' => self::PROJECT, 'dir' => $content. self::OWN, 'own' => $content, 'rank' => 0 ];
-
-			if( $content !== '' )
-				foreach( self::_packages( $content. self::PACKAGES ) as $package )
-					$roots[] = $package + [ 'rank' => 2 ];
 
 			foreach( $features as $key => $feature )
 				$roots[] = [ 'origin' => $key, 'label' => $feature['name'], 'dir' => $feature['dir']. '/blocks', 'own' => $feature['dir'], 'rank' => 1 ];
@@ -636,7 +622,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	Forget what this request read of the blocks, so that the next call reads the folders again: after a package of blocks was put in place or taken away
+		 *	Forget what this request read of the blocks, so that the next call reads the folders again: after a theme was put in place or taken away
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -684,8 +670,8 @@ namespace Nino {
 					$block = is_string( $parts ) === true ? $parts : self::validate( $appData, $name, $parts );
 
 					// One key, one block: the one of the place that stands first of the ranks - the project, the
-					// features, the packages, the hook - and, at one rank, the first; of two features the one \Nino\Features::winner() names. The block of a
-					// feature that is on is put out by no package, and by no feature that stands behind it
+					// features, the hook - and, at one rank, the first; of two features the one \Nino\Features::winner() names. The block of a
+					// feature that is on is put out by no feature that stands behind it
 					if( is_string( $block ) === false && isset( $blocks[$name] ) === true ) {
 
 						// Two features that are on: the one that has the name by the rule of \Nino\Features::winner(), asked of all the features that bring a block of this key
@@ -755,44 +741,6 @@ namespace Nino {
 		private static function _rules(): string {
 
 			return sha1( serialize( [ self::CATEGORIES, self::FRAMES ] ) );
-		}
-
-		/**
-		 *	The packages of blocks that are installed: a folder of a key in the folder of the packages, with the name its pack.json says
-		 *
-		 *	@param		string		$base					The folder of the packages of blocks
-		 *
-		 *	@return 	array										Roots as roots() lists them, by the key of the package
-		 */
-		private static function _packages( string $base ): array {
-
-			$packages = [];
-
-			$real = is_dir( $base ) === true && is_link( $base ) === false ? realpath( $base ) : false;
-
-			if( $real === false )
-				return $packages;
-
-			foreach( @scandir( $base ) ?: [] as $entry ) {
-
-				if( strlen( $entry ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $entry ) !== 1 || self::_folder( $base. '/'. $entry, $base ) === false )
-					continue;
-
-				$label = $entry;
-				$raw = self::_file( $real. '/'. $entry. '/pack.json', self::MAX_JSON );
-
-				if( $raw !== null ) {
-
-					$pack = json_decode( $raw, true, self::DEPTH );
-
-					if( is_array( $pack ) === true && self::_label( $pack['name'] ?? null ) === true )
-						$label = $pack['name'];
-				}
-
-				$packages[] = [ 'origin' => self::PACK. $entry, 'label' => $label, 'dir' => $base. '/'. $entry, 'own' => $base, 'except' => self::PACK_FILES ];
-			}
-
-			return $packages;
 		}
 
 		/**
@@ -894,7 +842,7 @@ namespace Nino {
 			$names = [];
 
 			foreach( @scandir( $root['dir'] ) ?: [] as $entry )
-				if( $entry[0] !== '.' && in_array( $entry, (array) ( $root['except'] ?? [] ), true ) === false )
+				if( $entry[0] !== '.' )
 					$names[] = $entry;
 
 			return $names;

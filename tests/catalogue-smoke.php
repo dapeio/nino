@@ -348,7 +348,7 @@ function document( array $packages, array $more = [] ): string {
 }
 
 /**
- *	The entry of a theme and of a package of blocks
+ *	The entry of a theme
  */
 function packageEntry( string $kind, string $key, string $version, string $bytes, array $more = [] ): array {
 	$preview = 'RIFF'. pack( 'V', 12 ). 'WEBPVP8 ';
@@ -466,19 +466,17 @@ foreach( $refusals as $why => $wrong ) {
 check( 'every wrong field leaves the entry out, with the entry, its kind and key, and the field it was left out for - and the entry beside it is read', $allRefused === true );
 $result = \Nino\Catalogue::parse( document( [ 'helper', array_merge( $goodEntry, [ 'kind' => 5 ] ), $goodEntry ] ) );
 check( 'an entry that is no object, or has no kind, is left out with that, and the rest is read', is_array( $result ) && count( $result['packages'] ) === 1
-	&& array_column( $result['unreadable'], 'reason' ) === [ 'must be an object', '"kind" must be one of feature, theme, blocks' ] && array_column( $result['unreadable'], 'kind' ) === [ '', '' ] );
+	&& array_column( $result['unreadable'], 'reason' ) === [ 'must be an object', '"kind" must be one of feature, theme' ] && array_column( $result['unreadable'], 'kind' ) === [ '', '' ] );
 
-// A theme and a package of blocks: what they carry, and what is left out
+// A theme: what it carries, and what is left out. An entry of a package of blocks is of a kind this reader does not know
 $theme = packageEntry( 'theme', 'craft', '1.1.0', 'bytes', [ 'blocks' => [ 'hero-soft' ], 'requires' => [ 'nino' => '^2.0', 'features' => [ 'themes' ], 'fonts' => [ 'lora', 'lora' ] ],
 	'parts' => [ 'page' => [ 'contract' => 'kernel@^2.0' ], 'band' => [ 'feature' => 'kit', 'contract' => '^2.0' ] ] ] );
 $pack = packageEntry( 'blocks', 'gastro', '1.0.0', 'bytes', [ 'requires' => [ 'features' => [ 'kit', 'cards' ] ] ] );
 $parsed = \Nino\Catalogue::parse( document( [ $theme, $pack ] ) );
-check( 'a theme is read with its parts, blocks, fonts, features and picture, and a package of blocks with its blocks and category', is_array( $parsed ) && $parsed['unreadable'] === [] && count( $parsed['packages'] ) === 2
+check( 'a theme is read with its parts, blocks, fonts, features and picture, and an entry of a package of blocks is skipped: no entry, and not one that was left out', is_array( $parsed ) && $parsed['unreadable'] === [] && count( $parsed['packages'] ) === 1
 	&& $parsed['packages'][0]['kind'] === 'theme' && $parsed['packages'][0]['fonts'] === [ 'lora' ] && $parsed['packages'][0]['requires'] === [ 'themes' ]
 	&& $parsed['packages'][0]['parts'] === [ 'page' => [ 'feature' => '', 'contract' => 'kernel@^2.0' ], 'band' => [ 'feature' => 'kit', 'contract' => '^2.0' ] ]
-	&& $parsed['packages'][0]['blocks'] === [ [ 'key' => 'hero-soft', 'category' => '' ] ] && $parsed['packages'][0]['preview']['size'] === strlen( 'RIFF'. pack( 'V', 12 ). 'WEBPVP8 ' )
-	&& $parsed['packages'][1]['kind'] === 'blocks' && $parsed['packages'][1]['blocks'] === [ [ 'key' => 'one', 'category' => 'offer' ] ] && $parsed['packages'][1]['requires'] === [ 'kit', 'cards' ]
-	&& isset( $parsed['packages'][1]['fonts'] ) === false && isset( $parsed['packages'][1]['parts'] ) === false );
+	&& $parsed['packages'][0]['blocks'] === [ [ 'key' => 'hero-soft', 'category' => '' ] ] && $parsed['packages'][0]['preview']['size'] === strlen( 'RIFF'. pack( 'V', 12 ). 'WEBPVP8 ' ) );
 
 $wrongPackages = [
 	'a theme with no picture'												=> [ $theme, [ 'preview' => null ] ],
@@ -493,18 +491,16 @@ $wrongPackages = [
 	'parts that are a list'													=> [ $theme, [ 'parts' => [ [ 'contract' => '^2.0' ] ] ] ],
 	'a block that is no slug'												=> [ $theme, [ 'blocks' => [ 'Hero' ] ] ],
 	'a block twice'																	=> [ $theme, [ 'blocks' => [ 'hero', 'hero' ] ] ],
-	'a package of blocks with no block'							=> [ $pack, [ 'blocks' => [] ] ],
-	'a package of blocks with no picture'						=> [ $pack, [ 'preview' => null ] ],
 ];
 $allDropped = true;
 foreach( $wrongPackages as $what => [ $base, $wrong ] ) {
-	$result = \Nino\Catalogue::parse( document( [ array_merge( $base, $wrong ), $pack === $base ? $theme : $pack ] ) );
+	$result = \Nino\Catalogue::parse( document( [ array_merge( $base, $wrong ), $goodEntry ] ) );
 	if( is_array( $result ) === false || count( $result['packages'] ) !== 1 || count( $result['unreadable'] ) !== 1 || $result['unreadable'][0]['kind'] !== $base['kind'] ) {
 		$allDropped = false;
 		echo "        not left out: ". $what. "\n";
 	}
 }
-check( 'an entry of a theme or a package of blocks that is not what its kind says is left out alone', $allDropped === true );
+check( 'an entry of a theme that is not what its kind says is left out alone', $allDropped === true );
 
 /*	The applications of the index: an optional key above the features. A catalogue
 	without it has none; an application of the wrong shape is dropped on its own and
@@ -1524,9 +1520,9 @@ publish( $appData, $remote, $features, null, $privateKey );
 echo "\n";
 
 
-// --- Themes and packages of blocks -------------------------------------------
+// --- Themes ------------------------------------------------------------------
 
-echo "Catalogue::install - a theme and a package of blocks, from the catalogue to private/packages\n";
+echo "Catalogue::install - a theme, from the catalogue to private/packages\n";
 
 $webp = (string) base64_decode( 'UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==' );
 $png = (string) base64_decode( 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' );
@@ -1610,23 +1606,6 @@ function themeFiles( string $key, string $version, array $block, string $preview
 }
 
 /**
- *	The files of a package of blocks
- */
-function packFiles( string $key, string $version, array $block, string $preview ): array {
-
-	$files = [
-		'pack.json'			=> json_encode( [ 'key' => $key, 'version' => $version, 'name' => [ 'de_DE' => 'Probepaket', 'en_US' => 'Probe pack' ], 'description' => 'Probe' ] ),
-		'preview.webp'	=> $preview,
-		'LICENSE.txt'		=> "Probe licence\n",
-	];
-
-	foreach( $block as $file => $bytes )
-		$files['probe/'. $file] = $bytes;
-
-	return $files;
-}
-
-/**
  *	The archive of a package: the files below the folder of its key
  */
 function packageArchive( string $key, array $files ): string {
@@ -1683,7 +1662,7 @@ $remote['https://catalogue.test/features/looks-1.0.0.tar.gz'] = $looks100;
 $looksEntry = entry( 'looks', '1.0.0', $looks100 );
 
 $craft100 = packageArchive( 'craft-probe', themeFiles( 'craft-probe', '1.0.0', $block, $webp ) );
-$gastro100 = packageArchive( 'gastro', packFiles( 'gastro', '1.0.0', $block, $webp ) );
+$gastro100 = 'bytes of a kind that no archive is made of';
 $theme = packageOffer( $remote, 'theme', 'craft-probe', '1.0.0', $craft100, $webp, [ 'blocks' => [ 'probe' ], 'requires' => [ 'nino' => '^2.0', 'features' => [ 'looks' ], 'fonts' => [ 'lora' ] ] ] );
 $pack = packageOffer( $remote, 'blocks', 'gastro', '1.0.0', $gastro100, $webp, [ 'blocks' => [ [ 'key' => 'probe', 'category' => 'content' ] ] ] );
 $orphan = packageOffer( $remote, 'theme', 'orphan', '1.0.0', 'x', $webp, [ 'requires' => [ 'nino' => '^2.0', 'features' => [ 'unlisted' ] ] ] );
@@ -1694,7 +1673,7 @@ publish( $site, $remote, $listed, null, $privateKey, [ $theme, $pack, $orphan, $
 $siteCatalogue = \Nino\Catalogue::fetch( $site );
 $siteOffers = \Nino\Catalogue::offers( $site, $siteCatalogue, 'theme' );
 
-check( 'the offers of a kind are those of the kind, sorted by key', array_keys( $siteOffers ) === [ 'ancient', 'craft-probe', 'orphan' ] && array_keys( \Nino\Catalogue::offers( $site, $siteCatalogue, 'blocks' ) ) === [ 'gastro' ]
+check( 'the offers of a kind are those of the kind, sorted by key', array_keys( $siteOffers ) === [ 'ancient', 'craft-probe', 'orphan' ] && \Nino\Catalogue::offers( $site, $siteCatalogue, 'blocks' ) === []
 	&& array_keys( \Nino\Catalogue::offers( $site, $siteCatalogue, 'feature' ) ) === [ 'looks' ] );
 check( 'a theme is available, with what it asks for that is not there as a hint: the feature, which comes with it, and the font, which does not',
 	$siteOffers['craft-probe']['state'] === 'available' && $siteOffers['craft-probe']['local'] === null && $siteOffers['craft-probe']['needs'] === [ 'features' => [ 'looks' ], 'fonts' => [ 'lora' ] ] && $siteOffers['craft-probe']['blocked'] === [] );
@@ -1718,8 +1697,8 @@ check( 'a theme that was installed is current, and the hint of what it asks for 
 	&& \Nino\Catalogue::offers( $site, $siteCatalogue, 'theme' )['craft-probe']['needs']['features'] === [] );
 
 $ignored = ninoWarnings();
-check( 'a package of blocks installs, and its block is among the blocks in the same request, with the key of the package as its origin',
-	\Nino\Catalogue::install( $site, 'blocks', 'gastro', '1.0.0' ) === true && ( \Nino\Blocks::all( $site )['probe']['origin'] ?? '' ) === 'pack:gastro' && is_file( $packages. '/blocks/gastro/pack.json' ) === true && stagingClean( $siteStage ) === true );
+check( 'a package of blocks is not installed, though the catalogue lists one: no folder is made for it and nothing is asked for',
+	\Nino\Catalogue::install( $site, 'blocks', 'gastro', '1.0.0' ) === 'there is no such kind of package' && is_dir( $packages. '/blocks' ) === false && stagingClean( $siteStage ) === true );
 
 // An update replaces the folder whole
 $craft110 = packageArchive( 'craft-probe', themeFiles( 'craft-probe', '1.1.0', $block, $webp ) + [ 'README.md' => "# new\n" ] );
@@ -1743,13 +1722,13 @@ check( 'it installs over the one that is there: the new files in, the folder who
 $holder = $site;
 check( 'the lock of the features is taken by another request', \Nino\Features::lock( $holder ) === true );
 check( 'an install and a removal that find it taken say so and change nothing',
-	\Nino\Catalogue::install( $site, 'blocks', 'gastro', '1.0.0' ) === \Nino\Features::BUSY && \Nino\Catalogue::remove( $site, 'theme', 'craft-probe' ) === \Nino\Features::BUSY && \Nino\Packages::installed( $site, 'theme' ) === [ 'craft-probe' => '1.1.0' ] );
+	\Nino\Catalogue::install( $site, 'theme', 'craft-probe', '1.1.0' ) === \Nino\Features::BUSY && \Nino\Catalogue::remove( $site, 'theme', 'craft-probe' ) === \Nino\Features::BUSY && \Nino\Packages::installed( $site, 'theme' ) === [ 'craft-probe' => '1.1.0' ] );
 \Nino\Features::unlock( $holder );
 
-// What is taken away: a theme and a package of blocks, and not a feature
-check( 'a theme is taken away, and so is a package of blocks - with its blocks, in the same request',
+// What is taken away: a theme, and not a feature
+check( 'a theme is taken away, and a package of blocks is no kind of package to take away',
 	\Nino\Catalogue::remove( $site, 'theme', 'craft-probe' ) === true && is_dir( $packages. '/themes/craft-probe' ) === false && \Nino\Packages::installed( $site, 'theme' ) === []
-	&& \Nino\Catalogue::remove( $site, 'blocks', 'gastro' ) === true && isset( \Nino\Blocks::all( $site )['probe'] ) === false );
+	&& \Nino\Catalogue::remove( $site, 'blocks', 'gastro' ) === 'only a theme is taken away here - a feature is taken away by \\Nino\\Features::remove()' );
 check( 'one that is not there, a feature and a name that is none are refused with a sentence',
 	\Nino\Catalogue::remove( $site, 'theme', 'craft-probe' ) === 'the package is not installed' && str_contains( (string) \Nino\Catalogue::remove( $site, 'feature', 'looks' ), 'Features::remove()' ) === true
 	&& str_contains( (string) \Nino\Catalogue::remove( $site, 'theme', '../x' ), 'no key of a package' ) === true && is_dir( NINO_FEATURES_DIR. '/Looks' ) === true );
@@ -1821,7 +1800,7 @@ check( '...and one whose size is not: more than the entry says is not read, less
 
 $ignored = ninoWarnings();
 $result = $tryTheme( [ 'evil.php' => '<?php' ], 'blocks', 'gastro' );
-check( 'a package of blocks is checked as a package of blocks: the files of a theme are no files of it', is_string( $result ) === true && packagesFound( $packages ) === $bare );
+check( 'a package of blocks is no kind of package: it is refused by its kind before anything is asked for', $result === 'there is no such kind of package' && packagesFound( $packages ) === $bare && stagingClean( $siteStage ) === true );
 
 $link = tarGz( [ 'craft-probe/' => null, 'craft-probe/theme.json' => [ 'link' => '/etc/passwd' ] ] );
 $remote['https://catalogue.test/theme/link.tar.gz'] = $link;
@@ -1836,14 +1815,14 @@ $big = $tryTheme( [ 'preview.webp' => str_repeat( 'x', \Nino\Blocks::MAX_PICTURE
 check( 'an archive of more entries than a theme may have, and one with a file that is larger than a picture of a block may be, are refused by the archive and nothing is on the disk',
 	$result === 'the archive is refused: '. \Nino\Catalogue::ARCHIVE_WHY[ \Nino\Archive::COUNT ] && $big === 'the archive is refused: '. \Nino\Catalogue::ARCHIVE_WHY[ \Nino\Archive::FILE_SIZE ] && packagesFound( $packages ) === $bare && stagingClean( $siteStage ) === true );
 
-check( 'after all of that there is no theme, no package of blocks and no staging folder', \Nino\Packages::installed( $site, 'theme' ) === [] && \Nino\Packages::installed( $site, 'blocks' ) === [] && packagesFound( $packages ) === $bare && stagingClean( $siteStage ) === true );
+check( 'after all of that there is no theme and no staging folder', \Nino\Packages::installed( $site, 'theme' ) === [] && packagesFound( $packages ) === $bare && stagingClean( $siteStage ) === true );
 
 echo "\n";
 
 
 check( 'an archive is read by \Nino\Archive in memory: the catalogue names no phar, and the size of an archive of each kind is a constant of it',
 	str_contains( (string) file_get_contents( dirname( __DIR__ ). '/_nino/Nino/Catalogue/Catalogue.php' ), 'Phar' ) === false
-	&& \Nino\Catalogue::ARCHIVE_BYTES === [ 'feature' => 8388608, 'theme' => 2097152, 'blocks' => 2097152 ] );
+	&& \Nino\Catalogue::ARCHIVE_BYTES === [ 'feature' => 8388608, 'theme' => 2097152 ] );
 
 // A server without zlib is told so before anything is downloaded
 $childFile = $siteDir. '/nozlib.php';
@@ -1983,7 +1962,7 @@ check( '...an offer has its state, what it asks for that is not there, its parts
 	&& $body['offers'][0]['blocks'] === [ [ 'key' => 'probe', 'category' => '' ] ] && $body['offers'][0]['fonts'] === [ 'lora' ] && $body['offers'][0]['parts'] === [] && $body['offers'][0]['preview'] === true
 	&& $body['offers'][0]['name'] === 'Craft-probe' );
 check( '...and the entry of a theme that is none is listed with the reason, the others of the kind are not', $body['unreadable'] === [ [ 'key' => 'broken', 'reason' => '"name" must be a string or a locale => string map' ] ]
-	&& callFeatures( $site3, 'apiPackages', [ 'kind' => 'blocks' ] )[1]['unreadable'] === [] );
+	&& callFeatures( $site3, 'apiPackages', [ 'kind' => 'blocks' ] )[0] === 400 );
 
 $requests = [];
 [ $status, $body ] = callFeatures( $site3, 'apiPackages', [ 'kind' => 'feature' ] );
@@ -2007,7 +1986,7 @@ check( 'a theme is installed with the feature it asks for, which is switched on:
 	&& is_file( $site3Packages. '/themes/craft-probe/theme.json' ) === true && \Nino\Features::get( $site3, 'looks' )['active'] === true && stagingClean( $site3Stage ) === true );
 [ $status, $body ] = callFeatures( $site3, 'apiPackageInstall', [ 'kind' => 'theme', 'key' => 'craft-probe', 'version' => '1.0.0' ] );
 check( 'a theme that is installed is not installed again: that is an update', $status === 400 && ( $body['code'] ?? '' ) === 'features_package_installed' );
-[ $status, $body ] = callFeatures( $site3, 'apiPackageUpdate', [ 'kind' => 'blocks', 'key' => 'gastro', 'version' => '1.0.0' ] );
+[ $status, $body ] = callFeatures( $site3, 'apiPackageUpdate', [ 'kind' => 'theme', 'key' => 'nothing', 'version' => '1.0.0' ] );
 check( 'a package that is not installed is not updated: that is an install', $status === 400 && ( $body['code'] ?? '' ) === 'features_package_absent' );
 [ $status, $body ] = callFeatures( $site3, 'apiPackageInstall', [ 'kind' => 'feature', 'key' => 'looks', 'version' => '1.0.0' ] );
 check( 'a feature is not installed here: it has its own action', $status === 400 && ( $body['code'] ?? '' ) === 'features_package_invalid' );
@@ -2029,12 +2008,21 @@ check( 'a theme with a php file is a 400 with the code of it and the sentence of
 $holder = $site3;
 \Nino\Features::lock( $holder );
 check( 'an install, an update and a removal that find the lock taken are a 409 with the code of it, and change nothing',
-	callFeatures( $site3, 'apiPackageInstall', [ 'kind' => 'blocks', 'key' => 'gastro', 'version' => '1.0.0' ] )[0] === 409 && callFeatures( $site3, 'apiPackageUpdate', [ 'kind' => 'theme', 'key' => 'craft-probe', 'version' => '1.0.0' ] )[0] === 409
-	&& callFeatures( $site3, 'apiPackageRemove', [ 'kind' => 'theme', 'key' => 'craft-probe' ] ) === [ 409, [ 'error' => \Nino\Features::BUSY, 'code' => 'features_busy' ] ] && \Nino\Packages::installed( $site3, 'blocks' ) === [] && is_dir( $site3Packages. '/themes/craft-probe' ) === true );
+	callFeatures( $site3, 'apiPackageInstall', [ 'kind' => 'theme', 'key' => 'evil-one', 'version' => '1.0.0' ] )[0] === 409 && callFeatures( $site3, 'apiPackageUpdate', [ 'kind' => 'theme', 'key' => 'craft-probe', 'version' => '1.0.0' ] )[0] === 409
+	&& callFeatures( $site3, 'apiPackageRemove', [ 'kind' => 'theme', 'key' => 'craft-probe' ] ) === [ 409, [ 'error' => \Nino\Features::BUSY, 'code' => 'features_busy' ] ] && is_dir( $site3Packages. '/themes/evil-one' ) === false && is_dir( $site3Packages. '/themes/craft-probe' ) === true );
 \Nino\Features::unlock( $holder );
 
-[ $status, $body ] = callFeatures( $site3, 'apiPackageInstall', [ 'kind' => 'blocks', 'key' => 'gastro', 'version' => '1.0.0' ] );
-check( 'a package of blocks is installed the same way, with nothing to switch on', $status === 200 && array_column( $body['placed'], 'key' ) === [ 'gastro' ] && $body['switchedOn'] === [] && is_file( $site3Packages. '/blocks/gastro/pack.json' ) === true );
+// A package of blocks is no kind of package: the panel answers an install, an update and a removal of it as a package that is none, and the catalogue that still lists one is read without it
+$kinds = [ 'apiPackageInstall' => [ 'kind' => 'blocks', 'key' => 'gastro', 'version' => '1.0.0' ], 'apiPackageUpdate' => [ 'kind' => 'blocks', 'key' => 'gastro', 'version' => '1.0.0' ], 'apiPackageRemove' => [ 'kind' => 'blocks', 'key' => 'gastro' ], 'apiPackagePreview' => [ 'kind' => 'blocks', 'key' => 'gastro' ] ];
+$answers = [];
+
+foreach( $kinds as $method => $data ) {
+	$answer = callFeatures( $site3, $method, $data );
+	$answers[] = $answer[0]. ' '. ( $answer[1]['code'] ?? '' );
+}
+
+check( 'a package of blocks is no kind a panel installs, updates, removes or shows the picture of: a 400 with the code of a package that is none, and nothing is on the disk',
+	array_unique( $answers ) === [ '400 features_package_invalid' ] && is_dir( $site3Packages. '/blocks' ) === false );
 
 $craft110 = packageArchive( 'craft-probe', themeFiles( 'craft-probe', '1.1.0', blockFiles( $svg, $png ), $webp ) );
 $theme110 = packageOffer( $remote, 'theme', 'craft-probe', '1.1.0', $craft110, $webp, [ 'blocks' => [ 'probe' ] ] );
@@ -2045,8 +2033,7 @@ check( 'the list says a theme that is installed in an older version has an updat
 check( 'the update replaces it, and the answer says what it is now', $status === 200 && ( $body['package']['local'] ?? '' ) === '1.1.0' && ( $body['package']['state'] ?? '' ) === 'current' && \Nino\Packages::installed( $site3, 'theme' ) === [ 'craft-probe' => '1.1.0' ] );
 
 [ $status, $body ] = callFeatures( $site3, 'apiPackageRemove', [ 'kind' => 'theme', 'key' => 'craft-probe' ] );
-check( 'a theme is removed, and a package of blocks', $status === 200 && $body === [ 'removed' => 'craft-probe', 'kind' => 'theme' ] && is_dir( $site3Packages. '/themes/craft-probe' ) === false
-	&& callFeatures( $site3, 'apiPackageRemove', [ 'kind' => 'blocks', 'key' => 'gastro' ] )[0] === 200 && \Nino\Packages::installed( $site3, 'blocks' ) === [] );
+check( 'a theme is removed', $status === 200 && $body === [ 'removed' => 'craft-probe', 'kind' => 'theme' ] && is_dir( $site3Packages. '/themes/craft-probe' ) === false );
 [ $status, $body ] = callFeatures( $site3, 'apiPackageRemove', [ 'kind' => 'theme', 'key' => 'craft-probe' ] );
 check( 'one that is not there is a 400, a feature is not removed here', $status === 400 && ( $body['code'] ?? '' ) === 'features_package_absent' && callFeatures( $site3, 'apiPackageRemove', [ 'kind' => 'feature', 'key' => 'looks' ] )[0] === 400
 	&& is_dir( NINO_FEATURES_DIR. '/Looks' ) === true );

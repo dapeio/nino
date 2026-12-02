@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /**
  *	Nino								A compact filesystembased php framework
- *	Packages						What comes from outside as a folder of files: a feature, a theme, a package of blocks - looked at, put in place, taken away
+ *	Packages						What comes from outside as a folder of files: a feature, a theme - looked at, put in place, taken away
  *
  *	@package						Dape/Nino
  *	@author							David Perchermeier <mail@dape.io>
@@ -12,7 +12,7 @@ namespace Nino {
 
 	/**
 	 *	Nino							A compact filesystembased php framework
-	 *	Packages					The one mechanism for the three kinds of package: the files of a package are checked in memory, written to a staging
+	 *	Packages					The one mechanism for the two kinds of package: the files of a package are checked in memory, written to a staging
 	 *										folder below data/, and exchanged for the folder the package lives in, under the lock of the features. Where the
 	 *										files come from - an archive read by \Nino\Archive, a folder - is not its business.
 	 *
@@ -21,9 +21,8 @@ namespace Nino {
 	 *										theme		private/packages/themes/<key>/				theme.json, theme.css, parts/<group>/part.json and part.css,
 	 *																																blocks/<block>/ (block.json, block.tpl, text/<xx_XX>.json, images/<slot>.<ext>), preview.webp,
 	 *																																LICENSE.txt, README.md
-	 *										blocks	private/packages/blocks/<key>/				pack.json, <block>/ as above, preview.webp, LICENSE.txt
 	 *
-	 *										A theme and a package of blocks are data and have no code, and what they hold is a list of paths of forms: a file that
+	 *										A theme is data and has no code, and what it holds is a list of paths of forms: a file that
 	 *										no form names is refused with its path, whatever it is called (a php file, an .htaccess, a script, a hidden file). Each
 	 *										of the files a form names is read by the rules of what reads it later: a part by \Nino\Components::validateGroup() and
 	 *										\Nino\Components::partProblems() (and the "values" of a part, the steps its knobs are delivered at, by the knobs the part has), theme.css by
@@ -45,13 +44,12 @@ namespace Nino {
 		// The kinds of package
 		public const string FEATURE = 'feature';
 		public const string THEME = 'theme';
-		public const string BLOCKS = 'blocks';
-		public const array KINDS = [ self::FEATURE, self::THEME, self::BLOCKS ];
+		public const array KINDS = [ self::FEATURE, self::THEME ];
 
-		// Where the files of a package are written before they are exchanged for the folder, below the project's data; and where themes and packages of blocks live
+		// Where the files of a package are written before they are exchanged for the folder, below the project's data; and where themes live
 		public const string STAGING = '/data/.packages';
 		public const string ROOT = '/private/packages';
-		public const array FOLDERS = [ self::THEME => 'themes', self::BLOCKS => 'blocks' ];
+		public const array FOLDERS = [ self::THEME => 'themes' ];
 
 		// How old a staging folder or a folder that was put aside is when the next change removes it: the lock says that none is at work, but a
 		// file system may know no lock, and a change that is younger than this may be at work
@@ -61,7 +59,6 @@ namespace Nino {
 		public const array LIMITS = [
 			self::FEATURE	=> [ 'files' => 2000, 'bytes' => 25165824 ],
 			self::THEME		=> [ 'files' => 400, 'bytes' => 4194304 ],
-			self::BLOCKS	=> [ 'files' => 400, 'bytes' => 4194304 ],
 		];
 
 		// How much a file may be: json and css of a part, a text of a licence or a manual, the picture of the tile of a package, and how deep a json is
@@ -139,7 +136,6 @@ namespace Nino {
 		// How many knobs the values of a part may name: the knobs of a group are at most six for a component
 		private const int MAX_VALUES = 64;
 		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'brand' ];
-		private const array PACK_KEYS = [ 'key', 'version', 'name', 'description' ];
 		private const int MAX_EXTRA = 2;
 		private const int MAX_VARIANTS = 8;
 		private const int MAX_PAGE_KNOBS = 16;
@@ -163,7 +159,7 @@ namespace Nino {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$kind					One of KINDS
-		 *	@param		string		$key					The key of a theme or of a package of blocks, the name of the folder of a feature; '' for the folder all of the kind live in
+		 *	@param		string		$key					The key of a theme, the name of the folder of a feature; '' for the folder all of the kind live in
 		 *
 		 *	@return 	string										'' for a kind that is none or a key that is no name of a folder
 		 */
@@ -187,16 +183,16 @@ namespace Nino {
 		}
 
 		/**
-		 *	The themes or the packages of blocks that are installed: the folders of the kind whose theme.json or pack.json says the key of the folder and a version
+		 *	The themes that are installed: the folders of the kind whose theme.json says the key of the folder and a version
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		string		$kind					THEME or BLOCKS
+		 *	@param		string		$kind					THEME
 		 *
 		 *	@return 	array											key => version, sorted by key
 		 */
 		public static function installed( array &$appData, string $kind ): array {
 
-			$parent = in_array( $kind, [ self::THEME, self::BLOCKS ], true ) === true ? self::dir( $appData, $kind, '' ) : '';
+			$parent = $kind === self::THEME ? self::dir( $appData, $kind, '' ) : '';
 			$found = [];
 
 			foreach( $parent !== '' && is_dir( $parent ) === true ? (array) scandir( $parent ) : [] as $name ) {
@@ -204,7 +200,7 @@ namespace Nino {
 				if( is_string( $name ) === false || $name === '' || $name[0] === '.' || is_link( $parent. '/'. $name ) === true || is_dir( $parent. '/'. $name ) === false || self::dir( $appData, $kind, $name ) === '' )
 					continue;
 
-				$file = $parent. '/'. $name. '/'. ( $kind === self::THEME ? 'theme.json' : 'pack.json' );
+				$file = $parent. '/'. $name. '/theme.json';
 				$bytes = is_file( $file ) === true && is_link( $file ) === false && (int) filesize( $file ) <= self::MAX_JSON ? @file_get_contents( $file ) : false;
 				$says = $bytes === false ? null : self::identity( $kind, [ basename( $file ) => $bytes ] );
 
@@ -284,10 +280,10 @@ namespace Nino {
 				if( $kind === self::FEATURE )
 					continue;
 
-				$shape = self::_shape( $kind, $path );
+				$shape = self::_shape( $path );
 
 				if( $shape === null )
-					return self::_problem( 'not-allowed', $path, [ $kind === self::THEME ? 'theme' : 'package of blocks' ] );
+					return self::_problem( 'not-allowed', $path, [ 'theme' ] );
 
 				$problem = self::_content( $shape, $path, $bytes );
 
@@ -312,44 +308,37 @@ namespace Nino {
 			if( $kind === self::FEATURE )
 				return null;
 
-			$prefix = $kind === self::THEME ? 'blocks/' : '';
-			$word = $kind === self::THEME ? 'theme' : 'package of blocks';
-			$identity = $kind === self::THEME ? 'theme.json' : 'pack.json';
+			if( isset( $found['single']['theme.json'] ) === false )
+				return self::_problem( 'missing', '', [ 'theme', 'theme.json' ] );
 
-			if( isset( $found['single'][$identity] ) === false )
-				return self::_problem( 'missing', '', [ $word, $identity ] );
-
-			$problem = self::_identity( $kind, $identity, $found['single'][$identity] );
+			$problem = self::_identity( 'theme.json', $found['single']['theme.json'] );
 
 			if( $problem !== null )
 				return $problem;
 
-			if( $kind === self::THEME ) {
+			if( count( $found['parts'] ) > self::MAX_PARTS )
+				return self::_problem( 'parts-many', 'parts', [ self::MAX_PARTS ] );
 
-				if( count( $found['parts'] ) > self::MAX_PARTS )
-					return self::_problem( 'parts-many', 'parts', [ self::MAX_PARTS ] );
+			foreach( $found['parts'] as $group => $part ) {
 
-				foreach( $found['parts'] as $group => $part ) {
+				$problem = self::_part( $appData, $group, $part );
 
-					$problem = self::_part( $appData, $group, $part );
+				if( $problem !== null )
+					return $problem;
+			}
 
-					if( $problem !== null )
-						return $problem;
-				}
+			// The css of a theme as a whole: held to the rule of a part over the form of a class and of a token, so that it is valid on every site, whatever features it has on
+			if( isset( $found['single']['theme-css'] ) === true ) {
 
-				// The css of a theme as a whole: held to the rule of a part over the form of a class and of a token, so that it is valid on every site, whatever features it has on
-				if( isset( $found['single']['theme-css'] ) === true ) {
+				$problems = \Nino\Components::themeProblems( $found['single']['theme-css'] );
 
-					$problems = \Nino\Components::themeProblems( $found['single']['theme-css'] );
-
-					if( $problems !== [] )
-						return self::_problem( 'theme-css', 'theme.css', [ implode( '; ', $problems ) ] );
-				}
+				if( $problems !== [] )
+					return self::_problem( 'theme-css', 'theme.css', [ implode( '; ', $problems ) ] );
 			}
 
 			foreach( $found['blocks'] as $block => $parts ) {
 
-				$where = $prefix. $block;
+				$where = 'blocks/'. $block;
 
 				foreach( [ 'block-json' => 'block.json', 'block-tpl' => 'block.tpl' ] as $role => $name )
 					if( isset( $parts[$role] ) === false )
@@ -365,19 +354,19 @@ namespace Nino {
 		}
 
 		/**
-		 *	The key and the version a package says of itself in its theme.json or pack.json: what the catalogue's entry is compared with. For a package that check() takes
+		 *	The key and the version a package says of itself in its theme.json: what the catalogue's entry is compared with. For a package that check() takes
 		 *
-		 *	@param		string		$kind					THEME or BLOCKS
+		 *	@param		string		$kind					THEME
 		 *	@param		array			$files				As check() takes them
 		 *
 		 *	@return 	array|null								[ 'key', 'version' ]; null for a kind that has none or a file that is no json map with them
 		 */
 		public static function identity( string $kind, array $files ): ?array {
 
-			if( in_array( $kind, [ self::THEME, self::BLOCKS ], true ) === false )
+			if( $kind !== self::THEME )
 				return null;
 
-			$json = self::_decode( (string) ( $files[$kind === self::THEME ? 'theme.json' : 'pack.json'] ?? '' ), self::MAX_JSON );
+			$json = self::_decode( (string) ( $files['theme.json'] ?? '' ), self::MAX_JSON );
 
 			if( $json === null || is_string( $json['key'] ?? null ) === false || is_string( $json['version'] ?? null ) === false )
 				return null;
@@ -392,7 +381,7 @@ namespace Nino {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$kind					One of KINDS
-		 *	@param		string		$key					The key of a theme or of a package of blocks - the key its files say - or the name of the folder of a feature
+		 *	@param		string		$key					The key of a theme - the key its files say - or the name of the folder of a feature
 		 *	@param		array			$files				As check() takes them
 		 *	@param		\Closure|null						$verify				function( string $folder ): ?array - asked of the staging folder with the files written, before the exchange, and answering null where the
 		 *																							package is good or what is wrong as check() does: what only the files on a disk can say, as the manifest of a feature, which is php that is
@@ -414,7 +403,7 @@ namespace Nino {
 				$says = (string) ( self::identity( $kind, $files )['key'] ?? '' );
 
 				if( $says !== $key )
-					$problem = self::_problem( 'identity', $kind === self::THEME ? 'theme.json' : 'pack.json', [ $says, $key ] );
+					$problem = self::_problem( 'identity', 'theme.json', [ $says, $key ] );
 			}
 
 			if( $problem !== null )
@@ -468,21 +457,21 @@ namespace Nino {
 		}
 
 		/**
-		 *	Take a theme or a package of blocks away. What uses it is no reason to keep it: a site never hangs on a package, it draws from the copies it keeps. A feature
+		 *	Take a theme away. What uses it is no reason to keep it: a site never hangs on a package, it draws from the copies it keeps. A feature
 		 *	is taken away by \Nino\Features::remove(), which asks that it is switched off first
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		string		$kind					THEME or BLOCKS
-		 *	@param		string		$key					The key of the package
+		 *	@param		string		$kind					THEME
+		 *	@param		string		$key					The key of the theme
 		 *
 		 *	@return 	true|array								true where it is gone; else what is wrong, as check() answers
 		 */
 		public static function remove( array &$appData, string $kind, string $key ): true|array {
 
-			$target = in_array( $kind, [ self::THEME, self::BLOCKS ], true ) === true ? self::dir( $appData, $kind, $key ) : '';
+			$target = $kind === self::THEME ? self::dir( $appData, $kind, $key ) : '';
 
 			if( $target === '' || $key === '' )
-				return self::_failed( $kind, $key, in_array( $kind, [ self::THEME, self::BLOCKS ], true ) === false ? self::_problem( 'kind', '', [ self::_shown( $kind ) ] ) : self::_problem( 'key', '', [ self::_shown( $key ), \Nino\Components::NAME_LENGTH ] ) );
+				return self::_failed( $kind, $key, $kind !== self::THEME ? self::_problem( 'kind', '', [ self::_shown( $kind ) ] ) : self::_problem( 'key', '', [ self::_shown( $key ), \Nino\Components::NAME_LENGTH ] ) );
 
 			$locked = \Nino\Features::lock( $appData );
 
@@ -665,7 +654,7 @@ namespace Nino {
 
 			foreach( is_dir( $staging ) === true ? (array) scandir( $staging ) : [] as $name ) {
 
-				if( is_string( $name ) === false || preg_match( '/^(?:feature|theme|blocks)-[A-Za-z0-9-]+-[a-f0-9]{12}$/D', $name ) !== 1 || is_link( $staging. '/'. $name ) === true || is_dir( $staging. '/'. $name ) === false )
+				if( is_string( $name ) === false || preg_match( '/^(?:feature|theme)-[A-Za-z0-9-]+-[a-f0-9]{12}$/D', $name ) !== 1 || is_link( $staging. '/'. $name ) === true || is_dir( $staging. '/'. $name ) === false )
 					continue;
 
 				if( self::_old( $staging. '/'. $name ) === true )
@@ -733,7 +722,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	What this request read of the blocks is not what the folders hold after a change of a theme or of a package of blocks
+		 *	What this request read of the blocks is not what the folders hold after a change of a theme
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$kind
@@ -764,61 +753,38 @@ namespace Nino {
 		}
 
 		/**
-		 *	Whether a path is the path of a file of a theme the project made itself: the key of the theme, a slug of the length
-		 *	a key has, and below it a path one of the forms of a theme names (see _shape()). The same rule that decides what
-		 *	a theme package may hold, for the backup, which carries the folders below private/themes/ and takes what has
-		 *	this form and nothing else
+		 *	The form a file of a theme has, by its path
 		 *
-		 *	@param		string		$relative			Below the folder of the themes, eg. 'mine/parts/colors/part.css'
-		 *
-		 *	@return 	bool
-		 */
-		public static function ofTheme( string $relative ): bool {
-
-			if( self::_plain( $relative ) === false )
-				return false;
-
-			[ $key, $path ] = array_pad( explode( '/', $relative, 2 ), 2, '' );
-
-			return $path !== '' && strlen( $key ) <= \Nino\Components::NAME_LENGTH && preg_match( '#^'. self::SLUG. '$#D', $key ) === 1 && self::_shape( self::THEME, $path ) !== null;
-		}
-
-		/**
-		 *	The form a file of a theme or of a package of blocks has, by its path
-		 *
-		 *	@param		string		$kind
 		 *	@param		string		$path
 		 *
 		 *	@return 	array|null								[ 'role', and 'group' | 'block', 'locale', 'name', 'type' ] where the path is one of the forms; null for any other
 		 */
-		private static function _shape( string $kind, string $path ): ?array {
+		private static function _shape( string $path ): ?array {
 
 			$slug = self::SLUG;
 			$word = self::WORD;
 			$locale = self::LOCALE;
-			$theme = $kind === self::THEME;
-			$base = $theme === true ? 'blocks/' : '';
 
-			if( $path === ( $theme === true ? 'theme.json' : 'pack.json' ) )
+			if( $path === 'theme.json' )
 				return [ 'role' => $path ];
 
-			if( $theme === true && $path === 'theme.css' )
+			if( $path === 'theme.css' )
 				return [ 'role' => 'theme-css' ];
 
-			if( $theme === true && preg_match( '#^parts/('. $slug. ')/part\.(json|css)$#D', $path, $found ) === 1 )
+			if( preg_match( '#^parts/('. $slug. ')/part\.(json|css)$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'part-'. $found[2], 'group' => $found[1] ] : null;
 
-			if( preg_match( '#^'. $base. '('. $slug. ')/block\.(json|tpl)$#D', $path, $found ) === 1 )
+			if( preg_match( '#^blocks/('. $slug. ')/block\.(json|tpl)$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'block-'. $found[2], 'block' => $found[1] ] : null;
 
-			if( preg_match( '#^'. $base. '('. $slug. ')/text/('. $locale. ')\.json$#D', $path, $found ) === 1 )
+			if( preg_match( '#^blocks/('. $slug. ')/text/('. $locale. ')\.json$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'block-text', 'block' => $found[1], 'locale' => $found[2] ] : null;
 
-			if( preg_match( '#^'. $base. '('. $slug. ')/images/('. $word. ')\.(svg|webp|png|jpg)$#D', $path, $found ) === 1 )
+			if( preg_match( '#^blocks/('. $slug. ')/images/('. $word. ')\.(svg|webp|png|jpg)$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH && strlen( $found[2] ) <= 2 * \Nino\Components::NAME_LENGTH
 					? [ 'role' => 'block-image', 'block' => $found[1], 'name' => $found[2], 'type' => $found[3] ] : null;
 
-			if( in_array( $path, $theme === true ? [ 'preview.webp', 'LICENSE.txt', 'README.md' ] : [ 'preview.webp', 'LICENSE.txt' ], true ) === true )
+			if( in_array( $path, [ 'preview.webp', 'LICENSE.txt', 'README.md' ], true ) === true )
 				return [ 'role' => $path ];
 
 			return null;
@@ -894,22 +860,20 @@ namespace Nino {
 		}
 
 		/**
-		 *	The theme.json or the pack.json: the keys it has, the slug, the version, the words
+		 *	The theme.json: the keys it has, the slug, the version, the words
 		 *
-		 *	@param		string		$kind
 		 *	@param		string		$file
 		 *	@param		string		$bytes
 		 *
 		 *	@return 	array|null
 		 */
-		private static function _identity( string $kind, string $file, string $bytes ): ?array {
+		private static function _identity( string $file, string $bytes ): ?array {
 
 			$json = (array) self::_decode( $bytes, self::MAX_JSON );
-			$keys = $kind === self::THEME ? self::THEME_KEYS : self::PACK_KEYS;
 
 			foreach( array_keys( $json ) as $key )
-				if( in_array( $key, $keys, true ) === false )
-					return self::_problem( 'file-key', $file, [ self::_shown( (string) $key ), $kind === self::THEME ? 'theme' : 'package of blocks', implode( ', ', $keys ) ] );
+				if( in_array( $key, self::THEME_KEYS, true ) === false )
+					return self::_problem( 'file-key', $file, [ self::_shown( (string) $key ), 'theme', implode( ', ', self::THEME_KEYS ) ] );
 
 			$key = $json['key'] ?? null;
 

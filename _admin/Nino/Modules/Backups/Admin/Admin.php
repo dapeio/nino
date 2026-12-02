@@ -1367,19 +1367,19 @@ namespace Nino\Modules\Backups {
 			$thrown 		 = \Nino\Backup::restoreCallbacks( $appData, $restoreArgs, array_keys( array_filter( $listed ) ), $took );
 
 			// The archive's own layout is flat - text/, elements/, templates/,
-			// assets/, images/, data/, blocks/, themes/, fonts/ - and they do not share
+			// assets/, images/, data/, blocks/, fonts/ - and they do not share
 			// one destination on disk: everything but images and fonts is
 			// private and resolves against the private root (see
-			// \Nino\Filesystem::PRIVATE_DIRS), and blocks/ and themes/ are private/blocks/
-			// and private/themes/ (see \Nino\Backup::target()). Copied one top-level entry at a
+			// \Nino\Filesystem::PRIVATE_DIRS), and blocks/ is private/blocks/
+			// (see \Nino\Backup::target()). Copied one top-level entry at a
 			// time rather than as a single tree, so each lands wherever this
 			// project actually keeps it. What a directory of the archive holds
 			// replaces the file of the same name on disk, and a file on disk
 			// that the archive has not is left alone - for the templates, in a
 			// folder of templates/ as well, and the assets as for the texts and
 			// the elements; the folder is made where it is missing. An archive
-			// that has no blocks/, themes/ or fonts/ puts nothing there and takes
-			// nothing away: the blocks, the themes and the fonts on disk stay
+			// that has no blocks/ or fonts/ puts nothing there and takes
+			// nothing away: the blocks and the fonts on disk stay
 			//
 			// A file is written beside the file it replaces and renamed over it, under the lock its writers take (see _putBack()), so that a writer that
 			// read the file before does not write on top of what is put back and a reader never sees half a file. A database that was handed over whole
@@ -1428,7 +1428,7 @@ namespace Nino\Modules\Backups {
 				$notice = [ 'code' => 'backups_companions_left', 'params' => [ (string) $left ] ];
 
 			// The files that are read-modify-written by their writers first, so that their locks are let go early: the large trees come last
-			$first		= array_flip( [ 'text', 'elements', 'templates', 'data', 'assets', 'blocks', 'themes', 'fonts', 'images' ] );
+			$first		= array_flip( [ 'text', 'elements', 'templates', 'data', 'assets', 'blocks', 'fonts', 'images' ] );
 			$entries	= glob( $staging. '/*' ) ?: [];
 
 			usort( $entries, static fn( string $one, string $other ): int => ( $first[basename( $one )] ?? 99 ) <=> ( $first[basename( $other )] ?? 99 ) );
@@ -1611,7 +1611,7 @@ namespace Nino\Modules\Backups {
 				}
 				finally {
 
-					// The lock of the features is one for all the files of the blocks and the themes: it is let go with the others at the end
+					// The lock of the features is one for all the files of the blocks: it is let go with the others at the end
 					if( $lock !== null && $lock !== \Nino\Features::LOCK_PATH )
 						\Nino\Filesystem::unlockFile( $appData, $lock );
 				}

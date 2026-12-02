@@ -9,13 +9,13 @@ declare(strict_types=1);
  *											another way, a checksum, a stream that unpacks to a mountain, bytes behind the gzip stream and behind
  *											the tar, a name twice in the spelling a Mac folds together, the limits of the caller and the names it
  *											allows. The archives are written here byte by byte: no tar of the machine, no file on a disk. Then write(): what it
- *											writes is read back by read() as it was, is the same bytes for the same files, a package of blocks it writes is one
+ *											writes is read back by read() as it was, is the same bytes for the same files, a theme it writes is one
  *											\Nino\Packages takes, a tar of the machine lists it, and what read() refuses is refused at the writing.
  *
  *	Usage: php tests/archive-smoke.php
  */
 
-// The one feature of the run is the test feature of the kernel: a package of blocks is made of the components of a feature that is on
+// The one feature of the run is the test feature of the kernel: a theme is made of the components of a feature that is on
 define( 'NINO_FEATURES_DIR', __DIR__. '/fixtures/kit' );
 
 require __DIR__. '/harness.php';
@@ -80,7 +80,7 @@ $read = static fn( array $entries, ?string $folder = 'pack', int $count = 40, in
 
 $good = [
 	archiveEntry( 'pack/', '', '5' ),
-	archiveEntry( 'pack/pack.json', '{"key":"pack"}' ),
+	archiveEntry( 'pack/info.json', '{"key":"pack"}' ),
 	archiveEntry( 'pack/parts/', '', '5' ),
 	archiveEntry( 'pack/parts/section/part.css', ".section { color: red; }\n" ),
 	archiveEntry( 'pack/parts/section/part.json', '{}' ),
@@ -111,12 +111,12 @@ echo "\nA good archive\n";
 
 $files = $read( $good );
 check( 'the files of a good archive come back by their path below the folder, with their bytes and in the order of the archive - the folders are no file, and folders hold folders',
-	is_array( $files ) === true && array_keys( $files ) === [ 'pack.json', 'parts/section/part.css', 'parts/section/part.json', 'text/en_US.json' ]
+	is_array( $files ) === true && array_keys( $files ) === [ 'info.json', 'parts/section/part.css', 'parts/section/part.json', 'text/en_US.json' ]
 	&& $files['parts/section/part.css'] === ".section { color: red; }\n" && $files['text/en_US.json'] === str_repeat( 'x', 700 ) );
 check( 'the folder may be left to the archive, may lack its own entry, may be written with ./ before it, and an extension of pax that names nothing is passed over',
 	$read( $good, null ) === $files && $read( array_slice( $good, 1 ) ) === $files
 	&& $read( array_map( static fn( string $entry ): string => archiveEntry( './'. rtrim( substr( $entry, 0, strcspn( $entry, "\0" ) ), '/' ), (string) substr( $entry, 512, (int) octdec( substr( $entry, 124, 11 ) ) ), $entry[156] ), $good ) ) === $files
-	&& $read( array_merge( array_slice( $good, 0, 2 ), [ archiveEntry( 'PaxHeaders/pack.json', archivePax( [ 'mtime' => '1700000000.5', 'comment' => 'x' ] ), 'x' ) ], array_slice( $good, 2 ) ) ) === $files );
+	&& $read( array_merge( array_slice( $good, 0, 2 ), [ archiveEntry( 'PaxHeaders/info.json', archivePax( [ 'mtime' => '1700000000.5', 'comment' => 'x' ] ), 'x' ) ], array_slice( $good, 2 ) ) ) === $files );
 check( 'a file may stand as deep as the depth allows, at six segments below the folder', is_array( $read( [ archiveEntry( 'pack/a/b/c/d/e/f.txt', 'x' ) ] ) ) === true );
 check( 'the prefix of a header is the field of the POSIX format and of no other: where the GNU format keeps the times of a file, nothing is read as a part of a name',
 	$read( [ archiveEntry( 'pack/a.txt', 'x', '0', '', 'zz', null, "ustar  \0" ) ] ) === [ 'a.txt' => 'x' ] && $read( [ archiveEntry( 'a.txt', 'x', '0', '', 'pack' ) ] ) === [ 'a.txt' => 'x' ] );
@@ -130,7 +130,7 @@ $refusal = static fn( array|string $answer ): string => is_string( $answer ) ===
 
 check( 'a symbolic link, a hard link and a device are no entries of an archive: type',
 	$refusal( $read( array_merge( $good, [ archiveEntry( 'pack/l', '', '2', '/etc/passwd' ) ] ) ) ) === \Nino\Archive::TYPE
-	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/h', '', '1', 'pack/pack.json' ) ] ) ) ) === \Nino\Archive::TYPE
+	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/h', '', '1', 'pack/info.json' ) ] ) ) ) === \Nino\Archive::TYPE
 	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/d', '', '3' ) ] ) ) ) === \Nino\Archive::TYPE );
 check( 'the long name of the GNU tar is none, whatever it says: type - nobody reads a name the header does not hold',
 	$refusal( $read( array_merge( [ archiveEntry( '././@LongLink', 'pack/../../x'. "\0", 'L' ) ], $good ) ) ) === \Nino\Archive::TYPE );
@@ -202,11 +202,11 @@ unset( $mountain );
 
 // The names that are one name to a file system that folds the case
 check( 'two names that differ in the case alone are one name for a Mac: duplicate - in a file, in a folder and in a file against a folder',
-	$refusal( $read( array_merge( $good, [ archiveEntry( 'pack/PACK.JSON', 'x' ) ] ) ) ) === \Nino\Archive::DUPLICATE
+	$refusal( $read( array_merge( $good, [ archiveEntry( 'pack/INFO.JSON', 'x' ) ] ) ) ) === \Nino\Archive::DUPLICATE
 	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/Parts/', '', '5' ) ] ) ) ) === \Nino\Archive::DUPLICATE
 	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/PARTS', 'x' ) ] ) ) ) === \Nino\Archive::DUPLICATE
-	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/pack.json', 'x' ) ] ) ) ) === \Nino\Archive::DUPLICATE );
-check( 'a file below a file is a name twice as well: duplicate', $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/pack.json/inner.txt', 'x' ) ] ) ) ) === \Nino\Archive::DUPLICATE );
+	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/info.json', 'x' ) ] ) ) ) === \Nino\Archive::DUPLICATE );
+check( 'a file below a file is a name twice as well: duplicate', $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/info.json/inner.txt', 'x' ) ] ) ) ) === \Nino\Archive::DUPLICATE );
 check( 'the folder twice is refused: duplicate', $refusal( $read( array_merge( $good, [ archiveEntry( 'pack/', '', '5' ) ] ) ) ) === \Nino\Archive::DUPLICATE );
 
 // The limits of the caller
@@ -242,7 +242,7 @@ for( $byte = 0; $byte < 256; $byte++ )
 	$all .= chr( $byte );
 
 $deepest = 'a/b/c/d/e/f.txt';
-$set = [ 'pack.json' => '{"key":"pack"}', 'binary.bin' => $all, 'empty.txt' => '', 'umlaut.txt' => "Gr\u{fc}\u{df}e, \u{4e16}\u{754c}, \u{1f600}\n", $deepest => 'deep', 'parts/section/part.css' => ".s { color: red; }\n" ];
+$set = [ 'info.json' => '{"key":"pack"}', 'binary.bin' => $all, 'empty.txt' => '', 'umlaut.txt' => "Gr\u{fc}\u{df}e, \u{4e16}\u{754c}, \u{1f600}\n", $deepest => 'deep', 'parts/section/part.css' => ".s { color: red; }\n" ];
 ksort( $set, SORT_STRING );
 $bytes = $write( $set );
 check( 'files of text, of all 256 bytes, an empty one, umlauts in the content and one at the deepest path come back from read() byte for byte, with no refusal', $back( $bytes ) === $set );
@@ -259,10 +259,10 @@ for( $at = 0; $at < strlen( $tar ) && $tar[$at] !== "\0"; $at += 512 + (int) cei
 
 check( 'the stream has a header that says nothing of a machine - no flag, no time, no name, no level, Unix - and the tar is ustar: the folder first at 0755, a file at 0644, owner 0 and no names, the time 0, whole blocks and two blocks of nothing at the end',
 	substr( (string) $bytes, 0, 10 ) === "\x1f\x8b\x08\0\0\0\0\0\0\x03" && strlen( $tar ) % 512 === 0 && str_ends_with( $tar, str_repeat( "\0", 1024 ) )
-	&& $header( $names['pack/'] )['name'] === 'pack/' && $header( $names['pack/'] )['type'] === '5' && $header( $names['pack/'] )['mode'] === "0000755\0" && $header( $names['pack/pack.json'] )['type'] === '0' && $header( $names['pack/pack.json'] )['mode'] === "0000644\0"
-	&& $header( $names['pack/pack.json'] )['magic'] === "ustar\0". '00' && $header( $names['pack/pack.json'] )['owner'] === "0000000\0". "0000000\0" && $header( $names['pack/pack.json'] )['names'] === str_repeat( "\0", 64 ) && $header( $names['pack/pack.json'] )['time'] === "00000000000\0" );
+	&& $header( $names['pack/'] )['name'] === 'pack/' && $header( $names['pack/'] )['type'] === '5' && $header( $names['pack/'] )['mode'] === "0000755\0" && $header( $names['pack/info.json'] )['type'] === '0' && $header( $names['pack/info.json'] )['mode'] === "0000644\0"
+	&& $header( $names['pack/info.json'] )['magic'] === "ustar\0". '00' && $header( $names['pack/info.json'] )['owner'] === "0000000\0". "0000000\0" && $header( $names['pack/info.json'] )['names'] === str_repeat( "\0", 64 ) && $header( $names['pack/info.json'] )['time'] === "00000000000\0" );
 check( 'the folders below the folder are written before the first file in them, each once however many files it holds, in the order of the paths',
-	array_keys( $names ) === [ 'pack/', 'pack/a/', 'pack/a/b/', 'pack/a/b/c/', 'pack/a/b/c/d/', 'pack/a/b/c/d/e/', 'pack/a/b/c/d/e/f.txt', 'pack/binary.bin', 'pack/empty.txt', 'pack/pack.json', 'pack/parts/', 'pack/parts/section/', 'pack/parts/section/part.css', 'pack/umlaut.txt' ] );
+	array_keys( $names ) === [ 'pack/', 'pack/a/', 'pack/a/b/', 'pack/a/b/c/', 'pack/a/b/c/d/', 'pack/a/b/c/d/e/', 'pack/a/b/c/d/e/f.txt', 'pack/binary.bin', 'pack/empty.txt', 'pack/info.json', 'pack/parts/', 'pack/parts/section/', 'pack/parts/section/part.css', 'pack/umlaut.txt' ] );
 check( 'a path longer than a name field is carried by the prefix of the header, and read() reads it back; one that no prefix can carry is refused: long',
 	$back( $write( [ str_repeat( 'a', 60 ). '/'. str_repeat( 'b', 60 ). '.txt' => 'x' ] ) ) === [ str_repeat( 'a', 60 ). '/'. str_repeat( 'b', 60 ). '.txt' => 'x' ]
 	&& $refused( $write( [ str_repeat( 'a', 81 ). '/'. str_repeat( 'b', 81 ). '/'. str_repeat( 'c', 81 ). '/'. str_repeat( 'd', 70 ). '.txt' => 'x' ], str_repeat( 'f', 81 ) ) ) === \Nino\Archive::LONG );
@@ -369,7 +369,7 @@ check( 'the stream is the one the best level makes of the tar, and a path of 109
 	$bytes === substr_replace( (string) gzencode( $tar, 9 ), "\0\0\0\0\0\x03", 4, 6 ) && substr( $tarLong, $at + 345, 5 + 4 * 21 - 1 ) === 'pack/'. implode( '/', array_fill( 0, 4, str_repeat( 'q', 20 ) ) )
 	&& rtrim( substr( $tarLong, $at, 100 ), "\0" ) === str_repeat( 'q', 20 ) );
 
-// A package the writer made is one the kernel takes: a package of blocks with a slot for a svg and one for a webp, its preview, its texts and its licence; and a theme
+// A package the writer made is one the kernel takes: a theme with a block that has a slot for a svg and one for a webp, its preview, its texts and its licence
 $app = ninoSandbox( 'archive' );
 $app['./nino/filesystem/path'] = dirname( __DIR__ );
 $app['/nino/modules'] = [ '\\Nino\\Modules\\Kit' ];
@@ -391,7 +391,6 @@ $block = [
 	'images/background.svg'	=> $svg,
 	'images/1-photo.webp'		=> $webp,
 ];
-$pack = [ 'pack.json' => json_encode( [ 'key' => 'probe-pack', 'version' => '1.0.0', 'name' => $words( 'Probepaket', 'Probe pack' ), 'description' => 'Probe' ] ), 'preview.webp' => $webp, 'LICENSE.txt' => "Probe licence\n" ];
 $theme = [
 	'theme.json'							=> json_encode( [ 'key' => 'craft-probe', 'version' => '1.0.0', 'name' => $words( 'Craft', 'Craft' ), 'description' => $words( 'Weich', 'Soft' ), 'brand' => [] ] ),
 	'parts/page/part.json'		=> json_encode( [ 'contract' => 'kernel@^2.0', 'knobs' => [ 'radius' => [ 'label' => $words( 'Rundung', 'Radius' ), 'ladder' => [
@@ -403,22 +402,20 @@ $theme = [
 	'README.md'								=> "# Craft\n",
 ];
 
-foreach( $block as $file => $content ) {
-	$pack['probe/'. $file] = $content;
+foreach( $block as $file => $content )
 	$theme['blocks/probe/'. $file] = $content;
-}
 
-foreach( [ \Nino\Packages::BLOCKS => [ 'probe-pack', $pack ], \Nino\Packages::THEME => [ 'craft-probe', $theme ] ] as $kind => [ $key, $files ] ) {
-
-	$limits = \Nino\Packages::LIMITS[$kind];
-	$archive = \Nino\Archive::write( $key, $files, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] );
-	$read = is_string( $archive ) === true ? \Nino\Archive::read( $archive, $key, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] ) : 'not written';
-	is_array( $read ) === true && ksort( $read, SORT_STRING );
-	ksort( $files, SORT_STRING );
-	check( 'a '. $kind. ' package with a svg and a webp slot, a preview, texts and a licence, written and read back, is the same files, is taken by Packages::check() and says the identity that was written, in an archive the catalogue takes',
-		$read === $files && \Nino\Packages::check( $app, $kind, $read ) === null && \Nino\Packages::identity( $kind, $read ) === [ 'key' => $key, 'version' => $kind === \Nino\Packages::THEME ? '1.0.0' : '1.0.0' ]
-		&& strlen( (string) $archive ) <= \Nino\Catalogue::ARCHIVE_BYTES[$kind] );
-}
+$kind = \Nino\Packages::THEME;
+$key = 'craft-probe';
+$files = $theme;
+$limits = \Nino\Packages::LIMITS[$kind];
+$archive = \Nino\Archive::write( $key, $files, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] );
+$read = is_string( $archive ) === true ? \Nino\Archive::read( $archive, $key, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] ) : 'not written';
+is_array( $read ) === true && ksort( $read, SORT_STRING );
+ksort( $files, SORT_STRING );
+check( 'a theme package with a svg and a webp slot, a preview, texts and a licence, written and read back, is the same files, is taken by Packages::check() and says the identity that was written, in an archive the catalogue takes',
+	$read === $files && \Nino\Packages::check( $app, $kind, $read ) === null && \Nino\Packages::identity( $kind, $read ) === [ 'key' => $key, 'version' => '1.0.0' ]
+	&& strlen( (string) $archive ) <= \Nino\Catalogue::ARCHIVE_BYTES[$kind] );
 
 echo "\nWhat refuses, and where\n";
 

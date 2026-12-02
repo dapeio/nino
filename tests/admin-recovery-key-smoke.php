@@ -309,8 +309,6 @@ $goodFiles = [
 	'templates/page-x.tpl' => '<h1>x</h1>',
 	'blocks/hero/block.json' => '{"category":"intro"}',
 	'blocks/hero/text/en_US.json' => '{"title":"Hero"}',
-	'themes/mine/theme.json' => '{"key":"mine"}',
-	'themes/mine/blocks/hero/block.tpl' => '[section-wrap]',
 	'fonts/inter/400.woff2' => 'wOF2',
 	'fonts/inter/font.json' => '{"family":"Inter"}',
 	'fonts/inter/LICENSE.txt' => 'SIL Open Font License',
@@ -328,7 +326,6 @@ recoveryKeyFile( $fifth, $crafted() );
 check( 'a crafted archive of nothing but data and pictures - strings with quotes, NUL bytes, umlauts, numbers of every shape, null, nesting, a negative key - is restored: the check is not in the way of what Nino writes', $status === 200 && ( \Nino\Filesystem::getFileContent( $fifth, '/text/global.php', [] )['odd'] ?? '' ) === "quote ' backslash \\ nul \0 line\nbreak umlaut ä emoji 😀" );
 check( '...with the blocks of the project and the installed fonts in it: they come back where the project keeps them, private/blocks/ and public/fonts/,',
 	is_file( $fifthDir. '/private/blocks/hero/text/en_US.json' ) === true && file_get_contents( $fifthDir. '/private/blocks/hero/block.json' ) === '{"category":"intro"}'
-	&& file_get_contents( $fifthDir. '/private/themes/mine/theme.json' ) === '{"key":"mine"}' && file_get_contents( $fifthDir. '/private/themes/mine/blocks/hero/block.tpl' ) === '[section-wrap]' && is_dir( $fifthDir. '/themes' ) === false
 	&& file_get_contents( $fifthDir. '/public/fonts/inter/400.woff2' ) === 'wOF2' && file_get_contents( $fifthDir. '/public/fonts/inter/LICENSE.txt' ) === 'SIL Open Font License' && is_dir( $fifthDir. '/blocks' ) === false );
 
 $marker = sys_get_temp_dir(). '/nino-recovery-key-ran-'. bin2hex( random_bytes( 4 ) );
@@ -390,11 +387,11 @@ $refused = [
 	'a picture without an extension' 											=> [ [ 'images/x' => 'x' ], 'no picture' ],
 	'a php file below a picture directory' 								=> [ [ 'images/elements/a/shell.phar' => $code ], 'no picture' ],
 	'a php file among the blocks' 												=> [ [ 'blocks/hero/shell.php' => $code ], 'no part of a block' ],
-	'a php file among the themes' 												=> [ [ 'themes/mine/shell.php' => $code ], 'no part of a theme' ],
-	'a script name behind the extension in a theme' 			=> [ [ 'themes/mine/x.php.json' => $code ], 'no part of a theme' ],
-	'a page, a script and a user.ini among the themes' 		=> [ [ 'themes/mine/a.html' => '<p>x</p>', 'themes/mine/a.js' => 'alert(1)', 'themes/mine/user.ini' => 'x=1' ], 'no part of a theme' ],
-	'a hidden file among the themes' 											=> [ [ 'themes/mine/.htaccess' => 'x' ], 'no part of a theme' ],
-	'an svg with a script among the themes' 							=> [ [ 'themes/mine/blocks/hero/images/x.svg' => '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' ], 'drawing' ],
+	'a script name behind the extension in a block' 			=> [ [ 'blocks/hero/x.php.json' => $code ], 'no part of a block' ],
+	'a page, a script and a user.ini among the blocks' 		=> [ [ 'blocks/hero/a.html' => '<p>x</p>', 'blocks/hero/a.js' => 'alert(1)', 'blocks/hero/user.ini' => 'x=1' ], 'no part of a block' ],
+	'a hidden file among the blocks (.hidden.json)' 											=> [ [ 'blocks/hero/.hidden.json' => 'x' ], 'no part of a block' ],
+	'an svg with a script among the blocks' 							=> [ [ 'blocks/hero/images/x.svg' => '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' ], 'drawing' ],
+	'a theme: the project keeps none in an archive' 			=> [ [ 'themes/mine/theme.json' => '{"key":"mine"}' ], 'none of the project' ],
 	'a php file among the fonts' 													=> [ [ 'fonts/inter/shell.php' => $code ], 'no part of a font' ],
 	'a script name behind the extension of a font' 			=> [ [ 'fonts/inter/shell.php.woff2' => $code, 'fonts/inter/x.phtml.txt' => $code, 'fonts/inter/x.php5.ttf' => $code ], 'no part of a font' ],
 	'a file of the webserver among the fonts' 						=> [ [ 'fonts/.htaccess' => 'AddType application/x-httpd-php .woff2' ], 'no part of a font' ],
@@ -514,14 +511,14 @@ $bigDrawing = \Nino\Backup::codeRefusal( $staging );
 check( '...and one of more than a megabyte is refused for its size - it cannot be judged within what a restore may take, and is no drawing that is more than shapes', $bigDrawing !== null && str_contains( $bigDrawing, 'more than shapes' ) === false );
 unlink( $staging. '/images/elements/a/shapes.svg' );
 file_put_contents( $staging. '/config.php', $data( [ 'a' => 1 ] ) );
-mkdir( $staging. '/themes/mine', 0755, true );
-file_put_contents( $staging. '/themes/mine/theme.json', '{}' );
-check( '...a theme of the project passes', \Nino\Backup::codeRefusal( $staging ) === null );
-file_put_contents( $staging. '/themes/mine/x.php.json', '{}' );
-check( '...and a script name among the themes is refused on the staged tree itself', str_contains( (string) \Nino\Backup::codeRefusal( $staging ), 'no part of a theme' ) );
+mkdir( $staging. '/blocks/mine', 0755, true );
+file_put_contents( $staging. '/blocks/mine/block.json', '{}' );
+check( '...a block of the project passes', \Nino\Backup::codeRefusal( $staging ) === null );
+file_put_contents( $staging. '/blocks/mine/x.php.json', '{}' );
+check( '...and a script name among the blocks is refused on the staged tree itself', str_contains( (string) \Nino\Backup::codeRefusal( $staging ), 'no part of a block' ) );
 $entryName = 'untouched';
-check( '...and hands back the name of the entry it refuses beside the sentence, which is the same without it', \Nino\Backup::codeRefusal( $staging, $entryName ) === \Nino\Backup::codeRefusal( $staging ) && $entryName === 'themes/mine/x.php.json' );
-unlink( $staging. '/themes/mine/x.php.json' );
+check( '...and hands back the name of the entry it refuses beside the sentence, which is the same without it', \Nino\Backup::codeRefusal( $staging, $entryName ) === \Nino\Backup::codeRefusal( $staging ) && $entryName === 'blocks/mine/x.php.json' );
+unlink( $staging. '/blocks/mine/x.php.json' );
 mkdir( $staging. '/text', 0755, true );
 file_put_contents( $staging. '/text/ev<i>l"%s[[x]]'. "\x01". '.php', '<?php echo 1;' );
 $entryName = 'untouched';

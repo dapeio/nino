@@ -2,7 +2,7 @@
 declare(strict_types=1);
 /**
  *	Nino								A compact filesystembased php framework
- *	Catalogue						The catalogue: a signed list of packages - features, themes, packages of blocks -, fetched on request and installed from archives
+ *	Catalogue						The catalogue: a signed list of packages - features, themes -, fetched on request and installed from archives
  *
  *	@package						Dape/Nino
  *	@author							David Perchermeier <mail@dape.io>
@@ -12,7 +12,7 @@ namespace Nino {
 
 	/**
 	 *	Nino							A compact filesystembased php framework
-	 *	Catalogue					Where features, themes and packages of blocks come from when they are not copied by hand: a catalogue.json that
+	 *	Catalogue					Where features and themes come from when they are not copied by hand: a catalogue.json that
 	 *										getnino.dev (or a catalogue of your own, see '/nino/catalogue/url') publishes beside the archives it lists, and a
 	 *										detached signature catalogue.json.sig over its exact bytes. A panel loads it when asked - never on its own -,
 	 *										offers what fits the running kernel, and installs an archive: downloaded, checked against the sha256 the signed
@@ -36,17 +36,13 @@ namespace Nino {
 	 *											"parts": { "cards": { "feature": "cards", "contract": "^2.0" } }, "blocks": [ "hero-soft" ],
 	 *											"preview": { "url": "https://.../craft.webp", "sha256": "...", "size": 41230 },
 	 *											"archive": "...", "sha256": "...", "size": 48211, "released": "..."
-	 *										}, {
-	 *											"kind": "blocks", "key": "gastro", "version": "1.0.0", "name": ..., "description": ...,
-	 *											"requires": { "nino": "^2.0", "features": [ "cards", "forms" ] },
-	 *											"blocks": [ { "key": "menu", "category": "offer" } ], "preview": { ... }, "archive": "...", ...
 	 *										} ] }
 	 *
 	 *										A kind this reader does not know is skipped, so a kernel reads a later catalogue that has a new one. An entry of
 	 *										a kind it knows that is not what the kind says is left out and costs nothing but itself: the catalogue is
 	 *										believed for its signature, not for the care of the one who wrote an entry, and parse() keeps what was left out
 	 *										with the reason, for a panel to say. An archive is a .tar.gz holding one folder: for a feature the one that
-	 *										lands below features/ - named by "directory" -, for a theme or a package of blocks the one named by its key.
+	 *										lands below features/ - named by "directory" -, for a theme the one named by its key.
 	 *
 	 *										The index may also name applications - a few named sets of features with an entry point, which the setup wizard
 	 *										offers:
@@ -93,7 +89,6 @@ namespace Nino {
 		public const array ARCHIVE_BYTES = [
 			\Nino\Packages::FEATURE	=> 8 * 1024 * 1024,
 			\Nino\Packages::THEME		=> 2 * 1024 * 1024,
-			\Nino\Packages::BLOCKS	=> 2 * 1024 * 1024,
 		];
 
 		// What the sentence of a refusal of an archive says, by the code of \Nino\Archive: the archive is refused, and here is what is wrong with it
@@ -310,8 +305,7 @@ namespace Nino {
 		 *	@return 	array|string						{ format, generated, packages: [ entry, ... ], unreadable: [ { index, kind, key, reason }, ... ], applications: [ application, ... ] } or why not.
 		 *																		An entry of every kind has kind, key, name, description, version, nino, php (ext), requires (the keys of the features it
 		 *																		asks for), archive, sha256, size, released and preview (null or url, sha256, size); a feature has category, maturity and
-		 *																		directory beside, a theme fonts (the slugs it asks for), parts (group => feature, contract) and blocks (key, category),
-		 *																		a package of blocks blocks
+		 *																		directory beside, a theme fonts (the slugs it asks for), parts (group => feature, contract) and blocks (key, category)
 		 */
 		public static function parse( string $json ): array|string {
 
@@ -489,15 +483,12 @@ namespace Nino {
 			if( $feature === true )
 				return self::_feature( $entry, $clean );
 
-			$blocks = self::_blocks( $entry['blocks'] ?? [], $kind === \Nino\Packages::BLOCKS );
+			$blocks = self::_blocks( $entry['blocks'] ?? [] );
 
 			if( is_string( $blocks ) === true )
 				return $blocks;
 
 			$clean['blocks'] = $blocks;
-
-			if( $kind === \Nino\Packages::BLOCKS )
-				return $clean;
 
 			$fonts = [];
 			if( is_array( $requires['fonts'] ?? [] ) === false || array_is_list( $requires['fonts'] ?? [] ) === false || count( $requires['fonts'] ?? [] ) > self::MAX_LISTED )
@@ -581,18 +572,17 @@ namespace Nino {
 		}
 
 		/**
-		 *	The blocks a theme or a package of blocks lists: the keys, and for a package a category of each as well
+		 *	The blocks a theme lists: the keys, and a category of each where it names one
 		 *
 		 *	@param		mixed			$blocks
-		 *	@param		bool			$needed				Whether there must be one
 		 *
 		 *	@return 	array|string						[ [ 'key', 'category' ], ... ] or what is wrong
 		 */
-		private static function _blocks( mixed $blocks, bool $needed ): array|string {
+		private static function _blocks( mixed $blocks ): array|string {
 
 			$wrong = '"blocks" lists the blocks of the package, one slug each or an object with the "key" and a "category", at most '. self::MAX_BLOCKS;
 
-			if( is_array( $blocks ) === false || array_is_list( $blocks ) === false || count( $blocks ) > self::MAX_BLOCKS || ( $needed === true && $blocks === [] ) )
+			if( is_array( $blocks ) === false || array_is_list( $blocks ) === false || count( $blocks ) > self::MAX_BLOCKS )
 				return $wrong;
 
 			$clean = [];
@@ -650,11 +640,11 @@ namespace Nino {
 		 *	- 'state'	'available' (not on disk), 'current' (on disk in that or a
 		 *						newer version), 'upgrade' (on disk in an older version), or
 		 *						'incompatible' (no version of it fits this kernel - the
-		 *						newest is shown with what it asks for - or, for a theme or a
-		 *						package of blocks, a feature it asks for is neither on disk nor
+		 *						newest is shown with what it asks for - or, for a theme, a
+		 *						feature it asks for is neither on disk nor
 		 *						in the catalogue in a version that fits)
 		 *	- 'local'	the version on disk, null when not there
-		 *	- 'active'	whether the local one is active (a feature; a theme and a package of blocks are never)
+		 *	- 'active'	whether the local one is active (a feature; a theme is never)
 		 *	- 'needs'	what is not there that the package asks for, as a hint: 'features' (their keys: they are
 		 *						installed with it where the catalogue lists them) and 'fonts' (their slugs: a font is
 		 *						never installed with a package, and a package is installed without it)
@@ -753,7 +743,7 @@ namespace Nino {
 		 *	again (what the panel showed is not what is trusted - the signed
 		 *	document is), and for each of them download the archive, check its
 		 *	size and sha256 against the entry, read it in memory (\Nino\Archive),
-		 *	have \Nino\Packages check it - a theme and a package of blocks for what
+		 *	have \Nino\Packages check it - a theme for what
 		 *	no code may be in, a feature by its manifest -, make sure what came
 		 *	out is the package the catalogue promised, and put it in place:
 		 *	replacing what was there, and putting it back if the exchange fails
@@ -764,7 +754,7 @@ namespace Nino {
 		 *	what a manifest says is php that has to be included to be read.
 		 *	Nothing is activated here: the panel switches a feature it newly placed
 		 *	on, and applies the update of an active one by activating it again in
-		 *	a request of its own. A theme and a package of blocks change nothing
+		 *	a request of its own. A theme changes nothing
 		 *	of a site by being there.
 		 *
 		 *	What was placed is under './nino/catalogue/placed' for the caller, a
@@ -802,19 +792,19 @@ namespace Nino {
 		}
 
 		/**
-		 *	Take a theme or a package of blocks away. What uses it is no reason to keep it: a site never hangs on a package (see \Nino\Packages::remove()). A
+		 *	Take a theme away. What uses it is no reason to keep it: a site never hangs on a package (see \Nino\Packages::remove()). A
 		 *	feature is taken away by \Nino\Features::remove(), which asks that it is switched off first
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		string		$kind					THEME or BLOCKS
-		 *	@param		string		$key					The key of the package
+		 *	@param		string		$kind					THEME
+		 *	@param		string		$key					The key of the theme
 		 *
 		 *	@return 	true|string							True, or why not - \Nino\Features::BUSY while another change of the features holds the lock
 		 */
 		public static function remove( array &$appData, string $kind, string $key ): true|string {
 
-			if( in_array( $kind, [ \Nino\Packages::THEME, \Nino\Packages::BLOCKS ], true ) === false )
-				return 'only a theme and a package of blocks are taken away here - a feature is taken away by \\Nino\\Features::remove()';
+			if( $kind !== \Nino\Packages::THEME )
+				return 'only a theme is taken away here - a feature is taken away by \\Nino\\Features::remove()';
 
 			$result = \Nino\Packages::remove( $appData, $kind, $key );
 
@@ -997,11 +987,7 @@ namespace Nino {
 
 			$feature = $kind === \Nino\Packages::FEATURE;
 
-			$noun = match( $kind ) {
-				\Nino\Packages::FEATURE	=> '',
-				\Nino\Packages::THEME		=> 'theme ',
-				default									=> 'package of blocks ',
-			};
+			$noun = $feature === true ? '' : 'theme ';
 
 			$entry = null;
 
@@ -1068,7 +1054,7 @@ namespace Nino {
 				return 'the archive does not match what the catalogue promised';
 
 			// The folder it holds is the one that lands below features/ for a feature, and the one of the key for the others. No file is larger than all
-			// of a feature may be; of a theme or a package of blocks the largest file is a picture of a block
+			// of a feature may be; of a theme the largest file is a picture of a block
 			$folder = $kind === \Nino\Packages::FEATURE ? $entry['directory'] : $entry['key'];
 			$files = \Nino\Archive::read( $archive['body'], $folder, $limits['files'], $kind === \Nino\Packages::FEATURE ? $limits['bytes'] : \Nino\Blocks::MAX_PICTURE, $limits['bytes'] );
 

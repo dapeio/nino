@@ -697,7 +697,7 @@ function ninoVisit( array &$appData, string $uri, string $method = 'GET', array 
  *
  *	@param		array 		$features			Entries of features, flat
  *	@param		array 		$applications	Applications
- *	@param		array 		$packages			Entries of themes and of packages of blocks, as the catalogue has them
+ *	@param		array 		$packages			Entries of the packages that are no feature, as the catalogue has them
  *	@param		string		$generated
  *
  *	@return 	string

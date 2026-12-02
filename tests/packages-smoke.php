@@ -3,14 +3,14 @@ declare(strict_types=1);
 
 /**
  *	Nino
- *	packages-smoke.php	Contract test for \Nino\Packages - what comes from outside as a folder of files, a theme or a package of blocks:
+ *	packages-smoke.php	Contract test for \Nino\Packages - what comes from outside as a folder of files, a feature or a theme:
  *
- *											A. a good theme and a good package of blocks pass, lie in their place and are what they should be - a svg as the picture
- *											   that was rebuilt, a package of blocks among the blocks with its origin and its label
+ *											A. a good theme passes, lies in its place and is what it should be - a svg as the picture that was rebuilt - and a folder that is no
+ *											   kind of package is refused by its kind
  *											B. what is refused, with the path - the theme with a php file, with an @import, with a token of another group, and the
  *											   neighbours - and that nothing of it lies on the disk
  *											C. the exchange: put back where it fails, one change at a time, what a run that was cut off left is cleared, removal
- *											D. the places: the folders, the order of the roots of the blocks, a backup that does not carry a package
+ *											D. the places: the folders, the roots of the blocks, a backup that carries no package and no theme
  *
  *	Usage: php tests/packages-smoke.php
  */
@@ -105,18 +105,16 @@ function packagesTheme( string $version, array $block, string $preview ): array 
 }
 
 /**
- *	A package of blocks that has nothing against it
+ *	The files of a folder that holds blocks beside a preview and a licence. The kernel knows no kind of package for it
  *
- *	@param		string		$key
  *	@param		array			$block
  *	@param		string		$preview
  *
  *	@return 	array
  */
-function packagesPack( string $key, array $block, string $preview ): array {
+function packagesPack( array $block, string $preview ): array {
 
 	$files = [
-		'pack.json'			=> json_encode( [ 'key' => $key, 'version' => '1.0.0', 'name' => [ 'de_DE' => 'Probepaket', 'en_US' => 'Probe pack' ], 'description' => 'Probe' ] ),
 		'preview.webp'	=> $preview,
 		'LICENSE.txt'		=> "Probe licence\n",
 	];
@@ -149,16 +147,15 @@ function packagesTree( string $dir ): array {
 	return $found;
 }
 
-echo "Packages - a good theme and a good package of blocks\n";
+echo "Packages - a good theme, and a folder that is no package\n";
 
 $app = packagesSite();
 $private = ninoSandboxDir( $app ). '/private';
 $block = packagesBlock( $svg, $png );
 $theme = packagesTheme( '1.0.0', $block, $webp );
-$pack = packagesPack( 'probe-pack', $block, $webp );
+$pack = packagesPack( $block, $webp );
 
 check( 'a theme of the parts of the page, a lever and a crown with a block of two pictures passes', \Nino\Packages::check( $app, 'theme', $theme ) === null );
-check( 'a package of blocks with the block passes', \Nino\Packages::check( $app, 'blocks', $pack ) === null );
 
 $placed = \Nino\Packages::place( $app, 'theme', 'craft-probe', $theme );
 $folder = $private. '/packages/themes/craft-probe';
@@ -169,16 +166,17 @@ check( 'every file is there byte for byte but the svg, which is the picture that
 	&& str_contains( (string) file_get_contents( $folder. '/blocks/probe/images/background.svg' ), 'the original' ) === false
 	&& str_contains( (string) file_get_contents( $folder. '/blocks/probe/images/background.svg' ), '<rect' ) === true );
 
-$ignored = ninoWarnings();
-check( 'a package of blocks is placed below private/packages/blocks/<key>', \Nino\Packages::place( $app, 'blocks', 'probe-pack', $pack ) === true && is_file( $private. '/packages/blocks/probe-pack/pack.json' ) === true );
-
-$all = \Nino\Blocks::all( $app );
-check( 'the block of the package is among the blocks with the key of the package as its origin, its name from pack.json as its label and the pictures it brings',
-	isset( $all['probe'] ) === true && $all['probe']['origin'] === 'pack:probe-pack' && $all['probe']['label'] === [ 'de_DE' => 'Probepaket', 'en_US' => 'Probe pack' ]
-	&& $all['probe']['pictures'] === [ '1-photo' => 'images/1-photo.png', 'background' => 'images/background.svg' ] );
-
 $origins = array_column( \Nino\Blocks::roots( $app ), 'origin' );
-check( 'the roots are the project, the packages, the features - in that order', array_slice( $origins, 0, 3 ) === [ 'project', 'pack:probe-pack', 'kit' ] );
+check( 'a theme in place is no root of the blocks: they are the project and the features, in that order', $origins === [ 'project', 'kit' ] );
+
+// A folder of blocks with a preview and a licence is no kind of package: refused by its kind, nothing placed, no folder, no entry among the installed ones
+$ignored = ninoWarnings();
+$asked = \Nino\Packages::check( $app, 'blocks', $pack );
+$answer = \Nino\Packages::place( $app, 'blocks', 'probe-pack', $pack );
+$ignored = ninoWarnings();
+check( 'a package of blocks is refused by its kind where it is checked, placed and taken away, and has no folder and no entry among the installed ones',
+	( $asked['code'] ?? '' ) === 'kind' && ( $answer['code'] ?? '' ) === 'kind' && ( \Nino\Packages::remove( $app, 'blocks', 'probe-pack' )['code'] ?? '' ) === 'kind' && is_dir( $private. '/packages/blocks' ) === false
+	&& \Nino\Packages::dir( $app, 'blocks', 'probe-pack' ) === '' && \Nino\Packages::installed( $app, 'blocks' ) === [] && in_array( 'blocks', \Nino\Packages::KINDS, true ) === false );
 
 echo "\nPackages - what is refused, with the path, and nothing of it on the disk\n";
 
@@ -225,9 +223,6 @@ foreach( $faults as $label => [ $change, $code, $path ] ) {
 	$problem = \Nino\Packages::check( $app, 'theme', array_merge( $good, $change ) );
 	check( 'a theme with '. $label. ' is refused as a whole, by '. $code. ' and with the path '. $path, $problem !== null && $problem['code'] === $code && $problem['path'] === $path );
 }
-
-$problem = \Nino\Packages::check( $app, 'blocks', array_merge( packagesPack( 'probe-pack', $block, $webp ), [ 'probe/block.tpl' => '[raw]x[/raw]' ] ) );
-check( 'a package of blocks with a block that is no block is refused with the folder of the block', $problem !== null && $problem['code'] === 'block' && $problem['path'] === 'probe' );
 
 // The steps a part says its knobs are delivered at, and the free css of a theme
 $withButton = static function( mixed $values ) use ( $good ): array {
@@ -560,39 +555,30 @@ check( 'a theme.css may be as long as a part.css: 40 KB of rules are taken - the
 	\Nino\Packages::check( $app, 'theme', $css( str_repeat( ".lever { color: red; }\n", 1600 ) ) ) === null
 	&& str_contains( implode( ' ', \Nino\Packages::check( $app, 'theme', $css( "/* one\ntwo\nthree */\n.lever { color: red; }\n@font-face { font-family: X; }" ) )['params'] ?? [] ), 'line 5' ) === true );
 check( 'a text that is not utf-8 or holds a null byte is no theme.css', ( \Nino\Packages::check( $app, 'theme', $css( "a\0b" ) )['code'] ?? '' ) === 'text' && ( \Nino\Packages::check( $app, 'theme', $css( "\xff\xfe" ) )['code'] ?? '' ) === 'text' );
-check( 'theme.css is a file of a theme and of nothing else: a package of blocks has none, and a theme has the one at its root and none in a folder',
-	( \Nino\Packages::check( $app, 'blocks', [ 'theme.css' => $fine ] + packagesPack( 'probe-pack', $block, $webp ) )['code'] ?? '' ) === 'not-allowed'
-	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/theme.css' => $fine ] + $good )['code'] ?? '' ) === 'not-allowed' && ( \Nino\Packages::check( $app, 'theme', [ 'blocks/probe/theme.css' => $fine ] + $good )['code'] ?? '' ) === 'not-allowed'
+check( 'theme.css is a file of a theme and of nothing else: a theme has the one at its root and none in a folder',
+	( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/theme.css' => $fine ] + $good )['code'] ?? '' ) === 'not-allowed' && ( \Nino\Packages::check( $app, 'theme', [ 'blocks/probe/theme.css' => $fine ] + $good )['code'] ?? '' ) === 'not-allowed'
 	&& ( \Nino\Packages::check( $app, 'theme', [ 'Theme.css' => $fine ] + $good )['code'] ?? '' ) !== null );
 $placeApp = packagesSite();
 $placed = \Nino\Packages::place( $placeApp, 'theme', 'craft-probe', $css( $fine ) );
 check( 'place() puts the file with the others and a theme that has it is installed as the theme it is', $placed === true && file_get_contents( ninoSandboxDir( $placeApp ). '/private/packages/themes/craft-probe/theme.css' ) === $fine && \Nino\Packages::installed( $placeApp, 'theme' ) === [ 'craft-probe' => '1.0.0' ] );
 \Nino\Filesystem::removeDir( ninoSandboxDir( $placeApp ) );
 
-// A frame may read the texts of the project, a block of the pages may not: the package follows the rule of \Nino\Blocks by itself, as a theme or as a package of blocks
+// A frame may read the texts of the project, a block of the pages may not: the package follows the rule of \Nino\Blocks by itself
 $frameJson = json_encode( [ 'name' => [ 'de_DE' => 'Fuss', 'en_US' => 'Foot' ], 'description' => [ 'de_DE' => 'Ein Fuss', 'en_US' => 'A foot' ], 'category' => 'footer', 'rank' => 20, 'images' => (object) [] ] );
 $frameFiles = static fn( string $tpl, string $json ): array => [ 'block.json' => $json, 'block.tpl' => $tpl, 'text/de_DE.json' => '{}', 'text/en_US.json' => '{}' ];
 $footerTpl = "[foot-wrap id=\"footer\"]\n\t[foot-col size=\"100\"]\n\t\t[foot-logo /logo]\n\t\t[prose /project/company/general/description format=\"inline\"]\n\t[/foot-col]\n[/foot-wrap]";
 $withFrame = array_merge( $good, [ 'blocks/footer/block.json' => $frameJson, 'blocks/footer/block.tpl' => $footerTpl, 'blocks/footer/text/de_DE.json' => '{}', 'blocks/footer/text/en_US.json' => '{}' ] );
 $inPage = array_merge( $good, [ 'blocks/footer/block.json' => json_encode( [ 'category' => 'content' ] + json_decode( $frameJson, true ) ), 'blocks/footer/block.tpl' => "[band-wrap id=\"footer\"]\n\t[band-row]\n\t\t[band-col]\n\t\t\t[prose /project/company/general/description]\n\t\t[/band-col]\n\t[/band-row]\n[/band-wrap]", 'blocks/footer/text/de_DE.json' => '{}', 'blocks/footer/text/en_US.json' => '{}' ] );
-check( 'a theme with a frame that reads a text of the project and the logo is taken, the same source in a block of the pages is refused with the folder of the block, and so is it in a package of blocks',
-	\Nino\Packages::check( $app, 'theme', $withFrame ) === null && ( \Nino\Packages::check( $app, 'theme', $inPage )['code'] ?? '' ) === 'block' && ( \Nino\Packages::check( $app, 'theme', $inPage )['path'] ?? '' ) === 'blocks/footer'
-	&& \Nino\Packages::check( $app, 'blocks', packagesPack( 'probe-pack', $frameFiles( $footerTpl, $frameJson ), $webp ) ) === null
-	&& ( \Nino\Packages::check( $app, 'blocks', packagesPack( 'probe-pack', $frameFiles( "[band-wrap id=\"footer\"][band-row][band-col][prose /project/company/general/description][/band-col][/band-row][/band-wrap]", json_encode( [ 'category' => 'content' ] + json_decode( $frameJson, true ) ) ), $webp ) )['code'] ?? '' ) === 'block' );
+check( 'a theme with a frame that reads a text of the project and the logo is taken, the same source in a block of the pages is refused with the folder of the block',
+	\Nino\Packages::check( $app, 'theme', $withFrame ) === null && ( \Nino\Packages::check( $app, 'theme', $inPage )['code'] ?? '' ) === 'block' && ( \Nino\Packages::check( $app, 'theme', $inPage )['path'] ?? '' ) === 'blocks/footer' );
 
-// The feature of the test is off: a package of blocks whose block has a band as its root needs it and is no refusal
+// The feature of the test is off: a theme whose block has a band as its root needs it and is no refusal
 $kitOff = ninoSandbox( 'packages-kit-off' );
 $kitOff['./nino/filesystem/path'] = dirname( __DIR__ );
 $GLOBALS['packagesSandboxes'][] = ninoSandboxDir( $kitOff );
-$bandPack = packagesPack( 'probe-pack', $frameFiles( "[band-wrap id=\"footer\"][band-row][band-col][/band-col][/band-row][/band-wrap]", json_encode( [ 'category' => 'content' ] + json_decode( $frameJson, true ) ) ), $webp );
-check( 'a package of blocks with a block of a band is taken where the feature of the band is off, as it is where it is on',
-	\Nino\Blocks::wraps( $kitOff ) === [] && \Nino\Packages::check( $kitOff, 'blocks', $bandPack ) === null && \Nino\Packages::check( $app, 'blocks', $bandPack ) === null );
-
-$problem = \Nino\Packages::check( $app, 'blocks', array_merge( packagesPack( 'probe-pack', $block, $webp ), [ 'pack.json' => json_encode( [ 'key' => 'probe-pack', 'version' => '1.0.0', 'name' => '<script>x</script>', 'description' => 'Probe' ] ) ] ) );
-check( 'the name of a package of blocks is text as well: a tag in it is refused, and the good name of the same package is none', $problem !== null && $problem['code'] === 'file-markup' && $problem['path'] === 'pack.json' && \Nino\Packages::check( $app, 'blocks', packagesPack( 'probe-pack', $block, $webp ) ) === null );
-
-$problem = \Nino\Packages::check( $app, 'blocks', array_merge( packagesPack( 'probe-pack', $block, $webp ), [ 'README.md' => 'x' ] ) );
-check( 'a file of a theme is no file of a package of blocks', $problem !== null && $problem['code'] === 'not-allowed' && $problem['path'] === 'README.md' );
+$bandTheme = [ 'theme.json' => $good['theme.json'], 'blocks/footer/block.json' => json_encode( [ 'category' => 'content' ] + json_decode( $frameJson, true ) ), 'blocks/footer/block.tpl' => "[band-wrap id=\"footer\"][band-row][band-col][/band-col][/band-row][/band-wrap]", 'blocks/footer/text/de_DE.json' => '{}', 'blocks/footer/text/en_US.json' => '{}' ];
+check( 'a theme with a block of a band is taken where the feature of the band is off, as it is where it is on',
+	\Nino\Blocks::wraps( $kitOff ) === [] && \Nino\Packages::check( $kitOff, 'theme', $bandTheme ) === null && \Nino\Packages::check( $app, 'theme', $bandTheme ) === null );
 
 $problem = \Nino\Packages::check( $app, 'feature', [ 'Alpha.php' => '<?php class Alpha {}', 'feature.php' => '<?php return [];' ] );
 check( 'a feature is code, and the rules of the archive are all', $problem === null );
@@ -632,8 +618,8 @@ $problem = \Nino\Packages::place( $app, 'theme', 'other-key', $good );
 $ignored = ninoWarnings();
 check( 'a theme that says it is another key than it is installed as is refused', $problem !== true && $problem['code'] === 'identity' && packagesTree( $private. '/packages' ) === [ 'themes' ] );
 
-check( 'the folder of a kind is the folder of its key, and a key that is no name of a folder has none',
-	\Nino\Packages::dir( $app, 'theme', 'craft' ) === $private. '/packages/themes/craft' && \Nino\Packages::dir( $app, 'blocks', 'x-y' ) === $private. '/packages/blocks/x-y'
+check( 'the folder of a kind is the folder of its key, and a key that is no name of a folder has none, nor has a kind that is none',
+	\Nino\Packages::dir( $app, 'theme', 'craft' ) === $private. '/packages/themes/craft' && \Nino\Packages::dir( $app, 'blocks', 'x-y' ) === ''
 	&& \Nino\Packages::dir( $app, 'theme', '../x' ) === '' && \Nino\Packages::dir( $app, 'theme', 'Craft' ) === '' && \Nino\Packages::dir( $app, 'feature', 'Alpha' ) === \Nino\Features::dir(). '/Alpha' && \Nino\Packages::dir( $app, 'run', 'x' ) === '' );
 
 echo "\nPackages - the exchange, one change at a time, what a cut run left, removal\n";
@@ -708,25 +694,40 @@ check( 'a folder an exchange put aside is taken away with the package and does n
 
 check( 'a theme is taken away, whatever uses it, and nothing is left aside; a second time it is not there', \Nino\Packages::remove( $app, 'theme', 'craft-probe' ) === true && is_dir( $folder ) === false
 	&& array_filter( scandir( dirname( $folder ) ) ?: [], static fn( string $name ): bool => str_starts_with( $name, '.removing' ) ) === [] && ( \Nino\Packages::remove( $app, 'theme', 'craft-probe' )['code'] ?? '' ) === 'absent' );
-check( 'only a theme and a package of blocks are taken away by remove()', ( \Nino\Packages::remove( $app, 'feature', 'Alpha' )['code'] ?? '' ) === 'kind' );
+check( 'only a theme is taken away by remove(): a feature and a package of blocks are no kind of it', ( \Nino\Packages::remove( $app, 'feature', 'Alpha' )['code'] ?? '' ) === 'kind' && ( \Nino\Packages::remove( $app, 'blocks', 'probe-pack' )['code'] ?? '' ) === 'kind' );
 $ignored = ninoWarnings();
 
 echo "\nPackages - the places\n";
 
 $app = packagesSite();
 $private = ninoSandboxDir( $app ). '/private';
-$before = isset( \Nino\Blocks::all( $app )['probe'] );
-\Nino\Packages::place( $app, 'blocks', 'probe-pack', packagesPack( 'probe-pack', $block, $webp ) );
-check( 'a package of blocks put in place is among the blocks in the same request, and gone from them when it is removed', $before === false && isset( \Nino\Blocks::all( $app )['probe'] ) === true
-	&& \Nino\Packages::remove( $app, 'blocks', 'probe-pack' ) === true && isset( \Nino\Blocks::all( $app )['probe'] ) === false );
-\Nino\Packages::place( $app, 'blocks', 'probe-pack', packagesPack( 'probe-pack', $block, $webp ) );
+$hooked = packagesSite();
+$hookedPrivate = ninoSandboxDir( $hooked ). '/private';
 
-$other = packagesSite();
-\Nino\Packages::place( $other, 'blocks', 'kit', packagesPack( 'kit', $block, $webp ) );
+// What the hook of the blocks adds is what a theme brings: the folder blocks/ of the theme that is installed. The kernel reads none of it by itself, and forgets what it read
+// where a theme is put in place or taken away
+\Nino\Callbacks::registerCallback( $hooked, '/nino/blocks', static function( array &$appData, array &$roots ) use ( $hookedPrivate ): array {
+
+	$roots[] = [ 'dir' => $hookedPrivate. '/packages/themes/craft-probe/blocks', 'origin' => 'theme-probe' ];
+
+	return $roots;
+} );
+$before = isset( \Nino\Blocks::all( $hooked )['probe'] );
+\Nino\Packages::place( $hooked, 'theme', 'craft-probe', packagesTheme( '1.0.0', $block, $webp ) );
+check( 'a theme put in place is among the blocks in the same request, by what the hook adds, and gone from them when it is removed', $before === false && ( \Nino\Blocks::all( $hooked )['probe']['origin'] ?? '' ) === 'theme-probe'
+	&& \Nino\Packages::remove( $hooked, 'theme', 'craft-probe' ) === true && isset( \Nino\Blocks::all( $hooked )['probe'] ) === false );
 $ignored = ninoWarnings();
+
+// A folder of blocks below private/packages/blocks/ is read by no one: no root, no block, nothing refused
+$other = packagesSite();
+foreach( packagesPack( $block, $webp ) as $file => $bytes ) {
+	is_dir( dirname( ninoSandboxDir( $other ). '/private/packages/blocks/kit/'. $file ) ) === true || mkdir( dirname( ninoSandboxDir( $other ). '/private/packages/blocks/kit/'. $file ), 0755, true );
+	file_put_contents( ninoSandboxDir( $other ). '/private/packages/blocks/kit/'. $file, $bytes );
+}
+
 $origins = array_column( \Nino\Blocks::roots( $other ), 'origin' );
-check( 'a package named like a feature has an origin of its own and takes nothing from the feature', in_array( 'pack:kit', $origins, true ) === true && array_count_values( $origins )['kit'] === 1 && isset( \Nino\Blocks::all( $other )['hero'] ) === true && \Nino\Blocks::all( $other )['hero']['origin'] === 'kit' );
-check( 'the files that stand beside the blocks of a package are no blocks', array_filter( array_keys( \Nino\Blocks::rejected( $other ) ), static fn( string $where ): bool => str_starts_with( $where, 'pack:kit/' ) ) === [] );
+check( 'a folder private/packages/blocks/<key>/ is no root of the blocks, adds no block of its own and takes nothing from the feature of that name', $origins === [ 'project', 'kit' ] && isset( \Nino\Blocks::all( $other )['probe'] ) === false
+	&& isset( \Nino\Blocks::all( $other )['hero'] ) === true && \Nino\Blocks::all( $other )['hero']['origin'] === 'kit' && array_filter( array_keys( \Nino\Blocks::rejected( $other ) ), static fn( string $where ): bool => str_contains( $where, 'kit/probe' ) || str_starts_with( $where, 'pack' ) ) === [] );
 
 // A link in the place of a package is neither followed nor replaced; removing drops the link and leaves what it points at
 mkdir( $private. '/elsewhere' );
@@ -740,20 +741,30 @@ check( 'a link in the place of a theme is not exchanged and what it points at is
 check( 'removing it drops the link only', \Nino\Packages::remove( $app, 'theme', 'craft-probe' ) === true && is_link( $private. '/packages/themes/craft-probe' ) === false && is_file( $private. '/elsewhere/keep.txt' ) === true );
 unlink( $private. '/packages/themes-link' );
 
-// A block of the project's own is in a backup; a package of blocks beside it is not
+// A block of the project's own is in a backup; a theme beside it is not, and neither is a folder private/themes/
 mkdir( $private. '/blocks/own/images', 0755, true );
 file_put_contents( $private. '/blocks/own/block.json', '{}' );
 file_put_contents( $private. '/blocks/own/images/background.png', $png );
+\Nino\Packages::place( $app, 'theme', 'craft-probe', packagesTheme( '1.0.0', $block, $webp ) );
+mkdir( $private. '/themes/mine', 0755, true );
+file_put_contents( $private. '/themes/mine/theme.json', json_encode( [ 'key' => 'mine', 'version' => '1.0.0', 'name' => 'Mine', 'description' => 'Mine' ] ) );
 $files = \Nino\Backup::manifest( $app );
-check( 'a backup carries the blocks of the project, the pictures of their slots among them, and not the packages', in_array( 'blocks/own/block.json', $files, true ) === true && in_array( 'blocks/own/images/background.png', $files, true ) === true && array_filter( $files, static fn( string $name ): bool => str_contains( $name, 'packages' ) || str_contains( $name, 'probe' ) ) === [] );
+check( 'a backup carries the blocks of the project, the pictures of their slots among them, and neither the packages nor a folder private/themes/', in_array( 'blocks/own/block.json', $files, true ) === true && in_array( 'blocks/own/images/background.png', $files, true ) === true
+	&& array_filter( $files, static fn( string $name ): bool => str_contains( $name, 'packages' ) || str_contains( $name, 'probe' ) || str_contains( $name, 'theme' ) ) === [] );
 
-$folder = $private. '/packages/blocks/probe-pack/probe/images';
+// A block whose images/ holds a php file, put there by hand, is not listed: the block beside it is, before the file is there
+foreach( $block as $file => $bytes ) {
+	is_dir( dirname( $private. '/blocks/probe/'. $file ) ) === true || mkdir( dirname( $private. '/blocks/probe/'. $file ), 0755, true );
+	file_put_contents( $private. '/blocks/probe/'. $file, $bytes );
+}
+
 unset( $app['./nino/blocks/state'] );
-file_put_contents( $folder. '/payload.php', '<?php echo 1;' );
+$listed = isset( \Nino\Blocks::all( $app )['probe'] ) === true && \Nino\Blocks::all( $app )['probe']['origin'] === 'project';
+file_put_contents( $private. '/blocks/probe/images/payload.php', '<?php echo 1;' );
 unset( $app['./nino/blocks/state'], $app['./nino/blocks/said'] );
 $rejected = \Nino\Blocks::rejected( $app );
 $ignored = ninoWarnings();
-check( 'a block whose images/ holds a php file, put there by hand, is not listed', isset( \Nino\Blocks::all( $app )['probe'] ) === false && isset( $rejected['pack:probe-pack/probe'] ) === true );
+check( 'a block whose images/ holds a php file, put there by hand, is not listed', $listed === true && isset( \Nino\Blocks::all( $app )['probe'] ) === false && isset( $rejected['project/probe'] ) === true );
 
 echo "\nPackages - what the catalogue asks of it: what is installed, and a check of the files that only a disk can make\n";
 
@@ -762,14 +773,13 @@ $private = ninoSandboxDir( $app ). '/private';
 $ignored = ninoWarnings();
 $block = packagesBlock( $svg, $png );
 
-check( 'nothing is installed where nothing was placed', \Nino\Packages::installed( $app, 'theme' ) === [] && \Nino\Packages::installed( $app, 'blocks' ) === [] && \Nino\Packages::installed( $app, 'feature' ) === [] );
+check( 'nothing is installed where nothing was placed', \Nino\Packages::installed( $app, 'theme' ) === [] && \Nino\Packages::installed( $app, 'feature' ) === [] );
 \Nino\Packages::place( $app, 'theme', 'craft-probe', packagesTheme( '1.2.0', $block, $webp ) );
-\Nino\Packages::place( $app, 'blocks', 'probe-pack', packagesPack( 'probe-pack', $block, $webp ) );
 mkdir( $private. '/packages/themes/stray', 0755, true );
 file_put_contents( $private. '/packages/themes/stray/theme.json', json_encode( [ 'key' => 'other', 'version' => '1.0.0' ] ) );
 mkdir( $private. '/packages/themes/empty', 0755, true );
-check( 'the installed ones are the folders whose theme.json or pack.json says the key of the folder and a version - a folder that says another key, or nothing, is not one',
-	\Nino\Packages::installed( $app, 'theme' ) === [ 'craft-probe' => '1.2.0' ] && \Nino\Packages::installed( $app, 'blocks' ) === [ 'probe-pack' => '1.0.0' ] );
+check( 'the installed ones are the folders whose theme.json says the key of the folder and a version - a folder that says another key, or nothing, is not one',
+	\Nino\Packages::installed( $app, 'theme' ) === [ 'craft-probe' => '1.2.0' ] );
 
 // The closure is asked of the folder with the files written, named as the folder is to be, and what it answers stops the change
 $asked = new \ArrayObject();
