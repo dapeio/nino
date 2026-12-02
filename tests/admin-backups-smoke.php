@@ -844,18 +844,18 @@ unlink( $dir. '/2003-01-01.php' );
 foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
 	unlink( $snapshot );
 
-// A name with a line break and a mark of direction in it, which the reader of the archive takes: the file cannot be put back - a file of the project stands where its
+// A name with an escape byte and a mark of direction in it, which the reader of the archive takes (and which the tar carries, as a line break it does not): the file cannot be put back - a file of the project stands where its
 // folder goes - and the log of errors names it as printable ascii, in one line
 file_put_contents( $sandbox. '/private/assets/sub', 'a file where the archive has a folder' );
-$ownArchive( '2003-01-02', [ "assets/sub/x\ny\u{202E}gpj.css" => '.a { color: red; }' ] );
+$ownArchive( '2003-01-02', [ "assets/sub/x\x1by\u{202E}gpj.css" => '.a { color: red; }' ] );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 ninoWarnings();
 [ $status, $body ] = ninoCall( $appData, $restore, [ 'date' => '2003-01-02' ] );
 $warned = array_values( array_filter( ninoWarnings(), static fn( string $line ): bool => str_starts_with( $line, 'Restore: ' ) === true ) );
-check( 'the warning of a file that could not be put back names it as printable ascii: a line break and a mark of direction in the name are no part of the log of errors',
+check( 'the warning of a file that could not be put back names it as printable ascii: an escape byte and a mark of direction in the name are no part of the log of errors',
 	$status === 500 && ( $body['cut'] ?? [] ) === [ 'assets/sub/x?y???gpj.css' ] && $warned === [ 'Restore: the copy of assets/sub/x?y???gpj.css is not whole: a file could not be written, the disk may be full' ] );
-// A name of more than 80 characters, with a line break and a mark of direction in it: the log of errors names the file whole - the answer's field cuts it at 80 - and cleaned
-$longName = 'assets/sub/'. str_repeat( 'p', 60 ). "\n". "\u{202E}". str_repeat( 'q', 20 ). '.css';
+// A name of more than 80 characters, with an escape byte and a mark of direction in it: the log of errors names the file whole - the answer's field cuts it at 80 - and cleaned
+$longName = 'assets/sub/'. str_repeat( 'p', 60 ). "\x1b". "\u{202E}". str_repeat( 'q', 20 ). '.css';
 $ownArchive( '2003-01-03', [ $longName => '.a { color: red; }' ] );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 ninoWarnings();

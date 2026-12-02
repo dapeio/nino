@@ -1374,6 +1374,10 @@ namespace Nino\Modules\Backups {
 					return $result;
 			}
 
+			// A file of the archive whose name the safety snapshot cannot hold is not put back: the live file stays as it lies, and the answer names it with the files of the
+			// project the snapshot left out (see \Nino\Backup::dropUnfit())
+			$unfit = array_values( array_unique( array_merge( $unfit, \Nino\Backup::dropUnfit( $staging ) ) ) );
+
 			// The note of where the archive comes from (see \Nino\Backup::stamp())
 			// is no file of the project: it is read from the staged copy and taken
 			// out of it, since the copy below puts every top-level entry somewhere

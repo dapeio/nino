@@ -97,9 +97,12 @@ namespace Nino {
 
 		// Where a test lets a file go or change in the moment a writer of the project does (see pack()): called with 'looked' and the name of a file that was found there
 		// before anything is decided of it, with 'read' after the files were looked at and before they are read, with 'opening' and the name of a file between the look
-		// of the open and the open itself (see _open()), with 'opened' and the name of a file after the kernel opened and checked it and before php reads it, and with 'failed' after the
-		// writing failed. 'read' and 'failed' come with the number of the try, which is 1. A static of the class, which no file of a project - config.php and so an archive - can set
+		// of the open and the open itself (see _open()), with 'opened' and the name of a file after the kernel opened and checked it and before php reads it, with 'written' after the tar is written and before it is read back, with 'probe' before the tar of one name that the read-back asks PharData about is made, and with 'failed' after the
+		// writing failed. 'read', 'written' and 'failed' come with the number of the try, which is 1; 'read' and 'written' with the path of the plain tar, 'probe' with that of the tar of one name, in place of a name. A static of the class, which no file of a project - config.php and so an archive - can set
 		public static ?\Closure $packing = null;
+
+		// What a test says of a name in place of the rule of carries(): called with the archive name, true where the tar carries it. A static of the class, which no file of a project - config.php and so an archive - can set
+		public static ?\Closure $carrying = null;
 
 		// How long a restore waits in all, in seconds, for the locks of the writers of the files it puts back (see lockFiles()): a static of the class, which a test
 		// lowers and which no file of a project - config.php and so an archive - can set
@@ -2966,7 +2969,7 @@ namespace Nino {
 		 *	@param		array 		$notes				What stage() noted, which the stamp carries
 		 *	@param		array 		&$held				(reference) Set: the archive names of the files that were left out because this request holds a lock on them
 		 *	@param		array 		&$packed			(reference) Set: the names of the entries the tar carries, read from the tar itself
-		 *	@param		array 		&$unfit				(reference) Set: the archive names of the files the tar cannot carry under their name (PharData cuts a name at a question mark): they are left out, the stamp says so ('unfit') and a restore never removes them
+		 *	@param		array 		&$unfit				(reference) Set: the archive names of the files the tar cannot carry under their name (see carries()): they are left out without being opened, the stamp says so ('unfit') and a restore never removes them
 		 *
 		 *	@return 	void
 		 *
@@ -2974,7 +2977,25 @@ namespace Nino {
 		 */
 		public static function pack( array &$appData, array $manifest, string $tar, array $notes = [], array &$held = [], array &$packed = [], array &$unfit = [] ): void {
 
-			$unfit = array_values( array_map( 'strval', (array) ( $notes['unfit'] ?? [] ) ) );
+			// The files that are left out are handed back where the archive is made: a run that ends has none, and no file is named for a run that made no archive
+			$misfit	= array_values( array_map( 'strval', (array) ( $notes['unfit'] ?? [] ) ) );
+			$unfit	= [];
+
+			// A file whose name the tar cannot carry is decided by its name and nothing else, before any file is opened: a write that fails - a disk that is full - is
+			// never the reason a file is left out, and a file that is left out is told ($unfit, the stamp, one notice)
+			foreach( $manifest as $absolute => $name ) {
+
+				if( self::carries( (string) $name ) === true )
+					continue;
+
+				$misfit[] = (string) $name;
+				unset( $manifest[$absolute] );
+			}
+
+			$misfit = array_values( array_unique( $misfit ) );
+
+			if( $misfit !== [] )
+				$notes['unfit'] = $misfit;
 
 			$kinds		= self::leavable( $appData, $manifest, (array) ( $notes['companions'] ?? [] ) );
 			$entries	= self::_ordered( $manifest );
@@ -3014,7 +3035,7 @@ namespace Nino {
 			try {
 
 				if( self::$packing !== null )
-					( self::$packing )( 'read', 1 );
+					( self::$packing )( 'read', 1, $tar );
 
 				self::raising( static function() use ( $tar, $entries, $kinds, &$gone, &$phar ): void {
 
@@ -3056,36 +3077,71 @@ namespace Nino {
 				throw $source;
 			}
 
-			// What is in the tar is what the manifest names, under the names it gives: PharData keeps a name as it is given for most names and cuts others (at a
-			// question mark: 'assets/q?x.css' is 'assets/q' in the tar, in the archive and in what a restore reads back), and an entry under another name is a file
-			// the archive does not have and one that it has by the name of another. Read from the tar, not guessed from the characters of the name. A file whose name
-			// the tar cannot carry is left out and told ($unfit, the stamp): the run is made once more without it, and it is no reason to have no archive
-			$packed		= self::_tarNames( $tar );
+			if( self::$packing !== null )
+				( self::$packing )( 'written', 1, $tar );
+
+			// What is in the tar is what the manifest names, under the names it gives: an entry under another name is a file the archive does not have and one that it
+			// has by the name of another (PharData cuts 'assets/q?x.css' to 'assets/q'). The rule of carries() leaves those names out before the tar is made; this reads
+			// the tar itself for a name that rule takes for one the tar carries and the tar does not - another version of PharData - and the run is made once more without
+			// it, so that no entry of another name is in the archive and the file is told ($unfit, the stamp). A tar that cannot be read back, that does not end with its end
+			// blocks or that holds fewer entries than it was given is a write that failed and never a name: the entries it lacks would be left out of the archive
+			// without a word, and a restore would put the project over a safety snapshot that holds nothing of it
+			$names		= self::_tarNames( $tar );
 			$expected	= array_merge( array_diff( array_keys( $entries ), $left ), [ 'nino.php' ] );
-			$lacking	= array_values( array_diff( $expected, $packed ) );
+			$lacking	= $names === null ? [] : array_values( array_diff( $expected, $names ) );
+
+			// A name the first tar holds under its own name is never asked. Each name it lacks is asked of PharData on its own (see _cut()): one that comes back under another name, or
+			// that PharData refuses, is a name the tar cannot carry; one that comes back whole, or that cannot be asked, means the tar lost the entry, which is a write that failed
+			// (two names that are cut to one leave one entry in the tar, so that the number of entries says nothing)
+			foreach( $lacking as $name )
+				if( self::_cut( (string) $name, $tar ) !== true ) {
+					$names = null;
+					break;
+				}
+
+			if( $names === null || in_array( 'nino.php', $names, true ) === false ) {
+
+				@unlink( $tar );
+
+				throw new \RuntimeException( 'the backup could not be written: there was no room left, or a file could not be written', self::WRITE_FAILED );
+			}
+
+			$packed = $names;
 
 			if( $lacking !== [] ) {
 
 				@unlink( $tar );
 
-				$notes['unfit'] = array_values( array_unique( array_merge( $unfit, array_map( 'strval', $lacking ) ) ) );
+				$notes['unfit'] = array_values( array_unique( array_merge( $misfit, array_map( 'strval', $lacking ) ) ) );
 
-				// Under a name of its own: php keeps the archives it has opened by their path, and a tar that was made and removed cannot be made a second time under the same one
-				self::pack( $appData, array_filter( $manifest, static fn( string $name ): bool => in_array( $name, $notes['unfit'], true ) === false ), $tar. '.second', $notes, $held, $packed, $unfit );
+				// Under a name of its own: php keeps the archives it has opened by their path, and a tar that was made and removed cannot be made a second time under the same one.
+				// What the second run made of the project's files, in the clear or compressed, goes with it where it ends
+				try {
+					self::pack( $appData, array_filter( $manifest, static fn( string $name ): bool => in_array( $name, $notes['unfit'], true ) === false ), $tar. '.second', $notes, $held, $packed, $unfit );
 
-				if( @rename( $tar. '.second.gz', $tar. '.gz' ) === false )
-					throw new \RuntimeException( 'the backup could not be written: there was no room left, or a file could not be written', self::WRITE_FAILED );
+					if( @rename( $tar. '.second.gz', $tar. '.gz' ) === false ) {
+
+						$unfit = [];
+
+						throw new \RuntimeException( 'the backup could not be written: there was no room left, or a file could not be written', self::WRITE_FAILED );
+					}
+				}
+				finally {
+					@unlink( $tar. '.second' );
+					@unlink( $tar. '.second.gz' );
+				}
 
 				return;
 			}
-
-			if( $unfit !== [] )
-				trigger_error( 'Backup: '. count( $unfit ). ' file(s) have a name the archive cannot carry and are left out of it: '. self::nameList( $unfit ), E_USER_NOTICE );
 
 			self::_modes( $tar );
 			self::_gzip( $tar, $tar. '.gz' );
 
 			@unlink( $tar );
+
+			$unfit = $misfit;
+
+			self::unfitNotice( $unfit, 'Backup', 'left out of the archive' );
 
 			if( $left !== [] )
 				trigger_error( 'Backup: '. count( $left ). ' file(s) were gone or another request\'s temporary files and are left out of the archive: '. self::nameList( $left ), E_USER_NOTICE );
@@ -3094,23 +3150,134 @@ namespace Nino {
 				trigger_error( 'Backup: '. count( $held ). ' file(s) are held open by this request - a database in a transaction - and are left out of the archive, which lacks that state: '. self::nameList( $held ), E_USER_WARNING );
 		}
 
+		// The bytes of names that one entry of the log holds (each name as logged() writes it): the log of a month keeps its newest 1000 entries and is written whole for each of them, so what a run
+		// puts into it is one entry of a few KiB whatever the project holds
+		private const int UNFIT_BYTES = 4096;
+
+		/**
+		 *	One entry of the log for the files the archive cannot carry: how many, and their names whole, each as logged() writes it, up to UNFIT_BYTES of names - a name that is longer than
+		 *	that alone is given up to it and marked as cut - and how many are not named. The sentences of an answer name a few, cut, with a ? for such a byte: the log is where the file is
+		 *	looked for and repaired. One entry is one line of printable ascii whatever the names hold
+		 *
+		 *	@param		array 		$names				Archive names
+		 *	@param		string		$who					'Backup' or 'Restore', which the entry starts with
+		 *	@param		string		$what					What becomes of the files, as the entry says it: 'left out of the archive'
+		 *
+		 *	@return 	void
+		 */
+		public static function unfitNotice( array $names, string $who, string $what ): void {
+
+			if( $names === [] )
+				return;
+
+			$told		= [];
+			$used		= 0;
+
+			foreach( array_values( $names ) as $name ) {
+
+				$line = self::logged( (string) $name );
+
+				if( $told === [] && strlen( $line ) > self::UNFIT_BYTES ) {
+
+					// A name that is longer than the budget alone: up to the budget, and not inside a \xNN
+					$told[]	= (string) preg_replace( '/\\\\(?:x[0-9a-f]?)?$/', '', substr( $line, 0, self::UNFIT_BYTES ) ). '...(cut)';
+					$used		= self::UNFIT_BYTES;
+					continue;
+				}
+
+				if( $used + strlen( $line ) + 2 > self::UNFIT_BYTES )
+					break;
+
+				$told[]	= $line;
+				$used		+= strlen( $line ) + 2;
+			}
+
+			$rest = count( $names ) - count( $told );
+
+			trigger_error( $who. ': '. count( $names ). ' file(s) have a name the archive cannot carry and are '. $what. ': '. implode( ', ', $told ). ( $rest > 0 ? ', and '. $rest. ' more' : '' ), E_USER_NOTICE );
+		}
+
+		/**
+		 *	An archive name for a line of the log: whole, every byte outside printable ascii and every backslash written as \xNN, so that the line is one line of
+		 *	printable ascii and the name can be read back byte for byte. (\Nino\Modules\Backups\Admin has one that writes a ? for such a byte, for the lines of a restore.)
+		 *
+		 *	@param		string		$name					An archive name
+		 *
+		 *	@return 	string
+		 */
+		public static function logged( string $name ): string {
+			return (string) preg_replace_callback( '/[^\x20-\x5b\x5d-\x7e]/', static fn( array $match ): string => sprintf( '\\x%02x', ord( $match[0] ) ), $name );
+		}
+
+		/**
+		 *	Whether PharData cannot carry a name as it is, asked of PharData itself: a tar of that one entry, with no content, is made beside the tar of the run, read back and removed. The name
+		 *	comes back under another name (a cut) or PharData refuses it - the exceptions of its check of a path, which a write that fails does not throw - and it is a name the tar cannot
+		 *	carry; it comes back whole, and the entry the first tar lacks was lost in the writing
+		 *
+		 *	@param		string		$name					The archive name the tar of the run lacks
+		 *	@param		string		$tar					Absolute path of the tar of the run, which the scratch tar is made beside
+		 *
+		 *	@return 	bool|null								true where PharData cannot carry the name, false where it carries it, null where that cannot be told (the scratch tar cannot be written or read)
+		 */
+		private static function _cut( string $name, string $tar ): ?bool {
+
+			// Under a name of its own for each name: php keeps the archives it has opened by their path, and a tar that was made and removed cannot be made a second time under the same one
+			static $asked = 0;
+
+			$probe = $tar. '.probe'. ++$asked;
+
+			try {
+
+				if( self::$packing !== null )
+					( self::$packing )( 'probe', 1, $probe );
+
+				try {
+					self::raising( static function() use ( $probe, $name ): void {
+
+						$phar = new \PharData( $probe );
+
+						$phar->addFromString( $name, '' );
+
+						$phar = null;
+					} );
+				}
+				catch( \BadMethodCallException | \PharException ) {
+					return true;
+				}
+
+				$made = self::_tarNames( $probe );
+
+				return $made === null || count( $made ) !== 1 ? null : $made[0] !== $name;
+			}
+			catch( \Throwable ) {
+				return null;
+			}
+			finally {
+				@unlink( $probe );
+			}
+		}
+
 		/**
 		 *	The names of the entries of a plain tar, as its headers carry them: the prefix joined to the name as PharData joins them
 		 *
 		 *	@param		string		$tar					Absolute path of the .tar
 		 *
-		 *	@return 	array										The names of the files and folders, in the order of the tar; [] for a file that cannot be read
+		 *	@return 	array|null							The names of the files and folders, in the order of the tar; null for a tar that cannot be read, that ends inside a block or that does not end with its two end blocks
 		 */
-		private static function _tarNames( string $tar ): array {
+		private static function _tarNames( string $tar ): ?array {
 
 			$handle	= @fopen( $tar, 'rb' );
 			$names	= [];
+			$zero		= str_repeat( "\0", 512 );
 
 			if( $handle === false )
-				return [];
+				return null;
 
 			try {
-				while( strlen( $block = (string) fread( $handle, 512 ) ) === 512 && $block !== str_repeat( "\0", 512 ) ) {
+				while( strlen( $block = (string) fread( $handle, 512 ) ) === 512 ) {
+
+					if( $block === $zero )
+						return (string) fread( $handle, 512 ) === $zero ? $names : null;
 
 					$name		= rtrim( substr( $block, 0, 100 ), "\0" );
 					$prefix	= rtrim( substr( $block, 345, 155 ), "\0" );
@@ -3126,7 +3293,80 @@ namespace Nino {
 				fclose( $handle );
 			}
 
+			return null;
+		}
+
+		/**
+		 *	Take the files out of the unpacked copy of an archive whose names the kernel does not carry (see carries()): an archive of another version of php or of Nino, or one put
+		 *	together by hand under the key of the project. The safety snapshot of a restore leaves a live file of such a name out, so a restore that put the archive's file over it
+		 *	would take the only copy of the live state away: the file is not put back, the live file stays as it lies, and the name is told (see unfitNotice())
+		 *
+		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
+		 *
+		 *	@return 	array										The archive names of the files that were taken out
+		 */
+		public static function dropUnfit( string $staging ): array {
+
+			$root		= rtrim( $staging, DIRECTORY_SEPARATOR );
+			$gone		= [];
+
+			foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::LEAVES_ONLY, \RecursiveIteratorIterator::CATCH_GET_CHILD ) as $file ) {
+
+				$name = str_replace( DIRECTORY_SEPARATOR, '/', substr( $file->getPathname(), strlen( $root ) + 1 ) );
+
+				if( self::carries( $name ) === false )
+					$gone[$name] = $file->getPathname();
+			}
+
+			foreach( $gone as $path ) {
+
+				@unlink( $path );
+
+				// The folders it leaves empty go with it, up to the staging
+				for( $folder = dirname( $path ); strlen( $folder ) > strlen( $root ) && @rmdir( $folder ) === true; $folder = dirname( $folder ) );
+			}
+
+			$names = array_map( 'strval', array_keys( $gone ) );
+
+			self::unfitNotice( $names, 'Restore', 'not put back (a file of the project of that name stays as it lies)' );
+
 			return $names;
+		}
+
+		/**
+		 *	Whether the tar carries an archive name as it is, and a restore puts the file back under it: the one rule of what pack() leaves out as unfit. Measured on PharData itself
+		 *	(php 8.3, one entry of each name, read back from the header): it throws for a byte below 0x1a, for '*', for a backslash, for bytes that are no UTF-8
+		 *	(every byte from 0x80 on by itself, an overlong form, a surrogate, a value above U+10FFFF, a cut sequence), for an empty segment, '.' or '..' as a segment, and for a
+		 *	name that the two fields of the header (a name of 100 bytes behind a prefix of 155) cannot hold: it splits a name of more than 100 bytes at the first slash that leaves
+		 *	the name 100 bytes or less, and that slash must lie within the first 155. It cuts the name at a question mark, which leaves an entry of another name. It carries the rest:
+		 *	spaces at either end, a dot at the end, ':', '<', '>', '|', quotation marks, a mark of direction, a composed or a decomposed umlaut, the bytes 0x1a to 0x1f and 0x7f.
+		 *	The read-back of pack() is the net under this rule for a version of php that reads a name otherwise. What a restore reads of a header (refusal(), unpack(), staged())
+		 *	takes every name PharData carries, and a name below templates/ is one of template() by manifest()
+		 *
+		 *	@param		string		$name					The archive name: 'assets/css/a.css'
+		 *
+		 *	@return 	bool
+		 */
+		public static function carries( string $name ): bool {
+
+			if( self::$carrying !== null )
+				return ( self::$carrying )( $name );
+
+			if( $name === '' || preg_match( '/[\x00-\x19*?\\\\]/', $name ) === 1 || preg_match( '//u', $name ) !== 1 )
+				return false;
+
+			foreach( explode( '/', $name ) as $segment )
+				if( $segment === '' || $segment === '.' || $segment === '..' )
+					return false;
+
+			$length = strlen( $name );
+
+			if( $length <= 100 )
+				return true;
+
+			$cut = strpos( $name, '/', $length - 101 );
+
+			return $cut !== false && $cut <= 155;
 		}
 
 		/**
@@ -3743,7 +3983,7 @@ namespace Nino {
 			// characters where the system names the file, around twenty where php does - so no length is asked of it
 			// but one that a name can have
 			foreach( @scandir( $temp ) ?: [] as $name )
-				if( preg_match( '/^(nino(?:backup|snapshot|restore)-'. $mark. '-[A-Za-z0-9]{1,64})(?:\.tar|\.tar\.gz|\.staging)?$/', $name, $match ) === 1 )
+				if( preg_match( '/^(nino(?:backup|snapshot|restore)-'. $mark. '-[A-Za-z0-9]{1,64})(?:\.tar|\.tar\.gz|\.tar\.second|\.tar\.second\.gz|\.tar\.probe[0-9]+|\.staging)?$/', $name, $match ) === 1 )
 					$groups[$match[1]][] = $name;
 
 			$owner = function_exists( 'posix_geteuid' ) === true ? posix_geteuid() : null;

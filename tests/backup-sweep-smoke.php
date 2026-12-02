@@ -667,11 +667,12 @@ sweepLater( $appData, SWEEP_GONE );
 file_put_contents( $sandbox. "/private/templates/odd\nname.tpl", 'a line break in the name' );
 sweepSnapshotsGone( $appData );
 ninoWarnings();
-$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id );
+$notice		= null;
+$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 ninoWarnings();
 
-check( 'a project with a template that has a line break in its name cannot be backed up, so the restore stops before it touches anything: the files stay, and none is removed', is_array( $result ) === true
-	&& ( $result[2] ?? '' ) === 'backups_write' && array_filter( sweepThere( $appData, SWEEP_GONE ) ) === sweepThere( $appData, SWEEP_GONE ) && is_file( $sandbox. "/private/templates/odd\nname.tpl" ) === true );
+check( 'a project with a template that has a line break in its name is restored: the safety snapshot is made without it, the files made after the archive are removed, the file stays and the notice names it', $result === true
+	&& array_filter( sweepThere( $appData, SWEEP_GONE ) ) === [] && is_file( $sandbox. "/private/templates/odd\nname.tpl" ) === true && str_contains( (string) ( $notice['unfit'] ?? '' ), 'templates/odd?name.tpl' ) === true );
 
 // --- A folder that nobody may write to ------------------------------------------------------------------------------------------------------
 
