@@ -32,6 +32,9 @@ namespace Nino {
 		 */
 		public const string SCOPE = '/_admin/elements/';
 
+		// How many callbacks of the writers are running: see _callbacks()
+		static private int $_callbacksRunning = 0;
+
 		// config.php's list of the elements a module that lets others contribute
 		// to its types has seen deleted for good - [ '<type>' => [ '<id>', ... ] ]
 		// - which seed() never creates again. See Modules\Legal::callbackCommitted()
@@ -837,7 +840,7 @@ namespace Nino {
 				unset( $appData['./nino/elements/cache'] );
 
 				// Run callback
-				if( \Nino\Callbacks::doCallbacks( $appData, '/nino/elements/delete'. $typeUri, $typeData ) === false ) {
+				if( self::_callbacks( $appData, '/nino/elements/delete'. $typeUri, $typeData ) === false ) {
 					$outcome = 'veto';
 					return null;
 				}
@@ -870,6 +873,10 @@ namespace Nino {
 			if( $success === false )
 				return ! trigger_error( 'Element \''. $uri. '\' could not be written.' );
 
+			// A callback that ran under the lock may have read the element, which filled the cache with what the
+			// file held before this write: measured with a delete callback that calls getElement()
+			unset( $appData['./nino/elements/cache'] );
+
 			// The veto-capable delete callback above runs while the type mutation
 			// is still pending. This second hook is deliberately notification-only:
 			// modules that maintain derived data must not see a delete which the
@@ -881,7 +888,7 @@ namespace Nino {
 				'previousUri'	=> null,
 				'locale'			=> $locale,
 			];
-			\Nino\Callbacks::doCallbacks( $appData, '/nino/elements/committed', $change );
+			self::_callbacks( $appData, '/nino/elements/committed', $change );
 
 			return true;
 		}
@@ -1443,11 +1450,14 @@ namespace Nino {
 		 *	     one that is not allowed: elements_value_refused; a reference rule: elements_reference, with the
 		 *	     key of the field), then what a callback of the write refused with refuse() (400, the sentences,
 		 *	     the field and 'fields' it names, the code where exactly one sentence has one) or any other
-		 *	     veto or notice (elements_vetoed, the sentence of the notice, or 'save failed'), and last the
+		 *	     veto or notice (elements_vetoed, the sentence of the notice, or 'save failed'; a notice that a
+		 *	     callback raised is one whatever it says, and gives no other code), and last the
 		 *	     write of the type file (elements_save_failed where it cannot be written)
 		 *
 		 *	The result decides, not the notices: a writer that returned the element is ok, whatever a callback
-		 *	said on the way.
+		 *	said on the way. A callback that throws is no refusal: the exception reaches the caller, and where
+		 *	the type file is written by then (a '/nino/elements/committed' hook) the pictures it took out of an
+		 *	image field are deleted first.
 		 *
 		 *	A save that empties an image field deletes the file the field held in the type file as the lock of
 		 *	the write found it, where it lies in the folder of the type's own uploads and no element names it any
@@ -1574,12 +1584,17 @@ namespace Nino {
 				$checks = [ 'was' => $stamp, 'images' => $posted, 'release' => true ];
 			}
 
-			// The writers say why they refuse in a notice; it is caught here and becomes the answer
+			// The writers say why they refuse in a notice; it is caught here and becomes the answer. A notice
+			// that falls while a callback runs is the callback's: its sentence is the answer and it has no code
 			$errorMsg = null;
+			$foreign	= false;
+			$depth		= self::$_callbacksRunning;
 			// What php raises under an '@' is masked by error_reporting() and is no notice of the writer
-			set_error_handler( function( int $errno, string $errstr ) use ( &$errorMsg ): bool {
-				if( ( error_reporting() & $errno ) !== 0 )
+			set_error_handler( function( int $errno, string $errstr ) use ( &$errorMsg, &$foreign, $depth ): bool {
+				if( ( error_reporting() & $errno ) !== 0 ) {
 					$errorMsg = $errstr;
+					$foreign	= self::$_callbacksRunning > $depth;
+				}
 				return true;
 			} );
 
@@ -1587,6 +1602,14 @@ namespace Nino {
 				$result = ( $isNew === true )
 					? self::insertElement( $appData, '/'. $type. '/'. $uri, $fields, $locale )
 					: self::_update( $appData, '/'. $type. '/'. $uri, $fields, $locale, $checks, $found );
+			}
+			// A callback of the write that throws - a '/nino/elements/committed' hook runs once the type file is
+			// written - leaves the pictures that the file does not name to this: they are taken out and the
+			// exception goes on. A throw before the write has released no picture, or one the file still names,
+			// which removable() keeps
+			catch( \Throwable $e ) {
+				self::_releasePictures( $appData, $type, $found['released'] ?? [] );
+				throw $e;
 			}
 			finally {
 				restore_error_handler();
@@ -1613,25 +1636,10 @@ namespace Nino {
 
 				$refusal = self::refusal( $appData, $model );
 
-				return $refusal ?? self::_noticed( $errorMsg );
+				return $refusal ?? self::_noticed( $errorMsg, $foreign );
 			}
 
-			// The pictures this save took out of an image field. The lock is taken for the look at the file: a
-			// picture another element or another language names is not released, and an upload of the same name
-			// (the names are deterministic) that waits for this lock is not deleted under its feet
-			$released = $found['released'] ?? [];
-
-			if( $released !== [] && \Nino\Filesystem::lockFile( $appData, self::_typeFile( $type ) ) === true ) {
-
-				try {
-					foreach( $released as $filename )
-						if( self::removable( $appData, $type, $filename ) === true )
-							\Nino\Images::delete( $appData, $filename );
-				}
-				finally {
-					\Nino\Filesystem::unlockFile( $appData, self::_typeFile( $type ) );
-				}
-			}
+			self::_releasePictures( $appData, $type, $found['released'] ?? [] );
 
 			// A numbered type's counter has just moved on, so the form's "saving
 			// creates /type/00007" promise would otherwise still name the number
@@ -1652,8 +1660,9 @@ namespace Nino {
 		 *	the uri is not empty, is not '*' and holds no '/' (the same, elements_uri_invalid), the scoped delete right
 		 *	(403 'not allowed to delete elements of this type', elements_delete_not_allowed), then the
 		 *	delete of deleteElement(), whose return value decides: anything but true is a refusal, 409 with
-		 *	the sentence of the last notice of the delete, or 'delete vetoed' (elements_vetoed); a notice that
-		 *	says the type file could not be locked or written is elements_save_failed. When it returned true
+		 *	the sentence of the last notice of the delete, or 'delete vetoed' (elements_vetoed); a notice of the
+		 *	writer that says the type file could not be locked or written is elements_save_failed, the same
+		 *	words in a notice of a callback are a veto. When it returned true
 		 *	the element is gone, the pictures are deleted and the answer is ok, whatever notice fell on the
 		 *	way - a warning of a callback, a notice of a '/nino/elements/committed' hook. An element that does
 		 *	not exist is deleted all the same: the answer is ok, as deleteElement()'s is, with a stamp as well.
@@ -1705,15 +1714,26 @@ namespace Nino {
 			$found			= [];
 
 			$errorMsg = null;
+			$foreign	= false;
+			$depth		= self::$_callbacksRunning;
 			// What php raises under an '@' is masked by error_reporting() and is no notice of the writer
-			set_error_handler( function( int $errno, string $errstr ) use ( &$errorMsg ): bool {
-				if( ( error_reporting() & $errno ) !== 0 )
+			set_error_handler( function( int $errno, string $errstr ) use ( &$errorMsg, &$foreign, $depth ): bool {
+				if( ( error_reporting() & $errno ) !== 0 ) {
 					$errorMsg = $errstr;
+					$foreign	= self::$_callbacksRunning > $depth;
+				}
 				return true;
 			} );
 
 			try {
 				$deleted = self::_delete( $appData, $elementUri, '*', $was, $found );
+			}
+			// A '/nino/elements/committed' hook that throws runs once the element is gone from the file: its pictures
+			// are taken out and the exception goes on. A throw before the write finds the file still naming them,
+			// which removable() keeps
+			catch( \Throwable $e ) {
+				self::_dropPictures( $appData, $type, $found['images'] ?? [] );
+				throw $e;
 			}
 			finally {
 				restore_error_handler();
@@ -1726,16 +1746,55 @@ namespace Nino {
 			// The return value of the delete decides: a notice that fell while it ran - a warning of a
 			// callback, one of a '/nino/elements/committed' hook - is no refusal of an element that is gone
 			if( $deleted !== true )
-				return self::_deleteRefusal( $errorMsg );
+				return self::_deleteRefusal( $errorMsg, $foreign );
 
 			// Only once the element itself is actually gone - an "image" field's
 			// value is just a filename reference, deleting the element wouldn't
 			// otherwise touch the file it points to at all
-			foreach( $found['images'] ?? [] as $filename )
-				if( self::removable( $appData, $type, $filename ) === true )
-					\Nino\Images::delete( $appData, $filename );
+			self::_dropPictures( $appData, $type, $found['images'] ?? [] );
 
 			return [ 'ok' => true ];
+		}
+
+		/**
+		 *	Delete the pictures of an element that is gone, as far as removable() says they are the type's own and
+		 *	no element names them
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The bare name of the type
+		 *	@param		array 		$filenames		Names below /images/
+		 *
+		 *	@return 	void
+		 */
+		static private function _dropPictures( array &$appData, string $type, array $filenames ): void {
+
+			foreach( $filenames as $filename )
+				if( self::removable( $appData, $type, $filename ) === true )
+					\Nino\Images::delete( $appData, $filename );
+		}
+
+		/**
+		 *	Delete the pictures a save took out of an image field. The lock is taken for the look at the file: a
+		 *	picture another element or another language names is not released, and an upload of the same name
+		 *	(the names are deterministic) that waits for this lock is not deleted under its feet
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The bare name of the type
+		 *	@param		array 		$released			Names below /images/
+		 *
+		 *	@return 	void
+		 */
+		static private function _releasePictures( array &$appData, string $type, array $released ): void {
+
+			if( $released === [] || \Nino\Filesystem::lockFile( $appData, self::_typeFile( $type ) ) === false )
+				return;
+
+			try {
+				self::_dropPictures( $appData, $type, $released );
+			}
+			finally {
+				\Nino\Filesystem::unlockFile( $appData, self::_typeFile( $type ) );
+			}
 		}
 
 		/**
@@ -1897,16 +1956,21 @@ namespace Nino {
 		/**
 		 *	The refusal for what a write that returned no element said in a notice. The kernel words a refusal
 		 *	of a value in English: the key it is about is the parameter of the sentence and the field of the
-		 *	answer. A write that said nothing was vetoed
+		 *	answer. A write that said nothing was vetoed, and so was one whose last notice a callback raised:
+		 *	whatever such a notice says, its code is not read from it
 		 *
 		 *	@param		string|null		$message		The last notice of the write
+		 *	@param		bool					$foreign		Whether a callback raised it
 		 *
 		 *	@return 	array
 		 */
-		static private function _noticed( ?string $message ): array {
+		static private function _noticed( ?string $message, bool $foreign = false ): array {
 
 			if( $message === null )
 				return self::_refusal( 400, 'save failed', 'elements_vetoed' );
+
+			if( $foreign === true )
+				return self::_refusal( 400, $message, 'elements_vetoed' );
 
 			if( self::_writeFailed( $message ) === true )
 				return self::_refusal( 400, $message, 'elements_save_failed' );
@@ -1932,19 +1996,46 @@ namespace Nino {
 
 		/**
 		 *	The refusal for a delete that did not return true. A notice that says the type file could not be
-		 *	locked or the element could not be written is elements_save_failed; any other notice is a veto
-		 *	with its sentence, and a delete that said nothing was vetoed without a refusal
+		 *	locked or the element could not be written is elements_save_failed; any other notice, and every
+		 *	one a callback raised, is a veto with its sentence, and a delete that said nothing was vetoed
+		 *	without a refusal
 		 *
 		 *	@param		string|null		$message		The last notice of the delete
+		 *	@param		bool					$foreign		Whether a callback raised it
 		 *
 		 *	@return 	array
 		 */
-		static private function _deleteRefusal( ?string $message ): array {
+		static private function _deleteRefusal( ?string $message, bool $foreign = false ): array {
 
 			if( $message === null )
 				return self::_refusal( 409, 'delete vetoed', 'elements_vetoed' );
 
+			if( $foreign === true )
+				return self::_refusal( 409, $message, 'elements_vetoed' );
+
 			return self::_refusal( 409, $message, self::_writeFailed( $message ) === true ? 'elements_save_failed' : 'elements_vetoed' );
+		}
+
+		/**
+		 *	The callbacks of a name, run as \Nino\Callbacks::doCallbacks() runs them and counted while they run: a
+		 *	notice that falls meanwhile is the callback's own, and save() and remove() do not read a code from it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$name					The hook name
+		 *	@param		mixed			&$args				(reference) What the callbacks are handed
+		 *
+		 *	@return 	mixed							What doCallbacks() answers
+		 */
+		static private function _callbacks( array &$appData, string $name, mixed &$args = null ): mixed {
+
+			self::$_callbacksRunning++;
+
+			try {
+				return \Nino\Callbacks::doCallbacks( $appData, $name, $args );
+			}
+			finally {
+				self::$_callbacksRunning--;
+			}
 		}
 
 		/**
@@ -3230,7 +3321,7 @@ namespace Nino {
 				foreach( $typeData['model'] AS $key => $field )
 					if( isset( $field['callbacks'] ) === true && isset( $data[$key] ) )
 						foreach( $field['callbacks'] AS $callbackUri )
-							if( \Nino\Callbacks::doCallbacks( $appData, $callbackUri, $data ) === false ) {
+							if( self::_callbacks( $appData, $callbackUri, $data ) === false ) {
 								trigger_error( 'Callback \''. $callbackUri. '\' returns an error.' );
 								$outcome = 'error';
 								return null;
@@ -3432,7 +3523,7 @@ namespace Nino {
 					// Notification callbacks may inspect/replace their argument, but
 					// cannot change the URI after its data has already been moved.
 					$uriChangeData = $data;
-					\Nino\Callbacks::doCallbacks( $appData, '/nino/elements'. $typeUri. '/update/uri', $uriChangeData );
+					self::_callbacks( $appData, '/nino/elements'. $typeUri. '/update/uri', $uriChangeData );
 
 					foreach( $renameBuckets as $bucketName )
 						unset( $typeData[$bucketName][$oldElementUri] );
@@ -3480,7 +3571,7 @@ namespace Nino {
 
 					// Whatever a callback does - throw included - its write is over with it
 					try {
-						$vetoed = \Nino\Callbacks::doCallbacks( $appData, $callbackName, $typeData ) === false;
+						$vetoed = self::_callbacks( $appData, $callbackName, $typeData ) === false;
 					} finally {
 						$frame = array_pop( $appData['./nino/elements/writes'] );
 
@@ -3528,6 +3619,10 @@ namespace Nino {
 			if( $success === false )
 				return ! trigger_error( 'Element \''. $writtenUri. '\' could not be written.' );
 
+			// A callback that ran under the lock may have read the element, which filled the cache with what the
+			// file held before this write: measured with an update callback that calls getElement()
+			unset( $appData['./nino/elements/cache'] );
+
 			// Unlike the existing type-specific hook inside the mutation, this is
 			// fired only after putFileContent() succeeded. It cannot veto a commit;
 			// it is the safe point for optional modules to refresh derived files.
@@ -3538,7 +3633,7 @@ namespace Nino {
 				'previousUri'	=> $uri !== $resultData['.uri'] ? $uri : null,
 				'locale'			=> $resultData['.locale'],
 			];
-			\Nino\Callbacks::doCallbacks( $appData, '/nino/elements/committed', $change );
+			self::_callbacks( $appData, '/nino/elements/committed', $change );
 
 			return \Nino\Elements::getElement( $appData, $resultData['.uri'], $resultData['.locale'] );
 		}
