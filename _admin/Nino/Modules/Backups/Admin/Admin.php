@@ -340,8 +340,8 @@ namespace Nino\Modules\Backups {
 				// Why today's automatic backup is missing, while it is (see
 				// \Nino\Modules\Backups::missed())
 				'missed' 	=> ( $appData['/nino/admin/backups'] ?? true ) !== false ? \Nino\Modules\Backups::missed( $appData ) : null,
-				// The files today's daily archive lacks, because the request that made it held them open: no failure (see
-				// \Nino\Modules\Backups::lacking())
+				// The files today's daily archive lacks, because the request that made it held them open or because it cannot carry their names: no
+				// failure (see \Nino\Modules\Backups::lacking())
 				'lacking' => ( $appData['/nino/admin/backups'] ?? true ) !== false ? \Nino\Modules\Backups::lacking( $appData ) : null,
 				// A run, daily or by hand, that ended without an end of its own and what ended it (see
 				// \Nino\Modules\Backups::stopped())

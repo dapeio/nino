@@ -116,6 +116,10 @@ namespace Nino\Modules {
 		// is no date either
 		private const string RUN_FILE = 'run.php';
 
+		// The codes of a note of an archive that was made and lacks files: the ones the request held open ('held'), or - where there are none - the ones whose names the
+		// archive cannot carry ('unfit'). No failure, no attempt that failed
+		private const array MADE_CODES = [ 'held', 'unfit' ];
+
 		// What _create() holds at its peak is a few chunks of the archive (see \Nino\Backup\Seal::pieces()): the sources are packed
 		// and compressed in pieces, and the file is written in the chunks it is sealed in, so no size of the sources is a size of
 		// the memory. What does lie whole in memory is an archive of format 1, which is read and no longer written (openShort())
@@ -287,9 +291,10 @@ namespace Nino\Modules {
 				$cause = null;
 
 				$held = [];
+				$unfit = [];
 
 				try {
-					self::_create( $appData, $dir, $path, $run, $held );
+					self::_create( $appData, $dir, $path, $run, $held, $unfit );
 				} catch( \Throwable $e ) {
 					$cause = self::_cause( $e );
 					self::_noteAttempt( $dir, $today, self::_reason( $e ), self::_code( $e ), self::_code( $e ) === 'feature' ? \Nino\Backup::nameList( [ $run->refused ] ) : (string) ( \Nino\Backup::sourceName( $e ) ?? '' ), $retry );
@@ -298,12 +303,15 @@ namespace Nino\Modules {
 					self::_end( $run, $cause );
 				}
 
-				// The archive of the day is made. Where it lacks files that the request held open (see \Nino\Backup::held()), the note of the day says so with the code 'held' and
-				// no retry: the next request makes nothing more of the day (the archive is there), and a note that is not one of a failure is what missed() hands on to the panel
-				if( $held === [] )
+				// The archive of the day is made. Where it lacks files that the request held open (see \Nino\Backup::held()), the note of the day says so with the code 'held', and
+				// where it lacks files whose names it cannot carry (see \Nino\Backup::pack()), with the code 'unfit' - both in one note, 'held' with the names of the second beside it.
+				// No retry: the next request makes nothing more of the day (the archive is there), and a note that is not one of a failure is what lacking() hands on to the panel
+				if( $held === [] && $unfit === [] )
 					@unlink( $dir. '/'. self::ATTEMPT_FILE );
+				elseif( $held !== [] )
+					self::_noteAttempt( $dir, $today, 'the archive of the day lacks files that the request held open', 'held', \Nino\Backup::nameList( $held ), false, $unfit === [] ? '' : \Nino\Backup::nameList( $unfit ) );
 				else
-					self::_noteAttempt( $dir, $today, 'the archive of the day lacks files that the request held open', 'held', \Nino\Backup::nameList( $held ) );
+					self::_noteAttempt( $dir, $today, 'the archive of the day lacks files whose names it cannot carry', 'unfit', \Nino\Backup::nameList( $unfit ) );
 
 				self::_prune( $dir, self::_keep( $appData, 'daily' ), self::_keep( $appData, 'manual' ), basename( $path ), $appData );
 
@@ -387,7 +395,7 @@ namespace Nino\Modules {
 				// An archive that was made is the way out of a day that went
 				// without one: the next request may try the daily one once more. The note
 				// of a daily archive that lacks files stays: the day's archive is still the one
-				if( ( self::_readAttempt( $dir )['code'] ?? '' ) !== 'held' )
+				if( in_array( self::_readAttempt( $dir )['code'] ?? '', self::MADE_CODES, true ) === false )
 					@unlink( $dir. '/'. self::ATTEMPT_FILE );
 				self::_prune( $dir, self::_keep( $appData, 'daily' ), self::_keep( $appData, 'manual' ), $id. '.php', $appData );
 
@@ -463,7 +471,7 @@ namespace Nino\Modules {
 			$note = self::_readAttempt( $dir );
 
 			// The note of a daily archive that lacks files (see lacking()) is no failure: where that archive is gone, the day's run is made on the next request
-			if( $note !== null && ( $note['code'] ?? '' ) === 'held' )
+			if( $note !== null && in_array( $note['code'] ?? '', self::MADE_CODES, true ) === true )
 				return null;
 
 			// A request that ended in a hook left no word of its own: the record of the run knows which feature it was asking
@@ -483,12 +491,13 @@ namespace Nino\Modules {
 
 		/**
 		 *	What today's daily archive lacks, while it does: the archive of the day is there and was made without the files that the request that made it held a lock on (see
-		 *	\Nino\Backup::held()), and the note of the day says so. That is no failure and no reason for a second attempt - the feature would hold the files each time -, so
-		 *	missed() does not answer for it. The note of an earlier day is no note of today, and an archive that was taken away ends it. Shared by the Backups panel, which says so
+		 *	\Nino\Backup::held()) or without the files whose names it cannot carry (see \Nino\Backup::pack()), and the note of the day says so. That is no failure and no reason for
+		 *	a second attempt - the feature would hold the files each time, and the name stays what it is -, so missed() does not answer for it. The note of an earlier day is no
+		 *	note of today, and an archive that was taken away ends it. Shared by the Backups panel, which says so
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	array|null							[ 'file' => the archive names of the files it lacks, as the log names them ], or null
+		 *	@return 	array|null							[ 'file' => the archive names of the files held open that it lacks, as the log names them, 'unfit' => the names of the files it cannot carry ], each key only where there are such files, or null
 		 */
 		public static function lacking( array &$appData ): ?array {
 
@@ -496,10 +505,13 @@ namespace Nino\Modules {
 			$today	= self::_today( $appData );
 			$note 	= self::_readAttempt( $dir );
 
-			if( $note === null || ( $note['code'] ?? '' ) !== 'held' || $note['date'] !== $today || is_file( $dir. '/'. $today. '.php' ) === false )
+			if( $note === null || in_array( $note['code'] ?? '', self::MADE_CODES, true ) === false || $note['date'] !== $today || is_file( $dir. '/'. $today. '.php' ) === false )
 				return null;
 
-			return [ 'file' => $note['file'] ?? '' ];
+			// The names of a 'held' note are the files held open, and those of an 'unfit' note, or the ones beside a 'held', are the files whose names the archive cannot carry
+			$unfit = $note['code'] === 'unfit' ? ( $note['file'] ?? '' ) : ( $note['unfit'] ?? '' );
+
+			return ( $note['code'] === 'held' ? [ 'file' => $note['file'] ?? '' ] : [] ) + ( $unfit !== '' ? [ 'unfit' => $unfit ] : [] );
 		}
 
 		/**
@@ -560,8 +572,8 @@ namespace Nino\Modules {
 
 			$note = self::_readAttempt( $dir );
 
-			// The note of a daily archive that lacks files (code 'held') is no attempt that failed: where the archive is gone, the day's run is made once more
-			return $note !== null && $note['date'] === $today && ( $note['code'] ?? '' ) !== 'held';
+			// The note of a daily archive that lacks files (code 'held' or 'unfit') is no attempt that failed: where the archive is gone, the day's run is made once more
+			return $note !== null && $note['date'] === $today && in_array( $note['code'] ?? '', self::MADE_CODES, true ) === false;
 		}
 
 		/**
@@ -569,7 +581,7 @@ namespace Nino\Modules {
 		 *
 		 *	@param		string		$dir					Absolute path to the backup directory
 		 *
-		 *	@return 	array|null							[ 'date' => "Y-m-d", 'reason' => string ] and, where the attempt reported one, 'code' ('write', 'source', 'held', 'feature' or 'key'), the 'file' of a 'source', 'held' or 'feature' and whether it was a 'retried' attempt; or null where there is none or it is not one
+		 *	@return 	array|null							[ 'date' => "Y-m-d", 'reason' => string ] and, where the attempt reported one, 'code' ('write', 'source', 'held', 'unfit', 'feature' or 'key'), the 'file' of a 'source', 'held', 'unfit' or 'feature', the 'unfit' names beside a 'held' and whether it was a 'retried' attempt; or null where there is none or it is not one
 		 */
 		private static function _readAttempt( string $dir ): ?array {
 
@@ -578,11 +590,12 @@ namespace Nino\Modules {
 			if( $note === null || is_string( $note['date'] ?? null ) === false || is_string( $note['reason'] ?? null ) === false )
 				return null;
 
-			$code = in_array( $note['code'] ?? null, [ 'write', 'source', 'held', 'feature', 'key' ], true ) === true ? $note['code'] : '';
+			$code = in_array( $note['code'] ?? null, [ 'write', 'source', 'held', 'unfit', 'feature', 'key' ], true ) === true ? $note['code'] : '';
 
 			return [ 'date' => $note['date'], 'reason' => $note['reason'] ]
 				+ ( $code !== '' ? [ 'code' => $code ] : [] )
-				+ ( in_array( $code, [ 'source', 'held', 'feature' ], true ) === true ? [ 'file' => is_string( $note['file'] ?? null ) === true ? $note['file'] : '' ] : [] )
+				+ ( in_array( $code, [ 'source', 'held', 'unfit', 'feature' ], true ) === true ? [ 'file' => is_string( $note['file'] ?? null ) === true ? $note['file'] : '' ] : [] )
+				+ ( $code === 'held' && is_string( $note['unfit'] ?? null ) === true && $note['unfit'] !== '' ? [ 'unfit' => $note['unfit'] ] : [] )
 				+ ( ( $note['retried'] ?? null ) === true ? [ 'retried' => true ] : [] );
 		}
 
@@ -615,15 +628,16 @@ namespace Nino\Modules {
 		 *	@param		string		$dir					Absolute path to the backup directory
 		 *	@param		string		$date					"Y-m-d" of the day the attempt began
 		 *	@param		string		$reason				What the attempt reported, '' while there is none
-		 *	@param		string		$code					What kind of failure it was, where the panel words it: 'write', 'source', 'feature' (a feature whose manifest is refused), 'key' (a key in config.php that is none), '' otherwise; 'held' for the note of an archive that was made and lacks files
-		 *	@param		string		$file					The name in the archive of the file that could not be read, for the code 'source'; the directory of the feature, for 'feature'; the names of the files the archive lacks, for 'held'
+		 *	@param		string		$code					What kind of failure it was, where the panel words it: 'write', 'source', 'feature' (a feature whose manifest is refused), 'key' (a key in config.php that is none), '' otherwise; 'held' and 'unfit' for the note of an archive that was made and lacks files
+		 *	@param		string		$file					The name in the archive of the file that could not be read, for the code 'source'; the directory of the feature, for 'feature'; the names of the files the archive lacks, for 'held' and 'unfit'
 		 *	@param		bool			$retried			Whether this is the one more attempt that a failure of the code 'source' allows, the last of the day
+		 *	@param		string		$unfit				The names of the files the archive lacks because it cannot carry their names, beside the files of a 'held'
 		 *
 		 *	@return 	void
 		 */
-		private static function _noteAttempt( string $dir, string $date, string $reason, string $code = '', string $file = '', bool $retried = false ): void {
+		private static function _noteAttempt( string $dir, string $date, string $reason, string $code = '', string $file = '', bool $retried = false, string $unfit = '' ): void {
 
-			self::_writeRawAtomic( $dir. '/'. self::ATTEMPT_FILE, self::STUB_PREFIX. base64_encode( (string) json_encode( [ 'date' => $date, 'reason' => $reason ] + ( $code === '' ? [] : [ 'code' => $code ] ) + ( in_array( $code, [ 'source', 'held', 'feature' ], true ) === true ? [ 'file' => $file ] : [] ) + ( $retried === true ? [ 'retried' => true ] : [] ) ) ). self::STUB_SUFFIX );
+			self::_writeRawAtomic( $dir. '/'. self::ATTEMPT_FILE, self::STUB_PREFIX. base64_encode( (string) json_encode( [ 'date' => $date, 'reason' => $reason ] + ( $code === '' ? [] : [ 'code' => $code ] ) + ( in_array( $code, [ 'source', 'held', 'unfit', 'feature' ], true ) === true ? [ 'file' => $file ] : [] ) + ( $code === 'held' && $unfit !== '' ? [ 'unfit' => $unfit ] : [] ) + ( $retried === true ? [ 'retried' => true ] : [] ) ) ). self::STUB_SUFFIX );
 		}
 
 		/**

@@ -329,7 +329,7 @@
 		 *	@param		{Object[]}	archives			[ { id, kind: 'daily'|'manual'|'snapshot', size: bytes } ]
 		 *	@param		{boolean}		enabled				Whether backups are on
 		 *	@param		{Object=}		missed				Set while today's automatic backup did not run: { reason, code, file, retry }, the reason empty where it ended without one, the code 'write' where a write failed, 'source' where a file could not be read (the file named, retry: whether the next request tries once more), 'feature' where the manifest of a feature that is on is refused (the directory named), 'key' where the key in config.php is none
-		 *	@param		{Object=}		lacking				Set while the archive of the day is there and lacks files that the request that made it held open: { file } with their names. No failure
+		 *	@param		{Object=}		lacking				Set while the archive of the day is there and lacks files: { file } with the names of the files that the request that made it held open, { unfit } with the names of the files whose names the archive cannot carry, each where there are such files. No failure
 		 *	@param		{Object=}		stopped				Set while the last run - the daily one or one by hand - ended without an end of its own: { kind, started, files, bytes, cause, limit }, see _stoppedText()
 		 *
 		 *	@return		void
@@ -354,9 +354,16 @@
 							? Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/missed'), panel._reasonText( missed ) )
 							: ( detail !== '' ? detail+ ' '+ Nino.content.getText('/_admin/backups/msg/stopped-retry') : Nino.content.getText('/_admin/backups/msg/interrupted') ) ) ) );
 
-				// The archive of the day is made and lacks files: said beside the list, in words that do not call it a failure
-				if( typeof lacking === 'object' && lacking !== null )
-					wrap.appendChild( Nino.adminUi.notice( Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/missed-held'), lacking.file ) ) );
+				// The archive of the day is made and lacks files: said beside the list, in words that do not call it a failure - a sentence for the files that were held open and
+				// one for the files whose names the archive cannot carry, each where there are such files
+				if( typeof lacking === 'object' && lacking !== null ) {
+
+					if( typeof lacking.file === 'string' )
+						wrap.appendChild( Nino.adminUi.notice( Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/missed-held'), lacking.file ) ) );
+
+					if( typeof lacking.unfit === 'string' )
+						wrap.appendChild( Nino.adminUi.notice( Nino.adminUi.format( Nino.content.getText('/_admin/backups/msg/missed-unfit'), lacking.unfit ) ) );
+				}
 
 				// Said once: a missed backup that has no reason of its own is that run
 				if( detail !== '' && noReason === false && ( isMissed === true && missed.code === 'write' && stopped.cause === 'disk' ) === false )

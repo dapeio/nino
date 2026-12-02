@@ -5,7 +5,7 @@
 return [
 	'[[/_admin/nav/backups]]'						=> 'Backups',
 	'[[/_admin/backups/empty]]'					=> 'Noch kein Backup vorhanden.',
-	'[[/_admin/backups/confirm/restore]]'	=> 'Das Backup vom %s wiederherstellen? Dateien, die danach angelegt wurden - Seiten, Texte, Bilder und Ähnliches -, werden entfernt. Der aktuelle Stand wird zuvor automatisch gesichert. Danach wirst Du abgemeldet und landest auf der Anmeldeseite.',
+	'[[/_admin/backups/confirm/restore]]'	=> 'Das Backup vom %s wiederherstellen? Dateien, die danach angelegt wurden - Seiten, Texte, Bilder und Ähnliches -, können dabei entfernt werden. Der aktuelle Stand wird zuvor automatisch gesichert und hält sie. Danach wirst Du abgemeldet und landest auf der Anmeldeseite.',
 	'[[/_admin/backups/confirm/restore-title]]'	=> 'Backup wiederherstellen',
 	'[[/_admin/backups/label/login]]'	=> 'Zur Anmeldung',
 	'[[/_admin/backups/msg/restored]]'	=> 'Das Backup vom %s wurde wiederhergestellt.',
@@ -39,6 +39,7 @@ return [
 	'[[/_admin/error/backups_snapshot_held]]'	=> 'In der Sicherungskopie des Standes vor dieser Wiederherstellung fehlen Dateien, die eine Datenbankverbindung dieser Anfrage offen hielt: %s. Die Wiederherstellung lief weiter.',
 	'[[/_admin/error/backups_held]]'	=> 'In diesem Backup fehlen Dateien, die eine Datenbankverbindung dieser Anfrage offen hielt: %s. Das Feature, zu dem sie gehören, muss für ein Backup eine Kopie seiner Daten übergeben oder seine Verbindung schließen, bevor eines gemacht wird.',
 	'[[/_admin/backups/msg/missed-held]]'	=> 'Das automatische Backup von heute wurde angelegt, aber ihm fehlen Dateien, die eine Datenbankverbindung der Anfrage, die es gemacht hat, offen hielt: %s. Das Feature, zu dem sie gehören, muss für ein Backup eine Kopie seiner Daten übergeben oder seine Verbindung schließen, bevor eines gemacht wird.',
+	'[[/_admin/backups/msg/missed-unfit]]'	=> 'Das automatische Backup von heute wurde angelegt, aber ihm fehlt jede Datei, deren Namen das Archiv nicht tragen kann: %s. Benenne sie um: Bis dahin ist sie in keinem Backup.',
 	'[[/_admin/error/backups_snapshot_raw]]'	=> 'Die Sicherungskopie des Standes vor dieser Wiederherstellung hält die Dateien von %s so, wie sie waren, mit allem, was dazugehört, weil das Feature keine stimmige Kopie übergeben konnte. Die Wiederherstellung lief weiter.',
 	'[[/_admin/error/backups_companions_left]]'	=> 'Nach dieser Wiederherstellung stehen die Dateien, die eine offene Datenbank neben sich hält (-wal, -shm, -journal), noch neben %s Dateien des Projekts: Das Archiv stammt aus einem anderen Projekt, und was es zu entfernen nennt, wird nicht geglaubt. Entferne sie von Hand, bevor diese Dateien benutzt werden, sonst wird das alte Schreibprotokoll auf die wiederhergestellte Datenbank angewendet.',
 	'[[/_admin/error/backups_restore_removed]]'	=> 'Die Wiederherstellung hat %s Dateien entfernt, die nach der Sicherung angelegt wurden. Das Archiv unter „Vor einer Wiederherstellung“ in der Liste hält sie: Stelle es wieder her, um sie zurückzuholen. Die Archive vor den letzten Wiederherstellungen, die Dateien entfernten, bleiben in der Liste, mindestens drei und so viele, wie Tagessicherungen behalten werden.',

@@ -5,7 +5,7 @@
 return [
 	'[[/_admin/nav/backups]]'						=> 'Backups',
 	'[[/_admin/backups/empty]]'					=> 'No backup available yet.',
-	'[[/_admin/backups/confirm/restore]]'	=> 'Restore the backup from %s? Files that were made after it - pages, texts, pictures and the like - are removed. The current state is backed up automatically first. Afterwards you are logged out and land on the login page.',
+	'[[/_admin/backups/confirm/restore]]'	=> 'Restore the backup from %s? Files that were made after it - pages, texts, pictures and the like - may be removed. The current state is backed up automatically first and holds them. Afterwards you are logged out and land on the login page.',
 	'[[/_admin/backups/confirm/restore-title]]'	=> 'Restore backup',
 	'[[/_admin/backups/label/login]]'	=> 'To the login',
 	'[[/_admin/backups/msg/restored]]'	=> 'The backup from %s has been restored.',
@@ -39,6 +39,7 @@ return [
 	'[[/_admin/error/backups_snapshot_held]]'	=> 'Files held open by a database connection of this request are missing from the safety copy of the state before this restore: %s. The restore went ahead.',
 	'[[/_admin/error/backups_held]]'	=> 'Files held open by a database connection of this request are missing from this backup: %s. The feature they belong to has to hand over a copy of its data for a backup, or close its connection before one is made.',
 	'[[/_admin/backups/msg/missed-held]]'	=> 'Today’s automatic backup was made, but it lacks files that a database connection of the request that made it held open: %s. The feature they belong to has to hand over a copy of its data for a backup, or close its connection before one is made.',
+	'[[/_admin/backups/msg/missed-unfit]]'	=> 'Today’s automatic backup was made, but it lacks each file whose name the archive cannot carry: %s. Rename each one: until then it is in no backup.',
 	'[[/_admin/error/backups_snapshot_raw]]'	=> 'The safety copy of the state before this restore holds the files of %s as they were, with everything that belongs to them, because the feature could not hand over a copy that is whole. The restore went ahead.',
 	'[[/_admin/error/backups_companions_left]]'	=> 'After this restore the files an open database keeps beside itself (-wal, -shm, -journal) still stand beside %s files of the project: the archive is of another project and is not believed about what to take away. Remove them by hand before the first use of those files, or the old log of writes is applied to the restored database.',
 	'[[/_admin/error/backups_restore_removed]]'	=> 'The restore removed %s files that were made after the backup. The archive under "Before a restore" in the list holds them: restore it to bring them back. The archives before the latest restores that removed files stay in the list, at least three and as many as daily archives are kept.',

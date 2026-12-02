@@ -346,9 +346,13 @@
 			Nino.adminUi.clearFieldErrors( ui.restore );
 			ui.restoreLine.idle('');
 
+			// An archive that is opened with a key that was typed is one of another project as far as a restore is concerned: it removes no file (see \Nino\Modules\Backups\Admin::restore()),
+			// and the question says so where the field holds one
+			const typed = ui.key.querySelector('input').value.trim() !== '';
+
 			Nino.adminUi.confirm( 'destructive', {
 				title		: t('/_admin/recovery/restore/confirm-title'),
-				message	: t( '/_admin/recovery/restore/confirm', date ),
+				message	: t( typed === true ? '/_admin/recovery/restore/confirm-key' : '/_admin/recovery/restore/confirm', date ),
 				yes			: t('/_admin/recovery/restore/confirm-title'),
 				no			: t('/_admin/common/label/cancel'),
 				kind		: 'danger',
