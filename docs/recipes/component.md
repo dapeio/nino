@@ -96,8 +96,11 @@ writes none. `[[days]]` is no placeholder of the register: the renderer makes it
 
 A group is a folder of its own with the words a tool shows and the standard
 part, the look of the components of the group. `group.php` names the group and
-its **knobs** - a knob is a token of a component and the five steps a theme may
-turn it through, `'<component>.<name>'` with the token `--<component>-<name>`:
+its **tokens** - a token is a value of a component that a theme may set,
+`'<component>.<name>'` with the token `--<component>-<name>` and a `kind` that
+says what a value of it is (`space`, `text`, `length`, `number`, `time`,
+`choice`, `colour` or `font`, see
+[A feature's components](../development.md#a-features-components)):
 
 ```php features/Countdown/groups/countdown/group.php
 <?php
@@ -105,12 +108,15 @@ declare(strict_types=1);
 
 return [
 	'label' => [ 'en_US' => 'Countdown', 'de_DE' => 'Countdown' ],
-	'knobs' => [
-		'countdown.size' => [ 'token' => '--countdown-size', 'label' => [ 'en_US' => 'Font size', 'de_DE' => 'Schriftgröße' ],
-			'ladder' => [ 'var(--page-text-1)', 'var(--page-text-2)', 'var(--page-text-3)', 'var(--page-text-4)', 'var(--page-text-5)' ] ],
+	'tokens' => [
+		'countdown.size' => [ 'token' => '--countdown-size', 'kind' => 'text', 'label' => [ 'en_US' => 'Font size', 'de_DE' => 'Schriftgröße' ] ],
 	],
 ];
 ```
+
+What a token is without a theme is not in `group.php`: it is the line of the token in the first
+`:root` rule of the standard part, here `--countdown-size: var(--page-text-3);`. A token
+that has no line there refuses the group.
 
 The standard part is `part/part.css`. It keeps the **rule of mixing**: it reads
 the tokens of the brand and of the page (`--brand-...`, `--page-...`, which

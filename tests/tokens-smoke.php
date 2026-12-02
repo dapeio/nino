@@ -1,0 +1,258 @@
+<?php
+declare(strict_types=1);
+
+/**
+ *	Nino
+ *	tokens-smoke.php	Contract test for the tokens of the kernel: what a theme may set a token to and what is written to the css for it, and the
+ *											tokens of the page:
+ *
+ *												A. validValue() and written(): every kind, every form of a value that a kind takes, and the values it refuses - on a
+ *													 token of a group as the register gives it (with its default) and on a token of the page, whose factor of the brand
+ *													 is written once
+ *												B. \Nino\Components::PAGE and the first :root rule of Nino.css hold each other: every token of the list is in the rule with
+ *													 its value - with the factor of the brand put on a space and a text - and every token of the page in the rule is in the list
+ *
+ *	Usage: php tests/tokens-smoke.php
+ */
+
+define( 'NINO_FEATURES_DIR', sys_get_temp_dir(). '/nino-tokens-features-'. bin2hex( random_bytes( 6 ) ) );
+mkdir( NINO_FEATURES_DIR, 0755, true );
+register_shutdown_function( static function(): void {
+	\Nino\Filesystem::removeDir( NINO_FEATURES_DIR );
+} );
+
+require __DIR__. '/harness.php';
+
+$ignored = ninoWarnings();
+$app = ninoSandbox( 'tokens' );
+
+/**	A token of a group, with the default its part gives it	*/
+function tokenOf( string $kind, string $default = 'var(--page-space-3)', array $more = [] ): array {
+	return array_replace( [ 'token' => '--tidy-one', 'label' => 'One', 'kind' => $kind, 'default' => $default ], $more );
+}
+
+/**	What written() says of a value, or the class of what it throws	*/
+function tokenWritten( array $token, mixed $value ): string {
+
+	try {
+		return \Nino\Components::written( $token, (string) $value );
+	}
+	catch( \Throwable $thrown ) {
+		return get_class( $thrown );
+	}
+}
+
+// --- A. What a value is, and what is written for it --------------------------------------------------
+
+echo "Components::validValue() and written() - space, text and length\n";
+
+$space = tokenOf( 'space' );
+$text = tokenOf( 'text', '1rem' );
+$length = tokenOf( 'length', '.375rem' );
+
+$shares = [
+	'120%'		=> '1.2',
+	'100%'		=> '1',
+	'1%'			=> '0.01',
+	'12.5%'		=> '0.125',
+	'33.33%'	=> '0.3333',
+	'150.5%'	=> '1.505',
+	'999%'		=> '9.99',
+	'1000%'		=> '10',
+	'1000.00%'	=> '10',
+	'7%'			=> '0.07',
+];
+$bad = [];
+
+foreach( $shares as $share => $factor )
+	foreach( [ $space, $text, $length ] as $token )
+		if( \Nino\Components::validValue( $token, $share ) !== true || \Nino\Components::written( $token, $share ) !== 'calc( ( '. $token['default'] .' ) * '. $factor .' )' )
+			$bad[] = $token['kind']. ' '. $share;
+
+check( 'a share of the default, N% from 1 to 1000 with two decimals at most, is calc( ( <default> ) * <N / 100> ) for a space, a text and a length - the factor in whole numbers, with no float in it'. ( $bad === [] ? '' : ' - taken: '. implode( ', ', $bad ) ), $bad === [] );
+check( '...the default is put in as it is, a clamp() with its commas as well, and a default of 0 is a default',
+	\Nino\Components::written( tokenOf( 'text', 'clamp( 2rem, 1.3rem + 3.2vw, 3.5rem )' ), '110%' ) === 'calc( ( clamp( 2rem, 1.3rem + 3.2vw, 3.5rem ) ) * 1.1 )'
+	&& \Nino\Components::written( tokenOf( 'length', '0' ), '0' ) === '0px' && \Nino\Components::written( tokenOf( 'length', '0' ), '3px' ) === '3px' );
+check( '...a share of a default that is a bare number - 0, 1.5 - is no value, since calc( ( 0 ) * 1.5 ) is no length; a length of its own is, and a share of 0px is',
+	\Nino\Components::validValue( tokenOf( 'length', '0' ), '150%' ) === false && \Nino\Components::validValue( tokenOf( 'space', '1.5' ), '120%' ) === false && \Nino\Components::validValue( tokenOf( 'text', '.5' ), '120%' ) === false
+	&& tokenWritten( tokenOf( 'length', '0' ), '150%' ) === \InvalidArgumentException::class && \Nino\Components::validValue( tokenOf( 'length', '0' ), '2rem' ) === true
+	&& \Nino\Components::written( tokenOf( 'length', '0px' ), '150%' ) === 'calc( ( 0px ) * 1.5 )' );
+check( 'validForm() is the form of a value of some kind: a share, a length, a number, a time, a word - and nothing a stylesheet could be ended with',
+	array_filter( [ '120%', '2rem', '0', '1.5', '-1', '.15s', '200ms', 'uppercase', 'small-caps' ], static fn( string $value ): bool => \Nino\Components::validForm( $value ) !== true ) === []
+	&& array_filter( [ '1px; } body { display: none } </style><script>x</script>', 'url(https://x/y)', 'calc( 1px )', 'var(--a)', '', 'A', '1a', '0%', "1px\n", ' 1px' ], static fn( string $value ): bool => \Nino\Components::validForm( $value ) === true ) === []
+	&& \Nino\Components::validForm( 5 ) === false && \Nino\Components::validForm( null ) === false );
+
+$fixed = [
+	'3rem'		=> [ 'calc( 3rem * var(--brand-scale-space) )', 'calc( 3rem * var(--brand-scale-text) )', '3rem' ],
+	'999px'		=> [ 'calc( 999px * var(--brand-scale-space) )', 'calc( 999px * var(--brand-scale-text) )', '999px' ],
+	'.5rem'		=> [ 'calc( .5rem * var(--brand-scale-space) )', 'calc( .5rem * var(--brand-scale-text) )', '.5rem' ],
+	'1.25rem'	=> [ 'calc( 1.25rem * var(--brand-scale-space) )', 'calc( 1.25rem * var(--brand-scale-text) )', '1.25rem' ],
+	'2em'			=> [ '2em', '2em', '2em' ],
+	'70ch'		=> [ '70ch', '70ch', '70ch' ],
+	'50vw'		=> [ '50vw', '50vw', '50vw' ],
+	'10vh'		=> [ '10vh', '10vh', '10vh' ],
+	'0'				=> [ '0px', '0px', '0px' ],
+];
+$bad = [];
+
+foreach( $fixed as $value => $written )
+	foreach( [ $space, $text, $length ] as $at => $token ) {
+
+		// A key of 0 is the number 0 in a php array: the value is the text
+		$value = (string) $value;
+
+		if( \Nino\Components::validValue( $token, $value ) !== true || \Nino\Components::written( $token, $value ) !== $written[$at] )
+			$bad[] = $token['kind']. ' '. $value;
+	}
+
+check( 'a length of its own - rem or px, em, ch, vw, vh, 0 - is written for a space and a text with the factor of the brand when it is rem or px, as written when it is another unit, and for a length as written; a 0 is written 0px, with its unit, since 0 is no length in a calc() or a min()'. ( $bad === [] ? '' : ' - taken: '. implode( ', ', $bad ) ), $bad === [] );
+
+$refused = [ '0%', '0.99%', '1001%', '1000.01%', '1.234%', '-5%', '5 %', ' 5%', '5% ', "5%\n", '%', '120', '1.2', 'rem', '3 rem', '-1rem', '1pt', '1e3px', '1.2.3rem', '10000rem', '', 'calc( 1px + 2px )', 'var(--page-space-1)', 'min( 1px, 2px )', 'calc( ( 1rem ) * 1.2 )', '1rem; color: red', '1rem }', "1rem\n", 'inherit', 'auto' ];
+$bad = [];
+
+foreach( $refused as $value )
+	foreach( [ $space, $text, $length ] as $token )
+		if( \Nino\Components::validValue( $token, $value ) === true )
+			$bad[] = $token['kind']. ' "'. $value. '"';
+
+check( 'a share below 1% or above 1000% or with three decimals, a length with no unit or with a unit that is none, and a calc(), a var() or a min() are no value of a space, a text or a length'. ( $bad === [] ? '' : ' - taken: '. implode( ', ', $bad ) ), $bad === [] );
+check( '...a value that is no text is none: a number, null, a list, a bool, an object',
+	array_filter( [ 5, 1.5, null, [ '1rem' ], true, new \stdClass() ], static fn( mixed $value ): bool => \Nino\Components::validValue( $space, $value ) === true ) === [] );
+check( '...a share of a token that has no default is no value: there is nothing it is a share of; a length of its own is',
+	\Nino\Components::validValue( [ 'kind' => 'space' ], '120%' ) === false && \Nino\Components::validValue( [ 'kind' => 'space', 'default' => '' ], '120%' ) === false && \Nino\Components::validValue( [ 'kind' => 'space' ], '2rem' ) === true );
+check( 'written() of a value validValue() refuses throws an InvalidArgumentException, for every kind',
+	tokenWritten( $space, '0%' ) === \InvalidArgumentException::class && tokenWritten( $space, '1001%' ) === \InvalidArgumentException::class && tokenWritten( $length, 'calc( 1px )' ) === \InvalidArgumentException::class
+	&& tokenWritten( tokenOf( 'number', '1', [ 'min' => 1, 'max' => 2, 'step' => 1 ] ), '3' ) === \InvalidArgumentException::class && tokenWritten( tokenOf( 'time' ), '1m' ) === \InvalidArgumentException::class
+	&& tokenWritten( tokenOf( 'colour' ), 'red' ) === \InvalidArgumentException::class && tokenWritten( tokenOf( 'font' ), 'mono' ) === \InvalidArgumentException::class
+	&& tokenWritten( tokenOf( 'choice', 'a', [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] ), 'c' ) === \InvalidArgumentException::class && tokenWritten( [ 'kind' => 'size' ], '1' ) === \InvalidArgumentException::class && tokenWritten( [], '1' ) === \InvalidArgumentException::class );
+
+echo "\n";
+echo "Components::validValue() and written() - number, time, choice, colour and font\n";
+
+$weight = tokenOf( 'number', '700', [ 'min' => 100, 'max' => 900, 'step' => 100 ] );
+$leading = tokenOf( 'number', '1.6', [ 'min' => .8, 'max' => 2.4, 'step' => .05 ] );
+$tenths = tokenOf( 'number', '1', [ 'min' => .1, 'max' => 3, 'step' => .1 ] );
+
+check( 'a number is a value from min to max, on the grid of step counted from min, and is written as it is given',
+	array_filter( [ '100', '500', '900', '700' ], static fn( string $value ): bool => \Nino\Components::validValue( $weight, $value ) !== true || \Nino\Components::written( $weight, $value ) !== $value ) === []
+	&& array_filter( [ '0.8', '.8', '1.6', '2.4', '1.15', '2.35', '1.05', '1.60' ], static fn( string $value ): bool => \Nino\Components::validValue( $leading, $value ) !== true || \Nino\Components::written( $leading, $value ) !== $value ) === []
+	&& array_filter( [ '0.3', '0.7', '1.9', '2.8', '3' ], static fn( string $value ): bool => \Nino\Components::validValue( $tenths, $value ) !== true ) === [] );
+check( '...nothing outside min and max, nothing off the grid - a float that is a millionth off is on it, a hundredth is not - and nothing that is no number',
+	array_filter( [ '0', '99', '1000', '650', '701', '-100', '', 'abc', '1e2', '+500', '5 00', '500px', "500\n", '1,5' ], static fn( string $value ): bool => \Nino\Components::validValue( $weight, $value ) === true ) === []
+	&& array_filter( [ '0.75', '0.79', '2.45', '1.62', '1.61', '1.601', '3' ], static fn( string $value ): bool => \Nino\Components::validValue( $leading, $value ) === true ) === []
+	&& array_filter( [ 500, 1.6, null, true, [ 500 ] ], static fn( mixed $value ): bool => \Nino\Components::validValue( $weight, $value ) === true ) === []
+	&& \Nino\Components::validValue( [ 'kind' => 'number' ], '5' ) === false && \Nino\Components::validValue( [ 'kind' => 'number', 'min' => 1, 'max' => 9, 'step' => 0 ], '5' ) === false );
+check( 'a time is a number with s or ms, as it is given',
+	array_filter( [ '.15s', '0s', '1.5s', '200ms', '0ms', '2s' ], static fn( string $value ): bool => \Nino\Components::validValue( tokenOf( 'time' ), $value ) !== true || \Nino\Components::written( tokenOf( 'time' ), $value ) !== $value ) === []
+	&& array_filter( [ '1m', '5', 's', 'ms', '-1s', '1 s', '1s ', '1e2s', 'calc( 1s )', 'var(--page-motion)', '', 1, null ], static fn( mixed $value ): bool => \Nino\Components::validValue( tokenOf( 'time' ), $value ) === true ) === [] );
+
+$choice = tokenOf( 'choice', 'none', [ 'options' => [ 'none' => 'As written', 'uppercase' => 'Capitals', 'small-caps' => 'Small capitals' ] ] );
+
+check( 'a choice is one of the words of its options, as it is given, and no other word, no other spelling of one, no empty text',
+	array_filter( [ 'none', 'uppercase', 'small-caps' ], static fn( string $value ): bool => \Nino\Components::validValue( $choice, $value ) !== true || \Nino\Components::written( $choice, $value ) !== $value ) === []
+	&& array_filter( [ 'italic', 'Uppercase', 'UPPERCASE', ' none', 'none ', 'small', 'small_caps', '', '0', 'none; color: red', 0, null, [ 'none' ] ], static fn( mixed $value ): bool => \Nino\Components::validValue( $choice, $value ) === true ) === []
+	&& \Nino\Components::validValue( [ 'kind' => 'choice' ], 'none' ) === false );
+
+$colours = [ 'ink' => 'var(--brand-ink)', 'ink-quiet' => 'var(--brand-ink-quiet)', 'accent' => 'var(--brand-accent)', 'second' => 'var(--brand-second)', 'line' => 'var(--brand-line)', 'ground' => 'var(--brand-ground)' ];
+$fonts = [ 'title' => 'var(--brand-font-title)', 'text' => 'var(--brand-font-text)', 'button' => 'var(--brand-font-button)' ];
+
+check( 'a colour is a role of the brand and is written as the custom property of the role; a font is title, text or button and is written as var(--brand-font-<word>)',
+	array_filter( array_keys( $colours ), static fn( string $word ): bool => \Nino\Components::validValue( tokenOf( 'colour' ), $word ) !== true || \Nino\Components::written( tokenOf( 'colour' ), $word ) !== $colours[$word] ) === []
+	&& array_filter( array_keys( $fonts ), static fn( string $word ): bool => \Nino\Components::validValue( tokenOf( 'font' ), $word ) !== true || \Nino\Components::written( tokenOf( 'font' ), $word ) !== $fonts[$word] ) === [] );
+check( '...and nothing else: no colour value, no other role, no other font, no var()',
+	array_filter( [ 'red', '#fff', 'rgb( 0 0 0 )', 'base', 'Ink', 'ink ', 'on-accent', 'color-1', 'var(--brand-ink)', '', 'currentcolor' ], static fn( string $value ): bool => \Nino\Components::validValue( tokenOf( 'colour' ), $value ) === true ) === []
+	&& array_filter( [ 'mono', 'Title', 'serif', 'system-ui', 'var(--brand-font-title)', 'title ', '', 'font-title' ], static fn( string $value ): bool => \Nino\Components::validValue( tokenOf( 'font' ), $value ) === true ) === [] );
+check( 'a kind that is none, or no kind, has no value',
+	\Nino\Components::validValue( [ 'kind' => 'size', 'default' => '1rem' ], '1rem' ) === false && \Nino\Components::validValue( [ 'default' => '1rem' ], '1rem' ) === false && \Nino\Components::validValue( [ 'kind' => 5 ], '1rem' ) === false );
+
+echo "\n";
+echo "Components::written() - the tokens of a group as the register gives them, and the tokens of the page\n";
+
+$read = \Nino\Features::readComponents( __DIR__. '/fixtures/kit/Kit', 'kit' );
+$lever = is_array( $read ) === true ? ( $read['groups']['lever']['tokens'] ?? [] ) : [];
+
+check( 'a token as the register gives it - with the default of the first :root rule of its part - takes a share of that default: lever.space is var(--page-space-2), and 150% of it is calc( ( var(--page-space-2) ) * 1.5 )',
+	is_array( $read ) === true && $read['rejected'] === [] && ( $lever['lever.space']['default'] ?? '' ) === 'var(--page-space-2)' && \Nino\Components::validValue( $lever['lever.space'], '150%' ) === true
+	&& \Nino\Components::written( $lever['lever.space'], '150%' ) === 'calc( ( var(--page-space-2) ) * 1.5 )' && \Nino\Components::written( $lever['lever.size'], '2rem' ) === 'calc( 2rem * var(--brand-scale-text) )'
+	&& \Nino\Components::written( $lever['lever.radius'], '999px' ) === '999px' );
+
+$page = \Nino\Components::PAGE;
+
+check( 'the page has 22 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, no other has them',
+	count( $page ) === 22 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['min'] ) === true ) ) === [ '--page-leading', '--page-weight-title', '--page-weight-text' ]
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' ) ) === [ '--page-leading', '--page-weight-title', '--page-weight-text' ]
+	&& $page['--page-leading']['min'] === .8 && $page['--page-leading']['max'] === 2.4 && $page['--page-leading']['step'] === .05 && $page['--page-weight-title']['min'] === 100 && $page['--page-weight-text']['max'] === 900 && $page['--page-weight-text']['step'] === 100 );
+check( '...the value of a number of the list is a value of its own grid',
+	array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' && \Nino\Components::validValue( $token, $token['value'] ) !== true ) === [] );
+
+check( 'a share of a space or a text of the page has the factor of the brand once: calc( ( <value> ) * <N / 100> * var(--brand-scale-space or text) )',
+	\Nino\Components::written( $page['--page-space-3'], '150%' ) === 'calc( ( 1rem ) * 1.5 * var(--brand-scale-space) )'
+	&& \Nino\Components::written( $page['--page-space-1'], '100%' ) === 'calc( ( .25rem ) * 1 * var(--brand-scale-space) )'
+	&& \Nino\Components::written( $page['--page-text-6'], '110%' ) === 'calc( ( clamp( 2rem, 1.3rem + 3.2vw, 3.5rem ) ) * 1.1 * var(--brand-scale-text) )'
+	&& \Nino\Components::written( $page['--page-text-1'], '12.5%' ) === 'calc( ( .875rem ) * 0.125 * var(--brand-scale-text) )' );
+check( '...a fixed rem or px of a space or a text of the page has it once as well, and em and vw have none, a 0 is 0px',
+	\Nino\Components::written( $page['--page-space-5'], '3rem' ) === 'calc( 3rem * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-text-2'], '999px' ) === 'calc( 999px * var(--brand-scale-text) )'
+	&& \Nino\Components::written( $page['--page-space-2'], '0' ) === '0px' && \Nino\Components::written( $page['--page-text-2'], '2em' ) === '2em' && \Nino\Components::written( $page['--page-space-2'], '4vw' ) === '4vw' );
+check( '...the gutter and the scroll pad read --page-space-3, which has the factor in it: a share of them is a share of that, and a length of their own gets it once',
+	\Nino\Components::written( $page['--page-gutter'], '150%' ) === 'calc( ( var(--page-space-3) ) * 1.5 )' && \Nino\Components::written( $page['--page-scroll-pad'], '120%' ) === 'calc( ( calc( 3rem + 2 * var(--page-space-3) ) ) * 1.2 )'
+	&& \Nino\Components::written( $page['--page-gutter'], '2rem' ) === 'calc( 2rem * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-scroll-pad'], '6rem' ) === 'calc( 6rem * var(--brand-scale-space) )' );
+
+$bad = [];
+
+foreach( $page as $name => $token )
+	if( in_array( $token['kind'], [ 'space', 'text' ], true ) === true )
+		foreach( [ '100%', '37.5%', '3rem', '12px' ] as $value ) {
+
+			$written = \Nino\Components::written( $token, $value );
+
+			// The factor of the brand is in what is written once - on its own, or through the value of the token when that reads a space or a text of the page - never twice
+			$count = preg_match_all( '/--brand-scale-/', $written ) + ( preg_match( '/var\(--page-(?:space|text)-\d\)/', $written ) === 1 ? 1 : 0 );
+
+			if( $count !== 1 )
+				$bad[] = $name. ' '. $value. ' -> '. $written;
+		}
+
+check( 'for every space and text of the page, what is written for a share or a fixed length has the factor of the brand once'. ( $bad === [] ? '' : ' - taken: '. implode( '; ', $bad ) ), $bad === [] );
+check( 'a length of the page has none: a share of the radius is calc( ( .375rem ) * 2 ), 999px and 90ch are as written, the size of the page is a share of 100%',
+	\Nino\Components::written( $page['--page-radius'], '200%' ) === 'calc( ( .375rem ) * 2 )' && \Nino\Components::written( $page['--page-radius'], '999px' ) === '999px' && \Nino\Components::written( $page['--page-width'], '90ch' ) === '90ch'
+	&& \Nino\Components::written( $page['--page-size'], '112.5%' ) === 'calc( ( 100% ) * 1.125 )' && \Nino\Components::written( $page['--page-line'], '2px' ) === '2px' );
+check( 'the other kinds of the page are written as the kinds of a group are: a time, a number',
+	\Nino\Components::written( $page['--page-motion'], '200ms' ) === '200ms' && \Nino\Components::validValue( $page['--page-motion'], '1m' ) === false
+	&& \Nino\Components::written( $page['--page-weight-title'], '600' ) === '600' && \Nino\Components::validValue( $page['--page-weight-title'], '650' ) === false && \Nino\Components::validValue( $page['--page-leading'], '2.45' ) === false );
+
+echo "\n";
+
+// --- B. The list and Nino.css ---------------------------------------------------------------------------
+
+echo "Components::PAGE and the first :root rule of Nino.css\n";
+
+$css = (string) file_get_contents( __DIR__. '/../_nino/Nino.css' );
+$root = \Nino\Components::rootRule( $css, '@layer nino.reset' );
+
+check( 'Nino.css has a first :root rule in the layer nino.reset, with custom properties in it', is_array( $root ) === true && count( $root ) > 22 && isset( $root['--brand-scale-space'] ) === true );
+
+$root = (array) $root;
+$missing = [];
+$differing = [];
+
+foreach( \Nino\Components::PAGE as $name => $token ) {
+
+	// The six spaces and the six texts are written with the factor of the brand of their kind; the others - the gutter and the scroll pad, which read a space that has it - as they are
+	$expected = preg_match( '/^--page-(space|text)-\d$/D', $name, $kind ) === 1 ? 'calc( '. $token['value']. ' * var(--brand-scale-'. $kind[1]. ') )' : $token['value'];
+
+	if( isset( $root[$name] ) === false )
+		$missing[] = $name;
+	elseif( $root[$name] !== $expected )
+		$differing[] = $name. ': "'. $root[$name]. '" is not "'. $expected. '"';
+}
+
+check( 'every token of the list is in the first :root rule of Nino.css'. ( $missing === [] ? '' : ' - missing: '. implode( ', ', $missing ) ), $missing === [] );
+check( '...with the value the list gives it - the factor of the brand put on a space and a text'. ( $differing === [] ? '' : ' - '. implode( '; ', $differing ) ), $differing === [] );
+
+$unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && isset( \Nino\Components::PAGE[$name] ) === false ) );
+
+check( 'every token of the page in that rule is in the list'. ( $unknown === [] ? '' : ' - not in it: '. implode( ', ', $unknown ) ), $unknown === [] );
+check( '...what the rules of Nino.css set outside of it, --page-bleed and --page-motion under reduced motion, are no tokens of the list', isset( \Nino\Components::PAGE['--page-bleed'] ) === false && isset( $root['--page-bleed'] ) === false );
+
+ninoDone( $app );

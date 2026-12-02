@@ -15,7 +15,7 @@ declare(strict_types=1);
  *											  foot-wrap, -col, -logo, -nav								a foot of the same kind, whose logo is a picture
  *											  lever, lever-group														a link that looks like a button, with choices that are classes and choices that are not
  *											  pic, prose, raw														a picture of a slot, a text, and the one whose content is the markup of the page
- *											and the groups band, crown, foot, lever, pic and prose with their knobs, their standard
+ *											and the groups band, crown, foot, lever, pic and prose with their tokens, their standard
  *											part and a demo, and five blocks (blocks/): hero and split with variants, columns of cards,
  *											a head and a foot.
  *

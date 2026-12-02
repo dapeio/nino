@@ -112,7 +112,7 @@ namespace Nino {
 		public const string VERSION = './nino/register/version';
 
 		// What the features that bring components have claimed: the groups by name - the feature, the words, the
-		// knobs, whether the group has a standard part and the components in it - and the feature of every
+		// tokens, whether the group has a standard part and the components in it - and the feature of every
 		// name, see restore()
 		public const string GROUPS = './nino/register/groups';
 		public const string OWNERS = './nino/register/owners';
@@ -124,13 +124,52 @@ namespace Nino {
 		// \Nino\Features::registerParts()
 		public const string PARTS = '/nino/components/parts';
 
-		// What a group may say of a knob: how many of a component, how many steps of the ladder
-		public const int KNOBS = 6;
-		public const int STEPS = 5;
+		// What a group may say of its tokens: how many of a component. FORM is the number of the form groups() gives a group in; it is part of what
+		// the register's cache of a feature was written for, so that a file of another form is not served
+		public const int TOKENS = 24;
+		public const int FORM = 2;
+
+		// The kinds of a token: what a theme may set as its value, see validValue() and written()
+		public const array KINDS = [ 'space', 'text', 'length', 'number', 'time', 'choice', 'colour', 'font' ];
+
+		// The words a token of the kind colour and a token of the kind font take: each is written as the custom property of the brand of its name
+		public const array COLOURS = [ 'ink', 'ink-quiet', 'accent', 'second', 'line', 'ground' ];
+		public const array FONTS = [ 'title', 'text', 'button' ];
+
+		// How many words a token of the kind choice has
+		public const int CHOICES = 12;
 
 		// The words of the attribute ground, which a feature's component may only say as a choice among them: the contract of the
 		// grounds, which Nino.css answers for the class <name>--ground-<word> of every component alike
 		public const array GROUNDS = [ 'none', 'base', 'alt', 'tint', 'primary', 'dark' ];
+
+		// The tokens of the page - the first :root rule of Nino.css - by name: the kind, the words, and the value Nino.css gives the token before
+		// the factor of the brand (--brand-scale-text, --brand-scale-space) is put on it. A token cannot be worked out of itself, so that the
+		// value is held here, and written() writes it out. A suite holds Nino.css and this list to each other
+		public const array PAGE = [
+			'--page-size'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Schriftgröße der Seite', 'en_US' => 'Size of the page' ], 'value' => '100%' ],
+			'--page-width'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Breite der Seite', 'en_US' => 'Width of the page' ], 'value' => '72rem' ],
+			'--page-gutter'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Rand der Seite', 'en_US' => 'Gutter of the page' ], 'value' => 'var(--page-space-3)' ],
+			'--page-space-1'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 1', 'en_US' => 'Space 1' ], 'value' => '.25rem' ],
+			'--page-space-2'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 2', 'en_US' => 'Space 2' ], 'value' => '.5rem' ],
+			'--page-space-3'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 3', 'en_US' => 'Space 3' ], 'value' => '1rem' ],
+			'--page-space-4'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 4', 'en_US' => 'Space 4' ], 'value' => '1.5rem' ],
+			'--page-space-5'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 5', 'en_US' => 'Space 5' ], 'value' => '2.5rem' ],
+			'--page-space-6'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 6', 'en_US' => 'Space 6' ], 'value' => '4rem' ],
+			'--page-text-1'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 1', 'en_US' => 'Text size 1' ], 'value' => '.875rem' ],
+			'--page-text-2'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 2', 'en_US' => 'Text size 2' ], 'value' => '1rem' ],
+			'--page-text-3'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 3', 'en_US' => 'Text size 3' ], 'value' => '1.125rem' ],
+			'--page-text-4'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 4', 'en_US' => 'Text size 4' ], 'value' => '1.375rem' ],
+			'--page-text-5'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 5', 'en_US' => 'Text size 5' ], 'value' => 'clamp( 1.6rem, 1.25rem + 1.6vw, 2.25rem )' ],
+			'--page-text-6'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 6', 'en_US' => 'Text size 6' ], 'value' => 'clamp( 2rem, 1.3rem + 3.2vw, 3.5rem )' ],
+			'--page-leading'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Zeilenhöhe', 'en_US' => 'Line height' ], 'value' => '1.6', 'min' => .8, 'max' => 2.4, 'step' => .05 ],
+			'--page-weight-title'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Schriftgewicht der Titel', 'en_US' => 'Weight of titles' ], 'value' => '700', 'min' => 100, 'max' => 900, 'step' => 100 ],
+			'--page-weight-text'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Schriftgewicht des Textes', 'en_US' => 'Weight of text' ], 'value' => '400', 'min' => 100, 'max' => 900, 'step' => 100 ],
+			'--page-radius'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Rundung', 'en_US' => 'Corner radius' ], 'value' => '.375rem' ],
+			'--page-line'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Linienstärke', 'en_US' => 'Line width' ], 'value' => '1px' ],
+			'--page-motion'	=> [ 'kind' => 'time', 'label' => [ 'de_DE' => 'Dauer der Bewegung', 'en_US' => 'Duration of motion' ], 'value' => '.15s' ],
+			'--page-scroll-pad'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand beim Anspringen', 'en_US' => 'Distance kept from the top when jumping to a place' ], 'value' => 'calc( 3rem + 2 * var(--page-space-3) )' ],
+		];
 
 		// How many levels a block may have, from its first component down: Wrap > Row > Column > Card > Title is five
 		public const int LEVELS = 6;
@@ -194,8 +233,13 @@ namespace Nino {
 		private const string ATTRIBUTE = '/^[a-z][a-zA-Z0-9]*$/D';
 		private const string WORD = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/D';
 		private const string ID = '/^[a-z][a-z0-9-]*$/D';
-		private const string KNOB = '/^([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.([a-z][a-z0-9]*(?:-[a-z0-9]+)*)$/D';
-		private const string STEP = '/^[A-Za-z0-9 .,%()+*\/#-]{1,120}$/D';
+		private const string KEY = '/^([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.([a-z][a-z0-9]*(?:-[a-z0-9]+)*)$/D';
+
+		// What a value of a token is written as: a number, a length (a number with a unit, or 0), a share of the default, a duration
+		private const string NUMBER = '/^-?(?:\d{1,6}(?:\.\d{1,6})?|\.\d{1,6})$/D';
+		private const string LENGTH = '/^((?:\d{1,4}(?:\.\d{1,4})?|\.\d{1,4}))(rem|px|em|ch|vw|vh)$/D';
+		private const string SHARE = '/^(\d{1,4})(?:\.(\d{1,2}))?%$/D';
+		private const string TIME = '/^(?:\d{1,4}(?:\.\d{1,4})?|\.\d{1,4})(?:s|ms)$/D';
 		private const string FIELD = '/^[A-Za-z][A-Za-z0-9_-]*$/D';
 
 		// A menu of the project, as the Navigation panel names one
@@ -208,7 +252,7 @@ namespace Nino {
 		private const string TOKEN = '/\[\[(\/[^\[\]]+|\.?[A-Za-z][A-Za-z0-9_-]*)\]\]/';
 
 		// The path of an internal page, as page:/path names it: the Element-URI of the page, with no way out of the site
-		private const string PAGE = '#^/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?$#D';
+		private const string PAGE_PATH = '#^/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?$#D';
 
 		// The longest id
 		private const int ID_LENGTH = 64;
@@ -370,7 +414,7 @@ namespace Nino {
 				}
 
 				$appData[self::OWNERS]['groups'][$group] = $feature;
-				$appData[self::GROUPS][$group] = [ 'feature' => $feature, 'label' => $declared['label'], 'knobs' => $declared['knobs'], 'part' => $declared['part'], 'demo' => $declared['demo'], 'components' => (array) ( $appData[self::GROUPS][$group]['components'] ?? [] ) ];
+				$appData[self::GROUPS][$group] = [ 'feature' => $feature, 'label' => $declared['label'], 'tokens' => $declared['tokens'], 'part' => $declared['part'], 'demo' => $declared['demo'], 'components' => (array) ( $appData[self::GROUPS][$group]['components'] ?? [] ) ];
 			}
 
 			foreach( (array) ( $read['components'] ?? [] ) as $name => $clean ) {
@@ -404,7 +448,7 @@ namespace Nino {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	array										group => [ 'feature' => key, 'label' => text or map, 'knobs' => as the group says them,
+		 *	@return 	array										group => [ 'feature' => key, 'label' => text or map, 'tokens' => as the group says them, each with the 'default' the first :root rule of its part gives it,
 		 *																	'part' => whether the group has a standard part, 'demo' => the text of its demo.tpl as html+ for
 		 *																	\Nino\Html::renderSource() - '' where it has none, or one that \Nino\Components::demoProblem() refused -
 		 *																	'components' => names in the order registered ]
@@ -415,16 +459,17 @@ namespace Nino {
 		}
 
 		/**
-		 *	Check what a group.php says and make it complete: a name and the knobs of the group. A knob is
-		 *	'<component>.<name>' => [ 'token' => '--<component>-<name>', 'label' => text or map, 'ladder' => five
-		 *	steps ], of a component of the group, at most KNOBS for a component. A step is a value of css the
-		 *	compiler of a theme may write as it is: no quote, no semicolon, no brace, no comment, no url()
+		 *	Check what a group.php says and make it complete: a name and the tokens of the group. A token is
+		 *	'<component>.<name>' => [ 'token' => '--<component>-<name>', 'label' => text or map, 'kind' => one of KINDS ], of a component of
+		 *	the group, at most TOKENS for a component. A token of the kind number says 'min', 'max' and 'step' as well, one of the kind choice
+		 *	its 'options' - a word => label map of 2 to CHOICES words. The value a token has without a theme is not said here: it is the line
+		 *	the first :root rule of the part of the group has for it, see defaults()
 		 *
 		 *	@param		string		$group				The group, a slug
 		 *	@param		mixed			$declared			What group.php returned
 		 *	@param		array			$components		The names of the components that are in the group
 		 *
-		 *	@return 	array|string						[ 'label' => ..., 'knobs' => ... ], or what is wrong with it
+		 *	@return 	array|string						[ 'label' => ..., 'tokens' => ... ], or what is wrong with it
 		 */
 		public static function validateGroup( string $group, mixed $declared, array $components ): array|string {
 
@@ -437,27 +482,27 @@ namespace Nino {
 				return $what. ': group.php must return an array';
 
 			foreach( array_keys( $declared ) as $key )
-				if( $key !== 'label' && $key !== 'knobs' )
-					return $what. ': "'. self::_shown( (string) $key ). '" is no key of a group - there are label, knobs';
+				if( $key !== 'label' && $key !== 'tokens' )
+					return $what. ': "'. self::_shown( (string) $key ). '" is no key of a group - there are label, tokens';
 
 			$label = $declared['label'] ?? '';
 
 			if( self::_words( $label ) === false || array_filter( (array) $label, static fn( mixed $text ): bool => trim( (string) $text ) === '' ) !== [] || $label === [] )
 				return $what. ': "label" must be a string or a locale => string map, with no empty text';
 
-			$knobs = $declared['knobs'] ?? [];
+			$tokens = $declared['tokens'] ?? [];
 
-			if( is_array( $knobs ) === false )
-				return $what. ': "knobs" must be a map of component.name => knob';
+			if( is_array( $tokens ) === false )
+				return $what. ': "tokens" must be a map of component.name => token';
 
 			$clean = [];
 			$counts = [];
 
-			foreach( $knobs as $key => $knob ) {
+			foreach( $tokens as $key => $token ) {
 
-				$where = $what. ', knob "'. self::_shown( (string) $key ). '": ';
+				$where = $what. ', token "'. self::_shown( (string) $key ). '": ';
 
-				if( is_string( $key ) === false || preg_match( self::KNOB, $key, $parts ) !== 1 || strlen( $key ) > 2 * self::NAME_LENGTH + 1 )
+				if( is_string( $key ) === false || preg_match( self::KEY, $key, $parts ) !== 1 || strlen( $key ) > 2 * self::NAME_LENGTH + 1 )
 					return $where. 'the key is <component>.<name>, words of lower case letters, digits and hyphens';
 
 				if( in_array( $parts[1], $components, true ) === false )
@@ -465,68 +510,465 @@ namespace Nino {
 
 				$counts[$parts[1]] = ( $counts[$parts[1]] ?? 0 ) + 1;
 
-				if( $counts[$parts[1]] > self::KNOBS )
-					return $where. 'a component has '. self::KNOBS. ' knobs at most';
+				if( $counts[$parts[1]] > self::TOKENS )
+					return $where. 'a component has '. self::TOKENS. ' tokens at most';
 
-				if( is_array( $knob ) === false )
-					return $where. 'a knob is an array of token, label and ladder';
+				if( is_array( $token ) === false )
+					return $where. 'a token is an array of token, label and kind';
 
-				foreach( array_keys( $knob ) as $name )
-					if( in_array( $name, [ 'token', 'label', 'ladder' ], true ) === false )
-						return $where. '"'. self::_shown( (string) $name ). '" is no key of a knob - there are token, label, ladder';
+				$kind = $token['kind'] ?? null;
 
-				if( ( $knob['token'] ?? null ) !== '--'. $parts[1]. '-'. $parts[2] )
+				if( is_string( $kind ) === false || in_array( $kind, self::KINDS, true ) === false )
+					return $where. '"kind" is one of '. implode( ', ', self::KINDS );
+
+				$keys = [ 'token', 'label', 'kind' ];
+
+				if( $kind === 'number' )
+					array_push( $keys, 'min', 'max', 'step' );
+
+				if( $kind === 'choice' )
+					$keys[] = 'options';
+
+				foreach( array_keys( $token ) as $name )
+					if( in_array( $name, $keys, true ) === false )
+						return $where. '"'. self::_shown( (string) $name ). '" is no key of a token of the kind '. $kind. ' - there are '. implode( ', ', $keys );
+
+				if( ( $token['token'] ?? null ) !== '--'. $parts[1]. '-'. $parts[2] )
 					return $where. '"token" is "--'. $parts[1]. '-'. $parts[2]. '"';
 
-				$words = $knob['label'] ?? '';
+				$words = $token['label'] ?? '';
 
 				if( self::_words( $words ) === false || array_filter( (array) $words, static fn( mixed $text ): bool => trim( (string) $text ) === '' ) !== [] || $words === [] )
 					return $where. '"label" must be a string or a locale => string map, with no empty text';
 
-				$ladder = $knob['ladder'] ?? null;
+				$one = [ 'token' => $token['token'], 'label' => $words, 'kind' => $kind ];
 
-				if( is_array( $ladder ) === false || array_is_list( $ladder ) === false || count( $ladder ) !== self::STEPS )
-					return $where. '"ladder" is a list of '. self::STEPS. ' steps';
+				if( $kind === 'number' ) {
 
-				foreach( $ladder as $step )
-					if( self::validStep( $step ) === false )
-						return $where. 'a step of the ladder is a value of css of at most 120 characters, with no quote, semicolon, brace, comment or url()';
+					foreach( [ 'min', 'max', 'step' ] as $name )
+						if( is_int( $token[$name] ?? null ) === false && is_float( $token[$name] ?? null ) === false )
+							return $where. '"'. $name. '" is a number, for a token of the kind number: min, max and step';
 
-				$clean[$key] = [ 'token' => $knob['token'], 'label' => $words, 'ladder' => $ladder ];
+					if( $token['min'] >= $token['max'] || $token['step'] <= 0 )
+						return $where. '"min" is below "max" and "step" is above 0';
+
+					$one += [ 'min' => $token['min'], 'max' => $token['max'], 'step' => $token['step'] ];
+				}
+
+				if( $kind === 'choice' ) {
+
+					$options = $token['options'] ?? null;
+
+					if( is_array( $options ) === false || count( $options ) < 2 || count( $options ) > self::CHOICES )
+						return $where. '"options" is a map of 2 to '. self::CHOICES. ' words to a label';
+
+					foreach( $options as $word => $text )
+						if( preg_match( '/^[a-z][a-z0-9-]*$/D', (string) $word ) !== 1 || self::_words( $text ) === false || array_filter( (array) $text, static fn( mixed $part ): bool => trim( (string) $part ) === '' ) !== [] || $text === [] )
+							return $where. 'an option is a word of lower case letters, digits and hyphens, starting with a letter, and a label that is a string or a locale => string map, with no empty text';
+
+					$one['options'] = $options;
+				}
+
+				$clean[$key] = $one;
 			}
 
-			return [ 'label' => $label, 'knobs' => $clean ];
+			return [ 'label' => $label, 'tokens' => $clean ];
 		}
 
 		/**
-		 *	Whether a text is a step of a ladder: a value of css the compiler of a theme may write as it is - at most 120
-		 *	characters of letters, digits, spaces and . , % ( ) + * / # -, every bracket closed, no quote, semicolon, brace, comment or url()
+		 *	The value a token has without a theme: the line the first :root rule of the standard part of its group has for it, set on
+		 *	the token as 'default'. A group that has tokens has a part, and every token of it is there
 		 *
-		 *	@param		mixed			$step					What a ladder holds at a place
+		 *	@param		string		$group				The group
+		 *	@param		array			$declared			What validateGroup() answered
+		 *	@param		string|null	$css					The text of groups/<group>/part/part.css, null where the group has none
 		 *
-		 *	@return 	bool
+		 *	@return 	array|string						$declared with the 'default' of every token, or what is wrong
 		 */
-		public static function validStep( mixed $step ): bool {
-			if( is_string( $step ) === false || preg_match( self::STEP, $step ) !== 1 || str_contains( $step, '/*' ) === true || str_contains( $step, '*/' ) === true || preg_match( '/url\s*\(/i', $step ) === 1 )
-				return false;
+		public static function defaults( string $group, array $declared, ?string $css ): array|string {
+
+			if( $declared['tokens'] === [] )
+				return $declared;
+
+			$what = 'group "'. self::_shown( $group ). '": ';
+
+			if( $css === null )
+				return $what. 'it has tokens and no part/part.css, which says what each is without a theme';
+
+			$rule = self::rootRule( $css );
+
+			if( $rule === null )
+				return $what. 'part/part.css cannot be read as css, and the value of each token without a theme is read from it';
+
+			$later = self::rootLater( $css );
+
+			foreach( $declared['tokens'] as $key => $token ) {
+
+				if( isset( $rule[$token['token']] ) === false )
+					return $what. 'token "'. self::_shown( $key ). '": the first :root rule of part/part.css has no line for '. $token['token'];
+
+				if( str_contains( $rule[$token['token']], "\x01" ) === true )
+					return $what. 'token "'. self::_shown( $key ). '": the line of '. $token['token']. ' in the first :root rule of part/part.css holds a string, which no value without a theme does';
+
+				if( in_array( $token['token'], $later, true ) === true )
+					return $what. 'token "'. self::_shown( $key ). '": '. $token['token']. ' is set in a later :root rule of part/part.css as well, which the page shows, and the default is the line of the first';
+
+				$problem = self::_defaultProblem( $token, $rule[$token['token']] );
+
+				if( $problem !== null )
+					return $what. 'token "'. self::_shown( $key ). '": the line of '. $token['token']. ' in the first :root rule of part/part.css '. $problem;
+
+				$declared['tokens'][$key]['default'] = $rule[$token['token']];
+			}
+
+			return $declared;
+		}
+
+		/**
+		 *	What is wrong with a default, which written() puts into the css as it is: it is held to a safe shape for every kind, and to its kind
+		 *
+		 *	- not empty, at most 120 characters of letters, digits, spaces and . , % ( ) + * / # -, every bracket closed, no comment, no url()
+		 *	- choice: one of its options; colour: var(--brand-<role>); font: var(--brand-font-<word>); time: a time; number: a value of the token, or one
+		 *	  var(--page-...) of a token of the page that is a number (a weight that reads the weight of the page); space, text and length: the shape alone
+		 *
+		 *	@param		array			$token				The token, with no 'default' yet
+		 *	@param		string		$default
+		 *
+		 *	@return 	string|null								What is wrong, as the end of a sentence; null where nothing is
+		 */
+		private static function _defaultProblem( array $token, string $default ): ?string {
+
+			if( $default === '' || preg_match( '/^[A-Za-z0-9 .,%()+*\/#-]{1,120}$/D', $default ) !== 1 || str_contains( $default, '/*' ) === true || str_contains( $default, '*/' ) === true || preg_match( '/url\s*\(/i', $default ) === 1 )
+				return 'is no value a default is: at most 120 characters of letters, digits, spaces and . , % ( ) + * / # -, no comment and no url()';
 
 			// The brackets close in the order they opened: a calc( that is never closed swallows what the stylesheet says after it
 			$open = 0;
 
-			foreach( str_split( $step ) as $character ) {
+			foreach( str_split( $default ) as $character ) {
 
 				$open += $character === '(' ? 1 : ( $character === ')' ? -1 : 0 );
 
 				if( $open < 0 )
-					return false;
+					break;
 			}
 
-			return $open === 0;
+			if( $open !== 0 )
+				return 'has a bracket that does not close';
+
+			switch( $token['kind'] ) {
+
+				case 'choice':
+					return in_array( $default, array_map( 'strval', array_keys( $token['options'] ) ), true ) === true ? null : 'is none of the options of the token';
+
+				case 'colour':
+					return preg_match( '/^var\(--brand-(ink|ink-quiet|accent|second|line|ground)\)$/D', $default ) === 1 ? null : 'is no var(--brand-<role>) of a role of the brand';
+
+				case 'font':
+					return preg_match( '/^var\(--brand-font-(title|text|button)\)$/D', $default ) === 1 ? null : 'is no var(--brand-font-title), var(--brand-font-text) or var(--brand-font-button)';
+
+				case 'time':
+					return preg_match( self::TIME, $default ) === 1 ? null : 'is no time, a number with s or ms';
+
+				case 'space':
+				case 'text':
+				case 'length':
+					return preg_match( self::NUMBER, $default ) === 1 ? 'is a number with no unit: a length has its unit, 0px and not 0' : null;
+
+				case 'number':
+
+					if( self::validValue( $token, $default ) === true )
+						return null;
+
+					return preg_match( '/^var\((--page-[a-z0-9-]+)\)$/D', $default, $page ) === 1 && ( self::PAGE[$page[1]]['kind'] ?? '' ) === 'number' ? null : 'is no number from min to max on the grid of step, and no var() of a token of the page that is a number';
+			}
+
+			return null;
+		}
+
+		/**
+		 *	The custom properties the first :root rule of a stylesheet sets: name => the text after the colon, in one line, without the semicolon. Only
+		 *	a rule that stands on the top level counts (or in the at-rule that is asked for), and only the first one whose selector is :root and
+		 *	nothing else; comments are not read, and a name that is set twice is what the last line of the rule says, as css reads it
+		 *
+		 *	@param		string		$css
+		 *	@param		string		$in						The prelude of the at-rule the rule stands in, '@layer nino.reset'; '' for the top level
+		 *
+		 *	@return 	array|null								An empty map where it has no such rule, null where the css cannot be read
+		 */
+		public static function rootRule( string $css, string $in = '' ): ?array {
+
+			$items = self::_items( $css );
+
+			if( $items === null )
+				return null;
+
+			if( $in !== '' ) {
+
+				$inside = null;
+
+				foreach( $items as $item )
+					if( isset( $item['rule'] ) === true && preg_replace( '/\s+/', ' ', $item['rule'] ) === $in ) {
+						$inside = $item['in'];
+						break;
+					}
+
+				if( $inside === null )
+					return [];
+
+				$items = $inside;
+			}
+
+			foreach( $items as $item ) {
+
+				if( isset( $item['rule'] ) === false || strtolower( $item['rule'] ) !== ':root' )
+					continue;
+
+				$set = [];
+
+				foreach( $item['in'] as $line )
+					if( isset( $line['declaration'] ) === true && preg_match( '/^(--[A-Za-z0-9_-]+)\s*:(.*)$/s', $line['declaration'], $match ) === 1 )
+						$set[$match[1]] = trim( (string) preg_replace( '/\s+/', ' ', $match[2] ) );
+
+				return $set;
+			}
+
+			return [];
+		}
+
+		/**
+		 *	The statements of a stylesheet on its top level, see _blocks(): no comment, no string, and a byte order mark at the start is no part of the css
+		 *
+		 *	@param		string		$css
+		 *
+		 *	@return 	array|null								null where the css cannot be read
+		 */
+		private static function _items( string $css ): ?array {
+
+			$plain = self::_bare( str_starts_with( $css, "\xEF\xBB\xBF" ) === true ? substr( $css, 3 ) : $css, $escapedAt );
+
+			if( $plain === null || preg_match( '/["\']|\/\*/', $plain ) === 1 )
+				return null;
+
+			$items = [];
+			$at = 0;
+
+			return self::_blocks( $plain, $at, 0, $items ) === false || $at < strlen( $plain ) ? null : $items;
+		}
+
+		/**
+		 *	The custom properties that a :root rule after the first one sets - on the top level, or in a @media or @supports rule on it: the page would
+		 *	show their value, and the first rule is where the default of a token is read
+		 *
+		 *	@param		string		$css
+		 *
+		 *	@return 	array										The names; [] where there are none or the css cannot be read
+		 */
+		public static function rootLater( string $css ): array {
+
+			$items = self::_items( $css );
+			$seen = false;
+			$later = [];
+
+			foreach( $items ?? [] as $item ) {
+
+				if( isset( $item['rule'] ) === false )
+					continue;
+
+				$rules = [ $item ];
+
+				if( preg_match( '/^@(?:media|supports)\b/i', $item['rule'] ) === 1 )
+					$rules = array_filter( $item['in'], static fn( array $inner ): bool => isset( $inner['rule'] ) === true );
+
+				foreach( $rules as $rule )
+					if( strtolower( $rule['rule'] ) === ':root' ) {
+
+						if( $seen === true || $rules !== [ $item ] )
+							foreach( $rule['in'] as $line )
+								if( isset( $line['declaration'] ) === true && preg_match( '/^(--[A-Za-z0-9_-]+)\s*:/', $line['declaration'], $match ) === 1 )
+									$later[$match[1]] = true;
+
+						if( $rules === [ $item ] )
+							$seen = true;
+					}
+			}
+
+			return array_keys( $later );
+		}
+
+		/**
+		 *	Whether a value is one a token takes, by its kind (what a theme may set a token to):
+		 *
+		 *	- space, text, length: a share of the default of the token, N% with N from 1 to 1000 (two decimals at most), or a length of its own - a number
+		 *	  with rem, px, em, ch, vw or vh, or 0. No calc(), no var(), no min()
+		 *	- number: a number from 'min' to 'max' that is a whole number of 'step' above 'min'
+		 *	- time: a number with s or ms
+		 *	- choice: one of the words of 'options'
+		 *	- colour: one of COLOURS; font: one of FONTS
+		 *
+		 *	@param		array			$token				A token of a group, as groups() gives it (with its 'default'), or an entry of PAGE
+		 *	@param		mixed			$value
+		 *
+		 *	@return 	bool
+		 */
+		public static function validValue( array $token, mixed $value ): bool {
+
+			$kind = $token['kind'] ?? null;
+
+			if( is_string( $kind ) === false || is_string( $value ) === false )
+				return false;
+
+			switch( $kind ) {
+
+				case 'space':
+				case 'text':
+				case 'length':
+
+					// A share is a share of a length: of a default that is a bare number, 0 or 1.5, it is none - calc( ( 0 ) * 1.5 ) is no length
+					if( self::_share( $value ) !== null )
+						return is_string( $token['value'] ?? $token['default'] ?? null ) === true && trim( (string) ( $token['value'] ?? $token['default'] ) ) !== ''
+							&& preg_match( self::NUMBER, trim( (string) ( $token['value'] ?? $token['default'] ) ) ) !== 1;
+
+					return self::_length( $value ) !== null;
+
+				case 'number':
+
+					if( preg_match( self::NUMBER, $value ) !== 1 || is_numeric( $token['min'] ?? null ) === false || is_numeric( $token['max'] ?? null ) === false || is_numeric( $token['step'] ?? null ) === false || $token['step'] <= 0 )
+						return false;
+
+					$number = (float) $value;
+
+					if( $number < $token['min'] || $number > $token['max'] )
+						return false;
+
+					// A step is counted from min, and a float is not exact: a value is on the grid where it is within a millionth of a step of it
+					$steps = ( $number - $token['min'] ) / $token['step'];
+
+					return abs( $steps - round( $steps ) ) < 1e-6;
+
+				case 'time':
+					return preg_match( self::TIME, $value ) === 1;
+
+				case 'choice':
+					return is_array( $token['options'] ?? null ) === true && in_array( $value, array_map( 'strval', array_keys( $token['options'] ) ), true ) === true;
+
+				case 'colour':
+					return in_array( $value, self::COLOURS, true );
+
+				case 'font':
+					return in_array( $value, self::FONTS, true );
+			}
+
+			return false;
+		}
+
+		/**
+		 *	The text of a value for the css, which a theme sets a token to (see validValue() for what a value is):
+		 *
+		 *	- N% of a token of the kind space, text or length: calc( ( <default> ) * <N / 100> ); of a token of the page, whose default is its 'value', the
+		 *	  factor of the brand goes in once for the kinds space and text: calc( ( <value> ) * <N / 100> * var(--brand-scale-space) ). A value that reads
+		 *	  --page-space-N or --page-text-N (--page-gutter, --page-scroll-pad) has the factor in it already, and gets no second
+		 *	- a length of the kind space or text in rem or px: calc( <length> * var(--brand-scale-space) ), and --brand-scale-text for text, so that a
+		 *	  fixed value grows with the brand as well; em, ch, vw, vh, and every length of the kind length, as written; 0 is written 0px
+		 *	- number, time and choice as written; colour var(--brand-<word>), font var(--brand-font-<word>)
+		 *
+		 *	@param		array			$token				See validValue()
+		 *	@param		string		$value				A value validValue() takes
+		 *
+		 *	@return 	string
+		 *
+		 *	@throws		\InvalidArgumentException		Where validValue() says no: callers ask it first
+		 */
+		public static function written( array $token, string $value ): string {
+
+			if( self::validValue( $token, $value ) === false )
+				throw new \InvalidArgumentException( 'Components: "'. self::_shown( $value ). '" is no value of the token "'. self::_shown( (string) ( $token['token'] ?? '' ) ). '"' );
+
+			switch( $token['kind'] ) {
+
+				case 'space':
+				case 'text':
+				case 'length':
+
+					$factor = $token['kind'] === 'length' ? null : 'var(--brand-scale-'. $token['kind']. ')';
+					$share = self::_share( $value );
+
+					if( $share !== null ) {
+
+						$page = isset( $token['value'] ) === true;
+						$base = (string) ( $page === true ? $token['value'] : $token['default'] );
+
+						// The factor stands once: a value of the page that reads another token of the page has it by that token
+						if( $page === true && $factor !== null && preg_match( '/var\(--page-(?:space|text)-\d\)/', $base ) !== 1 )
+							return 'calc( ( '. $base. ' ) * '. $share. ' * '. $factor. ' )';
+
+						return 'calc( ( '. $base. ' ) * '. $share. ' )';
+					}
+
+					if( $factor !== null && preg_match( self::LENGTH, $value, $length ) === 1 && ( $length[2] === 'rem' || $length[2] === 'px' ) )
+						return 'calc( '. $value. ' * '. $factor. ' )';
+
+					// A zero with no unit is no length inside a calc() or a min(), where the token is read: it is written with one
+					return $value === '0' ? '0px' : $value;
+
+				case 'colour':
+					return 'var(--brand-'. $value. ')';
+
+				case 'font':
+					return 'var(--brand-font-'. $value. ')';
+			}
+
+			return $value;
+		}
+
+		/**
+		 *	Whether a text has the form of a value of some kind - a share, a length, a number, a time or a word - for a token whose kind is not known
+		 *
+		 *	@param		mixed			$value
+		 *
+		 *	@return 	bool
+		 */
+		public static function validForm( mixed $value ): bool {
+			return is_string( $value ) === true && ( self::_share( $value ) !== null || self::_length( $value ) !== null || preg_match( self::NUMBER, $value ) === 1 || preg_match( self::TIME, $value ) === 1 || preg_match( '/^[a-z][a-z0-9-]*$/D', $value ) === 1 );
+		}
+
+		/**
+		 *	The factor of a share: '120%' is '1.2'. Done in whole numbers, since a float prints '1.0999999999999999' for some
+		 *
+		 *	@param		string		$value
+		 *
+		 *	@return 	string|null								null where it is no share from 1% to 1000%
+		 */
+		private static function _share( string $value ): ?string {
+
+			if( preg_match( self::SHARE, $value, $found ) !== 1 )
+				return null;
+
+			// Hundredths of a percent, so that the factor is those over ten thousand
+			$hundredths = (int) $found[1] * 100 + (int) str_pad( $found[2] ?? '', 2, '0' );
+
+			if( $hundredths < 100 || $hundredths > 100000 )
+				return null;
+
+			$whole = intdiv( $hundredths, 10000 );
+			$fraction = rtrim( str_pad( (string) ( $hundredths % 10000 ), 4, '0', STR_PAD_LEFT ), '0' );
+
+			return $whole. ( $fraction === '' ? '' : '.'. $fraction );
+		}
+
+		/**
+		 *	Whether a value is a length of its own: a number with rem, px, em, ch, vw or vh, or 0
+		 *
+		 *	@param		string		$value
+		 *
+		 *	@return 	string|null								The value, null where it is none
+		 */
+		private static function _length( string $value ): ?string {
+			return $value === '0' || preg_match( self::LENGTH, $value ) === 1 ? $value : null;
 		}
 
 		/**
 		 *	What the demo of a group - groups/<group>/demo.tpl - does against the rule of its file. A demo is a short piece of a page
-		 *	made of components with texts of its own, which a caller draws with \Nino\Html::renderSource() to show what the knobs
+		 *	made of components with texts of its own, which a caller draws with \Nino\Html::renderSource() to show what the tokens
 		 *	of the group do; it is read as html+ (\Nino\Markup::parse()), and it is a template of the feature, so that it
 		 *	is checked as one is:
 		 *
@@ -778,6 +1220,31 @@ namespace Nino {
 		private static bool $themeRule = false;
 
 		/**
+		 *	A stylesheet without its comments and the text of its strings
+		 *
+		 *	@param		string		$css
+		 *	@param		int|null	$escapedAt		(reference) The offset of the first backslash outside of a string, null where there is none
+		 *
+		 *	@return 	string|null								null where the check cannot read it
+		 */
+		private static function _bare( string $css, ?int &$escapedAt ): ?string {
+
+			$escapedAt = null;
+
+			// Comments become a blank, a string is what it is without its text, a backslash outside of one is said. What they held of line breaks stays,
+			// a break for each, so that an offset of the result is on the line it was on
+			return preg_replace_callback( '~/\*.*?\*/|"(?:[^"\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\n]|\\\\.)*\'|\\\\~s', static function( array $found ) use ( &$escapedAt ): string {
+
+				if( $found[0][0] === '\\' && $escapedAt === null )
+					$escapedAt = $found[0][1];
+
+				$breaks = (string) str_repeat( "\n", preg_match_all( '/\r\n|\r|\n/', $found[0][0] ) ?: 0 );
+
+				return $found[0][0][0] === '/' ? ' '. $breaks : ( $found[0][0] === '\\' ? ' ' : "\x01". $breaks );
+			}, $css, -1, $count, PREG_OFFSET_CAPTURE );
+		}
+
+		/**
 		 *	The check of partProblems() and themeProblems()
 		 *
 		 *	@param		string			$css
@@ -789,18 +1256,7 @@ namespace Nino {
 
 			$problems = [];
 			$escapedAt = null;
-
-			// Comments become a blank, a string is what it is without its text, a backslash outside of one is said. What they held of line breaks stays,
-			// a break for each, so that an offset of the result is on the line it was on
-			$plain = preg_replace_callback( '~/\*.*?\*/|"(?:[^"\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\n]|\\\\.)*\'|\\\\~s', static function( array $found ) use ( &$escapedAt ): string {
-
-				if( $found[0][0] === '\\' && $escapedAt === null )
-					$escapedAt = $found[0][1];
-
-				$breaks = (string) str_repeat( "\n", preg_match_all( '/\r\n|\r|\n/', $found[0][0] ) ?: 0 );
-
-				return $found[0][0][0] === '/' ? ' '. $breaks : ( $found[0][0] === '\\' ? ' ' : "\x01". $breaks );
-			}, $css, -1, $count, PREG_OFFSET_CAPTURE );
+			$plain = self::_bare( $css, $escapedAt );
 
 			$starts = self::_starts( $css );
 
@@ -3544,7 +4000,7 @@ namespace Nino {
 			$rest = substr( $path, $cut );
 			$path = substr( $path, 0, $cut );
 
-			if( preg_match( self::PAGE, $path ) !== 1 || str_contains( $path, '..' ) === true || preg_match( '/[\s\x00-\x1f\x7f]/', $rest ) === 1
+			if( preg_match( self::PAGE_PATH, $path ) !== 1 || str_contains( $path, '..' ) === true || preg_match( '/[\s\x00-\x1f\x7f]/', $rest ) === 1
 				|| is_array( $appData['/nino/http/routes'] ?? null ) === false )
 				return null;
 

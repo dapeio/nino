@@ -63,7 +63,7 @@ namespace Nino {
 		// The longest standard part that is read: the parts of a feature of twenty components are 15 KB together
 		private const int PART_BYTES = 262144;
 
-		// The demo of a group: a template of the feature, drawn as a piece of a page where the knobs of the group are shown. The
+		// The demo of a group: a template of the feature, drawn as a piece of a page where the tokens of the group are shown. The
 		// longest one is as long as the template of a component (\Nino\Components::demoProblem() asks for it); the six that
 		// the feature Basis of the catalogue brings are 1 KB to 3 KB
 		private const string DEMO = 'demo.tpl';
@@ -1139,6 +1139,9 @@ namespace Nino {
 				$names[] = $key. ':'. implode( ',', self::_componentNames( $appData, $other['dir'] ) );
 
 			$stamp['built on'] = implode( ';', $names );
+
+			// The form groups() gives a group in: a file of the cache written for another one is not served
+			$stamp['form'] = \Nino\Components::FORM;
 			$stored = $on === true ? self::_stored( $appData, $kept ) : null;
 
 			if( $stored !== null && $stored['kernel'] === \Nino\VERSION && $stored['stamp'] === $stamp )
@@ -1283,7 +1286,7 @@ namespace Nino {
 		 *	@param		string		$key					Its key, as the manifest says it
 		 *	@param		array			$builtOn			The names of the components of the features it is built on, which a demo may call as well; [] where there are none
 		 *
-		 *	@return 	array|string							[ 'components' => name => clean schema, 'groups' => group => [ 'label', 'knobs', 'part', 'demo' ],
+		 *	@return 	array|string							[ 'components' => name => clean schema, 'groups' => group => [ 'label', 'tokens', 'part', 'demo' ],
 		 *																	'rejected' => name, 'group <name>', 'part <name>' or 'demo <name>' => why ], or why the folders cannot be read at all
 		 */
 		public static function readComponents( string $dir, string $key, array $builtOn = [] ): array|string {
@@ -1408,6 +1411,42 @@ namespace Nino {
 				if( $why === null && file_exists( $base. '/'. $part ) === true && self::_inside( $base, $part ) === false )
 					$why = $of. 'group "'. self::_shown( (string) $group ). '": part/part.css is a link, or no file';
 
+				// The file is read once, for the default of the tokens and for the rule of mixing: the default is what the first :root rule of the file says, whether
+				// the part keeps that rule or not and whether a hook puts another part in its place later
+				$standard = $why === null && is_file( $base. '/'. $part ) === true;
+				$css = null;
+				$unread = '';
+
+				if( $standard === true ) {
+
+					if( filesize( $base. '/'. $part ) > self::PART_BYTES )
+						$unread = 'is longer than '. self::PART_BYTES. ' bytes';
+					else {
+
+						$css = @file_get_contents( $base. '/'. $part );
+
+						if( $css === false ) {
+							$css = null;
+							$unread = 'cannot be read';
+						}
+					}
+				}
+
+				if( $why === null ) {
+
+					if( $declared['tokens'] !== [] && $standard === true && $css === null )
+						$why = $of. 'group "'. self::_shown( (string) $group ). '": part/part.css '. $unread. ', and the value of each token without a theme is read from it';
+					else {
+
+						$withDefaults = \Nino\Components::defaults( (string) $group, $declared, $css );
+
+						if( is_string( $withDefaults ) === true )
+							$why = $of. $withDefaults;
+						else
+							$declared = $withDefaults;
+					}
+				}
+
 				if( $why !== null ) {
 
 					$rejected['group '. $group] = $why;
@@ -1423,12 +1462,9 @@ namespace Nino {
 				// ...and keeps the rule of mixing, which costs 0.09 ms for the six parts of 15 KB that a feature of twenty components has (measured with
 				// opcache, on a read that is a cold one: a request that has the file of the cache asks nobody). A part that breaks it does not go
 				// into the bundle; the group and its components are the feature's all the same
-				$standard = is_file( $base. '/'. $part ) === true;
-
 				if( $standard === true ) {
 
-					$css = filesize( $base. '/'. $part ) > self::PART_BYTES ? null : file_get_contents( $base. '/'. $part );
-					$broken = is_string( $css ) === true ? \Nino\Components::partProblems( $css, $own ) : [ 'is longer than '. self::PART_BYTES. ' bytes' ];
+					$broken = is_string( $css ) === true ? \Nino\Components::partProblems( $css, $own ) : [ $unread ];
 
 					if( $broken !== [] ) {
 
@@ -1438,7 +1474,7 @@ namespace Nino {
 				}
 
 				// The demo is read like a template of the feature - a file of the folder, not a link, of a limited size - and must be html+ made of components
-				// with texts of its own (\Nino\Components::demoProblem()). One that is not is said and left out: the group, its knobs and its part are the feature's all the same
+				// with texts of its own (\Nino\Components::demoProblem()). One that is not is said and left out: the group, its tokens and its part are the feature's all the same
 				$source = '';
 				$demo = self::GROUPS. '/'. $group. '/'. self::DEMO;
 

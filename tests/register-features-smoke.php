@@ -21,7 +21,7 @@ declare(strict_types=1);
  *											   refused is said once and the feature runs without it
  *											D. what a folder may not bring: a name that is no slug, a link,
  *											   a template outside the folder, a foreign key, a group of a
- *											   path, a knob that is a way into the css; what is included
+ *											   path, a token that is a way into the css; what is included
  *											   and when
  *											E. the rule of mixing for a standard part
  *											F. the Features panel and the catalogue for the feature that is on:
@@ -164,12 +164,12 @@ function registerSchema( array $changed = [] ): array {
 	return $changed + [ 'group' => 'tidy', 'label' => 'Tidy', 'in' => [ 'page', 'flow' ], 'template' => '<b class="[[class]]">tidy</b>' ];
 }
 
-/**	A knob with a ladder that is five steps	*/
-function registerKnob( string $key, array $changed = [] ): array {
+/**	A token of the kind space	*/
+function registerToken( string $key, array $changed = [] ): array {
 
 	[ $component, $name ] = explode( '.', $key );
 
-	return [ $key => $changed + [ 'token' => '--'. $component. '-'. $name, 'label' => 'Knob', 'ladder' => [ '1px', '2px', '3px', '4px', '5px' ] ] ];
+	return [ $key => array_replace( [ 'token' => '--'. $component. '-'. $name, 'label' => 'Token', 'kind' => 'space' ], $changed ) ];
 }
 
 /**	A project as \Nino\init() finds it before the registrations: its folders, the fills of the page, the modules that are on	*/
@@ -299,11 +299,14 @@ $clashSaid = ninoWarnings();
 check( 'a shortcode that takes the name of the component of a feature is one warning that names the name, the key of the feature and the class of the shortcode - and the component is the one that draws',
 	count( $clashSaid ) === 1 && str_contains( $clashSaid[0], '"probe-note"' ) && str_contains( $clashSaid[0], ' of probe ' ) && str_contains( $clashSaid[0], 'RegisterSmokeShortcodeOwner' )
 	&& \Nino\Html::renderHtml( $clash, '[probe-note text="n"]' ) === '<i class="probe-note">n</i>' );
-check( 'the groups are claimed by the feature, with the words, the knobs and the components of each in the order they were registered',
+check( 'the groups are claimed by the feature, with the words, the tokens and the components of each in the order they were registered',
 	array_keys( \Nino\Components::groups( $a ) ) === [ 'probe', 'probe-more' ] && \Nino\Components::groups( $a )['probe']['feature'] === 'probe'
 	&& \Nino\Components::groups( $a )['probe']['components'] === [ 'probe-box', 'probe-line', 'probe-note' ] && \Nino\Components::groups( $a )['probe-more']['components'] === [ 'probe-card' ]
-	&& array_keys( \Nino\Components::groups( $a )['probe']['knobs'] ) === [ 'probe-box.space', 'probe-line.size' ] && \Nino\Components::groups( $a )['probe']['label'] === [ 'en_US' => 'Probe', 'de_DE' => 'Probe' ]
-	&& \Nino\Components::groups( $a )['probe-more']['knobs'] === [] && \Nino\Components::groups( $a )['probe']['part'] === true );
+	&& array_keys( \Nino\Components::groups( $a )['probe']['tokens'] ) === [ 'probe-box.space', 'probe-line.size' ] && \Nino\Components::groups( $a )['probe']['label'] === [ 'en_US' => 'Probe', 'de_DE' => 'Probe' ]
+	&& \Nino\Components::groups( $a )['probe-more']['tokens'] === [] && \Nino\Components::groups( $a )['probe']['part'] === true );
+check( '...and every token of a group has the default its part gives it: the line of the first :root rule of part/part.css, which is the value without a theme',
+	\Nino\Components::groups( $a )['probe']['tokens']['probe-box.space']['default'] === 'var(--page-space-3)' && \Nino\Components::groups( $a )['probe']['tokens']['probe-line.size']['default'] === '1rem'
+	&& array_keys( \Nino\Components::groups( $a )['probe']['tokens']['probe-line.size'] ) === [ 'token', 'label', 'kind', 'default' ] );
 
 $off = registerProject( 'register-off', [] );
 $off = registerBoot( $off );
@@ -501,6 +504,42 @@ $updated = registerBoot( $kernel );
 check( 'a file written for another kernel is not taken: the schemas are read, the page is the one of the folders, and the file is written for this kernel',
 	count( registerReads()[0] ) === 4 && \Nino\Html::renderHtml( $updated, REGISTER_PAGE ) === $drawn && ( (array) include registerCache( $kernel ) )['kernel'] === \Nino\VERSION );
 
+// Another form of the groups: a file that was written for another form - the same kernel, the same stamp of the files, and no number of the form in it - is not served,
+// a file of the form is. What a group looks like inside the file is not what is compared: the number is
+registerProbe( $fixtureTime );
+$form = registerProject( 'register-form', $modules );
+registerBoot( $form );
+registerReads();
+$current = (array) include registerCache( $form );
+$served = $current;
+$served['groups']['probe']['label'] = 'Served from the file';
+registerWrite( registerCache( $form ), '<?php return '. var_export( $served, true ). ';' );
+$fromFile = registerBoot( $form );
+check( 'a file of this form is served as it is: the schemas are not read, and the group says what the file says - the proof that the next two are refused for the form alone',
+	registerReads() === [ [], [] ] && \Nino\Components::groups( $fromFile )['probe']['label'] === 'Served from the file' );
+
+$olden = $current;
+unset( $olden['stamp']['form'] );
+$olden['groups']['probe']['label'] = 'Served from the old file';
+
+foreach( $olden['groups'] as $name => $oldGroup )
+	foreach( $oldGroup['tokens'] as $key => $token )
+		unset( $olden['groups'][$name]['tokens'][$key]['default'] );
+
+registerWrite( registerCache( $form ), '<?php return '. var_export( $olden, true ). ';' );
+$formed = registerBoot( $form );
+$written = (array) include registerCache( $form );
+check( 'a file of the old form - the same kernel, the same stamp of the files, groups whose tokens have no default, and no number of the form - is not served: the folders are read, the groups say what the folders say, and the file is written with the form of this kernel',
+	count( registerReads()[0] ) === 4 && \Nino\Components::groups( $formed )['probe']['label'] === [ 'en_US' => 'Probe', 'de_DE' => 'Probe' ]
+	&& \Nino\Components::groups( $formed )['probe']['tokens']['probe-box.space']['default'] === 'var(--page-space-3)' && $written['stamp']['form'] === \Nino\Components::FORM
+	&& $written['groups']['probe']['tokens']['probe-box.space']['default'] === 'var(--page-space-3)' );
+
+$other = $current;
+$other['stamp']['form'] = \Nino\Components::FORM + 1;
+registerWrite( registerCache( $form ), '<?php return '. var_export( $other, true ). ';' );
+registerBoot( $form );
+check( '...and a file of another number than the one of this kernel is not served either', count( registerReads()[0] ) === 4 && ( (array) include registerCache( $form ) )['stamp']['form'] === \Nino\Components::FORM );
+
 // The folder emptied, and a folder that cannot be written
 \Nino\Html::dropTrees( $kernel );
 check( 'dropTrees() empties the cache of the register with the trees of the templates', is_dir( dirname( registerCache( $kernel ) ) ) === false );
@@ -693,7 +732,7 @@ check( 'a feature that is mended is stored again', is_file( registerCache( $proj
 
 // A group that is refused takes its components with it
 $groupless = registerFeature( 'Groupless' );
-registerGroup( $groupless, 'tidy', [ 'label' => 'Tidy', 'knobs' => registerKnob( 'groupless-one.space', [ 'token' => '--other' ] ) ] );
+registerGroup( $groupless, 'tidy', [ 'label' => 'Tidy', 'tokens' => registerToken( 'groupless-one.space', [ 'token' => '--other' ] ) ] );
 registerComponent( $groupless, 'groupless-one', registerSchema() );
 registerComponent( $groupless, 'groupless-two', registerSchema( [ 'group' => 'elsewhere' ] ) );
 registerComponent( $groupless, 'groupless-three', registerSchema( [ 'group' => null ] ) );
@@ -701,7 +740,7 @@ unset( $groupless );
 $request = registerBoot( registerProject( 'register-groupless', [ '\\Nino\\Modules\\Groupless' ] ) );
 $said = implode( "\n", ninoWarnings() );
 check( 'a group whose group.php is refused takes its components with it, a group that has no group.php and a component that names none are refused, each with its reason',
-	\Nino\Components::components( $request ) === [] && \Nino\Components::groups( $request ) === [] && str_contains( $said, 'knob "groupless-one.space": "token" is "--groupless-one-space"' ) === true
+	\Nino\Components::components( $request ) === [] && \Nino\Components::groups( $request ) === [] && str_contains( $said, 'token "groupless-one.space": "token" is "--groupless-one-space"' ) === true
 	&& str_contains( $said, 'component "groupless-one": its group "tidy" is refused' ) === true && str_contains( $said, 'there is no groups/elsewhere/group.php' ) === true
 	&& str_contains( $said, 'component "groupless-three"' ) === true );
 
@@ -717,7 +756,7 @@ $read = static function( string $dir, string $key = 'probe' ): array|string { re
 $reads = $read( registerProbe( $fixtureTime ) );
 check( 'readComponents() answers the clean schemas, the groups with their standard part and nothing refused for the folders of a feature that is whole',
 	is_array( $reads ) === true && array_keys( $reads['components'] ) === [ 'probe-box', 'probe-card', 'probe-line', 'probe-note' ] && $reads['rejected'] === [] && array_keys( $reads['groups'] ) === [ 'probe', 'probe-more' ]
-	&& $reads['groups']['probe']['part'] === true && array_keys( $reads['groups']['probe'] ) === [ 'label', 'knobs', 'part', 'demo' ] && $reads['groups']['probe']['demo'] === '' );
+	&& $reads['groups']['probe']['part'] === true && array_keys( $reads['groups']['probe'] ) === [ 'label', 'tokens', 'part', 'demo' ] && $reads['groups']['probe']['demo'] === '' );
 check( '...and every schema is one the register takes again as it is: a clean schema is a schema', ( static function() use ( $reads ): bool {
 
 	foreach( $reads['components'] as $name => $clean )
@@ -925,42 +964,228 @@ check( '...the boot says each once, puts into the bundle the one that keeps the 
 	count( $said ) === 4 && $blendBooted['/nino/html/assets']['/.cache/style.css'] === [ '/features/Blend/groups/mix-ok/part/part.css' ] && count( \Nino\Components::components( $blendBooted ) ) === 5
 	&& is_file( registerCache( $blendBooted, 'blend' ) ) === false );
 
-// Groups and knobs: what a group.php may say
-$group = static function( mixed $declared, array $own = [ 'tidy' ] ): array|string { return \Nino\Components::validateGroup( 'tidy', $declared, $own ); };
-$knobOf = static fn( array $changed = [] ): array => registerKnob( 'tidy.space', $changed );
+// The default of a token: the line of the first :root rule of the part.css of its group
+$defaulted = static function( ?string $css, array $tokens = [ 'tidy.space', 'tidy.gap' ] ) use ( $read ): array|string {
 
-check( 'validateGroup() answers the label and the knobs it took, a knob of a component of the group with a token of its name and five steps',
-	$group( [ 'label' => 'Tidy', 'knobs' => $knobOf() ] ) === [ 'label' => 'Tidy', 'knobs' => $knobOf() ] && $group( [ 'label' => [ 'en_US' => 'T', 'de_DE' => 'T' ] ] ) === [ 'label' => [ 'en_US' => 'T', 'de_DE' => 'T' ], 'knobs' => [] ]
-	&& $group( [ 'label' => 'Tidy', 'knobs' => registerKnob( 'tidy.space', [ 'ladder' => [ 'var(--page-space-1)', 'calc( var(--page-space-2) * 1.5 )', '.5rem', '#fff', 'rgb(0 0 0 / 50%)' ] ] ) ] )['knobs']['tidy.space']['ladder'][1] === 'calc( var(--page-space-2) * 1.5 )' );
+	$dflt = registerFeature( 'Dflt' );
+	registerGroup( $dflt, 'tidy', [ 'label' => 'Tidy', 'tokens' => array_reduce( $tokens, static fn( array $all, string $key ): array => $all + registerToken( $key ), [] ) ], $css );
+	registerComponent( $dflt, 'tidy', registerSchema() );
+
+	return $read( $dflt, 'dflt' );
+};
+$defaultsOf = static fn( array|string $result ): array => is_array( $result ) === true && isset( $result['groups']['tidy'] ) === true ? array_map( static fn( array $token ): string => $token['default'], $result['groups']['tidy']['tokens'] ) : [];
+
+$result = $defaulted( ".tidy { padding: var(--tidy-space); }\n:root {\n\t--tidy-space: var(--page-space-3);\n\t--tidy-gap: 1.5rem;\n}\n" );
+check( 'the default of a token is the text after the colon of its line in the first :root rule of the part.css of its group, with no semicolon',
+	is_array( $result ) === true && $result['rejected'] === [] && $defaultsOf( $result ) === [ 'tidy.space' => 'var(--page-space-3)', 'tidy.gap' => '1.5rem' ] && $result['groups']['tidy']['part'] === true );
+$result = $defaulted( "/* the tokens: :root { --tidy-space: 9rem; } */\n:root { /* the space */ --tidy-space: 2rem /* quiet */ ; --tidy-gap:calc(\n\t1rem\n\t+ 2px ); }\n.tidy { padding: var(--tidy-space); }" );
+check( 'a comment before the rule, a comment inside it, a comment that holds a :root rule, and a value on several lines are no trouble: the default is what the css says, in one line',
+	$defaultsOf( $result ) === [ 'tidy.space' => '2rem', 'tidy.gap' => 'calc( 1rem + 2px )' ] && $result['rejected'] === [] );
+$result = $defaulted( ":root { --tidy-space: 1rem; --tidy-gap: 1rem; }\n:root { --tidy-other: 9rem; }\n.tidy { padding: var(--tidy-space); }" );
+check( 'only the first :root rule is where a default is read: a second one that sets another property does not change it',
+	$defaultsOf( $result ) === [ 'tidy.space' => '1rem', 'tidy.gap' => '1rem' ] );
+$result = $defaulted( ":root { --tidy-space: 1rem; --tidy-gap: 1rem; --tidy-space: 3rem; }" );
+check( 'a token written twice in the rule has the last line, as css has it', $defaultsOf( $result ) === [ 'tidy.space' => '3rem', 'tidy.gap' => '1rem' ] );
+$result = $defaulted( ":root { --tidy-space: 1rem; }\n:root { --tidy-gap: 1rem; }" );
+check( 'a token that has its line in the second :root rule only has none: the group is refused with the sentence, and its component with it',
+	is_array( $result ) === true && $result['groups'] === [] && $result['components'] === [] && array_keys( $result['rejected'] ) === [ 'group tidy', 'tidy' ]
+	&& str_contains( $result['rejected']['group tidy'], 'feature "dflt", group "tidy": token "tidy.gap": the first :root rule of part/part.css has no line for --tidy-gap' ) === true
+	&& str_contains( $result['rejected']['tidy'], 'its group "tidy" is refused' ) === true );
+$result = $defaulted( ".tidy { --tidy-space: 1rem; --tidy-gap: 1rem; }\n@media (min-width: 40rem) { :root { --tidy-space: 1rem; --tidy-gap: 1rem; } }" );
+check( 'a token set on a class, or in a :root rule inside a media rule, is no line of the first :root rule: the group is refused',
+	is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'has no line for --tidy-space' ) === true );
+$result = $defaulted( ":root, .tidy { --tidy-space: 1rem; --tidy-gap: 1rem; }" );
+check( 'a rule whose selector is more than :root is no :root rule', is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'has no line for --tidy-space' ) === true );
+$result = $defaulted( ":root { --tidy-space: 1rem; --tidy-gap: \"a\"; }" );
+check( 'a line that holds a string is no default: the group is refused with the sentence',
+	is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'the line of --tidy-gap in the first :root rule of part/part.css holds a string' ) === true );
+$result = $defaulted( ":root { --tidy-space: 1rem; --tidy-gap: 1rem;" );
+check( 'a part.css that cannot be read as css is no source of defaults: the group is refused with the sentence',
+	is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'part/part.css cannot be read as css' ) === true );
+// A default is put into the css as it is, so it is held to a shape and to its kind
+$shaped = static function( array $token, string $line ) use ( $read ): array|string {
+
+	$dflt = registerFeature( 'Dflt' );
+	registerGroup( $dflt, 'tidy', [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.one', $token ) ], ":root { --tidy-one: ". $line. "; }\n.tidy { padding: var(--tidy-one); }" );
+	registerComponent( $dflt, 'tidy', registerSchema() );
+
+	return $read( $dflt, 'dflt' );
+};
+$badShape = [];
+
+foreach( [ 'calc( 1rem', '1rem )', ')(', '[ a', '1rem </style><script>', 'url(x.png)', 'URL ( x.png )', '"a"', ':' ] as $line ) {
+
+	$result = $shaped( [], $line );
+
+	if( is_array( $result ) === false || $result['groups'] !== [] || isset( $result['rejected']['group tidy'] ) === false || str_contains( $result['rejected']['group tidy'], '--tidy-one' ) === false )
+		$badShape[] = $line;
+}
+
+foreach( [ 'calc( var(--page-space-2) * 1.5 )', 'clamp( 2rem, 1.3rem + 3.2vw, 3.5rem )', '36rem', '1.5em', '.35em', '0px', '-1px', '#fff' ] as $line ) {
+
+	$result = $shaped( [], $line );
+
+	if( is_array( $result ) === false || $result['rejected'] !== [] || $result['groups']['tidy']['tokens']['tidy.one']['default'] !== $line )
+		$badShape[] = 'good: '. $line;
+}
+
+check( 'a default that is not of a safe shape - a bracket that does not close, a character that opens a tag or a list, !important, url(), a string, nothing - refuses the group with the sentence, the others are taken'. ( $badShape === [] ? '' : ' - taken: '. implode( ' | ', $badShape ) ), $badShape === [] );
+
+$result = $read( ( static function(): string { $d = registerFeature( 'Dflt' ); registerGroup( $d, 'tidy', [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.one' ) ], ":root { --tidy-one: url(x.png) !important; }\n.button { color: red; }" ); registerComponent( $d, 'tidy', registerSchema() ); return $d; } )(), 'dflt' );
+check( 'a default of a part that is refused for the rule of mixing is held to the shape as well: the group is refused, with the sentence',
+	is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'in the first :root rule of part/part.css is no value a default is' ) === true );
+$result = $shaped( [], ' ' );
+check( 'a line with no value, --tidy-one: ;, is no default', is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'is no value a default is' ) === true );
+
+$kinds = [
+	'a choice that is an option'				=> [ [ 'kind' => 'choice', 'options' => [ 'none' => 'N', 'upper' => 'U' ] ], 'upper', true ],
+	'a choice that is none'							=> [ [ 'kind' => 'choice', 'options' => [ 'none' => 'N', 'upper' => 'U' ] ], 'lower', false ],
+	'a colour that is a role'						=> [ [ 'kind' => 'colour' ], 'var(--brand-ink-quiet)', true ],
+	'a colour that is no role'					=> [ [ 'kind' => 'colour' ], 'var(--brand-color-1)', false ],
+	'a colour that is a word'						=> [ [ 'kind' => 'colour' ], 'ink', false ],
+	'a font that is a word of the brand'	=> [ [ 'kind' => 'font' ], 'var(--brand-font-button)', true ],
+	'a font that is none'								=> [ [ 'kind' => 'font' ], 'var(--brand-font-mono)', false ],
+	'a font that is a colour'						=> [ [ 'kind' => 'font' ], 'var(--brand-ink)', false ],
+	'a number on its grid'							=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], '700', true ],
+	'a number off its grid'							=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], '750', false ],
+	'a number outside'									=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], '1000', false ],
+	'a number that is the number of the page'	=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], 'var(--page-weight-title)', true ],
+	'a number that is a length of the page'	=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], 'var(--page-radius)', false ],
+	'a number that is a token of nobody'	=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], 'var(--page-nothing)', false ],
+	'a number that is a calc()'					=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], 'calc( var(--page-weight-title) + 100 )', false ],
+	'a time'														=> [ [ 'kind' => 'time' ], '.2s', true ],
+	'a time that is none'								=> [ [ 'kind' => 'time' ], '2', false ],
+];
+$badKind = [];
+
+foreach( $kinds as $what => [ $token, $line, $good ] ) {
+
+	$result = $shaped( $token, $line );
+
+	if( is_array( $result ) === false || ( $good === true ? ( $result['rejected'] !== [] || ( $result['groups']['tidy']['tokens']['tidy.one']['default'] ?? null ) !== $line ) : ( $result['groups'] !== [] || str_contains( $result['rejected']['group tidy'] ?? '', 'token "tidy.one"' ) === false ) ) )
+		$badKind[] = $what;
+}
+
+check( 'a default is held to the kind of its token: an option, a role of the brand, a font of the brand, a number of its grid or a number of the page, a time'. ( $badKind === [] ? '' : ' - taken: '. implode( ' | ', $badKind ) ), $badKind === [] );
+
+$result = $defaulted( "\xEF\xBB\xBF:root { --tidy-space: 1rem; --tidy-gap: 2rem; }" );
+check( 'a part.css that begins with a byte order mark has its first :root rule read all the same, as css reads it', $defaultsOf( $result ) === [ 'tidy.space' => '1rem', 'tidy.gap' => '2rem' ] );
+$result = $defaulted( ":ROOT { --tidy-space: 1rem; --tidy-gap: 2rem; }\n:root { --tidy-other: 9rem; }" );
+check( 'a :ROOT is a :root, as css has it, and is the first one', $defaultsOf( $result ) === [ 'tidy.space' => '1rem', 'tidy.gap' => '2rem' ] );
+$unreadable = registerFeature( 'Dflt' );
+registerGroup( $unreadable, 'tidy', [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.space' ) ], ":root { --tidy-space: 1rem; }" );
+registerComponent( $unreadable, 'tidy', registerSchema() );
+chmod( $unreadable. '/groups/tidy/part/part.css', 0 );
+$result = $read( $unreadable, 'dflt' );
+chmod( $unreadable. '/groups/tidy/part/part.css', 0644 );
+check( 'a part.css that cannot be read is said so, and not as one that is too long - unless the process may read anything',
+	posix_geteuid() === 0 || ( is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'part/part.css cannot be read' ) === true && str_contains( $result['rejected']['group tidy'], 'longer' ) === false ) );
+
+$bareZero = [];
+
+foreach( [ 'space', 'text', 'length' ] as $kind )
+	foreach( [ '0', '1.5', '.5' ] as $line ) {
+
+		$result = $shaped( [ 'kind' => $kind ], $line );
+
+		if( is_array( $result ) === false || $result['groups'] !== [] || str_contains( $result['rejected']['group tidy'] ?? '', 'a length has its unit, 0px and not 0' ) === false )
+			$bareZero[] = $kind. ' '. $line;
+	}
+
+foreach( [ 'space' => '0px', 'text' => '0em', 'length' => '0px' ] as $kind => $line ) {
+
+	$result = $shaped( [ 'kind' => $kind ], $line );
+
+	if( is_array( $result ) === false || $result['rejected'] !== [] || ( $result['groups']['tidy']['tokens']['tidy.one']['default'] ?? null ) !== $line )
+		$bareZero[] = 'good: '. $kind. ' '. $line;
+}
+
+check( 'a default of a space, a text or a length with no unit - 0, 1.5 - is refused with the sentence that a length has its unit; 0px and 0em are taken'. ( $bareZero === [] ? '' : ' - taken: '. implode( ' | ', $bareZero ) ), $bareZero === [] );
+
+$later = [];
+
+foreach( [
+	'a later :root rule'								=> ":root { --tidy-space: 1rem; --tidy-gap: 1rem; }\n:root { --tidy-gap: 2rem; }",
+	'a later :root rule in a media rule'	=> ":root { --tidy-space: 1rem; --tidy-gap: 1rem; }\n@media (min-width: 40rem) { :root { --tidy-gap: 2rem; } }",
+	'a later :ROOT rule in a supports rule'	=> ":root { --tidy-space: 1rem; --tidy-gap: 1rem; }\n@supports (display: grid) { :ROOT { --tidy-gap: 2rem; } }",
+] as $what => $css ) {
+
+	$result = $defaulted( $css );
+
+	if( is_array( $result ) === false || $result['groups'] !== [] || str_contains( $result['rejected']['group tidy'] ?? '', 'token "tidy.gap": --tidy-gap is set in a later :root rule' ) === false )
+		$later[] = $what;
+}
+
+foreach( [ ":root { --tidy-space: 1rem; --tidy-gap: 1rem; }\n:root { --tidy-other: 2rem; }", ":root { --tidy-space: 1rem; --tidy-gap: 1rem; }\n@media (min-width: 40rem) { .tidy { --tidy-gap: 2rem; } }" ] as $css ) {
+
+	$result = $defaulted( $css );
+
+	if( is_array( $result ) === false || $result['rejected'] !== [] )
+		$later[] = 'good: '. $css;
+}
+
+check( 'a token that a later :root rule of the part sets as well - on the top level or in a media or supports rule - refuses the group with the sentence; a later rule that sets another property, or a class in a media rule, does not'. ( $later === [] ? '' : ' - taken: '. implode( ' | ', $later ) ), $later === [] );
+
+$result = $defaulted( null );
+check( 'a group that has tokens and no part.css is refused with the sentence, and a group that has none and no part.css is not',
+	is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'it has tokens and no part/part.css' ) === true
+	&& is_array( $defaulted( null, [] ) ) === true && array_keys( $defaulted( null, [] )['groups'] ) === [ 'tidy' ] && $defaulted( null, [] )['rejected'] === [] );
+$result = $defaulted( ":root { --tidy-space: 1rem; --tidy-gap: 1rem; }\n.button { color: red; }" );
+check( 'the default is read from the file when the part breaks the rule of mixing as well: the part is refused alone, the group has its defaults',
+	is_array( $result ) === true && array_keys( $result['rejected'] ) === [ 'part tidy' ] && $result['groups']['tidy']['part'] === false && $defaultsOf( $result ) === [ 'tidy.space' => '1rem', 'tidy.gap' => '1rem' ] );
+$dflt = registerFeature( 'Dflt' );
+registerGroup( $dflt, 'tidy', [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.space' ) ], ":root { --tidy-space: 1rem; }\n/* ". str_repeat( 'x', 262144 ). " */" );
+registerComponent( $dflt, 'tidy', registerSchema() );
+$result = $read( $dflt, 'dflt' );
+check( 'a part.css that is too long is no source of defaults either: the group is refused with the sentence',
+	is_array( $result ) === true && $result['groups'] === [] && str_contains( $result['rejected']['group tidy'], 'part/part.css is longer than 262144 bytes' ) === true );
+
+// Groups and tokens: what a group.php may say
+$group = static function( mixed $declared, array $own = [ 'tidy' ] ): array|string { return \Nino\Components::validateGroup( 'tidy', $declared, $own ); };
+$tokenOf = static fn( array $changed = [] ): array => registerToken( 'tidy.space', $changed );
+$numberOf = static fn( array $changed = [] ): array => registerToken( 'tidy.weight', $changed + [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ] );
+$choiceOf = static fn( array $changed = [] ): array => registerToken( 'tidy.case', $changed + [ 'kind' => 'choice', 'options' => [ 'none' => 'As written', 'upper' => [ 'de_DE' => 'Gross', 'en_US' => 'Upper' ] ] ] );
+
+check( 'validateGroup() answers the label and the tokens it took, a token of a component of the group with a token of its name and a kind - a number with its min, max and step, a choice with its options',
+	$group( [ 'label' => 'Tidy', 'tokens' => $tokenOf() ] ) === [ 'label' => 'Tidy', 'tokens' => $tokenOf() ] && $group( [ 'label' => [ 'en_US' => 'T', 'de_DE' => 'T' ] ] ) === [ 'label' => [ 'en_US' => 'T', 'de_DE' => 'T' ], 'tokens' => [] ]
+	&& $group( [ 'label' => 'Tidy', 'tokens' => $numberOf() ] ) === [ 'label' => 'Tidy', 'tokens' => $numberOf() ] && $group( [ 'label' => 'Tidy', 'tokens' => $choiceOf() ] ) === [ 'label' => 'Tidy', 'tokens' => $choiceOf() ]
+	&& $group( [ 'label' => 'Tidy', 'tokens' => $numberOf( [ 'min' => .8, 'max' => 2.4, 'step' => .05 ] ) ] )['tokens']['tidy.weight']['step'] === .05
+	&& array_keys( $group( [ 'label' => 'Tidy', 'tokens' => $numberOf() ] )['tokens']['tidy.weight'] ) === [ 'token', 'label', 'kind', 'min', 'max', 'step' ]
+	&& array_map( static fn( string $kind ): bool => is_array( $group( [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.one', [ 'kind' => $kind ] + ( $kind === 'number' ? [ 'min' => 0, 'max' => 1, 'step' => .5 ] : ( $kind === 'choice' ? [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] : [] ) ) ) ] ) ), \Nino\Components::KINDS ) === array_fill( 0, 8, true ) );
 
 $refused = [
 	'no array'								=> 'x',
 	'a key that is none'			=> [ 'label' => 'T', 'colour' => 'red' ],
-	'no label'								=> [ 'knobs' => [] ],
+	'no label'								=> [ 'tokens' => [] ],
 	'an empty label'					=> [ 'label' => '' ],
 	'a map with an empty text'	=> [ 'label' => [ 'en_US' => 'T', 'de_DE' => ' ' ] ],
 	'a label with a null byte'	=> [ 'label' => "T\0" ],
-	'knobs that are no map'		=> [ 'label' => 'T', 'knobs' => 'x' ],
-	'a knob of nobody'				=> [ 'label' => 'T', 'knobs' => registerKnob( 'other.space' ) ],
-	'a key with no dot'				=> [ 'label' => 'T', 'knobs' => [ 'tidy' => $knobOf()['tidy.space'] ] ],
-	'a key with a path'				=> [ 'label' => 'T', 'knobs' => [ 'tidy.../x' => $knobOf()['tidy.space'] ] ],
-	'a token of another name'	=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'token' => '--tidy-gap' ] ) ],
-	'a token that is a property of the page'	=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'token' => '--page-space-1' ] ) ],
-	'a key of a knob that is none'	=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'default' => 1 ] ) ],
-	'a knob that is no array'	=> [ 'label' => 'T', 'knobs' => [ 'tidy.space' => 'x' ] ],
-	'a sixth step'						=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', '2px', '3px', '4px', '5px', '6px' ] ] ) ],
-	'four steps'							=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', '2px', '3px', '4px' ] ] ) ],
-	'a ladder with names'			=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ 'a' => '1px', 'b' => '2px', 'c' => '3px', 'd' => '4px', 'e' => '5px' ] ] ) ],
-	'a step that ends the rule'	=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', '2px; } body { display: none', '3px', '4px', '5px' ] ] ) ],
-	'a step with a brace'			=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', '2px', '}', '4px', '5px' ] ] ) ],
-	'a step with a quote'			=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', '2px', '"x"', '4px', '5px' ] ] ) ],
-	'a step with a url'				=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', 'url(//evil.example/x)', '3px', '4px', '5px' ] ] ) ],
-	'a step with a comment'		=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', '2px/* x', '3px', '4px', '5px' ] ] ) ],
-	'a step with a tag'				=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ '1px', '</style><script>', '3px', '4px', '5px' ] ] ) ],
-	'a step that is a number'	=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ 1, 2, 3, 4, 5 ] ] ) ],
-	'a step with a null byte'	=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ "1px\0", '2px', '3px', '4px', '5px' ] ] ) ],
-	'a step of a megabyte'		=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'ladder' => [ str_repeat( '1', 1048576 ), '2px', '3px', '4px', '5px' ] ] ) ],
-	'a label of a knob that is empty'	=> [ 'label' => 'T', 'knobs' => $knobOf( [ 'label' => '' ] ) ],
+	'tokens that are no map'	=> [ 'label' => 'T', 'tokens' => 'x' ],
+	'a token of nobody'				=> [ 'label' => 'T', 'tokens' => registerToken( 'other.space' ) ],
+	'a key with no dot'				=> [ 'label' => 'T', 'tokens' => [ 'tidy' => $tokenOf()['tidy.space'] ] ],
+	'a key with a path'				=> [ 'label' => 'T', 'tokens' => [ 'tidy.../x' => $tokenOf()['tidy.space'] ] ],
+	'a token of another name'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'token' => '--tidy-gap' ] ) ],
+	'a token that is a property of the page'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'token' => '--page-space-1' ] ) ],
+	'a key of a token that is none'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'default' => 1 ] ) ],
+	'a token that is no array'	=> [ 'label' => 'T', 'tokens' => [ 'tidy.space' => 'x' ] ],
+	'no kind'									=> [ 'label' => 'T', 'tokens' => [ 'tidy.space' => [ 'token' => '--tidy-space', 'label' => 'T' ] ] ],
+	'a kind that is none'			=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'kind' => 'size' ] ) ],
+	'a kind that is no text'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'kind' => 1 ] ) ],
+	'a min on a token that is no number'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'min' => 1 ] ) ],
+	'options on a token that is no choice'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] ) ],
+	'a number with no min'		=> [ 'label' => 'T', 'tokens' => [ 'tidy.weight' => array_diff_key( $numberOf()['tidy.weight'], [ 'min' => 1 ] ) ] ],
+	'a number with no step'		=> [ 'label' => 'T', 'tokens' => [ 'tidy.weight' => array_diff_key( $numberOf()['tidy.weight'], [ 'step' => 1 ] ) ] ],
+	'a min that is a text'		=> [ 'label' => 'T', 'tokens' => $numberOf( [ 'min' => '100' ] ) ],
+	'a min that is not below the max'	=> [ 'label' => 'T', 'tokens' => $numberOf( [ 'min' => 900 ] ) ],
+	'a step of 0'							=> [ 'label' => 'T', 'tokens' => $numberOf( [ 'step' => 0 ] ) ],
+	'a step below 0'					=> [ 'label' => 'T', 'tokens' => $numberOf( [ 'step' => -100 ] ) ],
+	'a choice with no options'	=> [ 'label' => 'T', 'tokens' => [ 'tidy.case' => array_diff_key( $choiceOf()['tidy.case'], [ 'options' => 1 ] ) ] ],
+	'a choice of one word'		=> [ 'label' => 'T', 'tokens' => $choiceOf( [ 'options' => [ 'a' => 'A' ] ] ) ],
+	'a choice of thirteen words'	=> [ 'label' => 'T', 'tokens' => $choiceOf( [ 'options' => array_combine( range( 'a', 'm' ), range( 'A', 'M' ) ) ] ) ],
+	'a word that is no word'	=> [ 'label' => 'T', 'tokens' => $choiceOf( [ 'options' => [ 'a' => 'A', 'B c' => 'B' ] ] ) ],
+	'a word that begins with a digit'	=> [ 'label' => 'T', 'tokens' => $choiceOf( [ 'options' => [ 'a' => 'A', '1b' => 'B' ] ] ) ],
+	'a word with an empty label'	=> [ 'label' => 'T', 'tokens' => $choiceOf( [ 'options' => [ 'a' => 'A', 'b' => '' ] ] ) ],
+	'a label of a token that is empty'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'label' => '' ] ) ],
 ];
 
 foreach( $refused as $what => $declared ) {
@@ -969,23 +1194,25 @@ foreach( $refused as $what => $declared ) {
 	check( 'a group.php is refused for '. $what, is_string( $why ) === true && preg_match( '/[^\x20-\x7E]/', $why ) !== 1 );
 }
 
-$knobs = [];
+check( 'the sentences say what is wrong: a key of a group that is none, a key of a token that is none, a kind that is none, a choice of one word',
+	str_contains( (string) $group( [ 'label' => 'T', 'colour' => 'red' ] ), '"colour" is no key of a group - there are label, tokens' ) === true
+	&& str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $tokenOf( [ 'default' => 1 ] ) ] ), '"default" is no key of a token of the kind space - there are token, label, kind' ) === true
+	&& str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $tokenOf( [ 'kind' => 'size' ] ) ] ), '"kind" is one of space, text, length, number, time, choice, colour, font' ) === true
+	&& str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $choiceOf( [ 'options' => [ 'a' => 'A' ] ] ) ] ), '"options" is a map of 2 to 12 words to a label' ) === true );
 
-for( $i = 1; $i <= 7; $i++ )
-	$knobs += registerKnob( 'tidy.knob'. $i );
+$tokens = [];
 
-check( 'a component has six knobs at most, and a seventh is refused with the number - the sixth is not', is_string( $group( [ 'label' => 'T', 'knobs' => $knobs ] ) ) === true && str_contains( (string) $group( [ 'label' => 'T', 'knobs' => $knobs ] ), '6 knobs at most' ) === true
-	&& is_array( $group( [ 'label' => 'T', 'knobs' => array_slice( $knobs, 0, 6 ) ] ) ) === true && is_array( $group( [ 'label' => 'T', 'knobs' => array_slice( $knobs, 0, 6 ) + registerKnob( 'other.space' ) ], [ 'tidy', 'other' ] ) ) === true );
-check( 'validStep() is the check of a step of a ladder: a value of css as it is - a calc() with tokens, a colour - and nothing with a quote, brace, semicolon, comment, url(), a bracket that does not close, a number, a null byte or more than 120 characters',
-	\Nino\Components::validStep( 'calc( var(--page-space-2) * 1.5 )' ) === true && \Nino\Components::validStep( 'rgb(0 0 0 / 50%)' ) === true && \Nino\Components::validStep( '#fff' ) === true
-	&& array_filter( [ '', '}', '"x"', 'a;b', '1px/* x', '1px */', 'URL (//evil.example/x)', 'url(x)', 'calc( 1px', '1px )', ')(', 'calc( ( 1px + 2px )', 5, null, [ '1px' ], "1px\0", str_repeat( '1', 121 ) ], static fn( mixed $step ): bool => \Nino\Components::validStep( $step ) === true ) === []
-	&& \Nino\Components::validStep( str_repeat( '1', 120 ) ) === true );
+for( $i = 1; $i <= 25; $i++ )
+	$tokens += registerToken( 'tidy.token'. $i );
 
-$extra = $group( [ 'label' => 'Tidy', 'knobs' => registerKnob( 'tidy.x-glow' ) ] );
-check( 'an additional knob is --<component>-x-<name>: the key tidy.x-glow with that token is taken, and a part reads and sets it as it does a core one; another token for the key is refused',
-	is_array( $extra ) === true && $extra['knobs']['tidy.x-glow']['token'] === '--tidy-x-glow'
+check( 'a component has 24 tokens at most, and a 25th is refused with the number - the 24th is not', is_string( $group( [ 'label' => 'T', 'tokens' => $tokens ] ) ) === true && str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $tokens ] ), '24 tokens at most' ) === true
+	&& is_array( $group( [ 'label' => 'T', 'tokens' => array_slice( $tokens, 0, 24 ) ] ) ) === true && is_array( $group( [ 'label' => 'T', 'tokens' => array_slice( $tokens, 0, 24 ) + registerToken( 'other.space' ) ], [ 'tidy', 'other' ] ) ) === true );
+
+$extra = $group( [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.x-glow' ) ] );
+check( 'a name with a hyphen is a name: the key tidy.x-glow with the token --tidy-x-glow is taken, and a part reads and sets it as it does any other; another token for the key is refused',
+	is_array( $extra ) === true && $extra['tokens']['tidy.x-glow']['token'] === '--tidy-x-glow'
 	&& \Nino\Components::partProblems( '.tidy { --tidy-x-glow: 1px; box-shadow: 0 0 var( --tidy-x-glow ) var( --brand-accent ); }', [ 'tidy' ] ) === []
-	&& is_string( $group( [ 'label' => 'Tidy', 'knobs' => registerKnob( 'tidy.x-glow', [ 'token' => '--tidy-glow' ] ) ] ) ) === true );
+	&& is_string( $group( [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.x-glow', [ 'token' => '--tidy-glow' ] ) ] ) ) === true );
 check( 'a group is named by a slug', is_string( \Nino\Components::validateGroup( '../tidy', [ 'label' => 'T' ], [] ) ) === true && is_string( \Nino\Components::validateGroup( 'Tidy', [ 'label' => 'T' ], [] ) ) === true
 	&& is_string( \Nino\Components::validateGroup( str_repeat( 'a', 41 ), [ 'label' => 'T' ], [] ) ) === true );
 
@@ -1024,7 +1251,7 @@ $oddBooted = registerBoot( $project );
 $file = (string) file_get_contents( registerCache( $project, 'odd' ) );
 $kept = (array) include registerCache( $project, 'odd' );
 check( 'a value that spells php is data in the file of the cache: no token that is code, and what is included is what was registered',
-	registerOnlyData( $file ) === true && $kept['components'] === \Nino\Components::components( $oddBooted ) && $kept['groups'] === [ 'tidy' => [ 'label' => [ 'en_US' => "It's \\ \"quoted\"; ?> <?php phpinfo(); // ", 'de_DE' => "Tab\there\nnewline" ], 'knobs' => [], 'part' => false, 'demo' => '' ] ]
+	registerOnlyData( $file ) === true && $kept['components'] === \Nino\Components::components( $oddBooted ) && $kept['groups'] === [ 'tidy' => [ 'label' => [ 'en_US' => "It's \\ \"quoted\"; ?> <?php phpinfo(); // ", 'de_DE' => "Tab\there\nnewline" ], 'tokens' => [], 'part' => false, 'demo' => '' ] ]
 	&& count( array_filter( token_get_all( $file ), static fn( mixed $token ): bool => is_array( $token ) === true && $token[0] === T_OPEN_TAG ) ) === 1 );
 $oddAgain = registerBoot( $project );
 check( '...and the second request has the same, from the file', \Nino\Components::components( $oddAgain ) === \Nino\Components::components( $oddBooted ) && \Nino\Html::renderHtml( $oddAgain, '[odd-one]' ) === '<b class="odd-one">\' . phpinfo() . \'</b>' );
@@ -1341,8 +1568,8 @@ $letters = [ 'a', 'b', 'c', 'd', 'e', 'f' ];
 foreach( $letters as $index => $letter ) {
 
 	$first = 'score-'. $letter. '-'. sprintf( '%02d', $index + 1 );
-	registerGroup( $score, 'score-'. $letter, [ 'label' => [ 'en_US' => 'Score '. $letter, 'de_DE' => 'Wertung '. $letter ], 'knobs' => registerKnob( $first. '.space' ) + registerKnob( $first. '.gap' ) ],
-		'.'. $first. ' { padding: var(--'. $first. '-space); margin: var(--page-space-2); }' );
+	registerGroup( $score, 'score-'. $letter, [ 'label' => [ 'en_US' => 'Score '. $letter, 'de_DE' => 'Wertung '. $letter ], 'tokens' => registerToken( $first. '.space' ) + registerToken( $first. '.gap' ) ],
+		':root { --'. $first. '-space: var(--page-space-3); --'. $first. '-gap: var(--page-space-2); }'. "\n". '.'. $first. ' { padding: var(--'. $first. '-space); margin: var(--page-space-2); }' );
 }
 
 for( $i = 1; $i <= 20; $i++ ) {
@@ -1459,7 +1686,7 @@ $demo = '[show-box]'. "\n\t". '[show-line text="Hello"]'. "\n\t". '[show-line te
 file_put_contents( $show. '/groups/show/demo.tpl', $demo );
 $result = $read( $show, 'show' );
 check( 'a demo.tpl of a group is read with the folders: its text is the demo of the group, and nothing is refused', is_array( $result ) === true && $result['rejected'] === [] && $result['groups']['show']['demo'] === $demo
-	&& array_keys( $result['groups']['show'] ) === [ 'label', 'knobs', 'part', 'demo' ] && $result['groups']['show']['part'] === false );
+	&& array_keys( $result['groups']['show'] ) === [ 'label', 'tokens', 'part', 'demo' ] && $result['groups']['show']['part'] === false );
 check( '...it may call the components of its feature, and a picture of the kernel', array_keys( $result['components'] ) === [ 'show-box', 'show-line', 'show-pic' ] );
 
 registerFeature( 'None' );
@@ -1501,7 +1728,7 @@ foreach( $refused as $what => [ $text, $says ] ) {
 		|| array_keys( $result['components'] ) !== [ 'show-box', 'show-line', 'show-pic' ] || $result['groups']['show']['label'] !== 'Show' )
 		$wrong[] = $what. ' - '. ( is_array( $result ) === true ? json_encode( $result['rejected'] ) : $result );
 }
-check( 'a demo that calls what its feature does not have, reads or fills in what is the project\'s, is not read as html+ without a note, holds a null byte or is too long is refused with a sentence and no demo: the group, its knobs and its components stay ('. count( $refused ). ' cases)'
+check( 'a demo that calls what its feature does not have, reads or fills in what is the project\'s, is not read as html+ without a note, holds a null byte or is too long is refused with a sentence and no demo: the group, its tokens and its components stay ('. count( $refused ). ' cases)'
 	. ( $wrong === [] ? '' : ' - '. implode( '; ', array_slice( $wrong, 0, 3 ) ) ), $wrong === [] );
 
 $result = $read( $show, 'show' );

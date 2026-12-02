@@ -393,9 +393,8 @@ $block = [
 ];
 $theme = [
 	'theme.json'							=> json_encode( [ 'key' => 'craft-probe', 'version' => '1.0.0', 'name' => $words( 'Craft', 'Craft' ), 'description' => $words( 'Weich', 'Soft' ), 'brand' => [] ] ),
-	'parts/page/part.json'		=> json_encode( [ 'contract' => 'kernel@^2.0', 'knobs' => [ 'radius' => [ 'label' => $words( 'Rundung', 'Radius' ), 'ladder' => [
-		[ '--page-radius' => '.375rem' ], [ '--page-radius' => '.625rem' ], [ '--page-radius' => '1rem' ], [ '--page-radius' => '1.5rem' ], [ '--page-radius' => '2rem' ] ] ] ] ] ),
-	'parts/lever/part.json'	=> json_encode( [ 'contract' => 'kit@^1.0', 'ladders' => [ 'lever.radius' => [ 'var(--page-radius)', 'calc( var(--page-radius) * 1.5 )', '999px', '999px', '999px' ] ] ] ),
+	'parts/page/part.json'		=> json_encode( [ 'contract' => 'kernel@^2.0', 'tokens' => [ 'radius' => '150%' ] ] ),
+	'parts/lever/part.json'	=> json_encode( [ 'contract' => 'kit@^1.0', 'tokens' => [ 'lever.radius' => '999px' ] ] ),
 	'parts/lever/part.css'		=> "/*	levers - a soft shadow	*/\n.lever:not( .lever--tone-quiet ) { box-shadow: 0 2px 6px rgb( 0 0 0 / .15 ); }\n",
 	'preview.webp'						=> $webp,
 	'LICENSE.txt'							=> "Probe licence\n",

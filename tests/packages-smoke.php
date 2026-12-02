@@ -84,12 +84,10 @@ function packagesBlock( string $svg, string $png ): array {
 function packagesTheme( string $version, array $block, string $preview ): array {
 
 	$words = static fn( string $de, string $en ): array => [ 'de_DE' => $de, 'en_US' => $en ];
-	$ladder = [ 'var(--page-radius)', 'calc( var(--page-radius) * 1.5 )', '999px', '999px', '999px' ];
 	$files = [
 		'theme.json'								=> json_encode( [ 'key' => 'craft-probe', 'version' => $version, 'name' => $words( 'Craft', 'Craft' ), 'description' => $words( 'Weich', 'Soft' ), 'brand' => [] ] ),
-		'parts/page/part.json'			=> json_encode( [ 'contract' => 'kernel@^2.0', 'knobs' => [ 'radius' => [ 'label' => $words( 'Rundung', 'Radius' ), 'ladder' => [
-			[ '--page-radius' => '.375rem' ], [ '--page-radius' => '.625rem' ], [ '--page-radius' => '1rem' ], [ '--page-radius' => '1.5rem' ], [ '--page-radius' => '2rem' ] ] ] ] ] ),
-		'parts/lever/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'ladders' => [ 'lever.radius' => $ladder ] ] ),
+		'parts/page/part.json'			=> json_encode( [ 'contract' => 'kernel@^2.0', 'tokens' => [ 'radius' => '150%' ] ] ),
+		'parts/lever/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'tokens' => [ 'lever.radius' => '999px' ] ] ),
 		'parts/lever/part.css'			=> "/*	levers - a soft shadow	*/\n.lever:not( .lever--tone-quiet ) { box-shadow: 0 2px 6px rgb( 0 0 0 / .15 ); }\n",
 		'parts/crown/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'variants' => [ 'crown-wrap' => [ 'stacked' => $words( 'Gestapelt', 'Stacked' ) ] ], 'standard' => [ 'crown-wrap' => 'stacked' ] ] ),
 		'parts/crown/part.css'			=> "@media (min-width: 768px) {\n\t.crown-wrap--variant-stacked .crown-wrap-inner { flex-direction: column; }\n}\n",
@@ -224,52 +222,102 @@ foreach( $faults as $label => [ $change, $code, $path ] ) {
 	check( 'a theme with '. $label. ' is refused as a whole, by '. $code. ' and with the path '. $path, $problem !== null && $problem['code'] === $code && $problem['path'] === $path );
 }
 
-// The steps a part says its knobs are delivered at, and the free css of a theme
-$withButton = static function( mixed $values ) use ( $good ): array {
+// The values a part says its tokens have, and the free css of a theme
+$withButton = static function( mixed $tokens ) use ( $good ): array {
 
 	$json = json_decode( $good['parts/lever/part.json'], true );
-	$json['values'] = $values;
+	$json['tokens'] = $tokens;
 
 	return [ 'parts/lever/part.json' => json_encode( $json ) ] + $good;
 };
 $page = json_decode( $good['parts/page/part.json'], true );
-$withPage = static fn( mixed $values ): array => [ 'parts/page/part.json' => json_encode( $page + [ 'values' => $values ] ) ] + $good;
+$withPage = static fn( mixed $tokens ): array => [ 'parts/page/part.json' => json_encode( [ 'contract' => $page['contract'], 'tokens' => $tokens ] ) ] + $good;
 
-check( 'a theme without values and without theme.css is as good as it was, and a part may say the steps its knobs are delivered at: a knob of the group, a knob the part brings itself, a knob of the page, -2 to 2 and 0',
-	\Nino\Packages::check( $app, 'theme', $good ) === null && \Nino\Packages::check( $app, 'theme', $withButton( [ 'lever.radius' => 1, 'lever.space' => -2, 'lever.size' => 0, 'lever.radius' => 2 ] ) ) === null
-	&& \Nino\Packages::check( $app, 'theme', $withPage( [ 'radius' => -1 ] ) ) === null && \Nino\Packages::check( $app, 'theme', $withButton( [] ) ) === null && \Nino\Packages::check( $app, 'theme', $withPage( (object) [] ) ) === null );
+check( 'a theme without tokens beside the ones it has and without theme.css is as good as it was, and a part may say the values its tokens have, each of the kind of its token: of the group, and of the page',
+	\Nino\Packages::check( $app, 'theme', $good ) === null && \Nino\Packages::check( $app, 'theme', $withButton( [ 'lever.radius' => '0', 'lever.space' => '120%', 'lever.size' => '1000%' ] ) ) === null
+	&& \Nino\Packages::check( $app, 'theme', $withButton( [ 'lever.space' => '1.5rem', 'lever.size' => '1em' ] ) ) === null && \Nino\Packages::check( $app, 'theme', $withButton( [] ) ) === null && \Nino\Packages::check( $app, 'theme', $withButton( (object) [] ) ) === null
+	&& \Nino\Packages::check( $app, 'theme', $withPage( [ 'radius' => '999px', 'text-3' => '110%', 'gutter' => '2rem', 'weight-title' => '600', 'leading' => '1.45', 'motion' => '200ms', 'size' => '93.75%' ] ) ) === null
+	&& \Nino\Packages::check( $app, 'theme', $withPage( [] ) ) === null && \Nino\Packages::check( $app, 'theme', $withPage( (object) [] ) ) === null );
 
-$badValues = [];
+$badTokens = [];
 
 foreach( [
-	'a knob the part has not'					=> [ 'lever.nope' => 1 ],
-	'a knob of another group'					=> [ 'crown-wrap.space' => 1 ],
-	'a step above the ladder'					=> [ 'lever.radius' => 3 ],
-	'a step below the ladder'					=> [ 'lever.radius' => -3 ],
-	'a step that is a string'					=> [ 'lever.radius' => '1' ],
-	'a step that is a fraction'				=> [ 'lever.radius' => 1.5 ],
-	'a step that is a list'						=> [ 'lever.radius' => [ 1 ] ],
-	'a step that is nested'						=> [ 'lever.radius' => [ 'a' => [ 'b' => 1 ] ] ],
-	'a step that is null'							=> [ 'lever.radius' => null ],
-	'a step that is true'							=> [ 'lever.radius' => true ],
-	'a name with a semicolon'					=> [ 'lever.radius; color: red' => 1 ],
-	'a name that climbs'							=> [ '../lever.radius' => 1 ],
-	'a name with a control character'	=> [ "lever.radius\n" => 1 ],
-	'a name of digits'								=> [ '5' => 1 ],
-	'a list in place of a map'				=> [ 1, 2 ],
-	'a number'												=> 3,
-	'a string'												=> 'lever.radius',
-	'null'														=> null,
-	'a thousand entries'							=> array_combine( array_map( static fn( int $at ): string => 'lever.k'. $at, range( 1, 1000 ) ), array_fill( 0, 1000, 1 ) ),
-] as $label => $values )
-	if( ( \Nino\Packages::check( $app, 'theme', $withButton( $values ) )['code'] ?? '' ) !== 'part-values' )
-		$badValues[] = $label;
+	'a token the group has not'				=> [ 'lever.nope' => '120%' ],
+	'a token of another group'				=> [ 'crown-wrap.space' => '120%' ],
+	'a value of a kind that is another'	=> [ 'lever.radius' => '1s' ],
+	'a share below 1%'								=> [ 'lever.radius' => '0%' ],
+	'a share above 1000%'							=> [ 'lever.radius' => '1001%' ],
+	'a length without a unit'					=> [ 'lever.radius' => '5' ],
+	'a calc()'												=> [ 'lever.radius' => 'calc( 1px + 2px )' ],
+	'a var()'													=> [ 'lever.radius' => 'var(--page-radius)' ],
+	'a value that ends the rule'			=> [ 'lever.radius' => '1px; } body { display: none' ],
+	'a value that is a number'				=> [ 'lever.radius' => 5 ],
+	'a value that is a list'					=> [ 'lever.radius' => [ '1px' ] ],
+	'a value that is null'						=> [ 'lever.radius' => null ],
+	'a value that is true'						=> [ 'lever.radius' => true ],
+	'a name with a semicolon'					=> [ 'lever.radius; color: red' => '1px' ],
+	'a name that climbs'							=> [ '../lever.radius' => '1px' ],
+	'a name with a control character'	=> [ "lever.radius\n" => '1px' ],
+	'a name of digits'								=> [ '5' => '1px' ],
+	'a list in place of a map'				=> [ '1px', '2px' ],
+	'a thousand entries'							=> array_combine( array_map( static fn( int $at ): string => 'lever.k'. $at, range( 1, 1000 ) ), array_fill( 0, 1000, '1px' ) ),
+] as $label => $tokens )
+	if( ( \Nino\Packages::check( $app, 'theme', $withButton( $tokens ) )['code'] ?? '' ) !== 'part-token' )
+		$badTokens[] = $label;
 
-check( 'values that name a knob the part has not, a step outside the ladder, a step that is no whole number, a name that is no name, a list or a thousand of them are refused as part-values'. ( $badValues === [] ? '' : ' - taken: '. implode( ', ', $badValues ) ), $badValues === [] );
-check( '...the part of the page is held to it as well, with the knobs it has', ( \Nino\Packages::check( $app, 'theme', $withPage( [ 'nope' => 1 ] ) )['code'] ?? '' ) === 'part-values' && ( \Nino\Packages::check( $app, 'theme', $withPage( [ 'radius' => 3 ] ) )['code'] ?? '' ) === 'part-values'
-	&& ( \Nino\Packages::check( $app, 'theme', $withPage( [ 'radius' => 3 ] ) )['path'] ?? '' ) === 'parts/page/part.json' );
-check( '...a group the project does not have is held to the knobs its part brings, and a part may carry the values of its own knob',
-	\Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'knobs' => [ 'strange.x-glow' => [ 'label' => 'Glow', 'ladder' => [ '0', '1', '2', '3', '4' ] ] ], 'values' => [ 'strange.x-glow' => 1 ] ] ) ] + $good ) === null );
+foreach( [ 'a number' => 3, 'a string' => 'lever.radius', 'null' => null ] as $label => $tokens )
+	if( ( \Nino\Packages::check( $app, 'theme', $withButton( $tokens ) )['code'] ?? '' ) !== 'file-map' )
+		$badTokens[] = $label;
+
+check( 'tokens that name a token the group has not, a value that is not one of its kind, a name that is no name, a list or a thousand of them are refused as part-token, and tokens that are no map as file-map'. ( $badTokens === [] ? '' : ' - taken: '. implode( ', ', $badTokens ) ), $badTokens === [] );
+check( '...a key that is none is no key of a part, and the sentence says which there are',
+	( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good )['code'] ?? '' ) === 'part-key'
+	&& str_contains( \Nino\Packages::why( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good ) ), 'there are contract, tokens, variants, standard' ) === true );
+
+$badPage = [];
+
+foreach( [
+	'a token that is no token of the page'	=> [ 'nope' => '1' ],
+	'a token of a component'								=> [ 'lever.radius' => '1px' ],
+	'a name with the prefix of the page'		=> [ '--page-radius' => '150%' ],
+	'a value of another kind'								=> [ 'radius' => '1s' ],
+	'a number outside the range'						=> [ 'weight-title' => '1000' ],
+	'a number off its step'									=> [ 'weight-title' => '650' ],
+	'a time with no unit'										=> [ 'motion' => '2' ],
+	'a calc()'															=> [ 'radius' => 'calc( 1px + 2px )' ],
+	'a number that is a JSON number'				=> [ 'leading' => 1.5 ],
+] as $label => $tokens )
+	if( ( \Nino\Packages::check( $app, 'theme', $withPage( $tokens ) )['code'] ?? '' ) !== 'page-token' || ( \Nino\Packages::check( $app, 'theme', $withPage( $tokens ) )['path'] ?? '' ) !== 'parts/page/part.json' )
+		$badPage[] = $label;
+
+$pageJson = json_decode( $good['parts/page/part.json'], true );
+$pageWith = static fn( array $more ): array => [ 'parts/page/part.json' => json_encode( $pageJson + $more ) ] + $good;
+
+foreach( [ 'nope' => 'part-key', 'variants' => 'page-keys', 'standard' => 'page-keys' ] as $key => $code )
+	if( ( \Nino\Packages::check( $app, 'theme', $pageWith( [ $key => [] ] ) )['code'] ?? '' ) !== $code )
+		$badPage[] = 'the key '. $key;
+
+if( ( \Nino\Packages::check( $app, 'theme', $withPage( 3 ) )['code'] ?? '' ) !== 'page-keys' )
+	$badPage[] = 'tokens that are a number';
+
+check( 'the part of the page takes the tokens of the list of the kernel with a value of their kind, and nothing else - no variants, no standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
+check( '...a group the project does not have is held to the form of its tokens, <component>.<name> with a text, and its part may carry them',
+	\Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => '120%' ] ] ) ] + $good ) === null
+	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'glow' => '120%' ] ] ) ] + $good )['code'] ?? '' ) === 'part-token'
+	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => 120 ] ] ) ] + $good )['code'] ?? '' ) === 'part-token' );
+
+$strange = static fn( string $value ): ?array => \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => $value ] ] ) ] + $good );
+$badStrange = [];
+
+foreach( [ '1px; } body { display: none } </style><script>x</script>', 'url(https://x/y)', 'calc( 1px + 2px )', 'var(--page-radius)', '', 'Upper', '0%', '1001%' ] as $value )
+	if( ( $strange( $value )['code'] ?? '' ) !== 'part-token' )
+		$badStrange[] = $value;
+
+foreach( [ '120%', '2rem', '0', '1.5', '200ms', '.15s', 'uppercase' ] as $value )
+	if( $strange( $value ) !== null )
+		$badStrange[] = $value;
+
+check( '...and a value for a group the project does not have is one of the forms of a value - a share, a length, a number, a time, a word - and nothing that could end a rule or load a file'. ( $badStrange === [] ? '' : ' - taken: '. implode( ' | ', $badStrange ) ), $badStrange === [] );
 
 $css = static fn( string $text ): array => [ 'theme.css' => $text ] + $good;
 $fine = ":root { --lever-radius: 2px; }\n/* a comment may say url( and @import and !important */\n.lever { border-radius: var(--lever-radius); }\n.crown-wrap--sticky .crown-logo { opacity: .9; }\n@media (min-width: 768px) { .lever--size-l { padding: 1rem; } }\n";

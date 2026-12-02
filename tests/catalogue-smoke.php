@@ -1591,8 +1591,7 @@ function themeFiles( string $key, string $version, array $block, string $preview
 	$words = static fn( string $de, string $en ): array => [ 'de_DE' => $de, 'en_US' => $en ];
 	$files = [
 		'theme.json'							=> json_encode( [ 'key' => $key, 'version' => $version, 'name' => $words( 'Craft', 'Craft' ), 'description' => $words( 'Weich', 'Soft' ), 'brand' => [] ] ),
-		'parts/page/part.json'		=> json_encode( [ 'contract' => 'kernel@^2.0', 'knobs' => [ 'radius' => [ 'label' => $words( 'Rundung', 'Radius' ), 'ladder' => [
-			[ '--page-radius' => '.375rem' ], [ '--page-radius' => '.625rem' ], [ '--page-radius' => '1rem' ], [ '--page-radius' => '1.5rem' ], [ '--page-radius' => '2rem' ] ] ] ] ] ),
+		'parts/page/part.json'		=> json_encode( [ 'contract' => 'kernel@^2.0', 'tokens' => [ 'radius' => '150%' ] ] ),
 		'parts/lever/part.json'	=> json_encode( [ 'contract' => 'kit@^1.0' ] ),
 		'parts/lever/part.css'		=> "/*	levers - a soft shadow	*/\n.lever:not( .lever--tone-quiet ) { box-shadow: 0 2px 6px rgb( 0 0 0 / .15 ); }\n",
 		'preview.webp'						=> $preview,

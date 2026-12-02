@@ -25,7 +25,7 @@ namespace Nino {
 	 *										A theme is data and has no code, and what it holds is a list of paths of forms: a file that
 	 *										no form names is refused with its path, whatever it is called (a php file, an .htaccess, a script, a hidden file). Each
 	 *										of the files a form names is read by the rules of what reads it later: a part by \Nino\Components::validateGroup() and
-	 *										\Nino\Components::partProblems() (and the "values" of a part, the steps its knobs are delivered at, by the knobs the part has), theme.css by
+	 *										\Nino\Components::partProblems() (and the "tokens" of a part, the values it sets, by \Nino\Components::validValue()), theme.css by
 	 *										\Nino\Components::themeProblems(), a block by \Nino\Blocks::validate(), a picture by \Nino\Images::size() and
 	 *										\Nino\Images::cleanSvg(). A package with one file that is refused is refused as a whole; nothing of it is written. A svg is
 	 *										written as the picture cleanSvg() rebuilds, never as it came. private/ is never served, and no reader includes a file
@@ -99,16 +99,13 @@ namespace Nino {
 			'part-contract'		=> '"contract" names the feature and the versions of it the part is for, as cards@^1.0',
 			'page-contract'		=> 'the contract of the page is kernel@<constraint>',
 			'page-css'				=> 'the page has no stylesheet: its part is part.json alone',
-			'page-keys'				=> 'the part of the page has a contract, knobs and values',
-			'page-knob'				=> 'the knob "%s" of the page is a slug with a label, a ladder of %s sets of tokens of the page, and small as true or false',
+			'page-keys'				=> 'the part of the page has a contract and tokens',
+			'page-token'			=> 'the token "%s" of the page is one of the tokens of the page, named without --page- (radius, space-3), with a value of its kind',
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
-			'ladder-unknown'	=> 'ladder "%s" is no knob of the group',
-			'extra-knob'			=> 'knob "%s": an additional knob is <component>.x-<name>, a label and a ladder, at most %s for a component',
-			'group-knobs'			=> 'the knobs of the group are refused: %s',
+			'part-token'			=> 'the token "%s" is no token of the group, <component>.<name>, or its value is not one of its kind',
 			'variants'				=> 'variants of "%s": a component of the group, with a map of at most %s variants of a slug and a label',
 			'standard'				=> 'standard of "%s": the component of the group and the name of a variant',
 			'css'							=> 'the css of the part breaks the rules of a part: %s',
-			'part-values'			=> '"values" is a map of at most %s knobs of the part - "%s" is none of them or has no step - to a step from -2 to 2',
 			'theme-css'				=> 'the css of the theme breaks the rules of a theme\'s css: %s',
 			'part-json'				=> 'the part has no part.json',
 			'block'						=> 'the block is refused: %s',
@@ -131,14 +128,10 @@ namespace Nino {
 		private const string CONTRACT = '/^([a-z][a-z0-9-]{0,39})@([0-9A-Za-z.^~<>=!*| ,-]{1,40})$/D';
 		private const string VERSION = '/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?$/D';
 
-		// What a part.json may say; and the knobs of a component the part adds to the ones of the group, and the variants it names
-		private const array PART_KEYS = [ 'contract', 'ladders', 'knobs', 'variants', 'standard', 'values' ];
-		// How many knobs the values of a part may name: the knobs of a group are at most six for a component
-		private const int MAX_VALUES = 64;
+		// What a part.json may say: the values it sets the tokens of the group to, and the variants it names
+		private const array PART_KEYS = [ 'contract', 'tokens', 'variants', 'standard' ];
 		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'brand' ];
-		private const int MAX_EXTRA = 2;
 		private const int MAX_VARIANTS = 8;
-		private const int MAX_PAGE_KNOBS = 16;
 
 		/**
 		 *	Why a package is refused or a change is not made, as the sentence of the log
@@ -934,8 +927,8 @@ namespace Nino {
 			if( $group === 'page' )
 				return self::_page( $json, $contract, $css, $where );
 
-			foreach( [ 'ladders', 'knobs', 'variants', 'standard' ] as $key )
-				if( is_array( $json[$key] ?? [] ) === false )
+			foreach( [ 'tokens', 'variants', 'standard' ] as $key )
+				if( is_array( $json[$key] ?? [] ) === false || ( $key === 'tokens' && array_key_exists( 'tokens', $json ) === true && is_array( $json['tokens'] ) === false ) )
 					return self::_problem( 'file-map', $path, [ $key ] );
 
 			$declared = \Nino\Components::groups( $appData )[$group] ?? null;
@@ -944,15 +937,10 @@ namespace Nino {
 				return self::_problem( 'group-feature', $path, [ $contract[1], $declared['feature'] ] );
 
 			$claimed = [];
-			$known = array_merge( array_keys( (array) ( $json['knobs'] ?? [] ) ), array_keys( (array) ( $json['ladders'] ?? [] ) ) );
 
-			foreach( [ 'ladders', 'knobs' ] as $key )
+			foreach( [ 'tokens', 'variants', 'standard' ] as $key )
 				foreach( array_keys( (array) ( $json[$key] ?? [] ) ) as $name )
-					$claimed[] = explode( '.', (string) $name )[0];
-
-			foreach( [ 'variants', 'standard' ] as $key )
-				foreach( array_keys( (array) ( $json[$key] ?? [] ) ) as $name )
-					$claimed[] = (string) $name;
+					$claimed[] = $key === 'tokens' ? explode( '.', (string) $name )[0] : (string) $name;
 
 			$claimed = array_values( array_unique( array_filter( $claimed, static fn( string $name ): bool => strlen( $name ) <= \Nino\Components::NAME_LENGTH && preg_match( \Nino\Components::NAME, $name ) === 1 ) ) );
 			$components = $declared !== null ? $declared['components'] : $claimed;
@@ -968,42 +956,12 @@ namespace Nino {
 					return self::_problem( 'part-claims', $path, [ self::_shown( $taken[0] ) ] );
 			}
 
-			if( $declared !== null ) {
-
-				$all = $declared['knobs'];
-
-				foreach( (array) ( $json['ladders'] ?? [] ) as $key => $ladder ) {
-
-					if( isset( $declared['knobs'][$key] ) === false )
-						return self::_problem( 'ladder-unknown', $path, [ self::_shown( (string) $key ) ] );
-
-					$all[$key]['ladder'] = $ladder;
-				}
-
-				$extra = [];
-
-				foreach( (array) ( $json['knobs'] ?? [] ) as $key => $knob ) {
-
-					if( is_string( $key ) === false || preg_match( '/^([a-z][a-z0-9-]*)\.x-([a-z0-9]+(?:-[a-z0-9]+)*)$/D', $key, $found ) !== 1 || is_array( $knob ) === false
-						|| array_diff( array_keys( $knob ), [ 'label', 'ladder' ] ) !== [] || ( $extra[$found[1]] = ( $extra[$found[1]] ?? 0 ) + 1 ) > self::MAX_EXTRA )
-						return self::_problem( 'extra-knob', $path, [ self::_shown( (string) $key ), self::MAX_EXTRA ] );
-
-					$all[$key] = [ 'token' => '--'. $found[1]. '-x-'. $found[2], 'label' => $knob['label'] ?? '', 'ladder' => $knob['ladder'] ?? null ];
-				}
-
-				$checked = \Nino\Components::validateGroup( $group, [ 'label' => $declared['label'], 'knobs' => $all ], $components );
-
-				if( is_string( $checked ) === true )
-					return self::_problem( 'group-knobs', $path, [ $checked ] );
-
-				// The knobs the part knows are those of the group - at the steps the part's ladders give them - and its own
-				$known = array_keys( $all );
-			}
-
-			$problem = self::_values( $json, $known, $path );
-
-			if( $problem !== null )
-				return $problem;
+			// A token of the group is held to its kind. A group the project does not have has no kinds to hold a value to: it is a value of the form of one kind
+			// of a token named <component>.<name>, and the one who reads the theme where the feature is says the rest
+			foreach( (array) ( $json['tokens'] ?? [] ) as $key => $value )
+				if( is_string( $key ) === false || ( $declared !== null ? isset( $declared['tokens'][$key] ) === false || \Nino\Components::validValue( $declared['tokens'][$key], $value ) === false
+					: preg_match( '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D', $key ) !== 1 || \Nino\Components::validForm( $value ) === false ) )
+					return self::_problem( 'part-token', $path, [ self::_shown( (string) $key ) ] );
 
 			foreach( (array) ( $json['variants'] ?? [] ) as $component => $words ) {
 
@@ -1025,8 +983,8 @@ namespace Nino {
 		}
 
 		/**
-		 *	The part of the page: a contract with the kernel and knobs of the tokens of the page - no stylesheet. Which of the tokens of the page a knob may set is what
-		 *	the one who reads the theme says; a token of another namespace is none here
+		 *	The part of the page: a contract with the kernel and values of the tokens of the page - no stylesheet. A token is one of the list the kernel keeps,
+		 *	\Nino\Components::PAGE, named without --page-, with a value of its kind
 		 *
 		 *	@param		array			$json
 		 *	@param		array			$contract			The parts of the match of the contract
@@ -1045,64 +1003,17 @@ namespace Nino {
 			if( trim( $css ) !== '' )
 				return self::_problem( 'page-css', $where. '/part.css' );
 
-			if( array_diff( array_keys( $json ), [ 'contract', 'knobs', 'values' ] ) !== [] )
+			if( array_diff( array_keys( $json ), [ 'contract', 'tokens' ] ) !== [] )
 				return self::_problem( 'page-keys', $path );
 
-			$knobs = $json['knobs'] ?? [];
+			$tokens = array_key_exists( 'tokens', $json ) === true ? $json['tokens'] : [];
 
-			if( is_array( $knobs ) === false || count( $knobs ) > self::MAX_PAGE_KNOBS )
-				return self::_problem( 'page-knob', $path, [ '', \Nino\Components::STEPS ] );
+			if( is_array( $tokens ) === false )
+				return self::_problem( 'page-keys', $path );
 
-			foreach( $knobs as $name => $knob ) {
-
-				$bad = is_string( $name ) === false || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH
-					|| is_array( $knob ) === false || array_diff( array_keys( $knob ), [ 'label', 'small', 'ladder' ] ) !== [] || \Nino\Features::localizedValid( $knob['label'] ?? null ) === false
-					|| ( isset( $knob['small'] ) === true && is_bool( $knob['small'] ) === false )
-					|| is_array( $knob['ladder'] ?? null ) === false || array_is_list( $knob['ladder'] ) === false || count( $knob['ladder'] ) !== \Nino\Components::STEPS;
-
-				if( $bad === false )
-					foreach( $knob['ladder'] as $set ) {
-
-						if( is_array( $set ) === false || ( $set !== [] && array_is_list( $set ) === true ) ) {
-							$bad = true;
-							break;
-						}
-
-						foreach( $set as $token => $value )
-							if( is_string( $token ) === false || preg_match( '/^--page-[a-z0-9]+(?:-[a-z0-9]+)*$/D', $token ) !== 1 || \Nino\Components::validStep( $value ) === false )
-								$bad = true;
-					}
-
-				if( $bad === true )
-					return self::_problem( 'page-knob', $path, [ self::_shown( (string) $name ), \Nino\Components::STEPS ] );
-			}
-
-			return self::_values( $json, array_map( 'strval', array_keys( $knobs ) ), $path );
-		}
-
-		/**
-		 *	The steps a part says its knobs stand on when the theme is delivered, 'values' of part.json: a map of the knobs the part has to a whole step from
-		 *	-2 to 2, 0 the middle one. Nothing is worked out here - the one who reads the theme takes the steps, and a part that has none is at the middle
-		 *
-		 *	@param		array			$json					What part.json holds
-		 *	@param		array			$known				The names of the knobs of the part: the group's and its own, or the page's
-		 *	@param		string		$path					part.json
-		 *
-		 *	@return 	array|null								What is wrong, null where nothing is
-		 */
-		private static function _values( array $json, array $known, string $path ): ?array {
-
-			if( array_key_exists( 'values', $json ) === false )
-				return null;
-
-			$values = $json['values'];
-
-			if( is_array( $values ) === false || ( $values !== [] && array_is_list( $values ) === true ) || count( $values ) > self::MAX_VALUES )
-				return self::_problem( 'part-values', $path, [ self::MAX_VALUES, '' ] );
-
-			foreach( $values as $knob => $step )
-				if( is_string( $knob ) === false || in_array( $knob, $known, true ) === false || is_int( $step ) === false || $step < -2 || $step > 2 )
-					return self::_problem( 'part-values', $path, [ self::MAX_VALUES, self::_shown( (string) $knob ) ] );
+			foreach( $tokens as $name => $value )
+				if( is_string( $name ) === false || isset( \Nino\Components::PAGE['--page-'. $name] ) === false || \Nino\Components::validValue( \Nino\Components::PAGE['--page-'. $name], $value ) === false )
+					return self::_problem( 'page-token', $path, [ self::_shown( (string) $name ) ] );
 
 			return null;
 		}

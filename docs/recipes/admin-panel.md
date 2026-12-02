@@ -1943,7 +1943,7 @@ not the section is open, and is set where the value changes, as the example does
 const spacing = Nino.adminUi.steps( {
 	label : 'Spacing', steps : [ -2, -1, 0, 1, 2 ], value : 0, standard : 0,
 	onChange : function( value ) {
-		accordion.update( 'page', { summary : value === 0 ? '' : '1 of 2 knobs changed', badge : value === 0 ? '' : '● changed' } );
+		accordion.update( 'page', { summary : value === 0 ? '' : '1 of 2 settings changed', badge : value === 0 ? '' : '● changed' } );
 	},
 } );
 const accordion = Nino.adminUi.accordion( {

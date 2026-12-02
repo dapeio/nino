@@ -3,12 +3,9 @@ declare(strict_types=1);
 
 return [
 	'label' => [ 'de_DE' => 'Kopfbereich', 'en_US' => 'Header' ],
-	'knobs' => [
-		'crown-wrap.space' => [ 'token' => '--crown-wrap-space', 'label' => [ 'de_DE' => 'Abstand oben und unten', 'en_US' => 'Space above and below' ],
-			'ladder' => [ 'var(--page-space-1)', 'var(--page-space-2)', 'var(--page-space-3)', 'var(--page-space-4)', 'var(--page-space-5)' ] ],
-		'crown-logo.height' => [ 'token' => '--crown-logo-height', 'label' => [ 'de_DE' => 'Höhe des Logos', 'en_US' => 'Height of the logo' ],
-			'ladder' => [ '1.5rem', '1.875rem', '2.25rem', '2.75rem', '3.5rem' ] ],
-		'crown-nav.gap' => [ 'token' => '--crown-nav-gap', 'label' => [ 'de_DE' => 'Abstand der Einträge', 'en_US' => 'Gap between the entries' ],
-			'ladder' => [ 'var(--page-space-2)', 'var(--page-space-3)', 'var(--page-space-4)', 'var(--page-space-5)', 'var(--page-space-6)' ] ],
+	'tokens' => [
+		'crown-wrap.space' => [ 'token' => '--crown-wrap-space', 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand oben und unten', 'en_US' => 'Space above and below' ] ],
+		'crown-logo.height' => [ 'token' => '--crown-logo-height', 'kind' => 'length', 'label' => [ 'de_DE' => 'Höhe des Logos', 'en_US' => 'Height of the logo' ] ],
+		'crown-nav.gap' => [ 'token' => '--crown-nav-gap', 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand der Einträge', 'en_US' => 'Gap between the entries' ] ],
 	],
 ];
