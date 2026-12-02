@@ -144,6 +144,15 @@ check( 'a toast is for what went well alone: a kind that is none of success and 
 	&& adminUi.say( 'x', { kind : 'info' } ).dataset.kind === 'info' && adminUi.say( 'x' ).dataset.kind === 'success' && findAll( body, el => classes( el ).includes('nino-admin-toast') ).length === 1 );
 
 {
+	const markOf = toast => findAll( toast, el => classes( el ).includes('nino-admin-toast-mark') )[0].textContent;
+
+	check( 'the mark of a toast is the one of its kind: a check for success, an "i" for a hint, and the neutral kind an error falls to is the hint\'s',
+		markOf( adminUi.say( 'x' ) ) === '\u2713' && markOf( adminUi.say( 'x', { kind : 'success' } ) ) === '\u2713'
+		&& markOf( adminUi.say( 'x', { kind : 'info' } ) ) === 'i' && markOf( adminUi.say( 'x', { kind : 'error' } ) ) === 'i' && markOf( adminUi.say( 'x', { kind : 'toString' } ) ) === 'i' );
+	check( 'the stylesheet draws the mark of a hint in blue and not in the green of success', /\.nino-admin-toast\[data-kind="info"\] > \.nino-admin-toast-mark \{[^}]*color: var\(--editor-blue\)/.test( stylesheet ) === true );
+}
+
+{
 	const toast = adminUi.say( 'Saved.' );
 	const timer = () => timers[ timers.length - 1 ];
 
@@ -418,6 +427,11 @@ console.log( '\n... a thing that was never saved says nothing of being saved\n' 
 
 	adminUi.barState( bar.el, { dirty : false, fresh : false } );
 	check( '...and once it is saved the badge says "saved", which is then true', shown() === true && bar.state.dataset.state === 'ok' );
+
+	adminUi.barState( bar.el, { dirty : false, calm : 'Not applied', kind : 'warn' } );
+	check( 'a bar that is painted from outside can say a quiet warning: the sentence, the colour of a change, no check mark', bar.state.textContent === 'Not applied' && bar.state.dataset.state === 'warn' );
+	adminUi.barState( bar.el, { dirty : false, calm : 'Not applied' } );
+	check( '...and the same word without the kind is the quiet one with its mark', bar.state.textContent === '\u2713 Not applied' && bar.state.dataset.state === 'muted' );
 
 	const w = adminUi.saveBar( { fresh : true, onSave : function( answer ) { w.answer = answer } } );
 	check( 'a saveBar() of a fresh screen is the same: nothing until a change, "saved" after the first save', w.state.hidden === true

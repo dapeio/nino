@@ -3845,6 +3845,21 @@ a {
 	font-weight: var(--nino-admin-weight-strong);
 }
 
+/* A hint is no success: its mark is an "i" in a circle, in the blue of the system */
+.nino-admin-toast[data-kind="info"] > .nino-admin-toast-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.25rem;
+	height: 1.25rem;
+	border: 1.5px solid currentColor;
+	border-radius: 50%;
+	color: var(--editor-blue);
+	font-size: var(--nino-admin-text-xs);
+	font-style: italic;
+	line-height: 1;
+}
+
 .nino-admin-toast-text {
 	min-width: 0;
 	overflow-wrap: anywhere;

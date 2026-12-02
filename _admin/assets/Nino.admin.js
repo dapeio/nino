@@ -69,8 +69,9 @@
 	// How long the toast of say() stays once nothing holds it, in milliseconds
 	const SAY_FOR = 4000;
 
-	// The kinds a toast may have: it says what a person did and went well - an error stays where it happened
-	const SAY_KINDS = [ 'success', 'info' ];
+	// The kinds a toast may have: it says what a person did and went well - an error stays where it happened - and the mark of each: a
+	// check for what went well, an "i" for a hint (the stylesheet draws it in a circle, in the colour of its data-kind)
+	const SAY_KINDS = { success : '\u2713', info : 'i' };
 
 	// The types of input in which Enter is the main button: the one-line fields of HTML's implicit submission
 	const ONE_LINE = [ 'text', 'search', 'url', 'tel', 'email', 'password', 'number', 'date', 'month', 'week', 'time', 'datetime-local' ];
@@ -82,7 +83,8 @@
 
 	// What the badge of a bar says: "● Changed" while there is something to save, "✓ Saved" (or the caller's calm word) where what is
 	// on the screen is what is stored - and nothing for a thing that was never saved, until the first change. fresh sets or takes
-	// that state; it stays on the badge until a call takes it off
+	// that state; it stays on the badge until a call takes it off. A calm word with kind 'warn' is a sentence of warning that is no
+	// success: it is drawn in the colour of a change, with no check mark before it
 	const paintBadge = function( badge, now, word ) {
 
 		const calm = typeof now.calm === 'string' ? now.calm : '';
@@ -91,8 +93,10 @@
 			badge.dataset.fresh = now.fresh === true ? 'true' : '';
 
 		badge.hidden = now.dirty !== true && calm === '' && badge.dataset.fresh === 'true';
-		badge.dataset.state = now.dirty === true ? 'warn' : ( calm !== '' ? 'muted' : 'ok' );
-		badge.textContent = badge.hidden === true ? '' : ( now.dirty === true ? '\u25CF '+ word( 'changed', '/_admin/common/savebar/changed' ) : '\u2713 '+ ( calm !== '' ? calm : word( 'saved', '/_admin/common/savebar/saved' ) ) );
+		const warns = calm !== '' && now.kind === 'warn';
+
+		badge.dataset.state = now.dirty === true || warns === true ? 'warn' : ( calm !== '' ? 'muted' : 'ok' );
+		badge.textContent = badge.hidden === true ? '' : ( now.dirty === true ? '\u25CF '+ word( 'changed', '/_admin/common/savebar/changed' ) : ( warns === true ? calm : '\u2713 '+ ( calm !== '' ? calm : word( 'saved', '/_admin/common/savebar/saved' ) ) ) );
 	};
 
 	// The icons of icon(): Lucide 0.577.0 (ISC, notice in THIRD-PARTY-NOTICES.md), the geometry of each on its
@@ -540,7 +544,7 @@
 		 *
 		 *	@param		{Element|Object}		bar					The element that becomes the bar, or the options
 		 *
-		 *	@return		{Element|Object}									The same element; with options { el, state, line, danger, primary, secondary, paint( { dirty, calm } ) } - state and line only where there is a status
+		 *	@return		{Element|Object}									The same element; with options { el, state, line, danger, primary, secondary, paint( { dirty, calm, kind } ) } - state and line only where there is a status
 		 */
 		actionBar : function( bar ) {
 
@@ -618,7 +622,7 @@
 		 *	unsaved input uses instead of a mark of its own. A bar of saveBar() paints itself and is left alone
 		 *
 		 *	@param		{Element}		bar						The bar element
-		 *	@param		{Object}		now						{ dirty, calm, fresh } - fresh true or false sets whether the thing was never saved, and is kept until said again
+		 *	@param		{Object}		now						{ dirty, calm, kind, fresh } - kind 'warn' makes the calm sentence a warning (no check mark, the colour of a change); fresh true or false sets whether the thing was never saved, and is kept until a call sets it otherwise
 		 *
 		 *	@return		{boolean}										Whether the bar has a state badge, a bar of saveBar() included
 		 */
@@ -641,7 +645,8 @@
 		 *	screen, a new one replaces the one before it; it goes after four seconds, and stays while the pointer rests on it
 		 *	or the focus is in it. It is a status, which a screen reader reads out, and it moves only where the person
 		 *	allows motion. It is for success alone: an error stays where it happened - at the field, in the line of the bar, in
-		 *	showError() - and a kind that is none of the two, 'error' among them, is the neutral one, 'info': it is never thrown at the panel. Owns no strings: the sentence is the caller's
+		 *	showError() - and a kind that is none of the two, 'error' among them, is the neutral one, 'info': it is never thrown at the panel.
+		 *	The mark is the kind's: a check for success, an "i" for info. Owns no strings: the sentence is the caller's
 		 *	(/_admin/common/msg/saved is the shared one for a save, and what status().saved() says)
 		 *
 		 *	@param		{string}		text						The sentence
@@ -654,7 +659,7 @@
 			const asked = ( options || {} ).kind ?? 'success';
 
 			// A kind this does not know - 'error' among them: an error is said where it happened - is the neutral one, and nothing is thrown at a panel that asked for it
-			const kind = SAY_KINDS.indexOf( asked ) === -1 ? 'info' : asked;
+			const kind = Object.hasOwn( SAY_KINDS, asked ) === true ? asked : 'info';
 
 			// Inside the workbench's own element, where the rules of the design system apply; a page without one has its body
 			const body = ( typeof dc.querySelector === 'function' ? dc.querySelector('.nino-admin') : null ) ?? dc.body ?? bd;
@@ -688,7 +693,7 @@
 			said.appendChild( Nino.adminUi.el( 'span', '', String( text ) ) );
 
 			const toast = Nino.adminUi.el( 'div', 'nino-admin-toast' );
-			const mark = Nino.adminUi.el( 'span', 'nino-admin-toast-mark', '\u2713' );
+			const mark = Nino.adminUi.el( 'span', 'nino-admin-toast-mark', SAY_KINDS[ kind ] );
 			const words = Nino.adminUi.el( 'span', 'nino-admin-toast-text', String( text ) );
 
 			toast.dataset.kind = kind;
@@ -11406,7 +11411,7 @@
 		 *														- onSave      onSave( done ) saves, and says with done( true ) or done( false ) how it ended - on every way it can end
 		 *														- onRestore   onRestore( opener ) is called by Restore, which is on the screen only where set() says there is a last state
 		 *
-		 *	@return		{Object}										{ el, line, state, save, restore, buttons, set( { dirty, blocked, restorable, calm, fresh } ), press( [done] ), entry( [extra] ) } - buttons is key => element, line the status() control. calm is a third, quiet state for a screen whose saved state is something else than "saved" ("Applied"): its word, shown with a check mark where nothing is changed; '' takes it back
+		 *	@return		{Object}										{ el, line, state, save, restore, buttons, set( { dirty, blocked, restorable, calm, kind, fresh } ), press( [done] ), entry( [extra] ) } - buttons is key => element, line the status() control. calm is a third, quiet state for a screen whose saved state is something else than "saved" ("Applied"): its word, shown with a check mark where nothing is changed; '' takes it back. kind : 'warn' with a calm word makes it a warning: the colour of a change, no check mark - it is read with the calm word of the same call, and the next calm word without it is a quiet one
 		 */
 		saveBar : function( options ) {
 
@@ -11450,6 +11455,7 @@
 			let blocked = '';
 			let said = '';
 			let calm = '';
+			let tone = '';
 			let fresh = options.fresh === true;
 			let restorable = false;
 			let busy = false;
@@ -11478,7 +11484,7 @@
 
 			const paint = function() {
 
-				core.paint( { dirty : dirty, calm : calm, fresh : fresh } );
+				core.paint( { dirty : dirty, calm : calm, kind : tone, fresh : fresh } );
 				save.disabled = busy === true || dirty === false || blocked !== '';
 				restore.hidden = restorable === false;
 				restore.disabled = busy === true || dirty === true;
@@ -11579,8 +11585,10 @@
 						typed = busy === true && now.dirty === true ? true : typed;
 					}
 
-					if( typeof now.calm === 'string' )
+					if( typeof now.calm === 'string' ) {
 						calm = now.calm;
+						tone = now.kind === 'warn' ? 'warn' : '';
+					}
 
 					if( typeof now.fresh === 'boolean' )
 						fresh = now.fresh;

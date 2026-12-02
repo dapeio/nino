@@ -148,6 +148,16 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 	check( 'a quiet state of its own is said with its word and a mark', w.bar.state.textContent === '\u2713 Applied' && w.bar.state.dataset.state === 'muted' );
 	w.bar.set( { dirty : true } );
 	check( '...and a change takes it over again with the mark of a change', w.bar.state.dataset.state === 'warn' );
+	w.bar.set( { dirty : false, calm : 'Not the active theme', kind : 'warn' } );
+	check( 'a quiet word with the kind warn is a warning: the colour of a change, the sentence and no check mark', w.bar.state.textContent === 'Not the active theme' && w.bar.state.dataset.state === 'warn' && w.bar.state.hidden === false );
+	w.bar.set( { dirty : true } );
+	check( '...a change takes it over with the mark of a change', w.bar.state.textContent === '\u25CF Changed' && w.bar.state.dataset.state === 'warn' );
+	w.bar.set( { dirty : false } );
+	check( '...and when the changes are gone the warning is back', w.bar.state.textContent === 'Not the active theme' && w.bar.state.dataset.state === 'warn' );
+	w.bar.set( { dirty : false, calm : 'Applied' } );
+	check( '...the next quiet word without the kind is a quiet one with its mark', w.bar.state.textContent === '\u2713 Applied' && w.bar.state.dataset.state === 'muted' );
+	w.bar.set( { dirty : false, calm : '', kind : 'warn' } );
+	check( '...and a kind beside no word says nothing: the saved one', w.bar.state.textContent === '\u2713 Saved' && w.bar.state.dataset.state === 'ok' );
 	w.bar.set( { dirty : false, calm : '' } );
 	check( 'and with no word it is the saved one', w.bar.state.textContent === '\u2713 Saved' && w.bar.state.dataset.state === 'ok' );
 }

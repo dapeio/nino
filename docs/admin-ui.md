@@ -392,11 +392,12 @@ Three models. A view has exactly one.
 - **Exactly one main button per view, at the far right of the bar.** No Save button in the content, none per row. What reads "Apply" per row belongs to the form (model A) or is a view of its own.
 - **The word:** "Save" for what exists; "Create <thing>" in a view or a dialog that creates; never "Apply", "OK", "Done". An effect beyond saving has a name of its own and stands to the LEFT of the main button ("Apply to website"), or it is the main button of a view of its own.
 - **At the left** stands only "Delete <thing>" (`danger`) and beside it the state as a badge: "● Changed" / "✓ Saved".
+- **The badge** says "● Changed" or "✓ Saved"; a screen whose saved state is something else gives the bar a quiet word (`set( { calm : 'Applied' } )`, shown with a check mark), and `kind : 'warn'` beside it makes that word a warning: the colour of a change, no check mark.
 - **The line:** "Saving ..." (only after 0.4 s), then empty; an error stays until something changes. A save that went well has two answers and no third: the badge of the bar changes to "✓ Saved" and the toast says "Saved." - the line carries an error or a hint and never a success, with a time or without. Success is never written as a hint line in the content.
 - **After saving the view stays as it is.** A new thing gets its address; there is no jump to the list.
 - **Unsaved input** is reported by every view of the models A and B to `Nino.admin.dirty`; the shell asks "Save · Discard · Cancel". `save( done )` ends on every way with `done( ok )`. **Ctrl/Cmd+S** saves through the registry.
 - **Conflict (409):** model B asks with `conflict()`; model A shows the server's sentence in the line and leaves the form as it is.
-- **Immediate (C)** says what happened, for 4 s, and to a screen reader (`role="status"`). The form is **one toast**, `say( text )`, at the bottom right above the bar, at most one at a time, and never for an error: an error stays at the field, in the line of the bar or in `showError()`, and `say()` refuses it. The same toast says the success of a form that was saved or deleted.
+- **Immediate (C)** says what happened, for 4 s, and to a screen reader (`role="status"`). The form is **one toast**, `say( text )`, at the bottom right above the bar, at most one at a time, and never for an error: an error stays at the field, in the line of the bar or in `showError()`, and `say()` refuses it: a `kind` that is none of `success` (the default, a check mark) and `info` (an "i" in a circle, in blue) is drawn as `info`. The same toast says the success of a form that was saved or deleted.
 
 ```js
 const bar = Nino.adminUi.actionBar( {
