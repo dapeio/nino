@@ -774,6 +774,32 @@ proc_close( $holder );
 \Nino\MailQueue::release( $appData );
 check( 'the file of an outbox with no mail is not removed while a writer holds its lock, and is removed when it does not', $keptWhileLocked === true && is_file( $path( \Nino\MailQueue::WAITING ) ) === false );
 
+// The outbox is read with no lock: a second process that writes the file and removes it, round after round, is followed by a reader that finds the
+// file gone at its first look and there at its second. That file is no file that cannot be read (4 reads in 100 said so, measured with this loop)
+$reset();
+@unlink( $sandbox. '/ready' );
+@unlink( $sandbox. '/stop' );
+$flipper = proc_open( [ PHP_BINARY, '-r', 'require $argv[1]; $a = [ "./nino/uid" => $argv[2] ]; \Nino\AppData::prepare( $a ); $a["./nino/filesystem/path"] = $argv[2]; $a["./nino/filesystem/contentpath"] = $argv[2] . "/private"; $real = \Nino\Filesystem::path( $a, \Nino\MailQueue::WAITING ); while( is_file( $argv[2] . "/stop" ) === false ) { \Nino\Filesystem::putFileContent( $a, \Nino\MailQueue::WAITING, "{}", false, 0600 ); @unlink( $real ); touch( $argv[2] . "/ready" ); }', $root. '/_nino/Nino.php', $sandbox ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $flipperPipes );
+
+for( $i = 0; $i < 600 && is_file( $sandbox. '/ready' ) === false; $i++ )
+	usleep( 20000 );
+
+$unreadable = 0;
+
+for( $i = 0; $i < 4000; $i++ )
+	if( \Nino\Mail::queued( $appData )['unreadable'] === true )
+		$unreadable++;
+
+touch( $sandbox. '/stop' );
+stream_get_contents( $flipperPipes[1] );
+stream_get_contents( $flipperPipes[2] );
+proc_close( $flipper );
+$log = array_values( array_filter( ninoWarnings(), static fn( string $warning ): bool => str_starts_with( $warning, 'Mail queue' ) ) );
+check( 'a file of the outbox that another process writes and removes, round after round, is read as a file that is there or is not: 4000 reads, none of them says that it cannot be read, and the log says nothing', is_file( $sandbox. '/ready' ) === true && $unreadable === 0 && $log === [] );
+@unlink( $sandbox. '/ready' );
+@unlink( $sandbox. '/stop' );
+$reset();
+
 echo "\n";
 echo "A file that is there and cannot be read\n";
 

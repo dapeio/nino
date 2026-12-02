@@ -156,6 +156,9 @@ namespace Nino {
 		// How long a temporary file of a write that was cut off is left, in seconds: an hour
 		public const int TEMP_KEEP = 3600;
 
+		// How often a file of the outbox that is there is read before it is said that it cannot be read
+		private const int READ_TRIES = 10;
+
 		// How often the same trouble with a file is said in the log, in seconds: once an hour
 		public const int SAY_WINDOW = 3600;
 
@@ -1130,11 +1133,22 @@ namespace Nino {
 			if( $raw === false && $path === self::KEYS && self::_stale( $real ) === true )
 				return [];
 
-			if( $raw === false && is_file( $real ) === true ) {
+			/*	A read takes no lock, and a writer that removes the file (the outbox that holds no mail is removed) and one that writes it
+				follow each other: a read that finds no file is followed by a file that is there at the next look, and a check made
+				of that look took the file for one that cannot be read. Measured with a second process that wrote the file and removed
+				it in a loop and a reader of this method: 4 reads in 100 answered false, the message of an unreadable file with them.
+				A file that is there is read once more, up to READ_TRIES reads; only one that cannot be read in any of them is reported	*/
+			for( $try = 1; $raw === false && is_file( $real ) === true; $try++ ) {
 
-				self::_unreadable( $appData, $path, $real );
+				if( $try >= self::READ_TRIES ) {
 
-				return false;
+					self::_unreadable( $appData, $path, $real );
+
+					return false;
+				}
+
+				clearstatcache( true, $real );
+				$raw = @file_get_contents( $real );
 			}
 
 			$stored = $raw === false ? [] : self::decode( $raw );
