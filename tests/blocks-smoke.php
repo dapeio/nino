@@ -160,7 +160,7 @@ check( 'the five blocks of the test feature are listed, all of it and made of it
 	&& \Nino\Blocks::rejected( $appData ) === [] && ninoWarnings() === [] );
 check( 'they are listed by category and rank, the header and the footer last, each with its words in both languages', array_column( $all, 'category' ) === [ 'intro', 'content', 'content', 'header', 'footer' ]
 	&& array_unique( array_map( static fn( array $block ): string => implode( ',', array_keys( $block['name'] ) ), $all ) ) === [ 'hero' => 'de_DE,en_US' ] );
-check( 'a variant the block names is told, with the component that has it', $all['columns']['variants'] === [ 'band-col' => [ 'card' ] ] && $all['hero']['variants'] === [] );
+check( 'a look the block names is told, with the component that has it', $all['columns']['looks'] === [ 'band-col' => [ 'card' ] ] && $all['hero']['looks'] === [] );
 
 $back = true;
 $drawn = [];
@@ -350,9 +350,18 @@ check( 'a type of elements of the kernel is read as the source of a loop, and a 
 	&& is_string( \Nino\Blocks::validate( $looped, 'probe', $loop( '[prose .title]' ) ) ) === true && is_string( \Nino\Blocks::validate( $looped, 'probe', $loop( '[blocks-loop /_placeholder][prose .nope][/blocks-loop]' ) ) ) === true
 	&& is_string( \Nino\Blocks::validate( $looped, 'probe', $loop( '[blocks-loop /project/items][prose .title][/blocks-loop]' ) ) ) === true );
 
-$variant = blocksParts();
-$variant['tpl'] = str_replace( 'id="probe-1"', 'id="probe-1" variant="soft"', $variant['tpl'] );
-check( 'a variant the register does not have is no fault: the block names it and the tool says what it appears as', \Nino\Blocks::validate( $appData, 'probe', $variant )['variants'] === [ 'band-col' => [ 'soft' ] ] );
+$look = blocksParts();
+$look['tpl'] = str_replace( 'id="probe-1"', 'id="probe-1" look="soft"', $look['tpl'] );
+check( 'a look the register does not have is no fault: the block names it and the tool says what it appears as', \Nino\Blocks::validate( $appData, 'probe', $look )['looks'] === [ 'band-col' => [ 'soft' ] ] );
+
+// The attribute word the kernel refuses on a component: a block that writes it is refused by the reader of the blocks, a page that writes it draws without a look, and look draws the class
+$gone = 'variant';
+$old = blocksParts();
+$old['tpl'] = str_replace( 'id="probe-1"', 'id="probe-1" '. $gone. '="card"', $old['tpl'] );
+$refusal = \Nino\Blocks::validate( $appData, 'probe', $old );
+$page = static fn( string $attribute ): string => blocksDraw( $appData, '[band-wrap][band-row][band-col '. $attribute. '="card"][/band-col][/band-row][/band-wrap]' );
+check( 'a template that writes the attribute '. $gone. ' on a component is refused as foreign by a block, and look="card" draws the class band-col--look-card', is_string( $refusal ) === true && str_contains( $refusal, 'foreign ('. $gone. ')' ) === true
+	&& str_contains( $page( 'look' ), 'band-col--look-card' ) === true && str_contains( $page( $gone ), 'band-col--' ) === false );
 
 // --- E. variants ---------------------------------------------------------------------------------------
 
@@ -390,7 +399,7 @@ blocksWrite( $varDir, 'varied', $varied( $good ) );
 $block = \Nino\Blocks::get( $varSite, 'varied' );
 check( 'a block that names variants is a block, and get() and all() hand them back in the order of the file: name, label of every language and the set by place', is_array( $block ) === true && $block['alternatives'] === $good
 	&& \Nino\Blocks::all( $varSite )['varied']['alternatives'] === $good && \Nino\Blocks::rejected( $varSite ) === [] && ninoWarnings() === []
-	&& \Nino\Blocks::validate( $varSite, 'probe', $varied( $good ) )['alternatives'] === $good && $all['hero']['alternatives'] !== [] && \Nino\Blocks::all( $varSite )['varied']['variants'] === [] );
+	&& \Nino\Blocks::validate( $varSite, 'probe', $varied( $good ) )['alternatives'] === $good && $all['hero']['alternatives'] !== [] && \Nino\Blocks::all( $varSite )['varied']['looks'] === [] );
 check( 'a block with no variants has none: an empty list', \Nino\Blocks::validate( $varSite, 'probe', blocksParts() )['alternatives'] === [] && $all['columns']['alternatives'] === [] );
 
 blocksRequest( $varSite );
@@ -442,7 +451,7 @@ $crossing = [
 	'a choice that is no class (where a link opens)'					=> [ '1.1.3' => [ 'target' => 'blank' ] ],
 	'the id of the call'																		=> [ 'root' => [ 'id' => 'other' ] ],
 	'the class'																							=> [ 'root' => [ 'class' => 'evil' ] ],
-	'a variant of the component'														=> [ 'root' => [ 'variant' => 'band' ] ],
+	'a look of the component'															=> [ 'root' => [ 'look' => 'band' ] ],
 	'a value that closes the call and opens another'				=> [ 'root' => [ 'height' => '100"][raw]<b>' ] ],
 	'a value that is not a string'													=> [ 'root' => [ 'dim' => true ] ],
 ];
@@ -452,7 +461,7 @@ foreach( $crossing as $what => $set )
 	if( $mediaRefused( $set ) === '' )
 		$passed[] = $what;
 
-check( 'a set that would bring a source, a key, a picture, a text, an id, the class, markup or a variant of a component into a page makes the block no block'. ( $passed === [] ? '' : ' - not found: '. implode( '; ', $passed ) ), $passed === [] );
+check( 'a set that would bring a source, a key, a picture, a text, an id, the class, markup or a look of a component into a page makes the block no block'. ( $passed === [] ? '' : ' - not found: '. implode( '; ', $passed ) ), $passed === [] );
 check( 'a set at a component that reads its words is allowed where it sets a look, and an empty set is one: the block is a block', $refused( [ 'one' => [ 'label' => $label( 'Eins', 'One' ), 'set' => [ '1.1.1' => [ 'size' => 'xl' ] ] ], 'two' => $good['plain'] ] ) === '' );
 
 $many = [];

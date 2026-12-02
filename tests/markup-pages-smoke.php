@@ -603,9 +603,9 @@ file_put_contents( $site. '/private/templates/page-home.tpl', implode( "\n", [
 	'	[lever text="Three" href="/contact"]',
 	'[/band-col][/band-row][/band-wrap]',
 	'[band-wrap id="cards"][band-row]',
-	'	[band-col variant="card"][band-title text="Card one"][prose text="Text one"][/band-col]',
-	'	[band-col variant="card"][band-title text="Card two"][prose text="Text two"][/band-col]',
-	'	[band-col variant="card"][band-title text="Card three"][prose text="Text three"][/band-col]',
+	'	[band-col look="card"][band-title text="Card one"][prose text="Text one"][/band-col]',
+	'	[band-col look="card"][band-title text="Card two"][prose text="Text two"][/band-col]',
+	'	[band-col look="card"][band-title text="Card three"][prose text="Text three"][/band-col]',
 	'[/band-row][/band-wrap]',
 	'[band-wrap id="more"][band-row][band-col][band-title text="Four"][prose text="Five"][lever text="Six" href="/"][/band-col][/band-row][/band-wrap]',
 ] ) );

@@ -103,8 +103,8 @@ namespace Nino {
 			'page-token'			=> 'the token "%s" of the page is one of the tokens of the page, named without --page- (radius, space-3), with a value of its kind',
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
 			'part-token'			=> 'the token "%s" is no token of the group, <component>.<name>, or its value is not one of its kind',
-			'variants'				=> 'variants of "%s": a component of the group, with a map of at most %s variants of a slug and a label',
-			'standard'				=> 'standard of "%s": the component of the group and the name of a variant',
+			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks of a slug and a label',
+			'standard'				=> 'standard of "%s": the component of the group and the name of a look',
 			'css'							=> 'the css of the part breaks the rules of a part: %s',
 			'theme-css'				=> 'the css of the theme breaks the rules of a theme\'s css: %s',
 			'part-json'				=> 'the part has no part.json',
@@ -128,10 +128,10 @@ namespace Nino {
 		private const string CONTRACT = '/^([a-z][a-z0-9-]{0,39})@([0-9A-Za-z.^~<>=!*| ,-]{1,40})$/D';
 		private const string VERSION = '/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?$/D';
 
-		// What a part.json may say: the values it sets the tokens of the group to, and the variants it names
-		private const array PART_KEYS = [ 'contract', 'tokens', 'variants', 'standard' ];
+		// What a part.json may say: the values it sets the tokens of the group to, and the looks it names
+		private const array PART_KEYS = [ 'contract', 'tokens', 'looks', 'standard' ];
 		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'brand' ];
-		private const int MAX_VARIANTS = 8;
+		private const int MAX_LOOKS = 8;
 
 		/**
 		 *	Why a package is refused or a change is not made, as the sentence of the log
@@ -927,7 +927,7 @@ namespace Nino {
 			if( $group === 'page' )
 				return self::_page( $json, $contract, $css, $where );
 
-			foreach( [ 'tokens', 'variants', 'standard' ] as $key )
+			foreach( [ 'tokens', 'looks', 'standard' ] as $key )
 				if( is_array( $json[$key] ?? [] ) === false || ( $key === 'tokens' && array_key_exists( 'tokens', $json ) === true && is_array( $json['tokens'] ) === false ) )
 					return self::_problem( 'file-map', $path, [ $key ] );
 
@@ -938,7 +938,7 @@ namespace Nino {
 
 			$claimed = [];
 
-			foreach( [ 'tokens', 'variants', 'standard' ] as $key )
+			foreach( [ 'tokens', 'looks', 'standard' ] as $key )
 				foreach( array_keys( (array) ( $json[$key] ?? [] ) ) as $name )
 					$claimed[] = $key === 'tokens' ? explode( '.', (string) $name )[0] : (string) $name;
 
@@ -963,14 +963,14 @@ namespace Nino {
 					: preg_match( '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D', $key ) !== 1 || \Nino\Components::validForm( $value ) === false ) )
 					return self::_problem( 'part-token', $path, [ self::_shown( (string) $key ) ] );
 
-			foreach( (array) ( $json['variants'] ?? [] ) as $component => $words ) {
+			foreach( (array) ( $json['looks'] ?? [] ) as $component => $words ) {
 
-				if( is_string( $component ) === false || ( $declared !== null && in_array( $component, $components, true ) === false ) || is_array( $words ) === false || count( $words ) > self::MAX_VARIANTS )
-					return self::_problem( 'variants', $path, [ self::_shown( (string) $component ), self::MAX_VARIANTS ] );
+				if( is_string( $component ) === false || ( $declared !== null && in_array( $component, $components, true ) === false ) || is_array( $words ) === false || count( $words ) > self::MAX_LOOKS )
+					return self::_problem( 'looks', $path, [ self::_shown( (string) $component ), self::MAX_LOOKS ] );
 
 				foreach( $words as $name => $label )
 					if( is_string( $name ) === false || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH || \Nino\Features::localizedValid( $label ) === false )
-						return self::_problem( 'variants', $path, [ self::_shown( $component ), self::MAX_VARIANTS ] );
+						return self::_problem( 'looks', $path, [ self::_shown( $component ), self::MAX_LOOKS ] );
 			}
 
 			foreach( (array) ( $json['standard'] ?? [] ) as $component => $name )

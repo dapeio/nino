@@ -17,7 +17,7 @@ element as its source. The contract this recipe writes against is the register o
 the kernel, `\Nino\Components`, described in
 [The Register of Components](../development.md#the-register-of-components): its
 schema says where a component may stand, what it offers to what it holds, where
-its value comes from, which attributes it takes, which variants it has and the
+its value comes from, which attributes it takes, which looks it has and the
 markup it is drawn as. A component with nothing to compute is a schema and a
 template and needs no code; one that computes has a renderer.
 
@@ -187,7 +187,7 @@ What the register does for the renderer, and what it leaves to it:
 - The attributes are made ready before the renderer runs - a `choice` outside its
   options is the default, a `bool` is `'1'` or `'0'`, an `int` is kept within its
   bounds, an attribute nobody declared falls away - and arrive as strings under
-  their names, beside `value`, `source`, `class`, `variant` and `lang`.
+  their names, beside `value`, `source`, `class`, `look` and `lang`.
 - The first word of a call is the source: `~name` (the key
   `/template/<template>/<scope>/<name>`, the template being the page that is drawn
   and the scope the `id` of the call or of the nearest call above it that has one),
@@ -237,13 +237,13 @@ What the register does for the renderer, and what it leaves to it:
   is found out when it is asked: an answer that cannot be read is an
   `E_USER_WARNING` and the attribute a `string`, so **a renderer checks the value
   itself** where it names a record or a file.
-- `variants` is the list of words of the one open axis of a component:
-  `'variants' => [ 'card' ]` is `variant="card"`, the class `<name>--variant-card`
+- `looks` is the list of words of the one open axis of a component:
+  `'looks' => [ 'card' ]` is `look="card"`, the class `<name>--look-card`
   (`regular` is always there and writes none). A theme may add words through the
-  hook `/nino/components/variants`. `'labels' => [ 'card' => 'Card' ]` beside it
-  says what a tool shows for a variant (a text or a locale => text map), a
-  callback's answer may carry the same, and `\Nino\Components::variants( $appData,
-  $name )` answers `[ 'standard' => ..., 'variants' => word => label or null ]`.
+  hook `/nino/components/looks`. `'labels' => [ 'card' => 'Card' ]` beside it
+  says what a tool shows for a look (a text or a locale => text map), a
+  callback's answer may carry the same, and `\Nino\Components::looks( $appData,
+  $name )` answers `[ 'standard' => ..., 'looks' => word => label or null ]`.
 - An attribute named `format` is the text format of the call, not a free name: on a component whose source is a
   text it is a `choice` among `plain`, `inline`, `lines` and `blocks`, and the drawing reads it in place of the
   `format` of the schema. Anything else under that name - another type, other options, or a component whose

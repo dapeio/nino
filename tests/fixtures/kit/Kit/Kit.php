@@ -8,7 +8,7 @@ declare(strict_types=1);
  *
  *											What it has, for the suites that read it:
  *											  band-wrap, -row, -col, -title, -subtitle	a page that is a stack of bands: the wrap is the root of a block of the page, a column
- *																												has the variant card, a title is a text with an address
+ *																												has the look card, a title is a text with an address
  *											  crown-wrap, -logo, -nav, -actions					a head: the wrap is the root of a block of the header and offers its logo and its
  *																												menu to the columns below it (deep), the logo is once in it and is the one that draws the
  *																												logo of the project

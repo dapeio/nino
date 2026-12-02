@@ -73,7 +73,7 @@ function packagesBlock( string $svg, string $png ): array {
 }
 
 /**
- *	A theme that has nothing against it: the page, a lever, a crown with a variant and a block
+ *	A theme that has nothing against it: the page, a lever, a crown with a look and a block
  *
  *	@param		string		$version
  *	@param		array			$block				The files of its block
@@ -89,8 +89,8 @@ function packagesTheme( string $version, array $block, string $preview ): array 
 		'parts/page/part.json'			=> json_encode( [ 'contract' => 'kernel@^2.0', 'tokens' => [ 'radius' => '150%' ] ] ),
 		'parts/lever/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'tokens' => [ 'lever.radius' => '999px' ] ] ),
 		'parts/lever/part.css'			=> "/*	levers - a soft shadow	*/\n.lever:not( .lever--tone-quiet ) { box-shadow: 0 2px 6px rgb( 0 0 0 / .15 ); }\n",
-		'parts/crown/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'variants' => [ 'crown-wrap' => [ 'stacked' => $words( 'Gestapelt', 'Stacked' ) ] ], 'standard' => [ 'crown-wrap' => 'stacked' ] ] ),
-		'parts/crown/part.css'			=> "@media (min-width: 768px) {\n\t.crown-wrap--variant-stacked .crown-wrap-inner { flex-direction: column; }\n}\n",
+		'parts/crown/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => $words( 'Gestapelt', 'Stacked' ) ] ], 'standard' => [ 'crown-wrap' => 'stacked' ] ] ),
+		'parts/crown/part.css'			=> "@media (min-width: 768px) {\n\t.crown-wrap--look-stacked .crown-wrap-inner { flex-direction: column; }\n}\n",
 		'preview.webp'							=> $preview,
 		'LICENSE.txt'								=> "Probe licence\n",
 		'README.md'									=> "# Craft\n",
@@ -272,7 +272,7 @@ foreach( [ 'a number' => 3, 'a string' => 'lever.radius', 'null' => null ] as $l
 check( 'tokens that name a token the group has not, a value that is not one of its kind, a name that is no name, a list or a thousand of them are refused as part-token, and tokens that are no map as file-map'. ( $badTokens === [] ? '' : ' - taken: '. implode( ', ', $badTokens ) ), $badTokens === [] );
 check( '...a key that is none is no key of a part, and the sentence says which there are',
 	( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good )['code'] ?? '' ) === 'part-key'
-	&& str_contains( \Nino\Packages::why( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good ) ), 'there are contract, tokens, variants, standard' ) === true );
+	&& str_contains( \Nino\Packages::why( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good ) ), 'there are contract, tokens, looks, standard' ) === true );
 
 $badPage = [];
 
@@ -293,14 +293,14 @@ foreach( [
 $pageJson = json_decode( $good['parts/page/part.json'], true );
 $pageWith = static fn( array $more ): array => [ 'parts/page/part.json' => json_encode( $pageJson + $more ) ] + $good;
 
-foreach( [ 'nope' => 'part-key', 'variants' => 'page-keys', 'standard' => 'page-keys' ] as $key => $code )
+foreach( [ 'nope' => 'part-key', 'looks' => 'page-keys', 'standard' => 'page-keys' ] as $key => $code )
 	if( ( \Nino\Packages::check( $app, 'theme', $pageWith( [ $key => [] ] ) )['code'] ?? '' ) !== $code )
 		$badPage[] = 'the key '. $key;
 
 if( ( \Nino\Packages::check( $app, 'theme', $withPage( 3 ) )['code'] ?? '' ) !== 'page-keys' )
 	$badPage[] = 'tokens that are a number';
 
-check( 'the part of the page takes the tokens of the list of the kernel with a value of their kind, and nothing else - no variants, no standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
+check( 'the part of the page takes the tokens of the list of the kernel with a value of their kind, and nothing else - no looks, no standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
 check( '...a group the project does not have is held to the form of its tokens, <component>.<name> with a text, and its part may carry them',
 	\Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => '120%' ] ] ) ] + $good ) === null
 	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'glow' => '120%' ] ] ) ] + $good )['code'] ?? '' ) === 'part-token'
@@ -844,7 +844,7 @@ check( '...and a closure that finds nothing wrong lets it through', $answer === 
 
 // A part of a group the project does not have says which components are its own: not one that the register holds, of whichever group
 $held = \Nino\Components::groups( $app )['crown']['components'][0] ?? 'crown-wrap';
-$borrow = static fn( string $name ): array => [ 'parts/cards/part.json' => json_encode( [ 'contract' => 'cards@^1.0', 'variants' => [ $name => [ 'soft' => 'Soft' ] ] ] ),
+$borrow = static fn( string $name ): array => [ 'parts/cards/part.json' => json_encode( [ 'contract' => 'cards@^1.0', 'looks' => [ $name => [ 'soft' => 'Soft' ] ] ] ),
 	'parts/cards/part.css' => '.'. $name. ' { color: var(--'. $name. '-ink); }' ] + packagesTheme( '1.0.0', $block, $webp );
 $ignored = ninoWarnings();
 $answer = \Nino\Packages::check( $app, 'theme', $borrow( $held ) );

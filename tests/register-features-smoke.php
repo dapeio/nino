@@ -807,7 +807,7 @@ check( 'a template that leaves the folder - up, absolute, a stream, a backslash,
 	is_array( $result ) === true && $result['components'] === [] && count( $result['rejected'] ) === 11 && str_contains( $result['rejected']['ev-nogroup'], 'a component of a feature names its "group"' ) === true && str_contains( $result['rejected']['ev-up'], 'not the name of a file' ) === true
 	&& str_contains( $result['rejected']['ev-no-file'], 'not the name of a file' ) === true && str_contains( $result['rejected']['ev-group'], '"group" is a slug' ) === true && $GLOBALS['ninoRegisterEvil'] === [] );
 
-// The attribute ground is the contract of the grounds, like the variant: a choice among none, base, alt, tint, primary, dark - nothing else is a ground
+// The attribute ground is the contract of the grounds, like the look: a choice among none, base, alt, tint, primary, dark - nothing else is a ground
 registerRemove( $evil );
 $evil = registerFeature( 'Evil' );
 registerGroup( $evil, 'tidy', [ 'label' => 'Tidy' ] );
@@ -1576,7 +1576,7 @@ for( $i = 1; $i <= 20; $i++ ) {
 
 	$letter = $letters[( $i - 1 ) % 6];
 	registerComponent( $score, 'score-'. $letter. '-'. sprintf( '%02d', $i ), [
-		'group' => 'score-'. $letter, 'label' => [ 'en_US' => 'Component '. $i, 'de_DE' => 'Komponente '. $i ], 'in' => [ 'page', 'flow' ], 'offers' => [ 'flow' ], 'source' => 'text', 'variants' => [ 'quiet', 'loud' ],
+		'group' => 'score-'. $letter, 'label' => [ 'en_US' => 'Component '. $i, 'de_DE' => 'Komponente '. $i ], 'in' => [ 'page', 'flow' ], 'offers' => [ 'flow' ], 'source' => 'text', 'looks' => [ 'quiet', 'loud' ],
 		'attributes' => [
 			'tone'	=> [ 'type' => 'choice', 'options' => [ 'a', 'b', 'c' ], 'default' => 'a', 'label' => [ 'en_US' => 'Tone', 'de_DE' => 'Ton' ] ],
 			'wide'	=> [ 'type' => 'bool', 'default' => false, 'label' => [ 'en_US' => 'Wide', 'de_DE' => 'Breit' ] ],
@@ -1625,7 +1625,7 @@ check( 'registering them from the cache includes not one of the twenty component
 $narrowing = [ 'band-wrap', 'band-col', 'band-row' ];
 $allowed = [
 	'.band-col:where( [class*="--ground-"] ) { color: red; }',
-	'.band-col:where( [class*="--ground-"], [class*="--pad-"], .band-col--variant-card ) { color: red; }',
+	'.band-col:where( [class*="--ground-"], [class*="--pad-"], .band-col--look-card ) { color: red; }',
 	'.band-col[class*="--ground-"] { color: red; }',
 	'.band-wrap:where( [class*="--height-"] ) > .band-row { color: red; }',
 	'.band-col:not( [class*="--ground-"] ) { color: red; }',

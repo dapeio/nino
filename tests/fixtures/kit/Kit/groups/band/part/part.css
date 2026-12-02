@@ -8,5 +8,5 @@
 }
 .band-wrap { padding: var(--band-wrap-space) 0; }
 .band-row { display: flex; flex-wrap: wrap; gap: var(--band-row-gap); }
-.band-col--variant-card { padding: var(--band-col-pad); border-radius: var(--band-col-radius); }
+.band-col--look-card { padding: var(--band-col-pad); border-radius: var(--band-col-radius); }
 .band-title { margin-bottom: var(--band-title-space); }

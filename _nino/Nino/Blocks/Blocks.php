@@ -35,7 +35,7 @@ namespace Nino {
 	 *	  and no control character, no < and no [[ in any text
 	 *	- the template is at most MAX_TEMPLATE bytes of utf-8, is read by \Nino\Markup with no note and written back byte for byte, and is one call
 	 *	  of a root (wraps()) that has an id; it has no [[ - a block reads no key of the project - and \Nino\Components::check() finds nothing
-	 *	  against it but a variant that the active mixture of the components does not have, which the block names and the tool tells
+	 *	  against it but a look that the active mixture of the components does not have, which the block names and the tool tells
 	 *	  of: no name nobody registered - but a name that a feature which is off brings (components/<name>/) makes the block one that needs that
 	 *	  feature: it is listed with the keys in 'missing', and get() gives nothing of it to draw or put in -, no call that has no schema, no [html], no html that is no component, nothing at a place that is not
 	 *	  its, no value outside what its attribute takes
@@ -155,8 +155,8 @@ namespace Nino {
 		 *
 		 *	@return 	array										key => [ 'key', 'origin' => the key of the feature, 'project' or what the hook said, 'label' => what a person reads for the origin (text or locale => text map), 'name' and 'description' =>
 		 *																	locale => text, 'category', 'rank', 'wrap' => the root, 'side' => the side of a page its schema says the root is of - page, header or footer; for a root of a feature that is off, the one the category says, which the feature confirms once it is on -, 'locales', 'features' => the keys of
-		 *																	the features whose components it calls - worked out from the register -, 'variants' => component => the
-		 *																	variants it names, 'images' => name => [ 'placeholder', 'width', 'height', 'label' => locale => text ], 'pictures' => slot =>
+		 *																	the features whose components it calls - worked out from the register -, 'looks' => component => the
+		 *																	looks it names, 'images' => name => [ 'placeholder', 'width', 'height', 'label' => locale => text ], 'pictures' => slot =>
 		 *																	'images/<slot>.<ext>', the file below the folder of the block, for each slot that has a picture of its own,
 		 *																	'missing' => the keys of the features that are off and whose components it calls, [] where it can be put in,
 		 *																	'alternatives' => the variants block.json names, in its order: name => [ 'label' => locale => text, 'set' => place => attribute => value ], [] for none ]
@@ -609,7 +609,7 @@ namespace Nino {
 				'locales'			=> $locales,
 				'features'		=> $features,
 				'missing'			=> $found['missing'],
-				'variants'		=> $found['variants'],
+				'looks'			=> $found['looks'],
 				'alternatives'	=> $block['alternatives'],
 				'defaults'		=> $defaults,
 				'images'			=> $block['images'],
@@ -1338,7 +1338,7 @@ namespace Nino {
 		 *	@param		string		$source
 		 *	@param		string		$category			The category of the block: the side of a root that a feature which is off brings is the one it says
 		 *
-		 *	@return 	array|string							[ 'wrap' => the root, 'side' => the side of a page the schema of the root says - the one the category says for a root a feature that is off brings, until it is on -, 'id' => its id, 'calls' => name => true, 'variants' => name => words, 'slots' => the slots get() lists, 'tree' => the nodes ], or what is wrong
+		 *	@return 	array|string							[ 'wrap' => the root, 'side' => the side of a page the schema of the root says - the one the category says for a root a feature that is off brings, until it is on -, 'id' => its id, 'calls' => name => true, 'looks' => name => words, 'slots' => the slots get() lists, 'tree' => the nodes ], or what is wrong
 		 */
 		private static function _template( array &$appData, string $source, string $category ): array|string {
 
@@ -1407,15 +1407,15 @@ namespace Nino {
 						continue;
 					}
 
-					if( $finding['code'] !== \Nino\Components::CODE_VARIANT )
+					if( $finding['code'] !== \Nino\Components::CODE_LOOK )
 						return 'block.tpl, at '. $position. ': '. $finding['code']. ( $finding['detail'] === '' ? '' : ' ('. self::_shown( (string) $finding['detail'] ). ')' ). ' - against the rules of the register';
 				}
 
 			$registry = \Nino\Components::components( $appData );
 			$calls = [];
-			$variants = [];
+			$looks = [];
 			// A frame - a block whose root is of the side header or footer - may read the texts of the project and the logo
-			$problem = self::_calls( $registry, $nodes, $id, true, null, $calls, $variants, in_array( $side, self::FRAMES, true ) );
+			$problem = self::_calls( $registry, $nodes, $id, true, null, $calls, $looks, in_array( $side, self::FRAMES, true ) );
 
 			if( $problem !== null )
 				return 'block.tpl: '. $problem;
@@ -1446,11 +1446,11 @@ namespace Nino {
 				$slots[$flat. '|'. $found['kind']] = [ 'name' => $flat, 'scope' => $inner, 'source' => $found['written'], 'kind' => $found['kind'], 'component' => $found['name'] ];
 			}
 
-			ksort( $variants );
+			ksort( $looks );
 
 			ksort( $missing );
 
-			return [ 'wrap' => $root['n'], 'side' => $side, 'id' => $id, 'calls' => $calls, 'missing' => array_keys( $missing ), 'variants' => $variants, 'slots' => array_values( $slots ), 'tree' => $nodes ];
+			return [ 'wrap' => $root['n'], 'side' => $side, 'id' => $id, 'calls' => $calls, 'missing' => array_keys( $missing ), 'looks' => $looks, 'slots' => array_values( $slots ), 'tree' => $nodes ];
 		}
 
 		/**
@@ -1462,12 +1462,12 @@ namespace Nino {
 		 *	@param		bool			$top					The nodes are those of the template, whose first call is the root itself
 		 *	@param		string|null	$type					The type of elements of the loop the nodes stand in, null outside of one
 		 *	@param		array			&$calls				(reference) name => true
-		 *	@param		array			&$variants		(reference) name => [ the words of its variants but regular ]
+		 *	@param		array			&$looks		(reference) name => [ the words of its looks but regular ]
 		 *	@param		bool			$frame				The root is of the side header or footer: the first word of a call may be a text key of the project, and of a logo its picture - see _frameReads()
 		 *
 		 *	@return 	string|null								What is wrong, null where nothing is
 		 */
-		private static function _calls( array $registry, array $nodes, string $root, bool $top, ?string $type, array &$calls, array &$variants, bool $frame = false ): ?string {
+		private static function _calls( array $registry, array $nodes, string $root, bool $top, ?string $type, array &$calls, array &$looks, bool $frame = false ): ?string {
 
 			foreach( $nodes as $node ) {
 
@@ -1497,13 +1497,13 @@ namespace Nino {
 
 				$top = false;
 
-				if( is_string( $node['a']['variant'] ?? null ) === true && $node['a']['variant'] !== 'regular' ) {
+				if( is_string( $node['a']['look'] ?? null ) === true && $node['a']['look'] !== 'regular' ) {
 
-					if( preg_match( self::WORD, $node['a']['variant'] ) !== 1 || strlen( $node['a']['variant'] ) > \Nino\Components::NAME_LENGTH )
-						return 'the variant of "'. self::_shown( $name ). '" is a word of lower case letters, digits and hyphens';
+					if( preg_match( self::WORD, $node['a']['look'] ) !== 1 || strlen( $node['a']['look'] ) > \Nino\Components::NAME_LENGTH )
+						return 'the look of "'. self::_shown( $name ). '" is a word of lower case letters, digits and hyphens';
 
-					$variants[$name] = array_values( array_unique( array_merge( $variants[$name] ?? [], [ $node['a']['variant'] ] ) ) );
-					sort( $variants[$name] );
+					$looks[$name] = array_values( array_unique( array_merge( $looks[$name] ?? [], [ $node['a']['look'] ] ) ) );
+					sort( $looks[$name] );
 				}
 
 				$loop = is_string( $node['s'] ?? null ) === true && isset( \Nino\Elements::PLACEHOLDERS[$node['s']] ) === true;
@@ -1527,7 +1527,7 @@ namespace Nino {
 
 				if( is_array( $node['c'] ?? null ) === true ) {
 
-					$problem = self::_calls( $registry, $node['c'], $root, false, $inside, $calls, $variants, $frame );
+					$problem = self::_calls( $registry, $node['c'], $root, false, $inside, $calls, $looks, $frame );
 
 					if( $problem !== null )
 						return $problem;

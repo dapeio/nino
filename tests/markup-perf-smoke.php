@@ -37,7 +37,7 @@ mkdir( $sandbox. '/public/images', 0777, true );
 
 /*	The components of the test page: a grid, a card, the titles, the text and the button	*/
 $schemas = [
-	'section-wrap' => [ 'label' => 'Wrap', 'in' => [ 'page' ], 'offers' => [ 'section-wrap' ], 'variants' => [ 'band' ],
+	'section-wrap' => [ 'label' => 'Wrap', 'in' => [ 'page' ], 'offers' => [ 'section-wrap' ], 'looks' => [ 'band' ],
 		'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '' ],
 			'ground' => [ 'type' => 'choice', 'options' => [ 'base', 'alt', 'tint', 'dark', 'primary' ], 'default' => 'base' ] ],
 		'template' => '<section[[id]] class="[[class]]">[[content]]</section>' ],
@@ -65,7 +65,7 @@ $schemas = [
 		'template' => '<div class="[[class]]">[[value]]</div>' ],
 	'text' => [ 'label' => 'Text', 'in' => [ 'flow', 'card' ], 'source' => 'text',
 		'template' => '<p class="[[class]]">[[value]]</p>' ],
-	'button' => [ 'label' => 'Button', 'in' => [ 'flow', 'card' ], 'source' => 'text', 'variants' => [ 'primary', 'outline' ],
+	'button' => [ 'label' => 'Button', 'in' => [ 'flow', 'card' ], 'source' => 'text', 'looks' => [ 'primary', 'outline' ],
 		'attributes' => [ 'href' => [ 'type' => 'link', 'default' => '', 'class' => false ] ],
 		'template' => '<a class="[[class]]" href="[[href]]">[[value]]</a>' ],
 ];
@@ -119,7 +119,7 @@ function perfPage( int $units, string $name ): array {
 			. "\t\t". '[/section-col]'. "\n"
 			. "\t\t". '[section-col size="100"]'. "\n"
 			. "\t\t\t". '[text '. $key. 'text]'. "\n"
-			. "\t\t\t". '[button '. $key. 'button href="/" variant="primary"]'. "\n"
+			. "\t\t\t". '[button '. $key. 'button href="/" look="primary"]'. "\n"
 			. "\t\t". '[/section-col]'. "\n"
 			. "\t". '[/section-row]'. "\n"
 			. '[/section-wrap]'. "\n";

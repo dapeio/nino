@@ -8,7 +8,7 @@ declare(strict_types=1);
  *
  *																A. Components::offer(): the places of allowed(), and the rules on top of them: once, depth, a container
  *																	 of the flow in itself, a loop that is through more than one level, html as a reason of its own
- *																B. Components::check(): one finding for each rule - unknown, bare, variant, outside, foreign, place,
+ *																B. Components::check(): one finding for each rule - unknown, bare, look, outside, foreign, place,
  *																	 once, depth, self, duplicate, free - at the position the trace uses; and the templates of the
  *																	 test feature, which have nothing against them
  *																C. Markup::layout(): a new tree written as by hand, content that is inline left alone, and the
@@ -254,7 +254,7 @@ echo "\nB. check(): what is wrong with a tree\n";
 check( 'a tree with nothing against it has no finding', rulesCodes( $appData, '[band-wrap id="a"][band-row][band-col size="100 m:50"][prose text="x" /][rule-card count="2" /][/band-col][/band-row][/band-wrap]' ) === [] );
 check( 'F1: a name that nobody registered is unknown, at its position', rulesCodes( $appData, '[band-wrap][nobody][/band-wrap]' ) === [ '0.0' => [ 'unknown' ] ] );
 check( 'a shortcode is a call that has no schema, and what it holds is not looked into', rulesCodes( $appData, '[rule-short]<b>[nobody][/rule-short]' ) === [ '0' => [ 'bare' ] ] );
-check( 'F2: a variant the component does not know', rulesCodes( $appData, '[band-wrap variant="nope"]' ) === [ '0' => [ 'variant' ] ] );
+check( 'F2: a look the component does not know', rulesCodes( $appData, '[band-wrap look="nope"]' ) === [ '0' => [ 'look' ] ] );
 check( 'F3: a value outside what the attribute takes, in a list and in a responsive one', rulesCodes( $appData, '[band-wrap ground="nope"][band-row][band-col size="100 q:50"][rule-card count="9" /][/band-col][band-col size="100 m:50 m:33" /][/band-row][/band-wrap]' ) === [ '0' => [ 'outside' ], '0.0.0' => [ 'outside' ], '0.0.0.0' => [ 'outside' ], '0.0.1' => [ 'outside' ] ] );
 check( 'F3: an attribute that the schema does not name', rulesCodes( $appData, '[band-wrap class="x"]' ) === [ '0' => [ 'foreign' ] ] );
 check( 'F7: a component at a place that does not offer one for it', rulesCodes( $appData, '[band-col /]' ) === [ '0' => [ 'place' ] ] );

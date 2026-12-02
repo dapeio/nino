@@ -106,7 +106,7 @@ $appData['/nino/http/routes'] = [
 /*	The schema of the prototype: the grid, the card, the titles, the text and the button	*/
 $variant = [ 'type' => 'choice', 'options' => [ 'regular' ], 'default' => 'regular' ];
 $schemas = [
-	'section-wrap' => [ 'label' => 'Wrap', 'in' => [ 'page' ], 'offers' => [ 'section-wrap' ], 'variants' => [ 'band' ],
+	'section-wrap' => [ 'label' => 'Wrap', 'in' => [ 'page' ], 'offers' => [ 'section-wrap' ], 'looks' => [ 'band' ],
 		'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '' ],
 			'ground' => [ 'type' => 'choice', 'options' => [ 'base', 'alt', 'tint', 'dark', 'primary' ], 'default' => 'base' ] ],
 		'template' => '<section[[id]] class="[[class]]">[[content]]</section>' ],
@@ -135,7 +135,7 @@ $schemas = [
 		'template' => '<div class="[[class]]">[[value]]</div>' ],
 	'text' => [ 'label' => 'Text', 'in' => [ 'flow', 'card' ], 'source' => 'text',
 		'template' => '<p class="[[class]]">[[value]]</p>' ],
-	'button' => [ 'label' => 'Button', 'in' => [ 'flow', 'card' ], 'source' => 'text', 'variants' => [ 'primary', 'outline' ],
+	'button' => [ 'label' => 'Button', 'in' => [ 'flow', 'card' ], 'source' => 'text', 'looks' => [ 'primary', 'outline' ],
 		'attributes' => [ 'href' => [ 'type' => 'link', 'default' => '', 'class' => false ] ],
 		'template' => '<a class="[[class]]" href="[[href]]">[[value]]</a>' ],
 ];
@@ -161,7 +161,7 @@ $knob = [
 ];
 
 $probes = [
-	'knob' => [ 'label' => 'Knob', 'offers' => [], 'variants' => [ 'soft' ], 'attributes' => $knob,
+	'knob' => [ 'label' => 'Knob', 'offers' => [], 'looks' => [ 'soft' ], 'attributes' => $knob,
 		'template' => '<i class="[[class]]"[[id]][[lang]] t="[[tag]]" f="[[flag]]" n="[[count]]" l="[[label]]" h="[[href]]" p="[[pic]]" a="[[anchor]]">[[value]][[content]]</i>' ],
 	'titled' => [ 'label' => 'Titled', 'offers' => [], 'source' => 'text', 'attributes' => [ 'note' => [ 'type' => 'string', 'default' => 'a "b" <c> &' ] ], 'template' => '<h title="[[note]]">[[value]]|[[content]]</h>' ],
 	'anchored' => [ 'label' => 'Anchored', 'offers' => [], 'attributes' => [ 'anchor' => [ 'type' => 'id', 'default' => 'start' ] ], 'template' => '<a[[id]]>[[content]]</a>' ],
@@ -195,7 +195,7 @@ $echo = static function( array &$appData, array $args, string $content, array $c
 
 /*	The probes that have a renderer: name => [ schema, renderer ]	*/
 $renderers = [
-	'probe-echo' => [ [ 'label' => 'Echo', 'offers' => [], 'source' => 'text', 'variants' => [ 'soft' ], 'attributes' => $knob ], $echo ],
+	'probe-echo' => [ [ 'label' => 'Echo', 'offers' => [], 'source' => 'text', 'looks' => [ 'soft' ], 'attributes' => $knob ], $echo ],
 	'boom' => [ [ 'label' => 'Boom', 'offers' => [] ], static function( array &$appData, array $args, string $content, array $context ): string {
 		throw new \RuntimeException( 'broken'. "\n". str_repeat( 'x', 500 ) );
 	} ],
@@ -261,9 +261,9 @@ check( 'components() lists the names in the order they were registered', array_s
 
 $keysOk = true;
 foreach( $registered as $name => $clean )
-	foreach( [ 'label', 'in', 'once', 'source', 'attributes', 'variants', 'template', 'preview' ] as $key )
+	foreach( [ 'label', 'in', 'once', 'source', 'attributes', 'looks', 'template', 'preview' ] as $key )
 		$keysOk = $keysOk && array_key_exists( $key, $clean );
-check( 'a clean schema has every key but the optional ones: label, in, once, source, attributes, variants, template and preview', $keysOk === true );
+check( 'a clean schema has every key but the optional ones: label, in, once, source, attributes, looks, template and preview', $keysOk === true );
 check( 'the optional ones are there only where the schema said so: offers for a container, format for a text, group and icon when given', array_key_exists( 'offers', $registered['card'] ) === true && array_key_exists( 'offers', $registered['text'] ) === false
 	&& $registered['text']['format'] === 'plain' && $registered['rich']['format'] === 'blocks' && array_key_exists( 'format', $registered['card'] ) === false
 	&& array_key_exists( 'group', $registered['card'] ) === false && array_key_exists( 'icon', $registered['card'] ) === false );
@@ -272,8 +272,8 @@ check( 'the defaults: no place, once off, no source, the preview block, the labe
 	&& $registered['card']['attributes']['fill']['label'] === 'fill' && $registered['card']['attributes']['fill']['class'] === true && $registered['section-title']['attributes']['tag']['class'] === false
 	&& $registered['section-col']['attributes']['size']['responsive'] === true && $registered['card']['attributes']['padding']['responsive'] === false && array_key_exists( 'responsive', $registered['card']['attributes']['fill'] ) === false
 	&& $registered['knob']['attributes']['count']['class'] === false && $registered['knob']['attributes']['label']['class'] === false && $registered['knob']['attributes']['anchor']['class'] === false );
-check( 'regular is always a variant and stands first, once', $registered['card']['variants'] === [ 'regular' ] && $registered['button']['variants'] === [ 'regular', 'primary', 'outline' ]
-	&& \Nino\Components::validate( 'v', [ 'label' => 'V', 'variants' => [ 'x', 'regular', 'x', 'y' ] ] )['variants'] === [ 'regular', 'x', 'y' ] );
+check( 'regular is always a look and stands first, once', $registered['card']['looks'] === [ 'regular' ] && $registered['button']['looks'] === [ 'regular', 'primary', 'outline' ]
+	&& \Nino\Components::validate( 'v', [ 'label' => 'V', 'looks' => [ 'x', 'regular', 'x', 'y' ] ] )['looks'] === [ 'regular', 'x', 'y' ] );
 check( 'a clean schema is a schema validate() accepts again, as it is - the same, key for key', array_filter( (array) $appData[\Nino\Components::REGISTRY], static fn( array $clean, string $name ): bool => \Nino\Components::validate( $name, $clean ) !== $clean, ARRAY_FILTER_USE_BOTH ) === [] );
 check( 'once is in the schema: the card title and the logo are once in a container, the others are not', $registered['card-title']['once'] === true && $registered['header-logo']['once'] === true && $registered['card']['once'] === false );
 
@@ -422,8 +422,8 @@ $said = $logged( static function() use ( $draw, &$out ): void {
 } );
 check( 'an unknown component draws nothing, with an end or without - and says so once for each name', $out === 'a  b  d' && count( $said ) === 2 && str_contains( $said[0], 'gallery' ) === true && str_contains( $said[1], 'slider' ) === true );
 
-$out = $draw( '[section-wrap variant="band"][/section-wrap][section-wrap variant="poster"][/section-wrap]' );
-check( 'a variant the component knows, and one it does not (the standard)', $out === '<section class="section-wrap section-wrap--variant-band"></section><section class="section-wrap"></section>' );
+$out = $draw( '[section-wrap look="band"][/section-wrap][section-wrap look="poster"][/section-wrap]' );
+check( 'a look the component knows, and one it does not (the standard)', $out === '<section class="section-wrap section-wrap--look-band"></section><section class="section-wrap"></section>' );
 
 $out = $draw( '[card][text text="a"]', $page, $notes );
 check( 'a start without an end is closed at the end of the document and noted', $out === '<article class="card"><p class="text">a</p></article>' && array_column( $notes, 'code' ) === [ 'unclosed' ] && $notes[0]['name'] === 'card' );
@@ -437,7 +437,7 @@ check( 'an end that closes what is inside it closes that too', $out === '<articl
 $out = $draw( 'Preis \[netto] und [text text="ok"]' );
 check( 'a \[ is the text [ in front of what would be a mark', $out === 'Preis [netto] und <p class="text">ok</p>' );
 
-$out = $draw( '[button text="x" href="/" farbe="rot" variant="gibtsnicht"]' );
+$out = $draw( '[button text="x" href="/" farbe="rot" look="gibtsnicht"]' );
 check( 'a foreign attribute and a value outside the options', $out === '<a class="button" href="/">x</a>' );
 
 echo "\n";
@@ -467,67 +467,77 @@ check( 'F1: the line is a notice, the level the kernel logs and goes on from', (
 	return count( $errors ) === 1 && $errors[0][0] === E_USER_NOTICE;
 } )() );
 
-\Nino\Callbacks::registerCallback( $appData, \Nino\Components::VARIANTS, static function( array &$appData, mixed &$args ) use ( $seen ): ?array {
+\Nino\Callbacks::registerCallback( $appData, \Nino\Components::LOOKS, static function( array &$appData, mixed &$args ) use ( $seen ): ?array {
 	$seen[] = $args;
 	if( $args['name'] === 'card' )
-		return [ 'name' => 'card', 'variants' => array_merge( $args['variants'], [ 'poster' ] ), 'standard' => 'poster' ];
+		return [ 'name' => 'card', 'looks' => array_merge( $args['looks'], [ 'poster' ] ), 'standard' => 'poster' ];
 	if( $args['name'] === 'text' )
-		return [ 'name' => 'text', 'variants' => [ 'regular', 'Bad Word' ], 'standard' => 'regular' ];
+		return [ 'name' => 'text', 'looks' => [ 'regular', 'Bad Word' ], 'standard' => 'regular' ];
 	if( $args['name'] === 'card-text' )
-		return [ 'name' => 'card-text', 'variants' => [ 'regular', 'soft' ], 'standard' => 'missing' ];
+		return [ 'name' => 'card-text', 'looks' => [ 'regular', 'soft' ], 'standard' => 'missing' ];
 	if( $args['name'] === 'card-title' )
-		return [ 'name' => 'card-title', 'variants' => [ 'soft' ], 'standard' => 'soft' ];
+		return [ 'name' => 'card-title', 'looks' => [ 'soft' ], 'standard' => 'soft' ];
 	if( $args['name'] === 'button' )
-		return [ 'name' => 'button', 'variants' => 'regular', 'standard' => 'regular' ];
+		return [ 'name' => 'button', 'looks' => 'regular', 'standard' => 'regular' ];
 	if( $args['name'] === 'section-subtitle' )
-		return [ 'name' => 'section-subtitle', 'variants' => [ 'regular' => 'regular', 'x' => 'x' ], 'standard' => 'regular' ];
+		return [ 'name' => 'section-subtitle', 'looks' => [ 'regular' => 'regular', 'x' => 'x' ], 'standard' => 'regular' ];
 	if( $args['name'] === 'section-row' )
-		return [ 'name' => 'section-row', 'variants' => [ 'regular', 'a', 'a' ], 'standard' => 'a' ];
+		return [ 'name' => 'section-row', 'looks' => [ 'regular', 'a', 'a' ], 'standard' => 'a' ];
 	return null;
 } );
 $seen->exchangeArray( [] );
-$out = $draw( '[card][/card][card variant="regular"][/card][card variant="poster"][/card][card variant="nope"][/card]' );
-check( 'F2/V2: the callback adds a variant and a standard; a call that names none, one that names an unknown one and the standard itself have it, regular is a class of none',
-	$out === '<article class="card card--variant-poster"></article><article class="card"></article><article class="card card--variant-poster"></article><article class="card card--variant-poster"></article>' );
-check( 'F2: ...the callback is given the name, the variants of the schema and regular as the standard, once for the name in a draw', count( $seen ) === 1 && $seen[0] === [ 'name' => 'card', 'variants' => [ 'regular' ], 'standard' => 'regular' ] );
-$out = $draw( '[section-wrap variant="band"][/section-wrap][section-wrap variant="poster"][/section-wrap]' );
-check( 'F2: a component the callback leaves alone has the variants of its schema - one the schema names is a class, one it does not is regular', $out === '<section class="section-wrap section-wrap--variant-band"></section><section class="section-wrap"></section>' );
+$out = $draw( '[card][/card][card look="regular"][/card][card look="poster"][/card][card look="nope"][/card]' );
+check( 'F2/V2: the callback adds a look and a standard; a call that names none, one that names an unknown one and the standard itself have it, regular is a class of none',
+	$out === '<article class="card card--look-poster"></article><article class="card"></article><article class="card card--look-poster"></article><article class="card card--look-poster"></article>' );
+check( 'F2: ...the callback is given the name, the looks of the schema and regular as the standard, once for the name in a draw', count( $seen ) === 1 && $seen[0] === [ 'name' => 'card', 'looks' => [ 'regular' ], 'standard' => 'regular' ] );
+$out = $draw( '[section-wrap look="band"][/section-wrap][section-wrap look="poster"][/section-wrap]' );
+check( 'F2: a component the callback leaves alone has the looks of its schema - one the schema names is a class, one it does not is regular', $out === '<section class="section-wrap section-wrap--look-band"></section><section class="section-wrap"></section>' );
 $said = $logged( static function() use ( $draw, &$out ): void {
-	$out = $draw( '[text text="a"][card][card-text text="b" variant="soft"][/card][button text="c" variant="primary"]' );
+	$out = $draw( '[text text="a"][card][card-text text="b" look="soft"][/card][button text="c" look="primary"]' );
 } );
 check( 'F2: an answer that is no list of words with regular and a standard in it leaves the schema, and says so: a bad word, a standard that is not there, a list that is none',
-	$out === '<p class="text">a</p><article class="card card--variant-poster"><div class="card-text">b</div></article><a class="button button--variant-primary" href="">c</a>' && count( $said ) === 3 );
-$out = $draw( '[card-title text="t" variant="soft"][/card-title]' );
-check( 'F2: ...an answer that names fewer than the schema does adds to the schema and takes nothing from it: a list with no regular is a list', $out === '<h3 class="card-title card-title--variant-soft">t</h3>' );
-$out = $draw( '[section-subtitle text="s" variant="x"][section-row variant="a"][/section-row]' );
-check( 'F2: ...and a map of words is no list of words, while a word named twice is one variant', $out === '<p class="section-subtitle">s</p><div class="section-row section-row--variant-a"></div>' );
-\Nino\Callbacks::registerCallback( $appData, \Nino\Components::VARIANTS, static function( array &$appData, mixed &$args ): ?array {
-	return $args['name'] === 'section-wrap' ? [ 'name' => 'section-wrap', 'variants' => [ 'regular' ], 'standard' => 'regular' ] : null;
+	$out === '<p class="text">a</p><article class="card card--look-poster"><div class="card-text">b</div></article><a class="button button--look-primary" href="">c</a>' && count( $said ) === 3 );
+$out = $draw( '[card-title text="t" look="soft"][/card-title]' );
+check( 'F2: ...an answer that names fewer than the schema does adds to the schema and takes nothing from it: a list with no regular is a list', $out === '<h3 class="card-title card-title--look-soft">t</h3>' );
+$out = $draw( '[section-subtitle text="s" look="x"][section-row look="a"][/section-row]' );
+check( 'F2: ...and a map of words is no list of words, while a word named twice is one look', $out === '<p class="section-subtitle">s</p><div class="section-row section-row--look-a"></div>' );
+\Nino\Callbacks::registerCallback( $appData, \Nino\Components::LOOKS, static function( array &$appData, mixed &$args ): ?array {
+	return $args['name'] === 'section-wrap' ? [ 'name' => 'section-wrap', 'looks' => [ 'regular' ], 'standard' => 'regular' ] : null;
 } );
-$out = $draw( '[section-wrap variant="band"][/section-wrap]' );
-check( 'F2/V4: the variants of the schema are in the list whatever a callback answers - one that names only regular leaves band a variant', $out === '<section class="section-wrap section-wrap--variant-band"></section>' );
-unset( $appData['./nino/callbacks'][\Nino\Components::VARIANTS] );
+$out = $draw( '[section-wrap look="band"][/section-wrap]' );
+check( 'F2/V4: the looks of the schema are in the list whatever a callback answers - one that names only regular leaves band a look', $out === '<section class="section-wrap section-wrap--look-band"></section>' );
+unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
 
-// The labels of the variants: what a tool shows
-\Nino\Callbacks::registerCallback( $appData, \Nino\Components::VARIANTS, static function( array &$appData, mixed &$args ): ?array {
+// The hook is asked under its path: a callback registered under the literal string is called and its look is drawn
+$hooked = 0;
+\Nino\Callbacks::registerCallback( $appData, '/nino/components/looks', static function( array &$appData, mixed &$args ) use ( &$hooked ): ?array {
+	$hooked++;
+	return $args['name'] === 'card' ? [ 'name' => 'card', 'looks' => [ 'regular', 'dense' ], 'standard' => 'dense' ] : null;
+} );
+$out = $draw( '[card][/card]' );
+check( 'F2: a callback of /nino/components/looks is called for the component, and the look it chooses as the standard is drawn', $hooked === 1 && $out === '<article class="card card--look-dense"></article>' );
+unset( $appData['./nino/callbacks']['/nino/components/looks'] );
+
+// The labels of the looks: what a tool shows
+\Nino\Callbacks::registerCallback( $appData, \Nino\Components::LOOKS, static function( array &$appData, mixed &$args ): ?array {
 	if( $args['name'] === 'card' )
-		return [ 'name' => 'card', 'variants' => [ 'regular', 'poster' ], 'standard' => 'poster', 'labels' => [ 'poster' => 'Poster', 'regular' => [ 'de_DE' => 'Normal' ], 'ghost' => 'Nobody' ] ];
+		return [ 'name' => 'card', 'looks' => [ 'regular', 'poster' ], 'standard' => 'poster', 'labels' => [ 'poster' => 'Poster', 'regular' => [ 'de_DE' => 'Normal' ], 'ghost' => 'Nobody' ] ];
 	if( $args['name'] === 'card-title' )
-		return [ 'name' => 'card-title', 'variants' => [ 'regular', 'soft' ], 'standard' => 'regular', 'labels' => [ 'soft' => "a\0b", 'regular' => str_repeat( 'x', 201 ), 'x' => [ 1 ] ] ];
+		return [ 'name' => 'card-title', 'looks' => [ 'regular', 'soft' ], 'standard' => 'regular', 'labels' => [ 'soft' => "a\0b", 'regular' => str_repeat( 'x', 201 ), 'x' => [ 1 ] ] ];
 	return null;
 } );
-$variants = \Nino\Components::variants( $appData, 'card' );
-check( 'labels of the answer of a callback come with the variants, as text or as a locale map, regular first, and the standard the callback chose',
-	$variants === [ 'standard' => 'poster', 'variants' => [ 'regular' => [ 'de_DE' => 'Normal' ], 'poster' => 'Poster' ] ] );
-check( 'a label that is no label falls away and its variant stays; a label of a word the answer does not name is not taken',
-	\Nino\Components::variants( $appData, 'card-title' ) === [ 'standard' => 'regular', 'variants' => [ 'regular' => null, 'soft' => null ] ] && isset( $variants['variants']['ghost'] ) === false );
-check( 'a component whose answer carries no labels has the words of its schema with none, and a name that is no component has no variants',
-	\Nino\Components::variants( $appData, 'section-wrap' ) === [ 'standard' => 'regular', 'variants' => [ 'regular' => null, 'band' => null ] ]
-	&& \Nino\Components::variants( $appData, 'nobody-here' ) === [ 'standard' => 'regular', 'variants' => [] ] );
-unset( $appData['./nino/callbacks'][\Nino\Components::VARIANTS] );
-$withLabels = \Nino\Components::validate( 'v-labels', [ 'label' => 'V', 'variants' => [ 'soft' ], 'labels' => [ 'soft' => 'Soft surface', 'gone' => 'Gone', 'regular' => [ 'de_DE' => '' ] ] ] );
-check( 'a schema may label its own variants: those that are labels of words it names are kept, and a schema without labels has no key for them',
-	is_array( $withLabels ) === true && $withLabels['labels'] === [ 'soft' => 'Soft surface' ] && array_key_exists( 'labels', \Nino\Components::validate( 'v-plain', [ 'label' => 'V', 'variants' => [ 'soft' ] ] ) ) === false );
+$looks = \Nino\Components::looks( $appData, 'card' );
+check( 'labels of the answer of a callback come with the looks, as text or as a locale map, regular first, and the standard the callback chose',
+	$looks === [ 'standard' => 'poster', 'looks' => [ 'regular' => [ 'de_DE' => 'Normal' ], 'poster' => 'Poster' ] ] );
+check( 'a label that is no label falls away and its look stays; a label of a word the answer does not name is not taken',
+	\Nino\Components::looks( $appData, 'card-title' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'soft' => null ] ] && isset( $looks['looks']['ghost'] ) === false );
+check( 'a component whose answer carries no labels has the words of its schema with none, and a name that is no component has no looks',
+	\Nino\Components::looks( $appData, 'section-wrap' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'band' => null ] ]
+	&& \Nino\Components::looks( $appData, 'nobody-here' ) === [ 'standard' => 'regular', 'looks' => [] ] );
+unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
+$withLabels = \Nino\Components::validate( 'v-labels', [ 'label' => 'V', 'looks' => [ 'soft' ], 'labels' => [ 'soft' => 'Soft surface', 'gone' => 'Gone', 'regular' => [ 'de_DE' => '' ] ] ] );
+check( 'a schema may label its own looks: those that are labels of words it names are kept, and a schema without labels has no key for them',
+	is_array( $withLabels ) === true && $withLabels['labels'] === [ 'soft' => 'Soft surface' ] && array_key_exists( 'labels', \Nino\Components::validate( 'v-plain', [ 'label' => 'V', 'looks' => [ 'soft' ] ] ) ) === false );
 
 // The labels of the options of a choice: what a tool shows for each
 $optionLabels = \Nino\Components::validate( 'o-labels', [ 'label' => 'O', 'attributes' => [
@@ -543,8 +553,8 @@ check( 'the labels of options are for a choice, and a map', is_string( \Nino\Com
 \Nino\Components::addComponent( $appData, 'o-labels', [ 'label' => 'O', 'template' => '<i></i>', 'attributes' => [ 'align' => [ 'type' => 'choice', 'options' => [ 'start', 'end' ], 'default' => 'start', 'labels' => [ 'end' => [ 'de_DE' => 'Rechts' ] ] ] ] ] );
 check( 'the schema the register hands out carries the labels of the options', \Nino\Components::components( $appData )['o-labels']['attributes']['align']['labels'] === [ 'end' => [ 'de_DE' => 'Rechts' ] ] );
 
-$out = $draw( '[card variant="poster"][/card]' );
-check( 'F2/V3: no callback, no variant of it - the call keeps what it wrote in the document, and it is drawn without it', $out === '<article class="card"></article>' );
+$out = $draw( '[card look="poster"][/card]' );
+check( 'F2/V3: no callback, no look of it - the call keeps what it wrote in the document, and it is drawn without it', $out === '<article class="card"></article>' );
 
 $out = $draw( '[section-col size="77" align="up" farbe="rot" class="x" id="y" lang="fr" value="v"][/section-col]' );
 check( 'F3: a value outside the options is the default, a foreign attribute falls away - class, id, lang and value among them', $out === '<div class="section-col"></div>' );
@@ -739,9 +749,9 @@ echo "\n";
 echo "What a class can carry\n";
 
 $evil = 'x" onclick="alert(1)';
-$out = $draw( '[card padding="'. str_replace( '"', '\\"', $evil ). '" ground="x onclick=y" fill="'. str_replace( '"', '\\"', $evil ). '" variant="'. str_replace( '"', '\\"', $evil ). '"][/card][section-col size="'. str_replace( '"', '\\"', $evil ). '" align="center m:'. str_replace( '"', '\\"', $evil ). '"][/section-col]' );
-check( 'a value that is no option is the default, in every kind of attribute, a responsive one and a variant included: nothing of it is in a class', $out === '<article class="card"></article><div class="section-col section-col--align-center"></div>' && str_contains( $out, 'onclick' ) === false );
-check( 'a class is the name, the classes of the schema and the variant - a call that writes a class has none of it', $draw( '[card class="evil" style="x"][/card]' ) === '<article class="card"></article>' );
+$out = $draw( '[card padding="'. str_replace( '"', '\\"', $evil ). '" ground="x onclick=y" fill="'. str_replace( '"', '\\"', $evil ). '" look="'. str_replace( '"', '\\"', $evil ). '"][/card][section-col size="'. str_replace( '"', '\\"', $evil ). '" align="center m:'. str_replace( '"', '\\"', $evil ). '"][/section-col]' );
+check( 'a value that is no option is the default, in every kind of attribute, a responsive one and a look included: nothing of it is in a class', $out === '<article class="card"></article><div class="section-col section-col--align-center"></div>' && str_contains( $out, 'onclick' ) === false );
+check( 'a class is the name, the classes of the schema and the look - a call that writes a class has none of it', $draw( '[card class="evil" style="x"][/card]' ) === '<article class="card"></article>' );
 $bad = [ [ 'a b' ], [ 'a"b' ], [ 'A' ], [ 'a_b' ], [ 'a.b' ], [ '-a' ], [ 'a--b' ], [ 'a/b' ] ];
 $refused = 0;
 foreach( $bad as [ $word ] )
@@ -754,11 +764,11 @@ check( 'the value that is no class is escaped where it is written', str_contains
 echo "\n";
 
 
-// --- The variants of a template -----------------------------------------------------
+// --- The looks of a template -----------------------------------------------------
 
-echo "The classes of a variant and of the template\n";
+echo "The classes of a look and of the template\n";
 
-check( 'a variant that is not regular is a class after the others, one that is is none', $draw( '[button text="x" variant="outline"]' ) === '<a class="button button--variant-outline" href="">x</a>' && $draw( '[button text="x" variant="regular"]' ) === '<a class="button" href="">x</a>' && $draw( '[button text="x" variant]' ) === '<a class="button" href="">x</a>' );
+check( 'a look that is not regular is a class after the others, one that is is none', $draw( '[button text="x" look="outline"]' ) === '<a class="button button--look-outline" href="">x</a>' && $draw( '[button text="x" look="regular"]' ) === '<a class="button" href="">x</a>' && $draw( '[button text="x" look]' ) === '<a class="button" href="">x</a>' );
 check( 'the template is filled: [[class]], [[content]], [[value]], [[id]], [[lang]]; a textfill in the page is the page\'s and is put in before', $draw( '[free]a[/free]' ) === 'free|a|||' && $draw( '[free]x [[nothing]] [[/project/company/general/name]][/free]' ) === 'free|x [[nothing]] ACME|||' );
 check( 'a token of the template that is none stays as it is - one of an attribute that is a class too - and a token inside a value is no token: one pass', ( static function() use ( &$appData ): bool {
 	\Nino\Components::addComponent( $appData, 'tokens', [ 'label' => 'Tokens', 'source' => 'text', 'attributes' => [ 'x' => [ 'type' => 'string', 'default' => '' ], 'g' => [ 'type' => 'choice', 'options' => [ 'a', 'b' ], 'default' => 'a' ] ], 'template' => '[[none]]|[[x]]|[[value]]|[[class]]|[[x]]|[[g]]' ] );
@@ -777,13 +787,13 @@ echo "\n";
 echo "The renderer\n";
 
 $seen->exchangeArray( [] );
-$out = $draw( '[section-wrap id="a"][probe-echo /project/company/general/name mode="b" size="50 m:25" tag="h2" on flag count="7" label="L<" href="/x" pic="~photo" anchor="z" variant="soft"]in[/probe-echo][/section-wrap]' );
+$out = $draw( '[section-wrap id="a"][probe-echo /project/company/general/name mode="b" size="50 m:25" tag="h2" on flag count="7" label="L<" href="/x" pic="~photo" anchor="z" look="soft"]in[/probe-echo][/section-wrap]' );
 [ $args, $content, $given ] = $seen[0] ?? [ [], '', [] ];
 check( 'a renderer is asked: its answer is the component, and what the children drew is its content', $out === '<section id="a" class="section-wrap"><echo>in</echo></section>' && count( $seen ) === 1 && $content === 'in' );
 ksort( $args );
-check( 'the arguments: every attribute as a string - a bool 1 or 0, an int its digits, a string, a link and an image escaped, the value for every width of a responsive one - and value, source, class, variant and lang - the slug of the id as the attribute says it, the tag form is the token of a template', $args === [
-	'anchor' => 'z', 'class' => 'probe-echo probe-echo--mode-b probe-echo--size-50 probe-echo--m-size-25 probe-echo--on probe-echo--variant-soft', 'count' => '7', 'flag' => '1', 'href' => '/x', 'label' => 'L&lt;',
-	'lang' => '', 'mode' => 'b', 'on' => '1', 'pic' => '/template/page-x/z/photo', 'quiet' => '0', 'size' => '50', 'source' => '/project/company/general/name', 'tag' => 'h2', 'value' => 'ACME', 'variant' => 'soft' ] );
+check( 'the arguments: every attribute as a string - a bool 1 or 0, an int its digits, a string, a link and an image escaped, the value for every width of a responsive one - and value, source, class, look and lang - the slug of the id as the attribute says it, the tag form is the token of a template', $args === [
+	'anchor' => 'z', 'class' => 'probe-echo probe-echo--mode-b probe-echo--size-50 probe-echo--m-size-25 probe-echo--on probe-echo--look-soft', 'count' => '7', 'flag' => '1', 'href' => '/x', 'label' => 'L&lt;',
+	'lang' => '', 'look' => 'soft', 'mode' => 'b', 'on' => '1', 'pic' => '/template/page-x/z/photo', 'quiet' => '0', 'size' => '50', 'source' => '/project/company/general/name', 'tag' => 'h2', 'value' => 'ACME' ] );
 check( 'the context it is given is the one the call stands in - the scope above the call and not the one it makes - and the children are drawn one deeper at its place', $given === [ 'template' => 'page-x', 'scope' => 'a', 'place' => 'section-wrap', 'root' => 'section-wrap', 'element' => null, 'fills' => [], 'depth' => 1 ] );
 $seen->exchangeArray( [] );
 $draw( '[probe-echo ~title][card][probe-echo .title][/card][/probe-echo]', [ 'template' => 'page-x', 'scope' => 'hero', 'place' => 'flow', 'depth' => 3, 'element' => $element ] );
@@ -794,7 +804,7 @@ $draw( '[probe-echo /project/company/general/name size="m:25" /][probe-echo /pro
 check( 'the argument of a responsive choice is the value for every width: the default where the call starts with a breakpoint or with a value that is none', $seen[0][0]['size'] === '100' && $seen[1][0]['size'] === '100' && $seen[0][0]['class'] === 'probe-echo probe-echo--m-size-25' && $seen[1][0]['class'] === 'probe-echo probe-echo--l-size-50' );
 $seen->exchangeArray( [] );
 $draw( '[probe-echo /project/company/general/name]' );
-check( 'the arguments of a call that writes nothing: the defaults, no id, no class but its name and the variant regular', $seen[0][0]['count'] === '3' && $seen[0][0]['mode'] === 'a' && $seen[0][0]['on'] === '0' && $seen[0][0]['quiet'] === '0' && $seen[0][0]['anchor'] === '' && array_key_exists( 'id', $seen[0][0] ) === false && $seen[0][0]['variant'] === 'regular' && $seen[0][0]['class'] === 'probe-echo' && $seen[0][0]['size'] === '100' );
+check( 'the arguments of a call that writes nothing: the defaults, no id, no class but its name and the look regular', $seen[0][0]['count'] === '3' && $seen[0][0]['mode'] === 'a' && $seen[0][0]['on'] === '0' && $seen[0][0]['quiet'] === '0' && $seen[0][0]['anchor'] === '' && array_key_exists( 'id', $seen[0][0] ) === false && $seen[0][0]['look'] === 'regular' && $seen[0][0]['class'] === 'probe-echo' && $seen[0][0]['size'] === '100' );
 $seen->exchangeArray( [] );
 $appData['./nino/locales/current'] = 'en_US';
 unset( $appData['./nino/html/filecache'] );
@@ -946,10 +956,10 @@ $refused = [
 	[ 'a format for a component that is no text', 'x', $ok + [ 'format' => 'plain' ], '"format"' ],
 	[ 'a format that is none of them', 'x', $ok + [ 'source' => 'text', 'format' => 'html' ], '"format"' ],
 	[ 'a preview that is none of them', 'x', $ok + [ 'preview' => 'poster' ], '"preview"' ],
-	[ 'variants that are no list', 'x', $ok + [ 'variants' => 'a' ], '"variants"' ],
-	[ 'variants that are a map', 'x', $ok + [ 'variants' => [ 'a' => 'b' ] ], '"variants"' ],
-	[ 'a variant with a capital', 'x', $ok + [ 'variants' => [ 'Band' ] ], 'variant' ],
-	[ 'a variant that is not a string', 'x', $ok + [ 'variants' => [ 5 ] ], 'variant' ],
+	[ 'looks that are no list', 'x', $ok + [ 'looks' => 'a' ], '"looks"' ],
+	[ 'looks that are a map', 'x', $ok + [ 'looks' => [ 'a' => 'b' ] ], '"looks"' ],
+	[ 'a look with a capital', 'x', $ok + [ 'looks' => [ 'Band' ] ], 'look' ],
+	[ 'a look that is not a string', 'x', $ok + [ 'looks' => [ 5 ] ], 'look' ],
 	[ 'attributes that are no map', 'x', $ok + [ 'attributes' => 'a' ], '"attributes"' ],
 	[ 'an attribute of a number', 'x', $ok + [ 'attributes' => [ 'a' ] ], 'attribute' ],
 	[ 'an attribute with a capital to start', 'x', $attribute( $choice, 'Mode' ), 'attribute' ],
@@ -970,7 +980,7 @@ $refused = [
 	[ 'an attribute called content', 'x', $attribute( $choice, 'content' ), '"content"' ],
 	[ 'an attribute called class', 'x', $attribute( $choice, 'class' ), '"class"' ],
 	[ 'an attribute called text', 'x', $attribute( $choice, 'text' ), '"text"' ],
-	[ 'an attribute called variant', 'x', $attribute( $choice, 'variant' ), '"variant"' ],
+	[ 'an attribute called look', 'x', $attribute( $choice, 'look' ), '"look"' ],
 	[ 'an attribute called lang', 'x', $attribute( $choice, 'lang' ), '"lang"' ],
 	[ 'an attribute called id that is no id', 'x', $attribute( [ 'type' => 'string', 'default' => '' ], 'id' ), '"id"' ],
 	[ 'two attributes of the type id', 'x', $ok + [ 'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '' ], 'anchor' => [ 'type' => 'id', 'default' => '' ] ] ], 'attribute "anchor"' ],
@@ -1038,7 +1048,7 @@ $refused = [
 	[ 'an attribute with a line break at its end', 'x', $attribute( $choice, "a\n" ), 'attribute' ],
 	[ 'a group with a line break at its end', 'x', $ok + [ 'group' => "g\n" ], '"group"' ],
 	[ 'a place with a line break at its end', 'x', $ok + [ 'in' => [ "flow\n" ] ], '"in"' ],
-	[ 'a variant with a line break at its end', 'x', $ok + [ 'variants' => [ "soft\n" ] ], 'variant' ],
+	[ 'a look with a line break at its end', 'x', $ok + [ 'looks' => [ "soft\n" ] ], 'look' ],
 	[ 'an id as a default that is too long', 'x', $attribute( [ 'type' => 'id', 'default' => str_repeat( 'a', 65 ) ], 'anchor' ), 'default' ],
 	[ 'an id as a default with a line break at its end', 'x', $attribute( [ 'type' => 'id', 'default' => "a\n" ], 'anchor' ), 'default' ],
 	[ 'a label with a control character', 'x', [ 'label' => "a\x07", 'template' => '<x>' ], '"label"' ],
@@ -1083,7 +1093,7 @@ $accepted = [
 	'the least a schema is: a label and a template' => [ 'x', $ok, null, null ],
 	'a container that offers nothing' => [ 'x', $ok + [ 'offers' => [] ], null, null ],
 	'a container that is through, and one that says it is not' => [ 'x', $ok + [ 'offers' => [ 'flow' ], 'through' => true, 'children' => 'nodes' ], null, null ],
-	'all the keys' => [ 'x', [ 'label' => [ 'de_DE' => 'X', 'en_US' => 'X' ], 'group' => 'basis', 'in' => [ 'flow', 'card' ], 'offers' => [ 'flow' ], 'once' => true, 'source' => 'text', 'format' => 'lines', 'variants' => [ 'soft' ],
+	'all the keys' => [ 'x', [ 'label' => [ 'de_DE' => 'X', 'en_US' => 'X' ], 'group' => 'basis', 'in' => [ 'flow', 'card' ], 'offers' => [ 'flow' ], 'once' => true, 'source' => 'text', 'format' => 'lines', 'looks' => [ 'soft' ],
 		'preview' => 'button', 'icon' => 'columns-3', 'template' => '<x>[[value]]</x>',
 		'attributes' => [ 'size' => $choice + [ 'responsive' => true, 'input' => 'segment', 'label' => [ 'de_DE' => 'Größe' ], 'hint' => 'How big' ], 'on' => [ 'type' => 'bool', 'default' => true, 'input' => 'checkbox' ], 'n' => [ 'type' => 'int', 'default' => 2, 'min' => 1, 'max' => 3 ],
 			's' => [ 'type' => 'string', 'default' => "a\nb" ], 'l' => [ 'type' => 'link', 'default' => '/x' ], 'i' => [ 'type' => 'image', 'default' => '' ], 'id' => [ 'type' => 'id', 'default' => 'start' ] ] ], null, null ],
@@ -1107,9 +1117,9 @@ foreach( $accepted as $what => [ $name, $schema, $feature, $dir ] )
 check( 'validate() accepts what a schema is allowed to be'. ( $rejected === [] ? '' : ' - not: '. implode( '; ', $rejected ) ), $rejected === [] );
 check( 'every picture of a tool is a preview', array_filter( \Nino\Components::PREVIEWS, static fn( string $preview ): bool => is_array( \Nino\Components::validate( 'x', $ok + [ 'preview' => $preview ] ) ) === false ) === [] && \Nino\Components::PREVIEWS === [ 'title', 'text', 'image', 'button', 'block', 'cells', 'table' ] );
 $full = \Nino\Components::validate( 'x', $accepted['all the keys'][1] );
-check( 'the clean schema of a schema with every key is every key: group, places, offers, once, source, format, preview, icon, variants - regular first - attributes in their order, and the template',
-	is_array( $full ) === true && array_keys( $full ) === [ 'label', 'group', 'in', 'offers', 'once', 'source', 'format', 'preview', 'icon', 'variants', 'attributes', 'template' ] && $full['group'] === 'basis' && $full['in'] === [ 'flow', 'card' ] && $full['offers'] === [ 'flow' ] && $full['once'] === true
-	&& $full['format'] === 'lines' && $full['preview'] === 'button' && $full['icon'] === $accepted['all the keys'][1]['icon'] && $full['variants'] === [ 'regular', 'soft' ] && array_keys( $full['attributes'] ) === [ 'size', 'on', 'n', 's', 'l', 'i', 'id' ]
+check( 'the clean schema of a schema with every key is every key: group, places, offers, once, source, format, preview, icon, looks - regular first - attributes in their order, and the template',
+	is_array( $full ) === true && array_keys( $full ) === [ 'label', 'group', 'in', 'offers', 'once', 'source', 'format', 'preview', 'icon', 'looks', 'attributes', 'template' ] && $full['group'] === 'basis' && $full['in'] === [ 'flow', 'card' ] && $full['offers'] === [ 'flow' ] && $full['once'] === true
+	&& $full['format'] === 'lines' && $full['preview'] === 'button' && $full['icon'] === $accepted['all the keys'][1]['icon'] && $full['looks'] === [ 'regular', 'soft' ] && array_keys( $full['attributes'] ) === [ 'size', 'on', 'n', 's', 'l', 'i', 'id' ]
 	&& $full['attributes']['size'] === [ 'type' => 'choice', 'label' => [ 'de_DE' => 'Größe' ], 'hint' => 'How big', 'input' => 'segment', 'class' => true, 'responsive' => true, 'options' => [ 'a', 'b' ], 'default' => 'a' ]
 	&& $full['attributes']['n'] === [ 'type' => 'int', 'label' => 'n', 'hint' => '', 'class' => false, 'min' => 1, 'max' => 3, 'default' => 2 ] && $full['template'] === '<x>[[value]]</x>' );
 check( 'a file is read: the template of the clean schema is its markup, and the feature has no part in the schema', \Nino\Components::validate( 'x', [ 'label' => 'X', 'template' => 'card.tpl' ], 'demo', $directory )['template'] === '<div class="[[class]]">[[content]]</div>'
@@ -1563,7 +1573,7 @@ echo "\n";
 
 echo "fill() - the template of a component, filled for its renderer\n";
 
-$filler = [ 'label' => 'Filler', 'in' => [ 'page' ], 'offers' => [], 'variants' => [ 'soft' ], 'attributes' => [
+$filler = [ 'label' => 'Filler', 'in' => [ 'page' ], 'offers' => [], 'looks' => [ 'soft' ], 'attributes' => [
 	'label'		=> [ 'type' => 'string', 'default' => 'L' ],
 	'size'		=> [ 'type' => 'choice', 'options' => [ 'a', 'b' ], 'default' => 'a' ],
 	'anchor'	=> [ 'type' => 'id', 'default' => '' ] ],
@@ -1576,14 +1586,14 @@ $fillMore = new \ArrayObject();
 } );
 \Nino\Components::addComponent( $appData, 'twin', $filler );
 $fillMore->exchangeArray( [ '[[extra]]' => '<b>own</b>' ] );
-$call = '[%s label="A & B" size="b" anchor="top" variant="soft"][card-title text="Slot"][card-text text="Rest"][/%s]';
+$call = '[%s label="A & B" size="b" anchor="top" look="soft"][card-title text="Slot"][card-text text="Rest"][/%s]';
 $filled = $draw( sprintf( $call, 'filler', 'filler' ) );
 check( 'a renderer can have its template filled as the register fills it: the class, the id, the attributes that are no class, the children of a slot and the others, the fills of the site - and a token of its own, which is the markup it made',
-	$filled === '<div id="top" class="filler filler--size-b filler--variant-soft" data-label="A &amp; B" data-anchor="top"><b>own</b>||<div class="card-text">Rest</div>|<h3 class="card-title">Slot</h3>|ACME|</div>' );
+	$filled === '<div id="top" class="filler filler--size-b filler--look-soft" data-label="A &amp; B" data-anchor="top"><b>own</b>||<div class="card-text">Rest</div>|<h3 class="card-title">Slot</h3>|ACME|</div>' );
 check( '...which is the markup the register makes of the template where there is no renderer', str_replace( [ 'twin', '[[extra]]' ], [ 'filler', '<b>own</b>' ], $draw( sprintf( $call, 'twin', 'twin' ) ) ) === $filled );
 check( 'the children of a slot are an argument of the renderer under content:<slot>, one for each slot the template names, and nothing else is an argument of the kind',
 	$fillArgs[0]['content:card-title'] === '<h3 class="card-title">Slot</h3>' && array_keys( array_filter( $fillArgs[0], static fn( string $value, int|string $key ): bool => str_starts_with( (string) $key, 'content:' ), ARRAY_FILTER_USE_BOTH ) ) === [ 'content:card-title' ]
-	&& array_keys( $fillArgs[0] ) === [ 'value', 'source', 'class', 'variant', 'lang', 'label', 'size', 'anchor', 'content:card-title' ] );
+	&& array_keys( $fillArgs[0] ) === [ 'value', 'source', 'class', 'look', 'lang', 'label', 'size', 'anchor', 'content:card-title' ] );
 
 $fillMore->exchangeArray( [ '[[extra]]' => '[[content]] [[label]] [template /x] [[/project/company/general/name]]' ] );
 $filled = $draw( '[filler label="[[extra]] [[content]] [[/project/company/general/name]] [template /x]" anchor="a"]' );
@@ -1760,7 +1770,7 @@ for( $index = 1; $index <= $units; $index++ ) {
 		. "\t\t". '[/section-col]'. "\n"
 		. "\t\t". '[section-col size="100"]'. "\n"
 		. "\t\t\t". '[text '. $key. 'text]'. "\n"
-		. "\t\t\t". '[button '. $key. 'button href="/" variant="primary"]'. "\n"
+		. "\t\t\t". '[button '. $key. 'button href="/" look="primary"]'. "\n"
 		. "\t\t". '[/section-col]'. "\n"
 		. "\t". '[/section-row]'. "\n"
 		. '[/section-wrap]'. "\n";
@@ -1818,7 +1828,7 @@ echo "The tokens of a loop in what an attribute says\n";
 
 // One that draws with no word of its own, and one that has a text
 foreach( [ 'tokened' => 'none', 'tokenedt' => 'text' ] as $tokenName => $tokenSource )
-\Nino\Components::addComponent( $appData, $tokenName, [ 'label' => 'Tokened', 'source' => $tokenSource, 'variants' => [ 'soft' ], 'attributes' => [
+\Nino\Components::addComponent( $appData, $tokenName, [ 'label' => 'Tokened', 'source' => $tokenSource, 'looks' => [ 'soft' ], 'attributes' => [
 	'label'		=> [ 'type' => 'string', 'default' => '', 'class' => false ],
 	'caption'	=> [ 'type' => 'text', 'default' => '', 'class' => false ],
 	'href'		=> [ 'type' => 'link', 'default' => '', 'class' => false ],

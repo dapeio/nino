@@ -7,7 +7,7 @@ return [
 	'icon'       => 'columns-3',
 	'in'         => [ 'band-row' ],
 	'offers'     => [ 'flow' ],
-	'variants'   => [ 'card' ],
+	'looks'      => [ 'card' ],
 	'labels'     => [ 'card' => [ 'de_DE' => 'Karte', 'en_US' => 'Card' ] ],
 	'attributes' => [
 		'id' => [ 'type' => 'id', 'default' => '', 'label' => 'Id' ],

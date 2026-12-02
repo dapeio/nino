@@ -51,7 +51,7 @@ return [
 	'in'         => [ 'page', 'flow' ],
 	'source'     => 'text',
 	'preview'    => 'text',
-	'variants'   => [ 'highlight' ],
+	'looks'      => [ 'highlight' ],
 	'attributes' => [
 		'time'  => [ 'type' => 'text', 'default' => '', 'label' => [ 'en_US' => 'Time (HH:MM)', 'de_DE' => 'Uhrzeit (HH:MM)' ] ],
 		'label' => [ 'type' => 'string', 'default' => '', 'label' => [ 'en_US' => 'Label', 'de_DE' => 'Bezeichnung' ] ],
@@ -65,7 +65,7 @@ return [
 - `attributes` nennt jedes Attribut mit `type` und `default`. Ohne `default` lehnt Nino die Komponente ab.
 - `time` hat den Typ `text`: ein zweiter Text eines Aufrufs. Er ist ein Verweis (`~name`, ein Schlüssel mit `/`, ein `.feld`) oder der Text selbst. Tutorial 5 braucht den Verweis. `label` hat den Typ `string`: ein Wert, den Nino maskiert.
 - `long` ist ein Schalter. Ein Schalter, der an ist, steht auch als Klasse am Markup: `meetup-date--long`.
-- `variants` nennt die Wörter einer offenen Achse. Der Aufruf `variant="highlight"` schreibt die Klasse `meetup-date--variant-highlight`.
+- `looks` nennt die Wörter einer offenen Achse. Der Aufruf `look="highlight"` schreibt die Klasse `meetup-date--look-highlight`.
 - `label`, `preview` und `in` sind für Werkzeuge: der Name, die Art der Vorschau und die Orte, an denen die Komponente stehen darf. `page` ist die Seite selbst, `flow` der Fluss des Inhalts.
 
 ### 3. Die Vorlage
@@ -108,7 +108,7 @@ namespace Nino\Modules {
 
 		public const string TEMPLATES = '/features/Meetups/templates';
 
-		// [meetup-date text="2026-12-24" time="19:30" label="Christmas party" long="yes" variant="highlight"]
+		// [meetup-date text="2026-12-24" time="19:30" label="Christmas party" long="yes" look="highlight"]
 		public static function componentMeetupDate( array &$appData, array $args, string $content, array $context ): string {
 
 			// The value and the texts are escaped already. A date has no character that escaping changes
@@ -171,7 +171,7 @@ Ersetze in `private/templates/page-home.tpl` die Zeilen aus Tutorial 2:
 
 ```html
 <p>Next meeting: [meetup-date text="2026-12-24"]</p>
-<p>[meetup-date text="2026-12-24" time="19:30" label="Christmas party" variant="highlight"]</p>
+<p>[meetup-date text="2026-12-24" time="19:30" label="Christmas party" look="highlight"]</p>
 <p>[meetup-date text="2027-01-09" long="yes"]</p>
 <p>[meetup-date text="2027-03-01" label="<b>Bold</b>" colour="red"]</p>
 ```
@@ -184,7 +184,7 @@ Der Quelltext der Startseite zeigt auf einer deutschen Seite:
 
 ```html
 <p>Next meeting: <span class="meetup-date"><time datetime="2026-12-24">24.12.2026</time></span></p>
-<p><span class="meetup-date meetup-date--variant-highlight">Christmas party: <time datetime="2026-12-24T19:30">24.12.2026, 19:30</time></span></p>
+<p><span class="meetup-date meetup-date--look-highlight">Christmas party: <time datetime="2026-12-24T19:30">24.12.2026, 19:30</time></span></p>
 <p><span class="meetup-date meetup-date--long"><time datetime="2027-01-09">9. Januar 2027</time></span></p>
 <p><span class="meetup-date">&lt;b&gt;Bold&lt;/b&gt;: <time datetime="2027-03-01">01.03.2027</time></span></p>
 ```

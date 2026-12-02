@@ -40,8 +40,8 @@ check( 'activation applies the unit: the page, the type and the words', \Nino\Fe
 $appData['./nino/locales/current'] = 'en_US';
 
 // The template of the component ends with a line break, which the markup keeps: the checks look at the markup
-check( 'the component draws a date in the language of the page', trim( \Nino\Html::renderHtml( $appData, '[meetup-date text="2026-12-24" long="yes" variant="highlight"]' ) )
-	=== '<span class="meetup-date meetup-date--long meetup-date--variant-highlight"><time datetime="2026-12-24">December 24, 2026</time></span>' );
+check( 'the component draws a date in the language of the page', trim( \Nino\Html::renderHtml( $appData, '[meetup-date text="2026-12-24" long="yes" look="highlight"]' ) )
+	=== '<span class="meetup-date meetup-date--long meetup-date--look-highlight"><time datetime="2026-12-24">December 24, 2026</time></span>' );
 check( 'a date that is none draws nothing', \Nino\Html::renderHtml( $appData, '[meetup-date text="2026-02-30"][meetup-date text="soon"]' ) === '' );
 check( 'a label is escaped, once', str_contains( \Nino\Html::renderHtml( $appData, '[meetup-date text="2026-12-24" label="<b>"]' ), '&lt;b&gt;: ' ) );
 

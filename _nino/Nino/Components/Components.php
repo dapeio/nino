@@ -16,7 +16,7 @@ namespace Nino {
 	 *
 	 *										A component is described, not programmed: a schema names the
 	 *										places it may stand in, the places it offers to what it holds,
-	 *										the source of its value, its attributes, its variants and the
+	 *										the source of its value, its attributes, its looks and the
 	 *										markup it is drawn as; code is for the component that computes
 	 *										(a renderer). validate() says what a schema may hold, addComponent()
 	 *										registers one, and render() draws the nodes \Nino\Markup read.
@@ -48,9 +48,9 @@ namespace Nino {
 	 *																	format - a choice among them - says it for each call
 	 *											'children'	'nodes': the register does not draw what the component holds, its renderer does
 	 *											'attributes'	name => [ 'type' => choice|bool|int|string|text|image|link|id, 'default' => ..., ... ]
-	 *											'variants'	the words of the one open axis; regular is always there, first
-	 *											'labels'		variant => text, or a locale => text map: what a tool shows for a variant the
-	 *																	schema names; a label of a word that is no variant, or one that is no label, is left out
+	 *											'looks'		the words of the one open axis; regular is always there, first
+	 *											'labels'		look => text, or a locale => text map: what a tool shows for a look the
+	 *																	schema names; a label of a word that is no look, or one that is no label, is left out
 	 *											An attribute of a choice may carry 'labels' beside 'options': option => text or locale => text map, what
 	 *											a tool shows for an option of the list; one of a word that is no option, or that is no label, is left out
 	 *											'template'	the markup, or the name of a *.tpl file in the directory a feature gives
@@ -117,8 +117,8 @@ namespace Nino {
 		public const string GROUPS = './nino/register/groups';
 		public const string OWNERS = './nino/register/owners';
 
-		// The hook that adds the variants a theme brings, see _variants()
-		public const string VARIANTS = '/nino/components/variants';
+		// The hook that adds the looks a theme brings, see _looks()
+		public const string LOOKS = '/nino/components/looks';
 
 		// The hook that is asked for the standard part of a group before it goes into the style bundle, see
 		// \Nino\Features::registerParts()
@@ -181,12 +181,12 @@ namespace Nino {
 		public const string CODE_SELF = 'self';
 		public const string CODE_HTML = 'html';
 
-		// What check() finds besides: a name that is no component (F1) and one that is a shortcode, which has no schema; a variant the
+		// What check() finds besides: a name that is no component (F1) and one that is a shortcode, which has no schema; a look the
 		// component does not know (F2); a value outside what its attribute takes and an attribute the schema does not name (F3); a
 		// component at a place that is not meant for it (F7); an id that stands twice; a text between calls that holds html
 		public const string CODE_UNKNOWN = 'unknown';
 		public const string CODE_BARE = 'bare';
-		public const string CODE_VARIANT = 'variant';
+		public const string CODE_LOOK = 'look';
 		public const string CODE_OUTSIDE = 'outside';
 		public const string CODE_FOREIGN = 'foreign';
 		public const string CODE_PLACE = 'place';
@@ -218,17 +218,17 @@ namespace Nino {
 
 		// The names an attribute may not take: what the drawing writes besides the attributes
 		// (the fixed text is read from 'text' by a component whose source is a text)
-		public const array RESERVED = [ 'value', 'source', 'content', 'class', 'text', 'variant', 'lang' ];
+		public const array RESERVED = [ 'value', 'source', 'content', 'class', 'text', 'look', 'lang' ];
 
 		// The sides of a page a root of a block may be of: the page itself, its header, its footer
 		public const array SIDES = [ 'page', 'header', 'footer' ];
 
 		// The keys of a schema and of an attribute, which is all validate() accepts
-		private const array KEYS = [ 'label', 'group', 'in', 'offers', 'once', 'through', 'deep', 'block', 'markup', 'logo', 'menu', 'source', 'format', 'children', 'attributes', 'variants', 'labels', 'template', 'icon', 'preview' ];
+		private const array KEYS = [ 'label', 'group', 'in', 'offers', 'once', 'through', 'deep', 'block', 'markup', 'logo', 'menu', 'source', 'format', 'children', 'attributes', 'looks', 'labels', 'template', 'icon', 'preview' ];
 		private const array ATTRIBUTE_KEYS = [ 'type', 'default', 'options', 'min', 'max', 'responsive', 'class', 'label', 'hint', 'input', 'labels' ];
 
 		// A component's and a place's name; an attribute's name, lowerCamel - \Nino\Markup reads more words than that (Markup::ATTRIBUTE);
-		// the word of a variant or of an option that is written as a class; the value of an id; a field of an element
+		// the word of a look or of an option that is written as a class; the value of an id; a field of an element
 		public const string NAME = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 		private const string ATTRIBUTE = '/^[a-z][a-zA-Z0-9]*$/D';
 		private const string WORD = '/^[a-z0-9]+(?:-[a-z0-9]+)*$/D';
@@ -305,7 +305,7 @@ namespace Nino {
 			'text-cursor-input', 'timer', 'trash-2', 'triangle-alert', 'undo-2', 'x',
 		];
 
-		// The longest label of a variant, in bytes: of the text, or of each text of a locale map
+		// The longest label of a look, in bytes: of the text, or of each text of a locale map
 		private const int LABEL_LENGTH = 200;
 
 		/**
@@ -322,7 +322,7 @@ namespace Nino {
 		 *																	$args holds each attribute as a string - the default where the call says none,
 		 *																	a bool as '1' or '0', a string, a link and an image escaped - and 'value' (escaped,
 		 *																	'' for a component without a source), 'source' as it is written (not escaped), 'class'
-		 *																	(the classes, the name first), 'variant', 'lang' and 'id' as [[lang]] and [[id]] are
+		 *																	(the classes, the name first), 'look', 'lang' and 'id' as [[lang]] and [[id]] are
 		 *																	written, with a space in front or nothing; an attribute of the type id is its slug
 		 *																	under its own name (the tag form, ' id="..."', is the token [[id]] of a template).
 		 *																	$content is what the children drew. What it answers is the end of it: nobody reads it again
@@ -2199,23 +2199,23 @@ namespace Nino {
 			}
 
 			// regular is always there and stands first; the others are words
-			$variants = $schema['variants'] ?? [];
+			$looks = $schema['looks'] ?? [];
 
-			if( is_array( $variants ) === false || array_is_list( $variants ) === false )
-				return $what. ': "variants" must be a list of words';
+			if( is_array( $looks ) === false || array_is_list( $looks ) === false )
+				return $what. ': "looks" must be a list of words';
 
-			$clean['variants'] = [ 'regular' ];
+			$clean['looks'] = [ 'regular' ];
 
-			foreach( $variants as $variant )
-				if( is_string( $variant ) === false || strlen( $variant ) > self::NAME_LENGTH || preg_match( self::WORD, $variant ) !== 1 )
-					return $what. ': a variant is a word of lower case letters, digits and hyphens';
-				else if( in_array( $variant, $clean['variants'], true ) === false )
-					$clean['variants'][] = $variant;
+			foreach( $looks as $look )
+				if( is_string( $look ) === false || strlen( $look ) > self::NAME_LENGTH || preg_match( self::WORD, $look ) !== 1 )
+					return $what. ': a look is a word of lower case letters, digits and hyphens';
+				else if( in_array( $look, $clean['looks'], true ) === false )
+					$clean['looks'][] = $look;
 
 			if( isset( $schema['labels'] ) === true && is_array( $schema['labels'] ) === false )
-				return $what. ': "labels" must be a map of variant => label';
+				return $what. ': "labels" must be a map of look => label';
 
-			$labels = self::_labels( (array) ( $schema['labels'] ?? [] ), $clean['variants'] );
+			$labels = self::_labels( (array) ( $schema['labels'] ?? [] ), $clean['looks'] );
 
 			if( $labels !== [] )
 				$clean['labels'] = $labels;
@@ -2524,8 +2524,8 @@ namespace Nino {
 		 *
 		 *	- CODE_UNKNOWN (F1) a name that is no component and no shortcode; CODE_BARE a shortcode, a call with no schema, whose
 		 *	  content is its own. Neither is looked into
-		 *	- CODE_VARIANT (F2) a variant that the list of the component does not have - the schema's and what the callbacks of
-		 *	  '/nino/components/variants' add; the detail is the word
+		 *	- CODE_LOOK (F2) a look that the list of the component does not have - the schema's and what the callbacks of
+		 *	  '/nino/components/looks' add; the detail is the word
 		 *	- CODE_OUTSIDE (F3) a value that is none of what its attribute takes; CODE_FOREIGN an attribute the schema does not
 		 *	  name; the detail is the attribute
 		 *	- CODE_PLACE (F7) a component at a place that offers none for it, and the rules of offer(): CODE_ONCE (K4, for the
@@ -2548,7 +2548,7 @@ namespace Nino {
 
 			$run = [
 				'registry'		=> self::components( $appData ),
-				'variants'		=> [],
+				'looks'			=> [],
 				'shortcodes'	=> array_flip( \Nino\Html::shortcodes( $appData ) ),
 				'places'			=> [],
 				'ids'					=> [],
@@ -2734,7 +2734,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	What a call says that the register would not take as it is: a variant, an attribute that is none, a value that is none
+		 *	What a call says that the register would not take as it is: a look, an attribute that is none, a value that is none
 		 *	of the attribute's, an id that stood before
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -2754,10 +2754,10 @@ namespace Nino {
 
 				$attribute = (string) $attribute;
 
-				if( $attribute === 'variant' ) {
+				if( $attribute === 'look' ) {
 
-					if( is_string( $raw ) === true && in_array( $raw, self::_variants( $appData, $run, $name, $schema )[0], true ) === false )
-						$findings[] = [ 'code' => self::CODE_VARIANT, 'detail' => substr( $raw, 0, self::NAME_LENGTH ) ];
+					if( is_string( $raw ) === true && in_array( $raw, self::_looks( $appData, $run, $name, $schema )[0], true ) === false )
+						$findings[] = [ 'code' => self::CODE_LOOK, 'detail' => substr( $raw, 0, self::NAME_LENGTH ) ];
 
 					continue;
 				}
@@ -2878,7 +2878,7 @@ namespace Nino {
 		 *	   is not its default as name--attribute-value, a bool that is on as name--attribute; a responsive choice
 		 *	   ('100 m:50 l:33') says the width for all in its first part, which is a class where it is not the default,
 		 *	   and from the breakpoint on of Markup::BREAKPOINTS in the parts that follow, each a class of its own
-		 *	3. the variant: the list of the schema and of the callbacks of '/nino/components/variants', the standard
+		 *	3. the look: the list of the schema and of the callbacks of '/nino/components/looks', the standard
 		 *	   where the call names none that is in it; a class where it is not regular
 		 *	4. the source: a fixed text="..." (a text), ~name (the key /template/<template>/<scope>/<name>), a key
 		 *	   with a slash in front, .field of the element - a text, a link (an address, a key whose text is one, a
@@ -2930,7 +2930,7 @@ namespace Nino {
 				'slots'			=> (array) ( $appData[self::SLOTS] ?? [] ),
 				'tfills'		=> (array) ( $appData[self::FILLS] ?? [] ),
 				'fills'			=> null,
-				'variants'	=> [],
+				'looks'			=> [],
 				'plans'			=> [],
 			];
 
@@ -3146,7 +3146,7 @@ namespace Nino {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array			$nodes
 		 *	@param		array			$context			Whole: all five keys
-		 *	@param		array			&$run					(reference) What one render() shares: the register, the fills, the variants
+		 *	@param		array			&$run					(reference) What one render() shares: the register, the fills, the looks
 		 *
 		 *	@return 	string
 		 */
@@ -3600,13 +3600,13 @@ namespace Nino {
 					$fills['[['. $attribute. ']]'] = $value;
 			}
 
-			// 3. The variant
-			[ $variants, $standard ] = self::_variants( $appData, $run, $name, $schema );
+			// 3. The look
+			[ $looks, $standard ] = self::_looks( $appData, $run, $name, $schema );
 
-			$variant = is_string( $given['variant'] ?? null ) === true && in_array( $given['variant'], $variants, true ) === true ? $given['variant'] : $standard;
+			$look = is_string( $given['look'] ?? null ) === true && in_array( $given['look'], $looks, true ) === true ? $given['look'] : $standard;
 
-			if( $variant !== 'regular' )
-				$class .= ' '. $name. '--variant-'. $variant;
+			if( $look !== 'regular' )
+				$class .= ' '. $name. '--look-'. $look;
 
 			// 4. The source, and 5. nothing to say is nothing drawn
 			$value = '';
@@ -3678,7 +3678,7 @@ namespace Nino {
 
 				$renderer = $run['renderers'][$name];
 
-				$args = [ 'value' => $value, 'source' => $source, 'class' => $class, 'variant' => $variant, 'lang' => $lang ] + $args;
+				$args = [ 'value' => $value, 'source' => $source, 'class' => $class, 'look' => $look, 'lang' => $lang ] + $args;
 
 				foreach( $slotted as $token => $html )
 					$args['content:'. substr( $token, 10, -2 )] = $html;
@@ -4198,30 +4198,30 @@ namespace Nino {
 		}
 
 		/**
-		 *	The variants of a component and the standard: what the schema names, and what the callbacks of
-		 *	'/nino/components/variants' add to it, of [ 'name' => ..., 'variants' => [...], 'standard' => 'regular' ]: the list is
+		 *	The looks of a component and the standard: what the schema names, and what the callbacks of
+		 *	'/nino/components/looks' add to it, of [ 'name' => ..., 'looks' => [...], 'standard' => 'regular' ]: the list is
 		 *	the schema's and then the callback's words, the standard one of them.
 		 *	An answer that is not that shape - a list of words, a standard of the united list - is a notice
 		 *	(E_USER_NOTICE, once for the name in a request), and the schema stands. Asked once for a name in a drawing.
-		 *	An answer may carry 'labels', variant => label: those of the words the list holds that are labels
-		 *	(see _labels()) are taken, over the schema's; the rest falls away and the variants stay
+		 *	An answer may carry 'labels', look => label: those of the words the list holds that are labels
+		 *	(see _labels()) are taken, over the schema's; the rest falls away and the looks stay
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array			&$run					(reference)
 		 *	@param		string		$name
 		 *	@param		array			$schema
 		 *
-		 *	@return 	array										[ the variants, the standard, the labels: variant => label ]
+		 *	@return 	array										[ the looks, the standard, the labels: look => label ]
 		 */
-		private static function _variants( array &$appData, array &$run, string $name, array $schema ): array {
+		private static function _looks( array &$appData, array &$run, string $name, array $schema ): array {
 
-			if( isset( $run['variants'][$name] ) === true )
-				return $run['variants'][$name];
+			if( isset( $run['looks'][$name] ) === true )
+				return $run['looks'][$name];
 
-			$answer = [ 'name' => $name, 'variants' => $schema['variants'], 'standard' => 'regular' ];
-			$answer = \Nino\Callbacks::doCallbacks( $appData, self::VARIANTS, $answer );
+			$answer = [ 'name' => $name, 'looks' => $schema['looks'], 'standard' => 'regular' ];
+			$answer = \Nino\Callbacks::doCallbacks( $appData, self::LOOKS, $answer );
 
-			$list = $answer['variants'] ?? null;
+			$list = $answer['looks'] ?? null;
 			$standard = $answer['standard'] ?? null;
 			$right = is_array( $list ) === true && array_is_list( $list ) === true && is_string( $standard ) === true;
 
@@ -4229,27 +4229,27 @@ namespace Nino {
 				foreach( $list as $word )
 					$right = $right && is_string( $word ) === true && strlen( $word ) <= self::NAME_LENGTH && preg_match( self::WORD, $word ) === 1;
 
-			// What the schema names stays, first: a callback adds variants and chooses the standard, it takes none away
+			// What the schema names stays, first: a callback adds looks and chooses the standard, it takes none away
 			if( $right === true ) {
 
-				$list = array_values( array_unique( array_merge( $schema['variants'], $list ) ) );
+				$list = array_values( array_unique( array_merge( $schema['looks'], $list ) ) );
 				$right = in_array( $standard, $list, true ) === true;
 			}
 
 			if( $right === false ) {
 
-				self::_notice( $appData, 'variants '. $name, 'Components: the variants a callback answered for "'. $name. '" are no list of words that holds regular with a standard in it; the schema\'s stand' );
+				self::_notice( $appData, 'looks '. $name, 'Components: the looks a callback answered for "'. $name. '" are no list of words that holds regular with a standard in it; the schema\'s stand' );
 
-				return $run['variants'][$name] = [ $schema['variants'], 'regular', $schema['labels'] ?? [] ];
+				return $run['looks'][$name] = [ $schema['looks'], 'regular', $schema['labels'] ?? [] ];
 			}
 
 			$labels = self::_labels( is_array( $answer['labels'] ?? null ) === true ? $answer['labels'] : [], $list ) + ( $schema['labels'] ?? [] );
 
-			return $run['variants'][$name] = [ $list, $standard, $labels ];
+			return $run['looks'][$name] = [ $list, $standard, $labels ];
 		}
 
 		/**
-		 *	The labels of variants or options that are labels: of a map of word => text or locale => text, those whose word is
+		 *	The labels of looks or options that are labels: of a map of word => text or locale => text, those whose word is
 		 *	one of the words and whose text has nothing empty, no control character but the line break and the tab and no
 		 *	more than LABEL_LENGTH bytes (each, for a locale map). The rest is left out
 		 *
@@ -4281,30 +4281,30 @@ namespace Nino {
 		}
 
 		/**
-		 *	The variants of a component as render() sees them: the schema's and what the callbacks of
-		 *	'/nino/components/variants' add, the standard, and the label of each that has one
+		 *	The looks of a component as render() sees them: the schema's and what the callbacks of
+		 *	'/nino/components/looks' add, the standard, and the label of each that has one
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$name					A component
 		 *
-		 *	@return 	array										[ 'standard' => word, 'variants' => word => label (text or locale => text map) or null ], regular first;
-		 *																[ 'standard' => 'regular', 'variants' => [] ] for a name that is no component
+		 *	@return 	array										[ 'standard' => word, 'looks' => word => label (text or locale => text map) or null ], regular first;
+		 *																[ 'standard' => 'regular', 'looks' => [] ] for a name that is no component
 		 */
-		public static function variants( array &$appData, string $name ): array {
+		public static function looks( array &$appData, string $name ): array {
 
 			$schema = $appData[self::REGISTRY][$name] ?? null;
 
 			if( is_array( $schema ) === false )
-				return [ 'standard' => 'regular', 'variants' => [] ];
+				return [ 'standard' => 'regular', 'looks' => [] ];
 
-			$run = [ 'variants' => [] ];
-			[ $words, $standard, $labels ] = self::_variants( $appData, $run, $name, $schema );
-			$variants = [];
+			$run = [ 'looks' => [] ];
+			[ $words, $standard, $labels ] = self::_looks( $appData, $run, $name, $schema );
+			$looks = [];
 
 			foreach( $words as $word )
-				$variants[$word] = $labels[$word] ?? null;
+				$looks[$word] = $labels[$word] ?? null;
 
-			return [ 'standard' => $standard, 'variants' => $variants ];
+			return [ 'standard' => $standard, 'looks' => $looks ];
 		}
 
 		/**

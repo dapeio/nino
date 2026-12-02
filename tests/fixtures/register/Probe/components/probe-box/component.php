@@ -7,7 +7,7 @@ return [
 	'label'			=> [ 'en_US' => 'Box', 'de_DE' => 'Kasten' ],
 	'in'				=> [ 'page', 'flow' ],
 	'offers'		=> [ 'flow' ],
-	'variants'	=> [ 'quiet' ],
+	'looks'		=> [ 'quiet' ],
 	'attributes'	=> [
 		'size'	=> [ 'type' => 'choice', 'options' => [ 's', 'm', 'l' ], 'default' => 'm' ],
 	],
