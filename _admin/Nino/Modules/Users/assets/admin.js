@@ -54,6 +54,13 @@
 		_roles				: [],
 		// The roles a refusal said are gone since the list was read: no form drawn after it offers them
 		_gone				: [],
+
+		// The entries of the accounts a refusal said are gone: a save of the record that holds one answers gone at once. An entry is an object of one answer of the list, so
+		// an account that was renamed to its address, or made under it, is another entry and is saved as any other
+		_lost				: new WeakSet(),
+
+		// The line of the bar of the record that is open, for a sentence that is about another account
+		_status			: null,
 		_canManage		: false,
 		// ...and as rows: what the directory shows of an account, what the record reads
 		_rows					: [],
@@ -551,8 +558,8 @@
 		 *	one that holds what the signed-in one does not stands in it as beyond reach, a role that is gone is offered by no form that is drawn after it. Only the entry the
 		 *	request was made for is touched: a list that was read since holds other entries, and what it says of the account is newer than this answer. The entry is marked in
 		 *	place, so that the record that holds it finds it when a later request of the account goes through. The record that asked stays as it is, with the sentence in its
-		 *	line; its place and its steps count the rows as they are then. A save of an account that is gone is the exception: it says done( false, { gone : true, error } ), and
-		 *	the record closes (see _save()); so does the deletion of one
+		 *	line; its place and its steps count the rows as they are then. An account that is gone is the exception: its entry is kept in _lost, a save of it says
+		 *	done( false, { gone : true, error } ) with no request, and the record closes (see _save()); so does the deletion of one, and an action of the record (see _refusal())
 		 *
 		 *	@param		{Object|null}		entry					The account the request was for, as the panel held it when the request was made
 		 *	@param		{*}									response
@@ -577,8 +584,10 @@
 			if( held === false )
 				return;
 
-			if( code === 'users_unknown' )
+			if( code === 'users_unknown' ) {
 				panel._users = panel._users.filter( function( one ) { return one !== entry } );
+				panel._lost.add( entry );
+			}
 			else if( code === 'users_account_beyond' || code === 'users_account_beyond_scoped' )
 				entry.canChange = false;
 			else
@@ -961,6 +970,7 @@
 			const body = Nino.adminUi.el( 'div', 'nino-admin-dialog-fields' );
 
 			panel._directory.notice('');
+			panel._status = ctx.status;
 
 			if( ctx.creating === true ) {
 
@@ -1031,6 +1041,18 @@
 				return panel._create( ctx, done );
 
 			const current = panel._find( row.key ) ?? row;
+
+			// An account that a refusal said is gone has nothing to save into, whatever the record holds: it says so with no request, also for the question about unsaved input
+			if( panel._lost.has( current.entry ) === true ) {
+
+				const error = word('/_admin/users/error/gone');
+
+				done( false, { gone : true, error : error } );
+				panel._tell( current.mail, error );
+
+				return;
+			}
+
 			const form = ctx.form;
 			const field = function( name ) { return form.querySelector( '[data-field="'+ name+ '"]' ) };
 			const mailInput = field('mail');
@@ -1083,7 +1105,12 @@
 						// The record shows another account: the sentence says which one was not saved
 						const late = panel._record.isOpen() === true && panel._record.key() !== row.key;
 
-						return done( false, { gone : true, error : late === true ? Nino.adminUi.format( word('/_admin/users/error/late'), current.mail, word('/_admin/users/error/gone') ) : word('/_admin/users/error/gone') } );
+						const error = late === true ? Nino.adminUi.format( word('/_admin/users/error/late'), current.mail, word('/_admin/users/error/gone') ) : word('/_admin/users/error/gone');
+
+						done( false, { gone : true, error : error } );
+						panel._tell( current.mail, word('/_admin/users/error/gone') );
+
+						return;
 					}
 
 					return done( false, { error : sentence } );
@@ -1195,8 +1222,39 @@
 		},
 
 		/**
+		 *	Say that an account is gone where it is read. The record has put the sentence over the table, and the table says it as a live region. A record that stands open - the
+		 *	one of another account, which a typed address or a step opened - is modal over the table, and nothing outside it is read while it is: the sentence is said in the line
+		 *	of that record, with the account named. Else, where the table is hidden - the person went to another panel - or does not hold the sentence - the record that is drawn
+		 *	next clears what stands over the table - the sentence is a toast (measured in Chromium). Where the table shows the sentence it is not said twice
+		 *
+		 *	@param		{string}		mail					The account that is gone
+		 *	@param		{string}		sentence			What is said of it, with no account named
+		 *
+		 *	@return		void
+		 */
+		_tell : function( mail, sentence ) {
+
+			const panel = Nino.admin.users;
+
+			if( panel._record.isOpen() === true && panel._status !== null )
+				return panel._status.fail( Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence ) );
+
+			const table = dc.getElementById('users-directory');
+			const note = table === null ? null : table.querySelector('.nino-admin-notice');
+			let seen = note !== null && note.textContent === sentence;
+
+			for( let up = table; up !== null && up !== undefined; up = up.parentNode )
+				if( up.hidden === true )
+					seen = false;
+
+			if( seen === false )
+				Nino.adminUi.say( sentence, { kind : 'info' } );
+		},
+
+		/**
 		 *	Say a refusal of an action that acts at once, where the person looks: in the line of the record while the record still shows that account, else over the table
-		 *	with the account named - the record has gone on to another one by then, and an error is never a toast
+		 *	with the account named - the record has gone on to another one by then, and an error is a toast only where the account is gone. An account that is gone closes
+		 *	its record, as a save does: with the sentence over the table, and a record that holds typed input asks about it first
 		 *
 		 *	@param		{Object}		ctx
 		 *	@param		{string}		mail					The account the action was for
@@ -1211,17 +1269,52 @@
 			const panel = Nino.admin.users;
 			const sentence = Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' );
 
+			const gone = response !== null && typeof response === 'object' && response.code === 'users_unknown';
+
+			// Where the focus goes when the record closes for an account that is gone: the row that takes its place, else the one before it
+			const keys = panel._accountDirectory().rows().map( function( row ) { return row.key } );
+			const at = keys.indexOf( mail );
+			const next = at === -1 ? null : ( keys[at + 1] ?? keys[at - 1] ?? null );
+
 			panel._outdated( entry, response );
 
-			if( panel._record.key() === mail )
-				return ctx.status.fail( sentence );
+			if( panel._record.key() === mail ) {
 
-			panel._directory.notice( Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence ) );
+				ctx.status.fail( sentence );
+
+				if( gone === true ) {
+
+					const typed = typeof Nino.admin.dirty === 'object' && Nino.admin.dirty.isDirty( [ 'users' ] ) === true;
+
+					// A record that holds typed input saves, as the question about it would have it done: the save of an account that is gone says so with no request, and the
+					// record closes with the sentence said after it closed. Else it closes by itself
+					if( typed === true )
+						Nino.admin.dirty.entry('users').save( function() {} );
+					else {
+						panel._directory.notice( sentence );
+						panel._record.close();
+						panel._tell( mail, sentence );
+					}
+
+					if( panel._record.isOpen() === false && next !== null )
+						panel._directory.focusRow( next );
+				}
+
+				return;
+			}
+
+			const late = Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence );
+
+			panel._directory.notice( late );
+
+			if( gone === true )
+				panel._tell( mail, sentence );
 		},
 
 		/**
 		 *	Deactivate or activate the account the record shows - a deactivation after confirmation, since it ends every session the account holds. It acts at once, and
-		 *	the record stays as it is with what was typed in it: only the state line, the two buttons and the row of the table are drawn again
+		 *	the record stays as it is with what was typed in it: only the state line, the two buttons and the row of the table are drawn anew. An account that is gone closes
+		 *	the record (see _refusal())
 		 *
 		 *	@param		{Object}		row
 		 *	@param		{Object}		ctx

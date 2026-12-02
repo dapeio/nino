@@ -826,11 +826,38 @@ console.log('Admin Users');
 	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
 	check( '...and the Save of that question, answered gone, closes the record, leaves no question open and does not ask the shell to show the panel', w.record() === null && w.asking() === null && shown.length === 0 && w.ids().join() === 'me@example.com,a@example.com' );
 	check( '...the history is taken back once, the table says the sentence and the focus is on the row that took its place', w.h.went.filter( step => step === -1 ).length === 1 && w.notice().join() === text('/_admin/users/error/gone') && w.focused() === w.row('a@example.com') );
+	check( '...the table is in view and says the sentence itself, so it is not said as a toast too', w.toasts.length === 0 );
 	// Another account opens as any other does: the closed record left nothing of its own behind (no way out left open by the guard)
 	const next = w.openRow('a@example.com');
 	w.type( w.field( next, 'name' ), 'Typed' );
 	w.close( next );
 	check( '...and the next record asks about its input as any other does', w.record() === next && w.asking() !== null );
+}
+
+{
+	// The question about unsaved input was asked because the person goes to another panel: the Save of it says gone, and the shell hides the panel as it goes on. The table that
+	// holds the sentence is not in view then, and the sentence is a toast
+	const w = world();
+	w.open();
+	const d = w.openRow('b@example.com');
+	w.type( w.field( d, 'name' ), 'Changed' );
+	w.h.dirty.guard( [ 'users' ], () => { w.mount.hidden = true } );
+	w.answerAsk('/_admin/common/label/save');
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	check( 'a save that says gone for the question of a panel that is left says the sentence as a toast: the table that holds it is hidden by then', w.record() === null && w.mount.hidden === true && w.toasts.join() === text('/_admin/users/error/gone') );
+}
+
+{
+	// The question was asked because the person goes to another account: the record that is drawn next clears what stands over the table, and the sentence is a toast
+	const w = world();
+	w.open();
+	const d = w.openRow('b@example.com');
+	w.type( w.field( d, 'name' ), 'Changed' );
+	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' ), 'click' );
+	check( 'a step to the next account with input asks about it first', w.asking() !== null && w.record() === d );
+	w.answerAsk('/_admin/common/label/save');
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	check( 'a save that says gone for the question of a step on says the sentence as a toast, wherever the record that follows leaves the table', w.toasts.join() === text('/_admin/users/error/gone') && w.ids().indexOf('b@example.com') === -1 );
 }
 
 {
@@ -849,6 +876,7 @@ console.log('Admin Users');
 	late.callback( { status : 404, responseJSON : { error : 'unknown user', code : 'users_unknown' } } );
 	check( 'the gone answer of the first account leaves the record of the other one open, with what was typed in it', w.record() !== null && w.titleOf( w.record() ) === 'a@example.com' && w.field( w.record(), 'name' ).value === 'Of the other' && w.asking() === null );
 	check( '...the first account leaves the table and the table says the sentence, naming the account that was not saved, as a late refusal does', w.ids().join() === 'me@example.com,a@example.com' && w.notice().join() === w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', text('/_admin/users/error/gone') ) );
+	check( '...a toast under the record of the other account would be ignored by a screen reader: the line of that record says it, naming the account, and no toast is said', w.toasts.length === 0 && w.lineOf( w.record() ).textContent === w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', text('/_admin/users/error/gone') ) );
 }
 
 {
@@ -1216,8 +1244,91 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	// A button that is switched off loses the focus to the page in a browser (measured in Chromium); the stand-in does not, so the pin does it
 	toggle.blur();
 	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	check( 'a deactivation of an account that is gone says so in the line, the account leaves the table, and nothing more is asked of the server', w.lineOf( d ).textContent === text('/_admin/error/users_unknown') && w.ids().join() === 'me@example.com,a@example.com' && w.last().action === 'users/status' && w.toasts.length === 0 );
-	check( '...the focus is back on the button, which is switched on', w.focused() === toggle && toggle.disabled === false && w.shown( d, DEACTIVATE ) === true );
+	check( 'a deactivation of an account that is gone closes the record, the account leaves the table, the table says the sentence, and nothing more is asked of the server', w.record() === null && w.asking() === null && w.ids().join() === 'me@example.com,a@example.com' && w.last().action === 'users/status'
+		&& w.notice().join() === text('/_admin/error/users_unknown') && w.toasts.length === 0 );
+	check( '...and the focus is on the row that took its place', w.focused() === w.row('a@example.com') );
+}
+
+{
+	// The other actions of the record say the same of an account that is gone: Activate and Log out everywhere
+	for( const [ label, act ] of [ [ 'an activation', w => { fire( w.button( w.record(), ACTIVATE ), 'click' ) } ], [ 'a logout everywhere', w => { fire( w.button( w.record(), LOGOUT ), 'click' ); w.answerAsk( '/_admin/users/confirm/logoutall-title' ) } ] ] ) {
+		const w = world();
+		w.open();
+		w.openRow( label === 'an activation' ? 'a@example.com' : 'b@example.com' );
+		const mail = w.titleOf( w.record() );
+		act( w );
+		w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+		check( label+ ' of an account that is gone closes the record, the account leaves the table and the table says the sentence', w.record() === null && w.asking() === null && w.ids().indexOf( mail ) === -1 && w.notice().join() === text('/_admin/error/users_unknown') && w.toasts.length === 0 );
+	}
+}
+
+{
+	// A record that holds typed input saves for an account that is gone, as the question about it would have it done: the save answers gone with no request, the record closes
+	// with no question, and the table says the sentence of the save once. The focus is on the row that took its place
+	const w = world();
+	w.open();
+	const d = w.openRow('b@example.com');
+	w.type( w.field( d, 'name' ), 'Typed' );
+	fire( w.button( d, DEACTIVATE ), 'click' );
+	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
+	const sent = w.requests.length;
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	check( 'an account that is gone, in a record that holds typed input: the record closes with no question and no more request, and the table says what was not saved, once', w.record() === null && w.asking() === null && w.requests.length === sent
+		&& w.notice().join() === text('/_admin/users/error/gone') && w.toasts.length === 0 && w.h.dirty.isDirty() === false );
+	check( '...and the focus is on the row that took its place', w.focused() === w.row('a@example.com') && w.ids().join() === 'me@example.com,a@example.com' );
+}
+
+{
+	// An account that was reported gone does not keep its address from another account: the account renamed to it is saved as any other
+	const w = world();
+	w.open();
+	w.openRow('b@example.com');
+	fire( w.button( w.record(), DEACTIVATE ), 'click' );
+	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	const d = w.openRow('a@example.com');
+	w.type( w.field( d, 'mail' ), 'b@example.com' );
+	w.save( d );
+	w.answer( 200, { mail : 'b@example.com', role : 'editor', name : '' } );
+	w.type( w.field( d, 'name' ), 'Next' );
+	const sent = w.requests.length;
+	w.save( d );
+	check( 'an account renamed to the address of one that was reported gone is saved: the request goes out, and the record stays open', w.requests.length === sent + 1 && w.last().action === 'users/save' && w.last().payload.username === 'b@example.com' && w.record() === d );
+}
+
+{
+	// ...and so is an account made under it, when the list could not be read after it was made
+	const w = world();
+	w.open();
+	w.openRow('b@example.com');
+	fire( w.button( w.record(), DEACTIVATE ), 'click' );
+	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	fire( w.newButton(), 'click', { currentTarget : w.newButton() } );
+	const d = w.record();
+	w.type( w.field( d, 'mail' ), 'b@example.com' );
+	w.type( w.field( d, 'pw' ), PASSWORD );
+	fire( w.button( d, CREATE ), 'click' );
+	w.answer( 200, { mail : 'b@example.com', role : 'editor', name : '' } );
+	w.answer( 500, { error : 'failed' } );
+	w.type( w.field( d, 'name' ), 'Next' );
+	const sent = w.requests.length;
+	w.save( d );
+	check( 'an account made under the address of one that was reported gone is saved: the request goes out, and the record stays open', w.requests.length === sent + 1 && w.last().action === 'users/save' && w.last().payload.username === 'b@example.com' && w.record() === d );
+}
+
+{
+	// The account is gone and the record is on another account when the answer comes: the table says the sentence naming the account, and a toast says it too - the record of the
+	// other account stands over the table
+	const w = world();
+	w.open();
+	const d = w.openRow('b@example.com');
+	fire( w.button( d, DEACTIVATE ), 'click' );
+	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
+	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' ), 'click' );
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	const said = w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', text('/_admin/error/users_unknown') );
+	check( 'a refusal as gone that arrives after the record stepped on is said over the table naming the account, and in the line of the record that is open, with no toast under it, and that record is left alone', w.titleOf( d ) === 'a@example.com' && w.notice().join() === said && w.toasts.length === 0 && w.record() === d && w.lineOf( d ).textContent === said );
 }
 
 {
