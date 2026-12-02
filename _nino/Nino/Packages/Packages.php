@@ -19,7 +19,7 @@ namespace Nino {
 	 *										kind		lives in															what it may hold
 	 *										feature	features/<Directory>/									code: the rules of the archive are all
 	 *										theme		private/packages/themes/<key>/				theme.json, theme.css, parts/<group>/part.json and part.css,
-	 *																																blocks/<block>/ (block.json, block.tpl, text/<xx_XX>.json, images/<slot>.<ext>), preview.webp,
+	 *																																blocks/<block>/ (block.json, block.tpl, variants/<name>.tpl, text/<xx_XX>.json, images/<slot>.<ext>), preview.webp,
 	 *																																LICENSE.txt, README.md
 	 *
 	 *										A theme is data and has no code, and what it holds is a list of paths of forms: a file that
@@ -289,6 +289,8 @@ namespace Nino {
 
 					if( $shape['role'] === 'block-text' )
 						$found['blocks'][$shape['block']]['texts'][$shape['locale']] = $bytes;
+					else if( $shape['role'] === 'block-variant' )
+						$found['blocks'][$shape['block']]['variants'][$shape['variant']] = $bytes;
 					else if( $shape['role'] === 'block-image' )
 						$found['blocks'][$shape['block']]['pictures'][$shape['name']. '.'. $shape['type']] = $bytes;
 					else
@@ -337,7 +339,7 @@ namespace Nino {
 					if( isset( $parts[$role] ) === false )
 						return self::_problem( 'missing', $where, [ 'block', $name ] );
 
-				$reason = \Nino\Blocks::validate( $appData, (string) $block, [ 'json' => $parts['block-json'], 'tpl' => $parts['block-tpl'], 'texts' => $parts['texts'] ?? [], 'pictures' => $parts['pictures'] ?? [] ] );
+				$reason = \Nino\Blocks::validate( $appData, (string) $block, [ 'json' => $parts['block-json'], 'tpl' => $parts['block-tpl'], 'texts' => $parts['texts'] ?? [], 'pictures' => $parts['pictures'] ?? [], 'variants' => $parts['variants'] ?? [] ] );
 
 				if( is_string( $reason ) === true )
 					return self::_problem( 'block', $where, [ $reason ] );
@@ -750,7 +752,7 @@ namespace Nino {
 		 *
 		 *	@param		string		$path
 		 *
-		 *	@return 	array|null								[ 'role', and 'group' | 'block', 'locale', 'name', 'type' ] where the path is one of the forms; null for any other
+		 *	@return 	array|null								[ 'role', and 'group' | 'block', 'locale', 'variant', 'name', 'type' ] where the path is one of the forms; null for any other
 		 */
 		private static function _shape( string $path ): ?array {
 
@@ -769,6 +771,9 @@ namespace Nino {
 
 			if( preg_match( '#^blocks/('. $slug. ')/block\.(json|tpl)$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'block-'. $found[2], 'block' => $found[1] ] : null;
+
+			if( preg_match( '#^blocks/('. $slug. ')/variants/('. $slug. ')\.tpl$#D', $path, $found ) === 1 )
+				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH && strlen( $found[2] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'block-variant', 'block' => $found[1], 'variant' => $found[2] ] : null;
 
 			if( preg_match( '#^blocks/('. $slug. ')/text/('. $locale. ')\.json$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'block-text', 'block' => $found[1], 'locale' => $found[2] ] : null;
@@ -812,7 +817,7 @@ namespace Nino {
 			$limit = match( $role ) {
 				'part-css', 'theme-css'	=> self::MAX_CSS,
 				'block-json', 'block-text'	=> \Nino\Blocks::MAX_JSON,
-				'block-tpl'							=> \Nino\Blocks::MAX_TEMPLATE,
+				'block-tpl', 'block-variant'	=> \Nino\Blocks::MAX_TEMPLATE,
 				'LICENSE.txt', 'README.md'	=> self::MAX_TEXT,
 				default									=> self::MAX_JSON,
 			};

@@ -268,7 +268,7 @@ What the register does for the renderer, and what it leaves to it:
 - Three keys say what a component is to the kernel, which names no component of its own. `'block' => 'page'`, `'header'` or
   `'footer'` makes a container that stands in the page - it needs `offers` and an `in` that names `page` - the root of a block,
   of that side of a page: `\Nino\Blocks::wraps()` lists the roots, a block of such a root is read, checked and drawn like one of
-  the feature Basis, its category has to be the side (`header`, `footer`, any other for the page) and a block of a header or a
+  the feature Basis, its category has to be the side (`header`, `footer`, any other for the page), the root of each variant of it is of that side as well, and a block of a header or a
   footer may read the texts of the project. `'markup' => true` says that the content of a container is the markup of the page
   itself: `offer()` and `check()` name its call with `\Nino\Components::CODE_HTML` and leave to the caller whether the account may
   write it. `'logo' => true`, for a component whose `source` is `image`, says that it draws the logo of the project, so that a header or a footer block may

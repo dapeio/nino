@@ -9,7 +9,7 @@ declare(strict_types=1);
  *											B. one rule of a block each: what makes a block fail, as a fault in an otherwise good block
  *											C. what a folder may hold - code, links, a name that is none - read from the project, a hook and a feature
  *											D. what is kept: the cache of what was read, the log that says it once, a file that changed
- *											E. variants: block.json names them, the register holds their values, a tree is told its variant and is put into another
+ *											E. variants: a template of their own, named in block.json - their files, the rules each is held to, the texts and slots of the block, the answer
  *
  *											The blocks are those of tests/fixtures/kit/Kit; what is told of the eight of Basis is in the suites of the feature Basis in the catalogue.
  *
@@ -104,7 +104,7 @@ function blocksParts(): array {
  *
  *	@param		string		$dir					The folder of blocks
  *	@param		string		$key
- *	@param		array			$parts				See blocksParts()
+ *	@param		array			$parts				See blocksParts(); 'variants' => the name of a variant => its template, optional
  *
  *	@return 	string										The folder of the block
  */
@@ -116,6 +116,12 @@ function blocksWrite( string $dir, string $key, array $parts ): string {
 
 	foreach( $parts['texts'] as $locale => $text )
 		file_put_contents( $dir. '/'. $key. '/text/'. $locale. '.json', $text );
+
+	if( ( $parts['variants'] ?? [] ) !== [] )
+		mkdir( $dir. '/'. $key. '/variants', 0755, true );
+
+	foreach( $parts['variants'] ?? [] as $name => $source )
+		file_put_contents( $dir. '/'. $key. '/variants/'. $name. '.tpl', $source );
 
 	return $dir. '/'. $key;
 }
@@ -354,279 +360,320 @@ $look = blocksParts();
 $look['tpl'] = str_replace( 'id="probe-1"', 'id="probe-1" look="soft"', $look['tpl'] );
 check( 'a look the register does not have is no fault: the block names it and the tool says what it appears as', \Nino\Blocks::validate( $appData, 'probe', $look )['looks'] === [ 'band-col' => [ 'soft' ] ] );
 
-// The attribute word the kernel refuses on a component: a block that writes it is refused by the reader of the blocks, a page that writes it draws without a look, and look draws the class
+// The marks block and variant: a call of the top level that is the root of a block takes them and the drawing never writes them; anywhere else they are no attribute, as any word the schema does not name
 $gone = 'variant';
 $old = blocksParts();
 $old['tpl'] = str_replace( 'id="probe-1"', 'id="probe-1" '. $gone. '="card"', $old['tpl'] );
 $refusal = \Nino\Blocks::validate( $appData, 'probe', $old );
 $page = static fn( string $attribute ): string => blocksDraw( $appData, '[band-wrap][band-row][band-col '. $attribute. '="card"][/band-col][/band-row][/band-wrap]' );
-check( 'a template that writes the attribute '. $gone. ' on a component is refused as foreign by a block, and look="card" draws the class band-col--look-card', is_string( $refusal ) === true && str_contains( $refusal, 'foreign ('. $gone. ')' ) === true
+check( 'a template that writes the attribute '. $gone. ' on a component below the root is refused as foreign by a block, and look="card" draws the class band-col--look-card', is_string( $refusal ) === true && str_contains( $refusal, 'foreign ('. $gone. ')' ) === true
 	&& str_contains( $page( 'look' ), 'band-col--look-card' ) === true && str_contains( $page( $gone ), 'band-col--' ) === false );
+
+$marks = '[band-wrap id="hero" block="hero" variant="plain"][band-row][band-col][band-title text="Hello"][/band-col][/band-row][/band-wrap]';
+$unmarked = str_replace( ' block="hero" variant="plain"', '', $marks );
+$found = static fn( string $source ): array => \Nino\Components::check( $appData, \Nino\Markup::parse( $source, \Nino\Components::containers( $appData ) ) );
+check( 'the marks block and variant at the root of a tree are taken by the register, with any word, and are drawn by nothing: the page is the page it is without them',
+	$found( $marks ) === [] && $found( $unmarked ) === [] && $found( str_replace( 'block="hero" variant="plain"', 'block="x" variant', $marks ) ) === [] && blocksDraw( $appData, $marks ) === blocksDraw( $appData, $unmarked ) && str_contains( blocksDraw( $appData, $marks ), 'hero' ) === true
+	&& str_contains( blocksDraw( $appData, $marks ), 'plain' ) === false && str_contains( blocksDraw( $appData, $marks ), 'block'. '=' ) === false && str_contains( blocksDraw( $appData, $marks ), 'variant'. '=' ) === false );
+
+$header = '[crown-wrap id="head" block="head-line" variant="x"][/crown-wrap]';
+$below = '[band-wrap id="hero"][band-row block="hero"][band-col variant="plain"][band-title text="Hello" block="hero"][/band-col][/band-row][/band-wrap]';
+$inside = '[band-wrap id="hero"][band-wrap id="inner" block="hero" variant="plain"][/band-wrap][/band-wrap]';
+$alone = '[band-row block="hero" variant="plain"][/band-row]';
+$seen = static fn( array $tree ): array => array_values( array_filter( array_map( static fn( array $findings ): array => array_values( array_column( array_filter( $findings, static fn( array $finding ): bool => $finding['code'] === \Nino\Components::CODE_FOREIGN ), 'detail' ) ), $tree ) ) );
+check( 'the marks are taken at the root of a header or a footer as well, and are foreign anywhere else: on a call below the root, on a root that stands inside another call, and on a call at the top that is no root',
+	$found( $header ) === [] && $seen( $found( $below ) ) === [ [ 'block' ], [ 'variant' ], [ 'block' ] ] && $seen( $found( $inside ) ) === [ [ 'block', 'variant' ] ] && $seen( $found( $alone ) ) === [ [ 'block', 'variant' ] ] );
+
+$declares = static fn( string $attribute ): mixed => \Nino\Components::validate( 'probe-attribute', [ 'label' => 'Probe', 'in' => [ 'flow' ], 'attributes' => [ $attribute => [ 'type' => 'bool', 'default' => false ] ], 'template' => '<i></i>' ] );
+check( 'no schema may name the attribute block or variant: the register refuses a component that does, with the sentence for every word it reads itself, and takes any other name', is_string( $declares( 'block' ) ) === true && is_string( $declares( 'variant' ) ) === true
+	&& str_contains( (string) $declares( 'variant' ), 'reads itself' ) === true && is_array( $declares( 'blocked' ) ) === true && in_array( 'block', \Nino\Components::RESERVED, true ) === true && in_array( 'variant', \Nino\Components::RESERVED, true ) === true );
 
 // --- E. variants ---------------------------------------------------------------------------------------
 
-echo "\nE. Variants\n";
+echo "\nE. Variants: a template of their own\n";
 
 $varSite = blocksSite();
 $varDir = ninoSandboxDir( $varSite ). '/private/blocks';
 $containers = \Nino\Components::containers( $varSite );
 $label = static fn( string $de, string $en ): array => [ 'de_DE' => $de, 'en_US' => $en ];
-$varied = static function( array $variants ): array {
+
+// A block whose root reads a picture and whose column reads two texts; the places of the answer are those of its template
+$base = static function(): array {
 
 	$parts = blocksParts();
-	$meta = json_decode( $parts['json'], true );
-	$meta['variants'] = $variants;
-	$parts['json'] = json_encode( $meta );
+	$parts['tpl'] = "[band-wrap id=\"probe\" image=\"~background\"]\n\t[band-row]\n\t\t[band-col id=\"probe-1\"]\n\t\t\t[band-title ~title]\n\t\t\t[prose ~text]\n\t\t[/band-col]\n\t[/band-row]\n[/band-wrap]";
+	$words = [ '1-title' => 'Titel', '1-text' => 'Text' ];
+	$parts['texts'] = [ 'de_DE' => json_encode( $words ), 'en_US' => json_encode( $words ) ];
 
 	return $parts;
 };
-
-// The places of the template of blocksParts(): 'root' is the section, '1' its row, '1.1' the column, '1.1.1' the title - the blanks between the calls count
-$good = [
-	'plain'	=> [ 'label' => $label( 'Schlicht', 'Plain' ), 'set' => [] ],
-	'wide'	=> [ 'label' => $label( 'Weit', 'Wide' ), 'set' => [ 'root' => [ 'height' => '100' ], '1' => [ 'gap' => '4', 'reverse' => 'on' ] ] ],
-	'calm'	=> [ 'label' => $label( 'Ruhig', 'Calm' ), 'set' => [ 'root' => [ 'height' => '60' ] ] ],
+$names = [ 'wide' => $label( 'Weit', 'Wide' ), 'short' => $label( 'Kurz', 'Short' ) ];
+$templates = [
+	'wide'	=> str_replace( 'id="probe"', 'id="probe" height="100" look="soft"', $base()['tpl'] ),
+	'short'	=> "[band-wrap id=\"probe\"]\n\t[band-row]\n\t\t[band-col id=\"probe-1\"]\n\t\t\t[band-title ~title]\n\t\t[/band-col]\n\t[/band-row]\n[/band-wrap]",
 ];
-$refused = static function( array $variants ) use ( $varSite, $varied ): string {
+$varied = static function( array $variants, array $files, ?array $form = [ 'de_DE' => 'Ganz', 'en_US' => 'Whole' ] ) use ( $base ): array {
 
-	$answer = \Nino\Blocks::validate( $varSite, 'probe', $varied( $variants ) );
+	$parts = $base();
+	$meta = json_decode( $parts['json'], true );
+
+	if( $form !== null )
+		$meta['label'] = $form;
+
+	$meta['variants'] = array_map( static fn( array $words ): array => [ 'label' => $words ], $variants );
+	$parts['json'] = json_encode( $meta );
+	$parts['variants'] = $files;
+
+	return $parts;
+};
+$refused = static function( array $parts ) use ( $varSite ): string {
+
+	$answer = \Nino\Blocks::validate( $varSite, 'probe', $parts );
 
 	return is_string( $answer ) === true ? $answer : '';
 };
-$says = static fn( string $reason, string $name ): bool => str_starts_with( $reason, 'block.json, variants, "'. $name. '": ' ) || str_starts_with( $reason, 'block.json, variants: "'. $name. '"' ) || str_starts_with( $reason, 'block.json: "variants"' );
 
-blocksWrite( $varDir, 'varied', $varied( $good ) );
+blocksWrite( $varDir, 'varied', $varied( $names, $templates ) );
 $block = \Nino\Blocks::get( $varSite, 'varied' );
-check( 'a block that names variants is a block, and get() and all() hand them back in the order of the file: name, label of every language and the set by place', is_array( $block ) === true && $block['alternatives'] === $good
-	&& \Nino\Blocks::all( $varSite )['varied']['alternatives'] === $good && \Nino\Blocks::rejected( $varSite ) === [] && ninoWarnings() === []
-	&& \Nino\Blocks::validate( $varSite, 'probe', $varied( $good ) )['alternatives'] === $good && $all['hero']['alternatives'] !== [] && \Nino\Blocks::all( $varSite )['varied']['looks'] === [] );
-check( 'a block with no variants has none: an empty list', \Nino\Blocks::validate( $varSite, 'probe', blocksParts() )['alternatives'] === [] && $all['columns']['alternatives'] === [] );
+$solo = static fn( array $answer ): array => array_diff_key( $answer, [ 'form' => 1, 'variants' => 1 ] );
+check( 'a block with two variants and a template for each is a block, and nothing is refused or said: the top fields are those of block.tpl, "form" is the label of block.json, "variants" the extra templates by name in the order of block.json',
+	is_array( $block ) === true && \Nino\Blocks::rejected( $varSite ) === [] && ninoWarnings() === [] && $block['form'] === $label( 'Ganz', 'Whole' ) && array_keys( $block['variants'] ) === [ 'wide', 'short' ]
+	&& $block['source'] === $base()['tpl'] && $block['id'] === 'probe' && $block['missing'] === [] && $block['looks'] === []
+	&& $solo( \Nino\Blocks::validate( $varSite, 'varied', $varied( $names, $templates ) ) ) === $solo( \Nino\Blocks::validate( $varSite, 'varied', $base() ) ) );
 
+$wide = $block['variants']['wide'] ?? [];
+$short = $block['variants']['short'] ?? [];
+check( 'a variant is answered with its label, tree, source, texts, slots, missing and looks: its tree is its file read and written back as it stands, its looks are those it names, its texts and slots only those it reads',
+	array_keys( $wide ) === [ 'label', 'tree', 'source', 'texts', 'slots', 'missing', 'looks' ] && $wide['label'] === $names['wide'] && $wide['source'] === $templates['wide'] && \Nino\Markup::write( $wide['tree'], $containers ) === $templates['wide']
+	&& $wide['looks'] === [ 'band-wrap' => [ 'soft' ] ] && $short['looks'] === [] && $wide['missing'] === [] && array_column( $wide['slots'], 'name' ) === [ 'background', '1-title', '1-text' ]
+	&& array_column( $short['slots'], 'name' ) === [ '1-title' ] && array_keys( $short['texts']['de_DE'] ) === [ '1-title' ] && array_keys( $short['texts']['en_US'] ) === [ '1-title' ] && array_keys( $wide['texts']['de_DE'] ) === [ '1-title', '1-text' ]
+	&& $short['texts']['de_DE']['1-title'] === 'Titel' && array_keys( $block['texts'] ) === [ 'de_DE', 'en_US' ] && array_keys( $block['texts']['de_DE'] ) === [ '1-title', '1-text' ] );
+
+$listed = \Nino\Blocks::all( $varSite )['varied'];
+check( 'all() lists the block with the variants as label, missing and looks, and with none of the tree, source, texts and slots of a template',
+	array_keys( $listed['variants'] ) === [ 'wide', 'short' ] && array_keys( $listed['variants']['wide'] ) === [ 'label', 'missing', 'looks' ] && $listed['form'] === $block['form'] && $listed['variants']['wide']['looks'] === $wide['looks']
+	&& array_intersect( [ 'tree', 'source', 'texts', 'slots', 'id' ], array_keys( $listed ) ) === [] && \Nino\Blocks::all( $varSite )['hero']['variants'] === [ 'short' => [ 'label' => $label( 'Kompakt', 'Compact' ), 'missing' => [], 'looks' => [] ], 'plain' => [ 'label' => $label( 'Ohne Bild', 'No picture' ), 'missing' => [], 'looks' => [] ] ]
+	&& \Nino\Blocks::all( $varSite )['columns']['variants'] === [] && \Nino\Blocks::all( $varSite )['columns']['form'] === [] );
+
+// The file of the cache is made old: a request that reads it leaves it so, one that finds it of another shape writes it anew
+$cache = \Nino\Filesystem::path( $varSite, \Nino\Blocks::CACHE );
+touch( $cache, 1000000000 );
+clearstatcache();
 blocksRequest( $varSite );
 $kept = \Nino\Blocks::get( $varSite, 'varied' );
-check( 'what was read is kept with its variants: the next request has them from the file of the cache, and says nothing', is_file( \Nino\Filesystem::path( $varSite, \Nino\Blocks::CACHE ) ) === true && $kept['alternatives'] === $good && ninoWarnings() === [] );
+clearstatcache();
+check( 'what was read is kept with its variants: the next request has them from the file of the cache, whole, reads no folder - the file is not written anew - and says nothing', is_file( $cache ) === true && $kept === $block && filemtime( $cache ) === 1000000000 && ninoWarnings() === [] );
 
-$reasons = [
-	'a key of a variant that is none'																								=> [ 'wide', [ 'wide' => $good['wide'] + [ 'markup' => '<b>x</b>' ] ] ],
-	'a place the template has no call at'																						=> [ 'wide', [ 'wide' => [ 'set' => [ '1.1.1.0' => [ 'size' => 'l' ] ] ] + $good['wide'] ] ],
-	'a place that is no place'																											=> [ 'wide', [ 'wide' => [ 'set' => [ '../1' => [ 'gap' => '4' ] ] ] + $good['wide'] ] ],
-	'an attribute the component has not'																						=> [ 'wide', [ 'wide' => [ 'set' => [ '1' => [ 'columns' => '4' ] ] ] + $good['wide'] ] ],
-	'a value the attribute does not take'																						=> [ 'wide', [ 'wide' => [ 'set' => [ '1' => [ 'gap' => '9' ] ] ] + $good['wide'] ] ],
-	'a name that is no word'																												=> [ 'Wide', [ 'Wide' => $good['wide'] ] ],
-	'a label that lacks a language'																									=> [ 'wide', [ 'wide' => [ 'label' => [ 'en_US' => 'Wide' ] ] + $good['wide'] ] ],
-];
+$hero = \Nino\Blocks::get( $appData, 'hero' );
+$split = \Nino\Blocks::get( $appData, 'split' );
+check( 'hero and split load with their variants as templates of their own: each is a tree that is written back as its file, has the texts and the picture of the block, and differs from block.tpl in what its file says',
+	array_keys( $hero['variants'] ) === [ 'short', 'plain' ] && array_keys( $split['variants'] ) === [ 'right' ] && $hero['form']['en_US'] === 'Full height' && $split['form']['de_DE'] === 'Bild links'
+	&& str_contains( $hero['variants']['short']['source'], 'height="60"' ) === true && str_contains( $hero['variants']['plain']['source'], 'picture="off"' ) === true && str_contains( $split['variants']['right']['source'], 'reverse="on"' ) === true
+	&& \Nino\Markup::write( $hero['variants']['plain']['tree'], \Nino\Components::containers( $appData ) ) === $hero['variants']['plain']['source'] && array_keys( $hero['variants']['plain']['texts']['de_DE'] ) === array_keys( $hero['texts']['de_DE'] )
+	&& array_column( $hero['variants']['plain']['slots'], 'name' ) === array_column( $hero['slots'], 'name' ) && $hero['source'] !== $hero['variants']['short']['source'] );
 
-foreach( $reasons as $what => [ $name, $variants ] ) {
+// What names and files make: every name of block.json has its file, every file its name, and what a file is called is said
+$why = $refused( $varied( $names, [ 'wide' => $templates['wide'] ] ) );
+check( 'a name in block.json that has no file is a block that is refused, and the sentence names the variant', str_contains( $why, '"short"' ) === true && str_contains( $why, 'short.tpl' ) === true );
+$why = $refused( $varied( $names, $templates + [ 'extra' => $templates['short'] ] ) );
+check( 'a file in variants/ that has no name in block.json is a block that is refused, and the sentence names the file', str_contains( $why, 'variants/extra.tpl' ) === true );
+check( 'with no variant named and no file there is a block, a label of block.json with no variant is a block too, and a block that has variants has the label of its form',
+	$refused( $varied( [], [] ) ) === '' && $refused( $varied( [], [], null ) ) === '' && str_contains( $refused( $varied( $names, $templates, null ) ), 'label' ) === true );
 
-	$why = $refused( $variants );
-	check( 'a variant with '. $what. ' makes the block no block, with a sentence that names the variant', $why !== '' && $says( $why, $name ) === true );
+$many = [];
+$manyFiles = [];
+
+for( $i = 1; $i <= \Nino\Blocks::MAX_VARIANTS + 1; $i++ ) {
+
+	$many['v'. $i] = $label( 'Eins', 'One' );
+	$manyFiles['v'. $i] = $templates['short'];
 }
 
-// A block with a picture and a button, whose places are 1.1.1 and 1.1.3: what a variant must not set is tried on each kind of attribute
-$media = blocksParts();
-$media['tpl'] = "[band-wrap id=\"probe\"]\n\t[band-row]\n\t\t[band-col id=\"probe-1\"]\n\t\t\t[pic ~pic alt=\"~alt\"]\n\t\t\t[lever ~btn href=\"~link\"]\n\t\t[/band-col]\n\t[/band-row]\n[/band-wrap]";
-$mediaMeta = json_decode( $media['json'], true );
-$mediaMeta['images'] = [ '1-pic' => $mediaMeta['images']['background'] ];
-$media['json'] = json_encode( $mediaMeta );
-$mediaWords = [ '1-alt' => 'Words', '1-btn' => 'Go', '1-link' => 'page:/start' ];
-$media['texts'] = [ 'de_DE' => json_encode( $mediaWords ), 'en_US' => json_encode( $mediaWords ) ];
-$mediaRefused = static function( array $set ) use ( $varSite, $good, $media ): string {
+check( 'at most eight variants: eight are a block, nine are not, and the limit is the literal', ( new ReflectionClassConstant( \Nino\Blocks::class, 'MAX_VARIANTS' ) )->getValue() === 8
+	&& $refused( $varied( array_slice( $many, 0, 8 ), array_slice( $manyFiles, 0, 8 ) ) ) === '' && str_contains( $refused( $varied( $many, $manyFiles ) ), 'at most 8' ) === true );
 
-	$meta = json_decode( $media['json'], true );
-	$meta['variants'] = [ 'wide' => [ 'label' => $good['wide']['label'], 'set' => $set ] ];
-	$answer = \Nino\Blocks::validate( $varSite, 'probe', [ 'json' => json_encode( $meta ) ] + $media );
+// What block.json says of the variants
+$edited = static function( callable $change ) use ( $varied, $names, $templates ): array {
 
-	return is_string( $answer ) === true ? $answer : '';
+	$parts = $varied( $names, $templates );
+	$json = json_decode( $parts['json'], true );
+	$parts['json'] = json_encode( $change( $json ) );
+
+	return $parts;
 };
-check( 'the block with a picture and a button is a block, and a set of a look at both is one', $mediaRefused( [] ) === '' && $mediaRefused( [ '1.1.1' => [ 'ratio' => '1-1' ], '1.1.3' => [ 'tone' => 'quiet' ] ] ) === '' );
+$raw = static function( string $variants ) use ( $varied, $names, $templates ): array {
 
-$crossing = [
-	'a source (~name) as the value'													=> [ '1.1.1' => [ 'ratio' => '~title' ] ],
-	'a key of the project as the value'											=> [ 'root' => [ 'height' => '/project/company/general/name' ] ],
-	'an attribute that reads a picture'											=> [ 'root' => [ 'image' => '/nino/placeholder/landscape' ] ],
-	'an attribute that reads a text (the alt text of a picture)'	=> [ '1.1.1' => [ 'alt' => 'Injected words here' ] ],
-	'an attribute that reads a link (a link target of a button)'		=> [ '1.1.3' => [ 'href' => 'tel:0800123' ] ],
-	'a link target of a picture'														=> [ '1.1.1' => [ 'href' => 'mailto:x' ] ],
-	'a switch that is no class (a picture that is no content)'			=> [ '1.1.1' => [ 'decorative' => 'on' ] ],
-	'a choice that is no class (where a link opens)'					=> [ '1.1.3' => [ 'target' => 'blank' ] ],
-	'the id of the call'																		=> [ 'root' => [ 'id' => 'other' ] ],
-	'the class'																							=> [ 'root' => [ 'class' => 'evil' ] ],
-	'a look of the component'															=> [ 'root' => [ 'look' => 'band' ] ],
-	'a value that closes the call and opens another'				=> [ 'root' => [ 'height' => '100"][raw]<b>' ] ],
-	'a value that is not a string'													=> [ 'root' => [ 'dim' => true ] ],
+	$parts = $varied( $names, $templates );
+	$parts['json'] = (string) preg_replace( '/"variants":\{.*\}\}\}/sU', '"variants":'. $variants, $parts['json'] );
+
+	return $parts;
+};
+$faults = [
+	'a variant with a key of the attribute-set form (set)'					=> $edited( static function( array $json ): array { $json['variants']['wide']['set'] = []; return $json; } ),
+	'a variant that has no label'																		=> $edited( static function( array $json ): array { $json['variants']['wide'] = []; return $json; } ),
+	'a label of a variant that lacks a language'										=> $edited( static function( array $json ): array { unset( $json['variants']['wide']['label']['en_US'] ); return $json; } ),
+	'a label of the form that lacks a language'											=> $edited( static function( array $json ): array { unset( $json['label']['en_US'] ); return $json; } ),
+	'a label of the form that is a text'														=> $edited( static function( array $json ): array { $json['label'] = 'Whole'; return $json; } ),
+	'a label of the form that has a language of its own'						=> $edited( static function( array $json ): array { $json['label']['fr_FR'] = 'Entier'; return $json; } ),
+	'a block that has variants and no label'												=> $edited( static function( array $json ): array { unset( $json['label'] ); return $json; } ),
+	'a variant whose name is no slug'																=> static fn(): array => $varied( [ 'Wide' => $names['wide'] ], [ 'Wide' => $templates['wide'] ] ),
+	'a variant whose name begins with a digit'											=> static fn(): array => $varied( [ '1st' => $names['wide'] ], [ '1st' => $templates['wide'] ] ),
+	'variants that are a list'																			=> $raw( '["wide"]' ),
+	'variants that are null'																				=> $raw( 'null' ),
 ];
 $passed = [];
 
-foreach( $crossing as $what => $set )
-	if( $mediaRefused( $set ) === '' )
+foreach( $faults as $what => $parts )
+	if( $refused( is_callable( $parts ) === true ? $parts() : $parts ) === '' )
 		$passed[] = $what;
 
-check( 'a set that would bring a source, a key, a picture, a text, an id, the class, markup or a look of a component into a page makes the block no block'. ( $passed === [] ? '' : ' - not found: '. implode( '; ', $passed ) ), $passed === [] );
-check( 'a set at a component that reads its words is allowed where it sets a look, and an empty set is one: the block is a block', $refused( [ 'one' => [ 'label' => $label( 'Eins', 'One' ), 'set' => [ '1.1.1' => [ 'size' => 'xl' ] ] ], 'two' => $good['plain'] ] ) === '' );
+check( 'each of '. count( $faults ). ' faults of block.json, one at a time in a good block with variants, makes it no block'. ( $passed === [] ? '' : ' - not found: '. implode( '; ', $passed ) ), $passed === [] );
 
-$many = [];
+$why = $refused( $raw( '{"0":{"label":{"de_DE":"a","en_US":"a"}}}' ) );
+check( 'a variant called 0 is refused with the sentence for a name that is none, and not the one for a list', str_contains( $why, '"0" is no name of a variant' ) === true && str_contains( $refused( $raw( '["x"]' ) ), 'a map of at most' ) === true );
 
-for( $i = 1; $i <= \Nino\Blocks::MAX_VARIANTS + 1; $i++ )
-	$many['v'. $i] = $good['plain'];
+// The templates of the variants are held to what block.tpl is held to, and a reason names the file it is about
+$tpl = static fn( string $change ): array => $varied( $names, [ 'short' => $change ] + $templates );
+$faults = [
+	'a template that is not read as html+ (a call that is never closed)'		=> $tpl( str_replace( '[/band-row]', '', $templates['short'] ) ),
+	'a name nobody registered'																							=> $tpl( str_replace( '[band-title ~title]', '[nobody ~title]', $templates['short'] ) ),
+	'a call that has no schema ([template])'																=> $tpl( str_replace( '[band-title ~title]', '[band-title ~title][template /templates/html-header]', $templates['short'] ) ),
+	'a value outside what the attribute takes'															=> $tpl( str_replace( '[band-title ~title]', '[band-title ~title size="huge"]', $templates['short'] ) ),
+	'a source that is a text of the project'																=> $tpl( str_replace( '[band-title ~title]', '[band-title /project/company/general/name]', $templates['short'] ) ),
+	'an id inside that does not begin with the id of the root'							=> $tpl( str_replace( 'id="probe-1"', 'id="other-1"', $templates['short'] ) ),
+	'a template that is read and not written back as it stands'							=> $tpl( str_replace( '[band-wrap id="probe"', '[band-wrap  id="probe"', $templates['short'] ) ),
+	'a textfill in the template'																						=> $tpl( str_replace( '[band-title ~title]', '[band-title ~title][[/project/company/general/name]]', $templates['short'] ) ),
+	'a template that is empty'																							=> $tpl( '' ),
+	'a template that is longer than 16 KB'																	=> $tpl( $templates['short']. str_repeat( ' ', 16384 ) ),
+	'two roots'																															=> $tpl( $templates['short']. $templates['short'] ),
+	'a root that is no root'																								=> $tpl( '[band-row id="probe"][/band-row]' ),
+	'a root of another side of a page (a header root in a block of the page)'	=> $tpl( '[crown-wrap id="probe"][/crown-wrap]' ),
+	'the mark block at the root'																						=> $tpl( str_replace( 'id="probe"', 'id="probe" block="varied"', $templates['short'] ) ),
+	'the mark variant at the root'																					=> $tpl( str_replace( 'id="probe"', 'id="probe" variant'. '="short"', $templates['short'] ) ),
+	'a mark below the root'																									=> $tpl( str_replace( '[band-row]', '[band-row variant'. '="short"]', $templates['short'] ) ),
+];
+$passed = [];
+$unnamed = [];
 
-check( 'at most eight variants: eight are a block, nine are not, and the limit is the literal', ( new ReflectionClassConstant( \Nino\Blocks::class, 'MAX_VARIANTS' ) )->getValue() === 8
-	&& $refused( array_slice( $many, 0, 8 ) ) === '' && $says( $refused( $many ), 'x' ) === true && $refused( $many ) !== '' );
+foreach( $faults as $what => $parts ) {
 
-$withTag = $refused( [ 'one' => [ 'label' => $label( 'Eins', 'One' ), 'set' => [ '1.1.1' => [ 'tag' => 'div' ] ] ] ] );
-check( 'a choice of a component that is not written as a class of it (tag of a title, where it is a div or a heading) is no look: the block is refused', $withTag !== '' && $says( $withTag, 'one' ) === true
-	&& $refused( [ 'one' => [ 'label' => $label( 'Eins', 'One' ), 'set' => [ '1.1.1' => [ 'size' => 'xl' ] ] ] ] ) === '' );
-check( 'a place is canonical and a call as the template is put into a page: no leading zero, no blank between calls, no call that is not there', $refused( [ 'one' => [ 'label' => $label( 'Eins', 'One' ), 'set' => [ '01' => [ 'gap' => '4' ] ] ] ] ) !== ''
-	&& $refused( [ 'one' => [ 'label' => $label( 'Eins', 'One' ), 'set' => [ '0' => [ 'gap' => '4' ] ] ] ] ) !== '' && $refused( [ 'one' => [ 'label' => $label( 'Eins', 'One' ), 'set' => [ '1.0' => [ 'gap' => '4' ] ] ] ] ) !== '' );
-// json_encode() writes a list for a map whose only key is 0, so the file is written out
-$raw = static function( string $variants ): array {
+	$why = $refused( $parts );
 
-	$parts = blocksParts();
-	$parts['json'] = str_replace( '"category"', '"variants":'. $variants. ',"category"', $parts['json'] );
+	if( $why === '' )
+		$passed[] = $what;
+	else if( str_contains( $why, 'variants/short.tpl' ) === false )
+		$unnamed[] = $what;
+}
+
+check( 'each of '. count( $faults ). ' faults of a template of a variant makes the block no block, as it does in block.tpl, and the sentence names variants/short.tpl'. ( $passed === [] ? '' : ' - not found: '. implode( '; ', $passed ) ). ( $unnamed === [] ? '' : ' - not named: '. implode( '; ', $unnamed ) ), $passed === [] && $unnamed === [] );
+
+// The marks are written by the tool that puts a block into a page: no template of a block carries them, block.tpl least of all
+$marked = $base();
+$marked['tpl'] = str_replace( 'id="probe"', 'id="probe" block="varied" variant="wide"', $marked['tpl'] );
+check( 'block.tpl with the marks block and variant at its root is refused too, with the sentence that says what writes them', str_contains( $refused( $marked ), 'block.tpl writes "block" on a call' ) === true );
+
+// The side: the roots of a block are of one side of a page, and a variant of a header says so
+$twin = [
+	'json'		=> json_encode( [ 'name' => $label( 'Kopf', 'Head' ), 'description' => $label( 'Ein Kopf', 'A head' ), 'category' => 'header', 'rank' => 5, 'images' => (object) [], 'label' => $label( 'Eins', 'One' ), 'variants' => [ 'two' => [ 'label' => $label( 'Zwei', 'Two' ) ] ] ] ),
+	'tpl'			=> "[crown-wrap id=\"head\"]\n[/crown-wrap]",
+	'texts'		=> [ 'de_DE' => '{}', 'en_US' => '{}' ],
+	'variants'	=> [ 'two' => "[crown-wrap id=\"head\"]\n[/crown-wrap]" ],
+];
+$other = $twin;
+$other['variants'] = [ 'two' => "[foot-wrap id=\"head\"]\n[/foot-wrap]" ];
+check( 'the variants of a block of a header are of the side header: two roots of it are a block, and a variant whose root is of the footer is refused with the sides in the sentence', is_array( \Nino\Blocks::validate( $varSite, 'head', $twin ) ) === true
+	&& str_contains( $refused( $other ), 'variants/two.tpl' ) === true && str_contains( $refused( $other ), 'footer' ) === true && str_contains( $refused( $other ), 'header' ) === true );
+
+// The texts and the pictures belong to the block: what any template reads that can be read has its text and its slot, what the files have is read by a template
+$reading = static function( string $name, string $change ) use ( $varied, $names, $templates ): array {
+
+	return $varied( $names, [ $name => $change ] + $templates );
+};
+$notePlus = static function( array $parts, string $name, string $text ): array {
+
+	foreach( [ 'de_DE', 'en_US' ] as $locale )
+		$parts['texts'][$locale] = json_encode( json_decode( $parts['texts'][$locale], true ) + [ $name => $text ] );
 
 	return $parts;
 };
-$zero = \Nino\Blocks::validate( $varSite, 'probe', $raw( '{"0":{"label":{"de_DE":"N","en_US":"N"},"set":{}}}' ) );
-$zeroPlace = \Nino\Blocks::validate( $varSite, 'probe', $raw( '{"a":{"label":{"de_DE":"N","en_US":"N"},"set":{"0":{"gap":"4"}}}}' ) );
-check( 'a name that is 0 is a name, and a place that is 0 is a place that is no call, with the sentence for that and not the one for a list', is_array( $zero ) === true && array_keys( $zero['alternatives'] ) === [ 0 ]
-	&& is_string( $zeroPlace ) === true && str_contains( $zeroPlace, 'no call' ) === true );
-check( 'variants that are null or a list are no map: the block is refused, and none at all is a block', is_string( \Nino\Blocks::validate( $varSite, 'probe', $raw( 'null' ) ) ) === true && is_string( \Nino\Blocks::validate( $varSite, 'probe', $raw( '["x"]' ) ) ) === true
-	&& is_array( \Nino\Blocks::validate( $varSite, 'probe', blocksParts() ) ) === true );
+$onlyVariant = $notePlus( $reading( 'wide', str_replace( '[prose ~text]', '[prose ~text][prose ~note]', $templates['wide'] ) ), '1-note', 'Note' );
+check( 'a text that only a variant reads is a text of the block: the block is a block, the variant has it among its texts and block.tpl has not', is_array( \Nino\Blocks::validate( $varSite, 'probe', $onlyVariant ) ) === true
+	&& array_keys( \Nino\Blocks::validate( $varSite, 'probe', $onlyVariant )['texts']['de_DE'] ) === [ '1-title', '1-text', '1-note' ] );
 
-// A tree as a page holds it, changed as a person changes it: the notation is written, changed in its text and read again
-$edit = static fn( array $tree, string $from, string $to ): array => \Nino\Markup::parse( str_replace( $from, $to, \Nino\Markup::write( $tree, $containers ) ), $containers );
-$tree = $block['tree'];
-$wide = \Nino\Blocks::setVariant( $block, $tree, 'wide' );
-$calm = \Nino\Blocks::setVariant( $block, $tree, 'calm' );
+$unheard = $reading( 'wide', str_replace( '[prose ~text]', '[prose ~text][prose ~note]', $templates['wide'] ) );
+$why = $refused( $unheard );
+check( 'a text that a variant reads and the files do not have refuses the block, and the sentence names the template and the source', str_contains( $why, 'variants/wide.tpl' ) === true && str_contains( $why, '1-note' ) === true );
+$why = $refused( $notePlus( $varied( $names, $templates ), '1-note', 'Note' ) );
+check( 'a text that no template of the block reads refuses it', $why !== '' && str_contains( $why, '1-note' ) === true && str_contains( $why, 'no template' ) === true );
 
-check( 'which variant a tree has: the one whose set holds at all its places - the template is the first with an empty set, the others are told by what they set', \Nino\Blocks::variantOf( $block, $tree ) === 'plain'
-	&& \Nino\Blocks::variantOf( $block, $wide ) === 'wide' && \Nino\Blocks::variantOf( $block, $calm ) === 'calm' );
-check( 'a tree whose person changed an attribute that a variant sets, to a value none of them has, is its own: null', \Nino\Blocks::variantOf( $block, $edit( $wide, 'gap="4"', 'gap="1"' ) ) === null
-	&& \Nino\Blocks::variantOf( $block, $edit( $tree, '[band-row]', '[band-row valign="end" gap="3"]' ) ) === null );
-check( 'a tree keeps its variant when a person changes a text, a source or an attribute that no variant sets', \Nino\Blocks::variantOf( $block, $edit( $wide, '[band-title ~title]', '[band-title ~other text="Hello" tag="h2"]' ) ) === 'wide'
-	&& \Nino\Blocks::variantOf( $block, $edit( $tree, '[band-wrap id="probe"', '[band-wrap id="probe" ground="dark"' ) ) === 'plain' );
+$pictureOnly = $reading( 'wide', str_replace( '[band-title ~title]', '[band-title ~title][pic ~photo alt=""]', $templates['wide'] ) );
+$why = $refused( $pictureOnly );
+check( 'a picture that a variant reads and block.json has no slot of refuses the block, and names the template', str_contains( $why, 'variants/wide.tpl' ) === true && str_contains( $why, '1-photo' ) === true );
+$slotted = $pictureOnly;
+$slotMeta = json_decode( $slotted['json'], true );
+$slotMeta['images']['1-photo'] = $slotMeta['images']['background'];
+$slotted['json'] = json_encode( $slotMeta );
+check( 'with the slot in block.json it is a block, whose picture is read by the variant alone; and a slot that no template reads refuses it', is_array( \Nino\Blocks::validate( $varSite, 'probe', $slotted ) ) === true
+	&& str_contains( $refused( array_replace( $varied( $names, $templates ), [ 'json' => $slotted['json'] ] ) ), 'photo' ) === true && str_contains( $refused( array_replace( $varied( $names, $templates ), [ 'json' => $slotted['json'] ] ) ), 'no template' ) === true );
 
-$twice = $block;
-$twice['alternatives'] = [ 'same' => $good['plain'] ] + $good;
-check( 'two variants that hold are told by the first in the order of the file', \Nino\Blocks::variantOf( $twice, $tree ) === 'same' && \Nino\Blocks::variantOf( $block, $tree ) === 'plain'
-	&& \Nino\Blocks::variantOf( [ 'tree' => $tree ], $tree ) === null );
+// A name is one thing in the files of the block: a text or a picture in every template, and the text a link reads is an address whichever template reads it
+$clash = $reading( 'wide', str_replace( '[prose ~text]', '[pic ~text alt=""]', $templates['wide'] ) );
+$clashMeta = json_decode( $clash['json'], true );
+$clashMeta['images']['1-text'] = $clashMeta['images']['background'];
+$clash['json'] = json_encode( $clashMeta );
+$why = $refused( $clash );
+check( 'a name that block.tpl reads as a text and a variant reads as a picture refuses the block, with the sentence for the one name', str_contains( $why, '"1-text"' ) === true && str_contains( $why, 'text and as a picture' ) === true );
+$linked = $notePlus( $reading( 'wide', str_replace( '[prose ~text]', '[prose ~text][lever ~go href="~link"]', $templates['wide'] ) ), '1-go', 'Go' );
+$linked = $notePlus( $linked, '1-link', 'javascript:alert(1)' );
+$why = $refused( $linked );
+check( 'the text a link of a variant reads is held to be an address, as the one block.tpl reads is: one that runs a script refuses the block, and an address is a block', str_contains( $why, '1-link' ) === true && str_contains( $why, 'no address' ) === true
+	&& is_array( \Nino\Blocks::validate( $varSite, 'probe', $notePlus( $notePlus( $reading( 'wide', str_replace( '[prose ~text]', '[prose ~text][lever ~go href="~link"]', $templates['wide'] ) ), '1-go', 'Go' ), '1-link', 'page:/start' ) ) ) === true );
 
-$mine = $edit( $edit( $tree, '[band-row]', '[band-row halign="center"]' ), '[band-title ~title]', '[band-title ~other text="Hello" tag="h2"]' );
-check( 'setting a variant and setting the first again gives the tree it began with, to the byte, and so do setting two variants one after the other', \Nino\Blocks::setVariant( $block, $wide, 'plain' ) === $tree
-	&& \Nino\Blocks::setVariant( $block, \Nino\Blocks::setVariant( $block, $mine, 'wide' ), 'plain' ) === $mine && \Nino\Blocks::setVariant( $block, $calm, 'wide' ) === $wide && \Nino\Blocks::setVariant( $block, $wide, 'calm' ) === $calm
-	&& \Nino\Markup::write( \Nino\Blocks::setVariant( $block, $wide, 'plain' ), $containers ) === $block['source'] );
-
-$set = \Nino\Blocks::setVariant( $block, $mine, 'wide' );
-$strip = static function( array $nodes ) use ( &$strip ): array {
-
-	foreach( $nodes as $at => $node )
-		if( isset( $node['n'] ) === true ) {
-
-			$nodes[$at]['a'] = array_diff_key( $node['a'], [ 'height' => 1, 'gap' => 1, 'reverse' => 1 ] );
-			$nodes[$at]['c'] = is_array( $node['c'] ) === true ? $strip( $node['c'] ) : null;
-		}
-
-	return $nodes;
-};
-check( 'a variant changes what it sets and nothing else: texts, sources, children and the attributes of a person that no variant names stay as they were', $strip( $set ) === $strip( $mine ) && $set !== $mine
-	&& \Nino\Markup::write( \Nino\Blocks::setVariant( $block, $edit( $wide, 'gap="4"', 'gap="1"' ), 'calm' ), $containers ) === \Nino\Markup::write( $calm, $containers ) );
-
-$cut = $tree;
-$cut[0]['c'] = [ $tree[0]['c'][0] ];
-$other = $tree;
-$other[0]['c'][1]['n'] = 'band-col';
-$grown = \Nino\Blocks::setVariant( $block, $cut, 'wide' );
-check( 'a place the tree has not, or where another component stands, is passed over by setVariant and makes the tree its own for variantOf, which variantsFit says; a name that is none gives the tree back', $grown === array_replace_recursive( $cut, [ 0 => [ 'a' => [ 'height' => '100' ] ] ] )
-	&& \Nino\Blocks::setVariant( $block, $other, 'wide' )[0]['c'][1] === $other[0]['c'][1] && \Nino\Blocks::variantOf( $block, $cut ) === null && \Nino\Blocks::variantOf( $block, $other ) === null
-	&& \Nino\Blocks::variantOf( $block, array_replace( $tree, [ 0 => array_replace( $tree[0], [ 'n' => 'band-col' ] ) ] ) ) === null && \Nino\Blocks::setVariant( $block, array_replace( $tree, [ 0 => array_replace( $tree[0], [ 'n' => 'band-col' ] ) ] ), 'wide' )[0]['a'] === $tree[0]['a']
-	&& \Nino\Blocks::variantsFit( $block, $tree ) === true && \Nino\Blocks::variantsFit( $block, $cut ) === false && \Nino\Blocks::variantsFit( $block, $other ) === false && \Nino\Blocks::setVariant( $block, $tree, 'nobody' ) === $tree );
-
-$added = $edit( $tree, "\n\t[band-row]", "\n\t[band-row]\n\t[/band-row]\n\t[band-row]" );
-$moved = $edit( $tree, '[band-row]', '[band-col]' );
-check( 'a call put in before the place of a set, at any level on the way to it, makes the tree its own: nothing is told, nothing is set - and the root alone has no level to differ in', \Nino\Blocks::variantOf( $block, $added ) === null && \Nino\Blocks::variantsFit( $block, $added ) === false
-	&& \Nino\Blocks::setVariant( $block, $added, 'wide' )[0]['c'] === $added[0]['c'] && \Nino\Blocks::setVariant( $block, $added, 'wide' )[0]['a']['height'] === '100'
-	&& \Nino\Blocks::variantOf( $block, [ [ 'n' => 'band-wrap', 's' => '', 'a' => [ 'height' => '60' ], 'c' => null ] ] ) === null
-	&& \Nino\Blocks::variantOf( $block, $moved ) === null );
-
-$page = array_merge( [ [ 't' => "Intro\n" ] ], $wide );
-check( 'a tree that has words before its root has the root found as its first call, and the places are counted from it', \Nino\Blocks::variantOf( $block, $page ) === 'wide' && \Nino\Blocks::setVariant( $block, $page, 'calm' )[0] === $page[0] && \Nino\Blocks::variantOf( $block, \Nino\Blocks::setVariant( $block, $page, 'calm' ) ) === 'calm'
-	&& \Nino\Blocks::variantOf( $block, [] ) === null && \Nino\Blocks::variantOf( $block, [ [ 't' => 'x' ] ] ) === null && \Nino\Blocks::variantsFit( $block, [] ) === false );
-
-$shifted = $edit( $tree, '[band-wrap id="probe" image="~background"', '[band-wrap id="probe" height="80" image="~background"' );
-check( 'an attribute that stands in the call is set where it stands, and one that is not is put at its end: the bytes of the rest are the person\'s', str_contains( \Nino\Markup::write( \Nino\Blocks::setVariant( $block, $shifted, 'calm' ), $containers ), 'id="probe" height="60" image="~background"' ) === true
-	&& str_contains( \Nino\Markup::write( \Nino\Blocks::setVariant( $block, $shifted, 'wide' ), $containers ), '[band-row gap="4" reverse="on"]' ) === true );
-
-$stack = $good + [ 'stack' => [ 'label' => $label( 'Gestapelt', 'Stacked' ), 'set' => [ '1' => [ 'gap' => '2' ] ] ] ];
-$defaulted = \Nino\Blocks::validate( $varSite, 'probe', $varied( $stack ) ) + [ 'tree' => $block['tree'] ];
-check( 'an attribute that is not written has the default of its schema: one that is written as the default is the same for variantOf, and setVariant takes the attribute out where the value is the default', is_array( $defaulted ) === true
-	&& \Nino\Blocks::variantOf( $defaulted, $edit( $tree, '[band-row]', '[band-row gap="2"]' ) ) === 'plain' && \Nino\Blocks::variantOf( $defaulted, $edit( $tree, '[band-wrap id="probe"', '[band-wrap id="probe" dim="off"' ) ) === 'plain'
-	&& \Nino\Markup::write( \Nino\Blocks::setVariant( $defaulted, $wide, 'stack' ), $containers ) === $block['source'] );
-
-$broken = [
-	[ [ 'alternatives' => 'x', 'tree' => $tree ], $tree ],
-	[ [ 'alternatives' => [ 'v' => 'x' ], 'tree' => $tree ], $tree ],
-	[ [ 'alternatives' => [ 'v' => [ 'set' => [ 'root' => 'x' ] ] ], 'tree' => $tree ], $tree ],
-	[ [ 'alternatives' => [ 'v' => [ 'set' => [ 'root' => [ 'height' => 5 ] ] ] ], 'tree' => 'x' ], $tree ],
-	[ $block, [ [ 'n' => 'band-wrap', 'a' => 'text', 'c' => [] ] ] ],
-	[ $block, [ [ 'n' => 'band-wrap', 'a' => [ 'height' => '60' ], 'c' => [ 'x', 5, null ] ] ] ],
-	[ $block, [ 'x', 5, null ] ],
-];
-$threw = 0;
-
-foreach( $broken as [ $odd, $oddTree ] )
-	try {
-
-		\Nino\Blocks::variantOf( $odd, $oddTree );
-		\Nino\Blocks::variantsFit( $odd, $oddTree );
-		\Nino\Blocks::setVariant( $odd, $oddTree, 'v' );
-		\Nino\Blocks::setVariant( $odd, $oddTree, 'wide' );
-	}
-	catch( \Throwable ) {
-		$threw++;
-	}
-
-check( 'nothing throws for a block or a tree that is of no form the kernel makes: hand-built alternatives, a tree whose attributes are no list, words in the place of calls', $threw === 0 );
-
-$laid = static fn( array $block ): array => \Nino\Markup::layout( [ $block['tree'][0] ], 0 );
-$compactTpl = '[band-wrap id="probe"][band-row][band-col id="probe-1"][band-title ~title][/band-col][/band-row][band-row][band-col id="probe-2"][band-title ~two][/band-col][/band-row][/band-wrap]';
-$compact = blocksParts();
-$compact['tpl'] = $compactTpl;
-$compactMeta = json_decode( $compact['json'], true );
-$compactMeta['images'] = [];
-$compactMeta['variants'] = [ 'a' => [ 'label' => $label( 'A', 'A' ), 'set' => [] ], 'b' => [ 'label' => $label( 'B', 'B' ), 'set' => [ '3' => [ 'reverse' => 'on' ] ] ] ];
-$compact['json'] = json_encode( $compactMeta );
-$compact['texts'] = [ 'de_DE' => json_encode( [ '1-title' => 'T', '2-two' => 'Z' ] ), 'en_US' => json_encode( [ '1-title' => 'T', '2-two' => 'Z' ] ) ];
-blocksWrite( $varDir, 'compact', $compact );
+// A variant that needs a feature that is off is the one that is grey, and what it reads is read as far as the register reads it
+$goneTpl = "[band-wrap id=\"probe\"]\n\t[band-row]\n\t\t[band-col id=\"probe-1\"]\n\t\t\t[gone-card ~title]\n\t\t\t[prose ~only]\n\t\t[/band-col]\n\t[/band-row]\n[/band-wrap]";
+$greyParts = $notePlus( $varied( $names, [ 'short' => $goneTpl ] + $templates ), '1-only', 'Only' );
+$grey = \Nino\Blocks::validate( $varSite, 'probe', $greyParts );
+check( 'a variant whose template calls a component of a feature that is off makes only that variant missing: the block is a block, block.tpl and the other variant are as they were',
+	is_array( $grey ) === true && $grey['missing'] === [] && $grey['variants']['short']['missing'] === [ 'gone' ] && $grey['variants']['wide']['missing'] === [] && $grey['features'] === [ 'gone', 'kit' ] && \Nino\Blocks::validate( $varSite, 'probe', $varied( $names, $templates ) )['features'] === [ 'kit' ] );
+blocksWrite( $varDir, 'grey', $greyParts );
 blocksRequest( $varSite );
-$cb = \Nino\Blocks::get( $varSite, 'compact' );
-$put = is_array( $cb ) === true ? \Nino\Blocks::setVariant( $cb, $laid( $cb ), 'b' ) : [];
-check( 'a template with no blanks between its calls is read in the form the block is put into a page in: the places are those of that form, the second row is "3", the variant is set on it and told, and the first row is left', is_array( $cb ) === true
-	&& substr_count( \Nino\Markup::write( $put, $containers ), 'reverse="on"' ) === 1 && str_contains( \Nino\Markup::write( $put, $containers ), "\n\t[band-row]\n\t\t[band-col id=\"probe-2\"]" ) === false
-	&& \Nino\Blocks::variantOf( $cb, $put ) === 'b' && \Nino\Blocks::variantOf( $cb, $laid( $cb ) ) === 'a' && \Nino\Blocks::variantOf( $cb, $cb['tree'] ) === null );
+$greyBlock = \Nino\Blocks::get( $varSite, 'grey' );
+$greyListed = \Nino\Blocks::all( $varSite )['grey'] ?? [];
+check( 'read from a folder, the block is listed, get() answers the missing variant with its label, missing and looks and nothing to draw, the others whole, and the block itself is drawn as before',
+	is_array( $greyBlock ) === true && $greyListed['missing'] === [] && $greyListed['variants']['short']['missing'] === [ 'gone' ] && array_keys( $greyBlock['variants']['short'] ) === [ 'label', 'missing', 'looks' ] && isset( $greyBlock['tree'] ) === true
+	&& array_keys( $greyBlock['variants']['wide'] ) === [ 'label', 'tree', 'source', 'texts', 'slots', 'missing', 'looks' ] && \Nino\Blocks::rejected( $varSite ) === [] && ninoWarnings() === [] );
 
-$split = \Nino\Blocks::get( $appData, 'split' );
-$right = \Nino\Blocks::setVariant( $split, $laid( $split ), 'right' );
-$extra = \Nino\Markup::parse( str_replace( "\n\t[band-row gap=\"3\"", "\n\t[band-row]\n\t\t[band-col]\n\t\t\t[prose text=\"New\"]\n\t\t[/band-col]\n\t[/band-row]\n\t[band-row gap=\"3\"", \Nino\Markup::write( $right, $containers ) ), $containers );
-check( 'a row put in before the picture row is a tree of its own: nothing is told of it, left changes nothing, and the picture row is not turned by right set on a left tree', \Nino\Blocks::variantOf( $split, $extra ) === null && \Nino\Blocks::setVariant( $split, $extra, 'left' ) === $extra
-	&& \Nino\Blocks::variantsFit( $split, $extra ) === false && \Nino\Blocks::variantsFit( $split, $right ) === true );
+$unread = $varied( $names, [ 'short' => str_replace( '[gone-card ~title]', '[gone-card ~title][prose ~nowhere]', $goneTpl ) ] + $templates );
+$stray = $notePlus( $varied( $names, [ 'short' => $goneTpl ] + $templates ), '1-only', 'Only' );
+$why = $refused( $notePlus( $stray, '1-unread', 'x' ) );
+check( 'what a missing variant reads is not held to the files, and what the files have is read by one of all the templates, a missing one as far as it can be read: a text that nothing reads refuses the block also where a variant is missing',
+	is_array( \Nino\Blocks::validate( $varSite, 'probe', $notePlus( $unread, '1-only', 'Only' ) ) ) === true && str_contains( $why, '1-unread' ) === true && str_contains( $why, 'no template' ) === true
+	&& is_array( \Nino\Blocks::validate( $varSite, 'probe', $stray ) ) === true );
 
-$names = [ 'hero' => [ 'tall', 'short', 'plain' ], 'split' => [ 'left', 'right' ] ];
-$told = true;
-$moved = true;
+// A call of a component the register has is read by its schema also in a template that is missing: a word the schema does not read is no source there
+$odd = $notePlus( $varied( $names, [ 'short' => str_replace( "\t[/band-row]", "\t[/band-row]\n\t[band-row ~foo][/band-row]", $goneTpl ) ] + $templates ), '1-only', 'Only' );
+$oddFixed = $notePlus( $varied( $names, [ 'short' => str_replace( '[gone-card ~title]', '[gone-card ~title][band-title ~fixed text="X"]', $goneTpl ) ] + $templates ), '1-only', 'Only' );
+check( 'a word of a call of a component the register has, that its schema reads no source for, counts for nothing in a template that is missing: the text it names is read by nobody and the block is refused as it is where the feature is on',
+	str_contains( $refused( $notePlus( $odd, '1-foo', 'x' ) ), '1-foo' ) === true && str_contains( $refused( $notePlus( $oddFixed, '1-fixed', 'x' ) ), '1-fixed' ) === true );
 
-foreach( $names as $key => $variants ) {
+// sources() reads nothing of a template whose root it does not know: a call the register has below that root is read by its words
+$unknownRoot = [
+	'json'		=> json_encode( [ 'name' => $label( 'Kopf', 'Head' ), 'description' => $label( 'Ein Kopf', 'A head' ), 'category' => 'content', 'rank' => 5, 'images' => (object) [] ] ),
+	'tpl'			=> "[gone-card id=\"probe\"]\n\t[prose ~inner]\n[/gone-card]",
+	'texts'		=> [ 'de_DE' => json_encode( [ 'inner' => 'I' ] ), 'en_US' => json_encode( [ 'inner' => 'I' ] ) ],
+];
+$nested = \Nino\Blocks::validate( $varSite, 'probe', $unknownRoot );
+check( 'a call of a component the register has, below a root the register does not know, is read by its words: the text it names is read, the block is taken and missing',
+	is_array( $nested ) === true && $nested['missing'] === [ 'gone' ] );
 
-	$kit = \Nino\Blocks::get( $appData, $key );
-	$told = $told && array_keys( $kit['alternatives'] ) === $variants && \Nino\Blocks::variantOf( $kit, $kit['tree'] ) === $variants[0] && $kit['alternatives'][$variants[1]]['label']['de_DE'] !== '' && $kit['alternatives'][$variants[1]]['label']['en_US'] !== '';
-
-	foreach( $variants as $name ) {
-
-		$put = \Nino\Blocks::setVariant( $kit, $kit['tree'], $name );
-		$told = $told && \Nino\Blocks::variantOf( $kit, $put ) === $name && ( $name !== 'plain' || ( str_contains( \Nino\Markup::write( $put, $containers ), ' picture="off"' ) === true && str_contains( \Nino\Markup::write( $put, $containers ), 'image="~background"' ) === true ) );
-		$moved = $moved && ( $name === $variants[0] ) === ( $put === $kit['tree'] ) && \Nino\Blocks::setVariant( $kit, $put, $variants[0] ) === $kit['tree'];
-	}
-}
-
-check( 'hero and split load with their variants, each is set on the tree of the block and told again, and the second one is a tree of its own', $told === true && $moved === true );
+$missingTop = [
+	'json'		=> json_encode( [ 'name' => $label( 'Kopf', 'Head' ), 'description' => $label( 'Ein Kopf', 'A head' ), 'category' => 'content', 'rank' => 5, 'images' => (object) [], 'label' => $label( 'Ganz', 'Whole' ), 'variants' => [ 'short' => [ 'label' => $names['short'] ] ] ] ),
+	'tpl'			=> $goneTpl,
+	'texts'		=> [ 'de_DE' => json_encode( [ '1-title' => 'T', '1-only' => 'O' ] ), 'en_US' => json_encode( [ '1-title' => 'T', '1-only' => 'O' ] ) ],
+	'variants'	=> [ 'short' => $templates['short'] ],
+];
+$top = \Nino\Blocks::validate( $varSite, 'probe', $missingTop );
+check( 'where block.tpl needs a feature that is off the block has its keys in missing, and its variants are what they are: the one that can be read is not missing', is_array( $top ) === true && $top['missing'] === [ 'gone' ] && $top['variants']['short']['missing'] === [] );
 
 \Nino\Filesystem::removeDir( ninoSandboxDir( $varSite ) );
 
@@ -646,6 +693,26 @@ file_put_contents( blocksWrite( $own, 'upper-code', blocksParts() ). '/.z.PHP', 
 file_put_contents( blocksWrite( $own, 'seven-code', blocksParts() ). '/.q.php7', '<?php' );
 file_put_contents( blocksWrite( $own, 'with-extra', blocksParts() ). '/readme.txt', 'x' );
 blocksWrite( $own, 'Capital', blocksParts() );
+
+// A block with variants: the folder variants/ holds <name>.tpl and nothing else, and its files are held to the rules of the other folders of a block
+$withVariants = $varied( $names, $templates );
+blocksWrite( $own, 'var-good', $withVariants );
+file_put_contents( blocksWrite( $own, 'var-dot', $withVariants ). '/variants/.hidden.tpl', 'not read' );
+file_put_contents( blocksWrite( $own, 'var-readme', $withVariants ). '/variants/readme.txt', 'x' );
+file_put_contents( blocksWrite( $own, 'var-code', $withVariants ). '/variants/helper.php', '<?php echo 1;' );
+file_put_contents( blocksWrite( $own, 'var-hidden-code', $withVariants ). '/variants/.y.php', '<?php' );
+file_put_contents( blocksWrite( $own, 'var-name', $withVariants ). '/variants/Wide Mix.tpl', $templates['wide'] );
+mkdir( blocksWrite( $own, 'var-folder', $withVariants ). '/variants/inner' );
+file_put_contents( blocksWrite( $own, 'var-text', $withVariants ). '/variants.tpl', 'x' );
+$notFolder = blocksWrite( $own, 'var-file', $varied( [], [] ) );
+file_put_contents( $notFolder. '/variants', 'x' );
+$elsewhere = ninoSandboxDir( $appData ). '/elsewhere-variants';
+mkdir( $elsewhere, 0755, true );
+file_put_contents( $elsewhere. '/wide.tpl', $templates['wide'] );
+file_put_contents( $elsewhere. '/short.tpl', $templates['short'] );
+$variantLink = @symlink( $elsewhere, blocksWrite( $own, 'var-link', array_diff_key( $withVariants, [ 'variants' => 1 ] ) ). '/variants' );
+$variantFile = blocksWrite( $own, 'var-link-file', $withVariants );
+$variantFileLink = @unlink( $variantFile. '/variants/wide.tpl' ) && @symlink( $elsewhere. '/wide.tpl', $variantFile. '/variants/wide.tpl' );
 $linked = blocksWrite( $own, 'linked-file', blocksParts() );
 $jump = blocksWrite( ninoSandboxDir( $appData ). '/elsewhere', 'jump', blocksParts() );
 $links = @symlink( $jump, $own. '/linked-folder' ) && @unlink( $linked. '/block.tpl' ) && @symlink( $jump. '/block.tpl', $linked. '/block.tpl' );
@@ -676,6 +743,14 @@ check( 'a key that an earlier root has is the earlier one: the later is refused'
 check( 'a folder with php in it - in plain sight, hidden at its top, hidden in text/ - and one with a file that is none of the three, and a name that is no slug, are no blocks', array_intersect( [ 'with-code', 'hidden-code', 'hidden-text-code', 'upper-code', 'seven-code', 'with-extra', 'Capital', 'dot.name' ], array_keys( $all ) ) === []
 	&& count( array_intersect_key( $rejected, array_flip( [ 'project/with-code', 'project/hidden-code', 'project/hidden-text-code', 'project/upper-code', 'project/seven-code', 'project/with-extra', 'project/Capital', 'project/dot.name' ] ) ) ) === 8 );
 check( 'a folder that is a link, and a file of a block that is one, are no blocks'. ( $links === true ? '' : ' (no links here: not run)' ), $links === false || ( isset( $all['linked-folder'] ) === false && isset( $all['linked-file'] ) === false && isset( $rejected['project/linked-folder'], $rejected['project/linked-file'] ) === true ) );
+$variantReasons = array_map( static fn( string $key ): string => (string) ( $rejected['project/'. $key] ?? '' ), [ 'var-readme', 'var-code', 'var-hidden-code', 'var-name', 'var-folder', 'var-text', 'var-file' ] );
+check( 'a block with variants is a block, and a dot-name in variants/ is the file system\'s and is not read; a file of variants/ that is no <name>.tpl - whatever it is, php or a name that is no slug, a folder - and a file at the top that is none of the five are refused, with the sentence that says where',
+	( $all['var-good']['variants'] ?? [] ) === [ 'wide' => [ 'label' => $names['wide'], 'missing' => [], 'looks' => [ 'band-wrap' => [ 'soft' ] ] ], 'short' => [ 'label' => $names['short'], 'missing' => [], 'looks' => [] ] ] && isset( $all['var-dot'] ) === true
+	&& array_intersect( [ 'var-readme', 'var-code', 'var-hidden-code', 'var-name', 'var-folder', 'var-text', 'var-file' ], array_keys( $all ) ) === []
+	&& array_filter( $variantReasons, static fn( string $reason ): bool => $reason === '' ) === [] && str_contains( $variantReasons[0], 'readme.txt' ) === true && str_contains( $variantReasons[0], 'nothing else' ) === true && str_contains( $variantReasons[3], 'nothing else' ) === true && str_contains( $variantReasons[4], 'nothing else' ) === true && str_contains( $variantReasons[1], 'no code' ) === true && str_contains( $variantReasons[2], 'no code' ) === true
+	&& str_contains( $variantReasons[3], 'Wide Mix.tpl' ) === true && str_contains( $variantReasons[4], 'inner' ) === true && str_contains( $variantReasons[5], 'variants.tpl' ) === true && str_contains( $variantReasons[6], 'variants' ) === true );
+check( 'a folder variants/ that is a link, and a template in it that is one, are no variants: the block is no block'. ( $variantLink === true && $variantFileLink === true ? '' : ' (no links here: not run)' ),
+	$variantLink === false || $variantFileLink === false || ( isset( $all['var-link'], $all['var-link-file'] ) === false && isset( $rejected['project/var-link'], $rejected['project/var-link-file'] ) === true && str_contains( $rejected['project/var-link'], 'variants is a link' ) === true ) );
 check( 'a block that is refused is said once, with its reason, and nothing else is said but an entry of the hook that is none', count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, 'with-code' ) ) ) === 1
 	&& count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, '"/nino/blocks"' ) ) ) === 3 && count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, '"label"' ) ) ) === 1 && count( $said ) === count( $rejected ) + 3 );
 
@@ -691,6 +766,40 @@ ninoWarnings();
 check( 'the order of the roots is the project, the features by key, the hook: a block of the project is not put out by a feature that comes later, one of a feature is put out by one of a feature that stands earlier in the modules - not by one of an earlier key - and what is put out says by whom',
 	array_column( \Nino\Blocks::roots( $appData ), 'origin' ) === [ 'project', 'aaa', 'kit', 'zzz', 'theme-probe', 'label-bad', 'label-less' ] && $all['hero']['origin'] === 'kit' && $all['pricing']['origin'] === 'project'
 	&& str_contains( (string) ( $rejected['aaa/hero'] ?? '' ), '"kit"' ) && str_contains( (string) ( $rejected['zzz/pricing'] ?? '' ), '"project"' ) );
+
+// The hook may say 'first' => true: the entry has the rank of the project, so that its block is not put out by one of a feature - and the project, listed first, is not put out by it
+$firstSite = blocksSite();
+$firstDir = ninoSandboxDir( $firstSite ). '/hooked';
+$firstOwn = ninoSandboxDir( $firstSite ). '/private/blocks';
+blocksWrite( $firstDir. '/first', 'hero', blocksParts() );
+blocksWrite( $firstDir. '/first', 'pricing', blocksParts() );
+blocksWrite( $firstDir. '/first', 'only-first', blocksParts() );
+blocksWrite( $firstDir. '/plain', 'hero', blocksParts() );
+blocksWrite( $firstDir. '/plain', 'only-plain', blocksParts() );
+blocksWrite( $firstOwn, 'pricing', blocksParts() );
+\Nino\Callbacks::registerCallback( $firstSite, '/nino/blocks', static function( array &$appData, array &$roots ) use ( $firstDir ): array {
+
+	$roots[] = [ 'dir' => $firstDir. '/plain', 'origin' => 'hook-plain' ];
+	$roots[] = [ 'dir' => $firstDir. '/first', 'origin' => 'hook-first', 'first' => true ];
+	$roots[] = [ 'dir' => $firstDir. '/first', 'origin' => 'first-text', 'first' => 'yes' ];
+	$roots[] = [ 'dir' => $firstDir. '/first', 'origin' => 'first-false', 'first' => false ];
+	$roots[] = [ 'dir' => $firstDir. '/first', 'origin' => 'first-one', 'first' => 1 ];
+
+	return $roots;
+} );
+blocksRequest( $firstSite );
+$ranked = array_column( \Nino\Blocks::roots( $firstSite ), 'rank', 'origin' );
+$firstAll = \Nino\Blocks::all( $firstSite );
+$firstWhy = \Nino\Blocks::rejected( $firstSite );
+$firstSaid = ninoWarnings();
+check( 'an entry of the hook that says first is of the rank of the project, any other is of the hook\'s, and an entry whose first is not true - a text, false, a number - is said once and left out', ( $ranked['project'] ?? null ) === 0 && ( $ranked['hook-first'] ?? null ) === 0 && ( $ranked['hook-plain'] ?? null ) === 3 && ( $ranked['kit'] ?? null ) === 1
+	&& array_intersect( [ 'first-text', 'first-false', 'first-one' ], array_keys( $ranked ) ) === []
+	&& count( array_filter( $firstSaid, static fn( string $line ): bool => str_contains( $line, '"first"' ) ) ) === 3 );
+check( 'a block of a hook that is first beats the block of a feature of its key, and one of a hook that is not first does not; the project, listed first, beats the hook that is first - and each says by whom it was put out',
+	( $firstAll['hero']['origin'] ?? '' ) === 'hook-first' && str_contains( (string) ( $firstWhy['kit/hero'] ?? '' ), '"hook-first"' ) === true && str_contains( (string) ( $firstWhy['hook-plain/hero'] ?? '' ), '"kit"' ) === true
+	&& ( $firstAll['pricing']['origin'] ?? '' ) === 'project' && str_contains( (string) ( $firstWhy['hook-first/pricing'] ?? '' ), '"project"' ) === true
+	&& ( $firstAll['only-first']['origin'] ?? '' ) === 'hook-first' && ( $firstAll['only-plain']['origin'] ?? '' ) === 'hook-plain' );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $firstSite ) );
 
 // A component that a feature which is off brings: the block is listed and needs that feature
 $needs = blocksParts();
@@ -737,6 +846,20 @@ blocksRequest( $appData );
 $now = \Nino\Blocks::get( $appData, 'mine' );
 check( 'a file that changed is read again, and a folder that is clean now is a block', ( $now['texts']['en_US']['1-title'] ?? '' ) === 'Changed' && isset( \Nino\Blocks::all( $appData )['with-code'] ) === true );
 
+// A template of a variant written over in place: the folders keep their time and the template changes its size and its time, which is what the stamp of variants/ is made of
+$variantFile = $own. '/var-good/variants/wide.tpl';
+$before = filemtime( $own. '/var-good' ) . ':' . filemtime( $own. '/var-good/variants' );
+blocksRequest( $appData );
+$once = \Nino\Blocks::get( $appData, 'var-good' )['variants']['wide']['source'] ?? '';
+file_put_contents( $variantFile, str_replace( 'height="100"', 'height="60"', $templates['wide'] ) );
+touch( $variantFile, time() + 100 );
+touch( $own. '/var-good', (int) explode( ':', $before )[0] );
+touch( $own. '/var-good/variants', (int) explode( ':', $before )[1] );
+blocksRequest( $appData );
+$twice = \Nino\Blocks::get( $appData, 'var-good' )['variants']['wide']['source'] ?? '';
+check( 'a template of a variant that is written over in place - the folder of the block and variants/ keep their time - is read once more: the next request has the new one', $once === $templates['wide'] && $twice === str_replace( 'height="100"', 'height="60"', $templates['wide'] )
+	&& filemtime( $own. '/var-good' ) . ':' . filemtime( $own. '/var-good/variants' ) === $before );
+
 \Nino\Html::dropTrees( $appData );
 check( 'the file goes with the trees of the templates, and is made again by the next read', is_file( $file ) === false && ( blocksRequest( $appData ) ?? true ) === true && count( \Nino\Blocks::all( $appData ) ) > 0 && is_file( $file ) === true );
 
@@ -769,13 +892,41 @@ foreach( [ 'a file of the form without a mark of the rules' => null, 'a file wit
 
 check( 'a file kept by other rules of the blocks is read again, whether it has no mark of them or the mark of other ones: every block listed has a category of today and a side'. ( $stale === [] ? '' : ' - kept: '. implode( ', ', $stale ) ), $stale === [] );
 
+// A file kept before a variant was a template of its own - the rules of that time - is read once more, whatever it holds
+$kept = (array) include $file;
+$kept['rules'] = sha1( serialize( [ \Nino\Blocks::CATEGORIES, [ 'header', 'footer' ] ] ) );
+
+foreach( $kept['blocks'] as $key => $block )
+	$kept['blocks'][$key]['variants'] = [];
+
+\Nino\Filesystem::putFileContent( $appData, \Nino\Blocks::CACHE, $kept, true );
+unset( $appData['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $appData );
+// A file whose blocks have no form and no variants is of another shape: it is read once more, whatever its stamp says
+\Nino\Html::dropTrees( $appData );
+blocksRequest( $appData );
+\Nino\Blocks::all( $appData );
+$kept = (array) include $file;
+
+foreach( $kept['blocks'] as $key => $block )
+	unset( $kept['blocks'][$key]['form'], $kept['blocks'][$key]['variants'] );
+
+\Nino\Filesystem::putFileContent( $appData, \Nino\Blocks::CACHE, $kept, true );
+unset( $appData['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $appData );
+$shaped = \Nino\Blocks::all( $appData );
+check( 'a file kept with blocks that have no form and no variants is read once more: every block listed has both, from its folder', array_keys( $shaped['hero']['variants'] ?? [] ) === [ 'short', 'plain' ] && array_diff( array_map( static fn( array $block ): int => isset( $block['form'], $block['variants'] ) ? 1 : 0, $shaped ), [ 1 ] ) === [] );
+
+check( 'a file kept by the rules of the blocks before the variants were templates is read once more, though its stamp is the stamp of the files: the variants of every block are those of its folder', array_keys( \Nino\Blocks::all( $appData )['hero']['variants'] ) === [ 'short', 'plain' ]
+	&& array_keys( \Nino\Blocks::all( $appData )['var-good']['variants'] ) === [ 'wide', 'short' ] );
+
 unlink( $file );
 $appData['/nino/markup/cache'] = false;
 blocksRequest( $appData );
 \Nino\Blocks::all( $appData );
 check( 'with the cache of the trees turned off nothing is written', is_file( $file ) === false );
 
-foreach( [ $own. '/linked-folder', $own. '/linked-file/block.tpl', ninoSandboxDir( $linkSite ). '/private/blocks' ] as $link )
+foreach( [ $own. '/linked-folder', $own. '/linked-file/block.tpl', $own. '/var-link/variants', $own. '/var-link-file/variants/wide.tpl', ninoSandboxDir( $linkSite ). '/private/blocks' ] as $link )
 	if( is_link( $link ) === true )
 		unlink( $link );
 

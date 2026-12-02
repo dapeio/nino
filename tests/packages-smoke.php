@@ -184,8 +184,20 @@ $ignored = ninoWarnings();
 $block = packagesBlock( $svg, $png );
 $good = packagesTheme( '1.0.0', $block, $webp );
 
+// A block of a theme may have variants: each is a template of its own in variants/, and block.json names it
+$variantJson = json_encode( [ 'label' => [ 'de_DE' => 'Ganz', 'en_US' => 'Whole' ], 'variants' => [ 'wide' => [ 'label' => [ 'de_DE' => 'Weit', 'en_US' => 'Wide' ] ] ] ] + json_decode( $good['blocks/probe/block.json'], true ) );
+$variantTpl = str_replace( 'id="probe"', 'id="probe" height="100"', $block['block.tpl'] );
+
 // A fault in an otherwise good theme: what it is changed to, and the code and the path that say it
 $faults = [
+	'a variant that block.json does not name'		=> [ [ 'blocks/probe/variants/wide.tpl' => $variantTpl ], 'block', 'blocks/probe' ],
+	'a variant that block.json names and no file has'	=> [ [ 'blocks/probe/block.json' => $variantJson ], 'block', 'blocks/probe' ],
+	'a variant whose template is broken'				=> [ [ 'blocks/probe/block.json' => $variantJson, 'blocks/probe/variants/wide.tpl' => str_replace( '[band-title ~title]', '[nobody ~title]', $variantTpl ) ], 'block', 'blocks/probe' ],
+	'a variant whose template marks its root'		=> [ [ 'blocks/probe/block.json' => $variantJson, 'blocks/probe/variants/wide.tpl' => str_replace( 'id="probe"', 'id="probe" variant'. '="wide"', $variantTpl ) ], 'block', 'blocks/probe' ],
+	'a variant whose name is no slug'						=> [ [ 'blocks/probe/variants/Wide.tpl' => $variantTpl ], 'not-allowed', 'blocks/probe/variants/Wide.tpl' ],
+	'a file below variants/ that is no template'	=> [ [ 'blocks/probe/variants/wide.txt' => 'x' ], 'not-allowed', 'blocks/probe/variants/wide.txt' ],
+	'a folder below variants/'									=> [ [ 'blocks/probe/variants/more/wide.tpl' => $variantTpl ], 'not-allowed', 'blocks/probe/variants/more/wide.tpl' ],
+	'a template of a variant that is too long'	=> [ [ 'blocks/probe/block.json' => $variantJson, 'blocks/probe/variants/wide.tpl' => $variantTpl. str_repeat( ' ', \Nino\Blocks::MAX_TEMPLATE ) ], 'long', 'blocks/probe/variants/wide.tpl' ],
 	'a php file'												=> [ [ 'evil.php' => '<?php echo 1;' ], 'not-allowed', 'evil.php' ],
 	'a php file below a part'						=> [ [ 'parts/lever/x.php' => '<?php' ], 'not-allowed', 'parts/lever/x.php' ],
 	'an @import'												=> [ [ 'parts/lever/part.css' => "@import 'x.css';\n.lever { color: red; }" ], 'css', 'parts/lever/part.css' ],
@@ -221,6 +233,14 @@ foreach( $faults as $label => [ $change, $code, $path ] ) {
 	$problem = \Nino\Packages::check( $app, 'theme', array_merge( $good, $change ) );
 	check( 'a theme with '. $label. ' is refused as a whole, by '. $code. ' and with the path '. $path, $problem !== null && $problem['code'] === $code && $problem['path'] === $path );
 }
+
+$withVariant = array_merge( $good, [ 'blocks/probe/block.json' => $variantJson, 'blocks/probe/variants/wide.tpl' => $variantTpl ] );
+$variantApp = packagesSite();
+$taken = \Nino\Packages::place( $variantApp, 'theme', 'craft-probe', $withVariant );
+check( 'a theme whose block has a variant - named in block.json, its template in variants/ - is taken, and placed with the template where the block is', \Nino\Packages::check( $app, 'theme', $withVariant ) === null && $taken === true
+	&& file_get_contents( ninoSandboxDir( $variantApp ). '/private/packages/themes/craft-probe/blocks/probe/variants/wide.tpl' ) === $variantTpl );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $variantApp ) );
+$ignored = ninoWarnings();
 
 // The values a part says its tokens have, and the free css of a theme
 $withButton = static function( mixed $tokens ) use ( $good ): array {

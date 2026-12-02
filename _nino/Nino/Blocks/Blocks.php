@@ -16,7 +16,8 @@ namespace Nino {
 	 *
 	 *		block.json			name and description in every language, the category, the rank, the picture slots, optionally the variants
 	 *		block.tpl				one call - of a component whose schema says it is the root of a block - with an id, made of components
-	 *		text/<locale>.json	the words of the sources the template reads with ~name, one file for each language
+	 *		variants/<name>.tpl	optional: one more template for each variant that block.json names, of the same kind as block.tpl
+	 *		text/<locale>.json	the words of the sources the templates read with ~name, one file for each language
 	 *		images/<name>.<ext>	optional: the picture of a slot of block.json, svg, webp, png or jpg, at most one for a slot
 	 *
 	 *	Blocks are read from three places: the folder blocks/ of every feature that is on, the folder blocks/ of the project's private tree, and the roots that a callback of the hook
@@ -29,15 +30,17 @@ namespace Nino {
 	 *	kernel's - and a block that is not what it says it is is left out of all(), said once in the log, and named by rejected():
 	 *
 	 *	- the folder is a name of lower case letters, digits and hyphens that no other block has, a folder of its own and no link; it holds
-	 *	  block.json, block.tpl, text/ and, where a slot has a picture, images/ - and nothing else - no php, whatever it is called - and text/ holds
-	 *	  <locale>.json (xx_XX) and nothing else, en_US among them; a name that begins with a dot is the file system's, not read
+	 *	  block.json, block.tpl, text/ and, where a slot has a picture, images/, where block.json names variants, variants/ - and nothing else - no php,
+	 *	  whatever it is called - and text/ holds <locale>.json (xx_XX) and nothing else, en_US among them, and variants/ holds <name>.tpl and nothing
+	 *	  else; a name that begins with a dot is the file system's, not read
 	 *	- block.json and the texts are json of a depth and a length that are limited, keys that are words, the same keys in every language,
 	 *	  and no control character, no < and no [[ in any text
-	 *	- the template is at most MAX_TEMPLATE bytes of utf-8, is read by \Nino\Markup with no note and written back byte for byte, and is one call
-	 *	  of a root (wraps()) that has an id; it has no [[ - a block reads no key of the project - and \Nino\Components::check() finds nothing
+	 *	- each template - block.tpl and every variants/<name>.tpl - is at most MAX_TEMPLATE bytes of utf-8, is read by \Nino\Markup with no note and written
+	 *	  back byte for byte, and is one call of a root (wraps()) that has an id, of the same side of a page as the root of block.tpl; no call of it
+	 *	  carries the attribute block or variant, which a tool writes at the root of a block it puts into a page; it has no [[ - a block reads no key of the project - and \Nino\Components::check() finds nothing
 	 *	  against it but a look that the active mixture of the components does not have, which the block names and the tool tells
 	 *	  of: no name nobody registered - but a name that a feature which is off brings (components/<name>/) makes the block one that needs that
-	 *	  feature: it is listed with the keys in 'missing', and get() gives nothing of it to draw or put in -, no call that has no schema, no [html], no html that is no component, nothing at a place that is not
+	 *	  feature: it is listed with the keys in 'missing' - for a variant, the one of that variant - and get() gives nothing of it to draw or put in -, no call that has no schema, no [html], no html that is no component, nothing at a place that is not
 	 *	  its, no value outside what its attribute takes
 	 *	- the id of a call inside the block begins with the id of the root and a hyphen (rule B6): a tool that puts the block in makes the id of
 	 *	  the root free and gives the ones inside the same new beginning, and the words of a call that has an id are the keys below it
@@ -50,16 +53,16 @@ namespace Nino {
 	 *	  answerable for what it shows, a block of a theme among them; reads() lists what a frame reads. The block carries the KEY, never the
 	 *	  text: what is there is what the page draws, and a key that is not there is a text that is not there. An attribute, a loop, a key of the
 	 *	  configuration, the accounts or the session (/nino, /_nino, /_admin), and every source of a block of the pages are refused
-	 *	- each ~name has a text in every language, and each text is read; a ~name that is a picture has a slot of block.json with a placeholder
-	 *	  of the kernel, and each slot is read. A slot may have a picture of its own, images/<slot>.svg|webp|png|jpg: at most MAX_PICTURE
+	 *	- the texts and the picture slots belong to the block, not to a template: each ~name that any template reads has a text in every language, a
+	 *	  ~name that is a picture has a slot of block.json with a placeholder of the kernel, and each text and each slot is read by a template - where
+	 *	  every template can be read: a template that needs a feature which is off is not held to the texts and slots, and is read as far as
+	 *	  \Nino\Components::sources() reads it for the rule that each text and slot is read. The block has at most MAX_TEXTS texts and MAX_IMAGES slots. A slot may have a picture of its own, images/<slot>.svg|webp|png|jpg: at most MAX_PICTURE
 	 *	  bytes, MAX_SIDE pixels on a side, of the type its ending says (\Nino\Images::size()), a svg that \Nino\Images::cleanSvg() takes -
 	 *	  and no other file in images/
 	 *	- the category says what the root is: 'header' for a root of the side header, 'footer' for one of the side footer, one of the others for a root of the page
-	 *	- a variant is a name, a label in every language and a set: place => attribute => value, where a place is 'root' (the root of the template) or
-	 *	  the indices from the root down, the blanks counted ('1.1.1', the position \Nino\Markup gives a node and the Builder writes), and the
-	 *	  attribute is one of the schema of the component that stands there that is a look - a choice or a switch the register writes as a class of the
-	 *	  component, never a source, a text, a picture, a link, an id, the class itself or an attribute that goes into the markup - with a value the schema takes, that is no source. A variant changes how the components stand and
-	 *	  never what they say: no markup, no source and no link target comes into a page by it. At most MAX_VARIANTS; see variantOf() and setVariant()
+	 *	- a variant is a name - a word like the key of a block -, a label in every language in block.json and a template of its own, variants/<name>.tpl:
+	 *	  every name has its file and every file its name, at most MAX_VARIANTS. The label of block.json names the form block.tpl has, and a block that
+	 *	  has variants has that label
 	 *
 	 *	The name a text has in its file is the name of the source for a call whose nearest id above is the id of the root, and for one
 	 *	below another id the part of that id behind the id of the root and a hyphen, a hyphen and the name: ~title below
@@ -120,9 +123,7 @@ namespace Nino {
 		public const array PICTURE_TYPES = [ 'webp' => IMAGETYPE_WEBP, 'png' => IMAGETYPE_PNG, 'jpg' => IMAGETYPE_JPEG ];
 
 		// How many levels of json a file may have, how long the id of a root and the word of a source may be
-		// block.json has one level more: a variant is a name, a set, a place and its attributes
 		private const int DEPTH = 5;
-		private const int DEPTH_META = 6;
 		private const int ID_LENGTH = 32;
 
 		// The file names of a block; the key of a block, the root of a folder, a locale, an id, the name of a text or a slot and the name of a source
@@ -132,8 +133,8 @@ namespace Nino {
 		private const string SOURCE = '/^~[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 		private const string PICTURE = '/^([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|webp|png|jpg)$/D';
 
-		// The place of a variant's set: the root of the template, or the indices from the root down, no leading zero
-		private const string PLACE = '/^(?:root|(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){0,15})$/D';
+		// The shape of a block, in the hash of the rules: what was kept before a variant was a template of its own is read once more
+		private const string SHAPE = 'variants-are-templates';
 
 		// What no folder of a block holds, whatever the name is spelt like
 		private const string CODE = '/\.(?:php\d?|phtml|phar|inc)(?:\.|$)/i';
@@ -158,15 +159,18 @@ namespace Nino {
 		 *																	the features whose components it calls - worked out from the register -, 'looks' => component => the
 		 *																	looks it names, 'images' => name => [ 'placeholder', 'width', 'height', 'label' => locale => text ], 'pictures' => slot =>
 		 *																	'images/<slot>.<ext>', the file below the folder of the block, for each slot that has a picture of its own,
-		 *																	'missing' => the keys of the features that are off and whose components it calls, [] where it can be put in,
-		 *																	'alternatives' => the variants block.json names, in its order: name => [ 'label' => locale => text, 'set' => place => attribute => value ], [] for none ]
+		 *																	'missing' => the keys of the features that are off and whose components block.tpl calls, [] where it can be put in,
+		 *																	'form' => the label block.json gives the form block.tpl has, locale => text, [] where there is none - a block with variants has one -,
+		 *																	'variants' => the variants block.json names, in its order: name => [ 'label' => locale => text, 'missing' => the keys of the
+		 *																	features that are off and whose components its template calls, 'looks' => component => the looks it names ], [] for none.
+		 *																	'looks' and every key that is not named here are those of block.tpl ]
 		 */
 		public static function all( array &$appData ): array {
 
 			$list = [];
 
 			foreach( self::_state( $appData )['blocks'] as $key => $block )
-				$list[$key] = array_diff_key( $block, [ 'texts' => 1, 'source' => 1, 'slots' => 1, 'id' => 1 ] );
+				$list[$key] = self::_answer( $appData, $block, false );
 
 			return $list;
 		}
@@ -213,18 +217,20 @@ namespace Nino {
 		/**
 		 *	One block as a whole: what all() says of it, and
 		 *
-		 *	- 'tree'		the nodes of its template, as \Nino\Markup::parse() answers them
-		 *	- 'source'	the template as it is written
+		 *	- 'tree'		the nodes of block.tpl, as \Nino\Markup::parse() answers them
+		 *	- 'source'	block.tpl as it is written
 		 *	- 'id'			the id of its root
 		 *	- 'texts'		locale => the name of a text => the text
-		 *	- 'slots'		each source of the template that is read from the block: [ 'name' => the name the text or the slot has in the files,
+		 *	- 'slots'		each source of block.tpl that is read from the block: [ 'name' => the name the text or the slot has in the files,
 		 *								'scope' => the id of the call that holds it without the id of the root and its hyphen, '' for the root's own words,
 		 *								'source' => ~name, 'kind' => text, link or image, 'component' ]
+		 *	- 'variants'	of each variant that can be put in, [ 'label', 'tree', 'source', 'texts' (those its template reads, locale => name => text),
+		 *								'slots', 'missing', 'looks' ]; of one that needs a feature which is off what all() says of it and nothing more
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$key					The key of the block
 		 *
-		 *	@return 	array|null								null for a key that is none of the blocks that are listed; for one with 'missing' what all() says and none of the above
+		 *	@return 	array|null								null for a key that is none of the blocks that are listed; for one with 'missing' what all() says, none of the above for block.tpl, and its variants as they are: each that can be read with its tree, source, texts and slots
 		 */
 		public static function get( array &$appData, string $key ): ?array {
 
@@ -233,8 +239,48 @@ namespace Nino {
 			if( is_array( $block ) === false )
 				return null;
 
-			// A block that needs a feature that is off is told of and nothing else: there is nothing in it to draw or to put in
-			if( $block['missing'] !== [] )
+			return self::_answer( $appData, $block, true );
+		}
+
+		/**
+		 *	A block as all() and get() answer it: block.tpl as the top fields tell it, and each variant as its own template. A block that needs a feature that is
+		 *	off is told of and nothing else: there is nothing in it to draw or to put in; a variant is held to the same by itself
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array			$block				A block as _state() keeps it
+		 *	@param		bool			$whole				With what a tool needs to put it in, for get(); without, for all()
+		 *
+		 *	@return 	array
+		 */
+		private static function _answer( array &$appData, array $block, bool $whole ): array {
+
+			$variants = [];
+
+			foreach( $block['variants'] as $name => $variant ) {
+
+				$told = [ 'label' => $variant['label'], 'missing' => $variant['missing'], 'looks' => $variant['looks'] ];
+
+				if( $whole === true && $variant['missing'] === [] ) {
+
+					$words = array_flip( array_column( array_filter( $variant['slots'], static fn( array $slot ): bool => $slot['kind'] !== 'image' ), 'name' ) );
+
+					$told = [
+						'label'		=> $variant['label'],
+						'tree'		=> \Nino\Markup::parse( $variant['source'], \Nino\Components::containers( $appData ) ),
+						'source'	=> $variant['source'],
+						'texts'		=> array_map( static fn( array $said ): array => array_intersect_key( $said, $words ), $block['texts'] ),
+						'slots'		=> $variant['slots'],
+						'missing'	=> $variant['missing'],
+						'looks'		=> $variant['looks'],
+					];
+				}
+
+				$variants[$name] = $told;
+			}
+
+			$block['variants'] = $variants;
+
+			if( $whole === false || $block['missing'] !== [] )
 				return array_diff_key( $block, [ 'texts' => 1, 'source' => 1, 'slots' => 1, 'id' => 1 ] );
 
 			$block['tree'] = \Nino\Markup::parse( $block['source'], \Nino\Components::containers( $appData ) );
@@ -253,153 +299,12 @@ namespace Nino {
 
 			return self::_state( $appData )['rejected'];
 		}
-
-		/**
-		 *	Which variant of a block a tree has: the first, in the order of block.json, whose set holds at every place of it and with which every
-		 *	attribute that any other variant sets has the value the template has. A value is read as the register reads it: an attribute that is
-		 *	not written has the default of its schema, so that reverse="off" is not written and is the same. A tree whose places are not those of the
-		 *	template - a call is taken out, put in or moved at a level on the way to a place any variant names - is its own: null, as is one with no call.
-		 *	Pure: nothing is read but what is handed in
-		 *
-		 *	The places count in the form a block is put into a page in: the root of the template as \Nino\Markup::layout() sets it out, a call on a line
-		 *	of its own with the blanks between the calls counted, whatever the file block.tpl has between its calls. The trees are lists of nodes as
-		 *	\Nino\Markup::parse() answers them: the first call of the list is the root of the block, and a block that is put into a tree of a page as
-		 *	one node is handed as [ $node ]
-		 *
-		 *	@param		array			$block				A block as get() answers it, with its 'tree', 'alternatives' and 'defaults' - never what a request brings
-		 *	@param		array			$tree					The tree of the block as it stands in a page
-		 *
-		 *	@return 	string|null								The name of the variant, null where none is the tree's: it is its own
-		 */
-		public static function variantOf( array $block, array $tree ): ?string {
-
-			$alternatives = self::_sets( $block['alternatives'] ?? null );
-			$laid = self::_laid( $block['tree'] ?? null );
-			$touched = self::_touched( $alternatives );
-
-			if( $alternatives === [] || $laid === [] || self::_root( $tree ) === null )
-				return null;
-
-			$fits = [];
-
-			foreach( $touched as $place => $attributes ) {
-
-				$way = self::_fit( $tree, $laid, (string) $place );
-
-				if( $way === null )
-					return null;
-
-				$fits[$place] = [ self::_node( $tree, $way[0] ), self::_node( $laid, $way[1] ) ];
-			}
-
-			foreach( $alternatives as $name => $variant ) {
-
-				$holds = true;
-
-				foreach( $touched as $place => $attributes )
-					foreach( $attributes as $attribute => $unused ) {
-
-						[ $node, $origin ] = $fits[$place];
-						$meta = $block['defaults'][$place][$attribute] ?? null;
-						$expected = array_key_exists( $attribute, $variant[$place] ?? [] ) === true ? $variant[$place][$attribute] : ( $origin['a'][$attribute] ?? null );
-
-						if( self::_value( $node['a'][$attribute] ?? null, $meta ) !== self::_value( $expected, $meta ) )
-							$holds = false;
-					}
-
-				if( $holds === true )
-					return (string) $name;
-			}
-
-			return null;
-		}
-
-		/**
-		 *	Whether the places of the variants are in a tree: every place any variant of the block names is a call of the name the template has there,
-		 *	and on the way to it each level has the same run of calls and blanks as the template. A tree that is not built like that is no tree whose
-		 *	variant is told or set - a tool shows no choice of a variant for it. A block with no variants fits nothing. Pure, and in the form of variantOf()
-		 *
-		 *	@param		array			$block				A block as get() answers it
-		 *	@param		array			$tree					The tree of the block as it stands in a page
-		 *
-		 *	@return 	bool
-		 */
-		public static function variantsFit( array $block, array $tree ): bool {
-
-			$alternatives = self::_sets( $block['alternatives'] ?? null );
-			$laid = self::_laid( $block['tree'] ?? null );
-
-			if( $alternatives === [] || $laid === [] || self::_root( $tree ) === null )
-				return false;
-
-			foreach( self::_touched( $alternatives ) as $place => $attributes )
-				if( self::_fit( $tree, $laid, (string) $place ) === null )
-					return false;
-
-			return true;
-		}
-
-		/**
-		 *	The tree of a block with a variant set: every attribute that any variant of the block sets is as the template has it, and then the set of the
-		 *	variant is on - a value that is the default of its attribute is not written, the attribute is taken out. What no variant names - the texts, the
-		 *	sources, the children, an attribute a person changed - stays as it is, to the byte. A place that is not the template's, as variantsFit() says,
-		 *	is left out; an unknown name gives the tree back. Nothing is kept of the variant that was set before. Pure, and in the form of variantOf()
-		 *
-		 *	@param		array			$block				A block as get() answers it, with its 'tree', 'alternatives' and 'defaults' - never what a request brings
-		 *	@param		array			$tree					The tree of the block as it stands in a page
-		 *	@param		string		$name					The name of the variant
-		 *
-		 *	@return 	array										The tree
-		 */
-		public static function setVariant( array $block, array $tree, string $name ): array {
-
-			$alternatives = self::_sets( $block['alternatives'] ?? null );
-			$laid = self::_laid( $block['tree'] ?? null );
-
-			if( array_key_exists( $name, $alternatives ) === false || $laid === [] )
-				return $tree;
-
-			foreach( self::_touched( $alternatives ) as $place => $attributes ) {
-
-				$way = self::_fit( $tree, $laid, (string) $place );
-
-				if( $way === null )
-					continue;
-
-				$origin = self::_node( $laid, $way[1] );
-				$values = [];
-
-				foreach( $attributes as $attribute => $unused )
-					$values[$attribute] = array_key_exists( $attribute, $origin['a'] ) === true ? [ $origin['a'][$attribute] ] : [];
-
-				foreach( $alternatives[$name][$place] ?? [] as $attribute => $value ) {
-
-					$meta = $block['defaults'][$place][$attribute] ?? null;
-					$values[$attribute] = $meta !== null && self::_value( $value, $meta ) === self::_value( null, $meta ) ? [] : [ $value ];
-				}
-
-				$node = &$tree[$way[0][0]];
-
-				foreach( array_slice( $way[0], 1 ) as $step )
-					$node = &$node['c'][$step];
-
-				foreach( $values as $attribute => $value )
-					if( $value === [] )
-						unset( $node['a'][$attribute] );
-					else
-						$node['a'][$attribute] = $value[0];
-
-				unset( $node );
-			}
-
-			return $tree;
-		}
-
 		/**
 		 *	The places blocks are read from: the project's own folder, the features that are on by their keys - each after the features it requires
-		 *	(\Nino\Features::ordered()) - and what the hook adds. Each has a rank - the project 0, a feature 1, the hook 3 - and of two blocks of a key the one of the
-		 *	lower rank stays; at one rank the first stays, of two features the one \Nino\Features::winner() names. An entry the hook adds that is no [ 'dir', 'origin' ]
-		 *	of the kind the root has is said once and left out
+		 *	(\Nino\Features::ordered()) - and what the hook adds. Each has a rank - the project 0, a feature 1, the hook 3, and 0 for an entry of the hook
+		 *	that says 'first' => true - and of two blocks of a key the one of the lower rank stays; at one rank the first stays - so the project, which is
+		 *	listed first, stays against an entry of the hook that is first -, of two features the one \Nino\Features::winner() names. An entry the hook adds
+		 *	that is no [ 'dir', 'origin' ] of the kind the root has, or whose 'first' is anything but true, is said once and left out
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -426,7 +331,7 @@ namespace Nino {
 			foreach( is_array( $given ) === true ? $given : [] as $entry )
 				if( is_array( $entry ) === true && is_string( $entry['dir'] ?? null ) === true && $entry['dir'] !== '' && $entry['dir'][0] === '/'
 					&& is_string( $entry['origin'] ?? null ) === true && preg_match( self::ID, $entry['origin'] ) === 1 && strlen( $entry['origin'] ) <= \Nino\Components::NAME_LENGTH
-					&& str_contains( $entry['dir'], "\0" ) === false )
+					&& str_contains( $entry['dir'], "\0" ) === false && ( array_key_exists( 'first', $entry ) === false || $entry['first'] === true ) )
 				{
 					$label = $entry['label'] ?? $entry['origin'];
 
@@ -435,10 +340,10 @@ namespace Nino {
 						$label = $entry['origin'];
 					}
 
-					$roots[] = [ 'origin' => $entry['origin'], 'label' => $label, 'dir' => rtrim( $entry['dir'], '/' ), 'own' => '', 'rank' => 3 ];
+					$roots[] = [ 'origin' => $entry['origin'], 'label' => $label, 'dir' => rtrim( $entry['dir'], '/' ), 'own' => '', 'rank' => ( $entry['first'] ?? false ) === true ? 0 : 3 ];
 				}
 				else
-					self::_said( $appData, 'hook '. md5( serialize( $entry ) ), 'Blocks: an entry of the hook "'. self::HOOK. '" is no array of an absolute "dir" and an "origin" of lower case letters, digits and hyphens - left out' );
+					self::_said( $appData, 'hook '. md5( serialize( $entry ) ), 'Blocks: an entry of the hook "'. self::HOOK. '" is no array of an absolute "dir", an "origin" of lower case letters, digits and hyphens and, where it is there, a "first" that is true - left out' );
 
 			return $roots;
 		}
@@ -469,7 +374,7 @@ namespace Nino {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$key					The key the block is to have
 		 *	@param		array			$parts				[ 'json' => the text of block.json, 'tpl' => the text of block.tpl, 'texts' => locale => the text of the file,
-		 *																	'pictures' => the name of a file below images/ => its bytes, optional ]
+		 *																	'pictures' => the name of a file below images/ => its bytes, optional, 'variants' => the name of a variant => the text of its template, optional ]
 		 *
 		 *	@return 	array|string							The block as all() and get() answer it, without its origin; or what is wrong with it
 		 */
@@ -478,7 +383,7 @@ namespace Nino {
 			if( strlen( $key ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $key ) !== 1 )
 				return 'a key is a slug of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters';
 
-			$meta = self::_json( (string) ( $parts['json'] ?? '' ), 'block.json', self::DEPTH_META );
+			$meta = self::_json( (string) ( $parts['json'] ?? '' ), 'block.json' );
 
 			if( is_string( $meta ) === true )
 				return $meta;
@@ -527,7 +432,7 @@ namespace Nino {
 					return 'text/'. $locale. '.json has not the names that text/'. self::FALLBACK. '.json has: a block has the same texts in each language';
 			}
 
-			$block = self::_meta( $meta, $locales, json_decode( (string) ( $parts['json'] ?? '' ), false, self::DEPTH_META ) );
+			$block = self::_meta( $meta, $locales, json_decode( (string) ( $parts['json'] ?? '' ), false, self::DEPTH ) );
 
 			if( is_string( $block ) === true )
 				return $block;
@@ -537,7 +442,21 @@ namespace Nino {
 			if( is_string( $own ) === true )
 				return $own;
 
-			$found = self::_template( $appData, (string) ( $parts['tpl'] ?? '' ), $block['category'] );
+			// Every name block.json gives a variant has its file, and every file its name
+			$files = [];
+
+			foreach( (array) ( $parts['variants'] ?? [] ) as $name => $source )
+				$files[(string) $name] = (string) $source;
+
+			foreach( array_keys( $block['variants'] ) as $name )
+				if( isset( $files[$name] ) === false )
+					return 'block.json names the variant "'. $name. '" and variants/ has no '. $name. '.tpl';
+
+			foreach( array_keys( $files ) as $name )
+				if( isset( $block['variants'][$name] ) === false )
+					return 'variants/'. self::_shown( $name ). '.tpl is the template of no variant: block.json has no "'. self::_shown( $name ). '" under "variants"';
+
+			$found = self::_template( $appData, (string) ( $parts['tpl'] ?? '' ), $block['category'], 'block.tpl' );
 
 			if( is_string( $found ) === true )
 				return $found;
@@ -546,57 +465,110 @@ namespace Nino {
 			if( ( in_array( $block['category'], self::FRAMES, true ) === true ? $block['category'] : 'page' ) !== $found['side'] )
 				return 'the category "'. $block['category']. '" is not one for a block whose root is of the side '. $found['side']. ': the blocks of a header are filed under "header", those of a footer under "footer" and those of the page under one of the others';
 
-			$defaults = self::_places( $appData, $found, $block['alternatives'] );
+			// Each variant is a template like block.tpl, of the same side
+			$ones = [];
 
-			if( is_string( $defaults ) === true )
-				return $defaults;
+			foreach( array_keys( $block['variants'] ) as $name ) {
 
-			// What the template reads, by the name it has in the files: each text is read and each source has its text
+				$one = self::_template( $appData, $files[$name], $block['category'], 'variants/'. $name. '.tpl' );
+
+				if( is_string( $one ) === true )
+					return $one;
+
+				if( $one['side'] !== $found['side'] )
+					return 'variants/'. $name. '.tpl has a root of the side '. $one['side']. ' and block.tpl one of the side '. $found['side']. ': all the templates of a block are of one side';
+
+				$ones[$name] = $one;
+			}
+
+			// What the templates read, by the name it has in the files: a name is a text or a picture in all of them, and two sources of one template come to one name never
 			$used = [];
 
-			foreach( $found['slots'] as $slot ) {
+			foreach( array_merge( [ $found ], array_values( $ones ) ) as $template ) {
 
-				$kind = $slot['kind'] === 'image' ? 'image' : 'text';
-				$where = $slot['scope']. '|'. $slot['source'];
+				$where = [];
 
-				if( isset( $used[$slot['name']] ) === true && $used[$slot['name']]['kind'] !== $kind )
-					return 'the name "'. $slot['name']. '" is read as a text and as a picture';
+				foreach( $template['slots'] as $slot ) {
 
-				if( isset( $used[$slot['name']] ) === true && $used[$slot['name']]['where'] !== $where )
-					return 'two sources come to the one name "'. $slot['name']. '" in the files of the block';
+					$kind = $slot['kind'] === 'image' ? 'image' : 'text';
+					$from = $slot['scope']. '|'. $slot['source'];
 
-				$used[$slot['name']] = [ 'kind' => $kind, 'where' => $where ];
+					if( isset( $used[$slot['name']] ) === true && $used[$slot['name']] !== $kind )
+						return 'the name "'. $slot['name']. '" is read as a text and as a picture';
+
+					if( isset( $where[$slot['name']] ) === true && $where[$slot['name']] !== $from )
+						return 'two sources come to the one name "'. $slot['name']. '" in the files of the block';
+
+					$used[$slot['name']] = $kind;
+					$where[$slot['name']] = $from;
+				}
 			}
 
 			// The text a link reads is its address, in every language: the same rule as for one that is written into the template
-			foreach( $found['slots'] as $slot )
-				if( $slot['kind'] === 'link' )
-					foreach( $texts as $locale => $said )
-						if( isset( $said[$slot['name']] ) === true && \Nino\Components::address( (string) $said[$slot['name']] ) === false )
-							return 'text/'. $locale. '.json, "'. $slot['name']. '": a link reads it, and it is no address a link is drawn for';
+			foreach( array_merge( [ $found ], array_values( $ones ) ) as $template )
+				foreach( $template['slots'] as $slot )
+					if( $slot['kind'] === 'link' )
+						foreach( $texts as $locale => $said )
+							if( isset( $said[$slot['name']] ) === true && \Nino\Components::address( (string) $said[$slot['name']] ) === false )
+								return 'text/'. $locale. '.json, "'. $slot['name']. '": a link reads it, and it is no address a link is drawn for';
 
-			$words = array_keys( array_filter( $used, static fn( array $use ): bool => $use['kind'] === 'text' ) );
-			$pictures = array_keys( array_filter( $used, static fn( array $use ): bool => $use['kind'] === 'image' ) );
+			$reads = static fn( array $template, string $kind ): array => array_values( array_unique( array_column( array_filter( $template['slots'], static fn( array $slot ): bool => ( $slot['kind'] === 'image' ) === ( $kind === 'image' ) ), 'name' ) ) );
+			$every = [ 'block.tpl' => $found ] + array_combine( array_map( static fn( string $name ): string => 'variants/'. $name. '.tpl', array_keys( $ones ) ), array_values( $ones ) );
+			$heard = [ 'text' => [], 'image' => [] ];
+			$registry = \Nino\Components::components( $appData );
 
-			// What a component that is not registered reads is not known: a block that needs one is held to the sources that are
-			foreach( $found['missing'] !== [] ? [] : [
-				[ array_diff( $words, $names ), 'the template reads ~%s and the texts have none of that name' ],
-				[ array_diff( $names, $words ), 'the texts have "%s" and the template reads no such source' ],
-				[ array_diff( $pictures, array_keys( $block['images'] ) ), 'the template reads a picture "%s" that block.json has no slot of' ],
-				[ array_diff( array_keys( $block['images'] ), $pictures ), 'block.json has a slot "%s" that the template reads no picture of' ],
+			// What a template reads has its text and its slot. A template that needs a component that is not registered is not known to the end: it has no text for the sources it reads held against it, and what the register does not know is read by _blind()
+			foreach( $every as $file => $template ) {
+
+				foreach( [ 'text' => $reads( $template, 'text' ), 'image' => $reads( $template, 'image' ) ] as $kind => $list )
+					$heard[$kind] = array_merge( $heard[$kind], $list );
+
+				// The register reads no source of a call of a component it has not: its words are read here, by the id above them
+				if( $template['missing'] !== [] ) {
+
+					$blind = [];
+					self::_blind( $registry, $template['tree'], $template['id'], '', 0, $blind );
+					$heard = [ 'text' => array_merge( $heard['text'], $blind ), 'image' => array_merge( $heard['image'], $blind ) ];
+				}
+
+				if( $template['missing'] !== [] )
+					continue;
+
+				foreach( [
+					[ array_diff( $reads( $template, 'text' ), $names ), '%s reads ~%s and the texts have none of that name' ],
+					[ array_diff( $reads( $template, 'image' ), array_keys( $block['images'] ) ), '%s reads a picture "%s" that block.json has no slot of' ],
+				] as [ $missing, $sentence ] )
+					if( $missing !== [] )
+						return sprintf( $sentence, $file, self::_shown( (string) reset( $missing ) ) );
+			}
+
+			// What the files have is read by a template - of all of them, a template that needs a feature which is off as far as the register reads it
+			foreach( [
+				[ array_diff( $names, $heard['text'] ), 'the texts have "%s" and no template reads such a source' ],
+				[ array_diff( array_keys( $block['images'] ), $heard['image'] ), 'block.json has a slot "%s" that no template reads a picture of' ],
 			] as [ $missing, $sentence ] )
 				if( $missing !== [] )
 					return sprintf( $sentence, self::_shown( (string) reset( $missing ) ) );
 
-			$components = array_keys( $found['calls'] );
+			// The features of the block are those of all its templates
 			$features = [];
 
-			foreach( $components as $name )
-				if( is_string( $appData[\Nino\Components::OWNERS]['names'][$name] ?? null ) === true )
-					$features[] = $appData[\Nino\Components::OWNERS]['names'][$name];
+			foreach( $every as $template ) {
 
-			$features = array_values( array_unique( array_merge( $features, $found['missing'] ) ) );
+				foreach( array_keys( $template['calls'] ) as $name )
+					if( is_string( $appData[\Nino\Components::OWNERS]['names'][$name] ?? null ) === true )
+						$features[] = $appData[\Nino\Components::OWNERS]['names'][$name];
+
+				$features = array_merge( $features, $template['missing'] );
+			}
+
+			$features = array_values( array_unique( $features ) );
 			sort( $features );
+
+			$variants = [];
+
+			foreach( $ones as $name => $one )
+				$variants[$name] = [ 'label' => $block['variants'][$name], 'missing' => $one['missing'], 'looks' => $one['looks'], 'source' => $files[$name], 'slots' => $one['slots'] ];
 
 			return [
 				'key'					=> $key,
@@ -610,8 +582,8 @@ namespace Nino {
 				'features'		=> $features,
 				'missing'			=> $found['missing'],
 				'looks'			=> $found['looks'],
-				'alternatives'	=> $block['alternatives'],
-				'defaults'		=> $defaults,
+				'form'				=> $block['form'],
+				'variants'		=> $variants,
 				'images'			=> $block['images'],
 				'pictures'		=> $own,
 				'id'					=> $found['id'],
@@ -733,14 +705,14 @@ namespace Nino {
 		}
 
 		/**
-		 *	What the rules of a block are, as far as they are not in a file or in the register: the categories and the sides whose blocks read the texts of the project.
-		 *	What is kept is only the answer of the rules it was read by
+		 *	What the rules of a block are, as far as they are not in a file or in the register: the categories and the sides whose blocks read the texts of the project,
+		 *	and the shape of the answer. What is kept is only the answer of the rules it was read by
 		 *
 		 *	@return 	string
 		 */
 		private static function _rules(): string {
 
-			return sha1( serialize( [ self::CATEGORIES, self::FRAMES ] ) );
+			return sha1( serialize( [ self::CATEGORIES, self::FRAMES, self::SHAPE ] ) );
 		}
 
 		/**
@@ -876,7 +848,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	The files of a folder of a block, read: block.json, block.tpl and text/<locale>.json
+		 *	The files of a folder of a block, read: block.json, block.tpl, text/<locale>.json, images/ and variants/<name>.tpl
 		 *
 		 *	@param		array			$root					An entry of roots()
 		 *	@param		string		$name					The name of the folder
@@ -894,7 +866,7 @@ namespace Nino {
 			if( $base === false || is_dir( $path ) === false || realpath( $path ) !== $path )
 				return 'the folder is a link, or no folder';
 
-			$parts = [ 'json' => '', 'tpl' => '', 'texts' => [], 'pictures' => [] ];
+			$parts = [ 'json' => '', 'tpl' => '', 'texts' => [], 'pictures' => [], 'variants' => [] ];
 			$seen = [];
 
 			foreach( @scandir( $path ) ?: [] as $entry ) {
@@ -971,8 +943,35 @@ namespace Nino {
 						$parts['pictures'][$file] = $read;
 					}
 				}
+				else if( $entry === 'variants' ) {
+
+					if( is_dir( $path. '/variants' ) === false || realpath( $path. '/variants' ) !== $path. '/variants' )
+						return 'variants is a link, or no folder';
+
+					foreach( @scandir( $path. '/variants' ) ?: [] as $file ) {
+
+						if( $file === '.' || $file === '..' )
+							continue;
+
+						if( preg_match( self::CODE, $file ) === 1 )
+							return 'variants/ holds "'. self::_shown( $file ). '": a block is data and has no code';
+
+						if( $file[0] === '.' )
+							continue;
+
+						if( preg_match( '/^(.+)\.tpl$/D', $file, $match ) !== 1 || strlen( $match[1] ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $match[1] ) !== 1 )
+							return 'variants/ holds "'. self::_shown( $file ). '": there are <name>.tpl files, the name a slug of lower case letters, digits and hyphens, and nothing else';
+
+						$read = self::_file( $path. '/variants/'. $file, self::MAX_TEMPLATE );
+
+						if( $read === null )
+							return 'variants/'. $file. ' is a link, no file, too long or cannot be read';
+
+						$parts['variants'][$match[1]] = $read;
+					}
+				}
 				else
-					return 'the folder holds "'. self::_shown( $entry ). '": there are block.json, block.tpl, text/ and images/';
+					return 'the folder holds "'. self::_shown( $entry ). '": there are block.json, block.tpl, text/, images/ and variants/';
 			}
 
 			foreach( [ 'block.json', 'block.tpl', 'text' ] as $needed )
@@ -1022,7 +1021,7 @@ namespace Nino {
 					$own = @filemtime( $root['dir']. '/'. $name );
 					$stamp[$root['dir']. '/'. $name] = $own === false ? 0 : $own;
 
-					foreach( [ '', 'text/', 'images/' ] as $inner ) {
+					foreach( [ '', 'text/', 'images/', 'variants/' ] as $inner ) {
 
 						$path = $root['dir']. '/'. $name. '/'. $inner;
 
@@ -1073,26 +1072,26 @@ namespace Nino {
 				return null;
 
 			foreach( $value['blocks'] as $key => $block )
-				if( is_string( $key ) === false || is_array( $block ) === false || isset( $block['source'], $block['texts'], $block['slots'], $block['pictures'], $block['alternatives'], $block['defaults'], $block['origin'], $block['label'], $block['category'], $block['rank'] ) === false )
+				if( is_string( $key ) === false || is_array( $block ) === false || isset( $block['source'], $block['texts'], $block['slots'], $block['pictures'], $block['form'], $block['variants'], $block['origin'], $block['label'], $block['category'], $block['rank'] ) === false )
 					return null;
 
 			return $value;
 		}
 
 		/**
-		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures and the variants
+		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures, the label of the form block.tpl has and the variants
 		 *
 		 *	@param		array			$meta					What the file holds
 		 *	@param		array			$locales			The languages of the texts
 		 *	@param		mixed			$objects			The same file read with objects: a list and a map are told apart there, which {"0": ...} is not in an array
 		 *
-		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'alternatives' ] or what is wrong
+		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'form' => the label or [], 'variants' => name => label ] or what is wrong
 		 */
 		private static function _meta( array $meta, array $locales, mixed $objects = null ): array|string {
 
 			foreach( array_keys( $meta ) as $key )
-				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'variants' ], true ) === false )
-					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, variants';
+				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants' ], true ) === false )
+					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants';
 
 			$block = [];
 
@@ -1152,27 +1151,43 @@ namespace Nino {
 				$block['images'][$name] = [ 'placeholder' => $slot['placeholder'], 'width' => $slot['width'], 'height' => $slot['height'], 'label' => $slot['label'] ];
 			}
 
-			$alternatives = self::_alternatives( array_key_exists( 'variants', $meta ) === true ? $meta['variants'] : [], $locales, array_key_exists( 'variants', $meta ) === true && is_object( $objects ) === true ? $objects->variants : new \stdClass() );
+			$variants = self::_variants( array_key_exists( 'variants', $meta ) === true ? $meta['variants'] : [], $locales, array_key_exists( 'variants', $meta ) === true && is_object( $objects ) === true ? $objects->variants : new \stdClass() );
 
-			if( is_string( $alternatives ) === true )
-				return $alternatives;
+			if( is_string( $variants ) === true )
+				return $variants;
 
-			$block['alternatives'] = $alternatives;
+			$block['variants'] = $variants;
+			$block['form'] = [];
+
+			// The label of the form block.tpl has: a block that has variants offers it as one of them
+			if( array_key_exists( 'label', $meta ) === true ) {
+
+				if( is_array( $meta['label'] ) === false || $meta['label'] === [] )
+					return 'block.json: "label" is a map of language => text';
+
+				$problem = self::_localized( $meta['label'], $locales, self::MAX_NAME );
+
+				if( $problem !== null )
+					return 'block.json, "label": '. $problem;
+
+				$block['form'] = $meta['label'];
+			}
+			else if( $variants !== [] )
+				return 'block.json: a block that has variants has a "label", the name of the form block.tpl has';
 
 			return $block;
 		}
-
 		/**
-		 *	The variants of block.json as they are written: a name, a label and a set of places, each with attributes and their values. What the
-		 *	template and the register say of them is for _places()
+		 *	The variants of block.json as they are written: a name and a label in every language each, in the order of the file. The template of each is
+		 *	the file variants/<name>.tpl, which validate() reads
 		 *
 		 *	@param		mixed			$variants			What the file holds under "variants"
 		 *	@param		array			$locales			The languages of the texts
-		 *	@param		mixed			$shape				The same value read with objects: a name or a place may be 0, and {"0": ...} is a list as an array
+		 *	@param		mixed			$shape				The same value read with objects: a list and a map are told apart there, which {"0": ...} is not in an array
 		 *
-		 *	@return 	array|string							name => [ 'label', 'set' ] in the order of the file, or what is wrong
+		 *	@return 	array|string							name => label (locale => text) in the order of the file, or what is wrong
 		 */
-		private static function _alternatives( mixed $variants, array $locales, mixed $shape ): array|string {
+		private static function _variants( mixed $variants, array $locales, mixed $shape ): array|string {
 
 			if( is_array( $variants ) === false || ( $variants !== [] && is_object( $shape ) === false ) || count( $variants ) > self::MAX_VARIANTS )
 				return 'block.json: "variants" is a map of at most '. self::MAX_VARIANTS. ' variants';
@@ -1185,11 +1200,11 @@ namespace Nino {
 				$name = (string) $name;
 				$where = 'block.json, variants, "'. self::_shown( $name ). '": ';
 
-				if( preg_match( self::WORD, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH )
-					return 'block.json, variants: "'. self::_shown( $name ). '" is no name of a variant - words of lower case letters and digits, joined by hyphens';
+				if( strlen( $name ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $name ) !== 1 )
+					return 'block.json, variants: "'. self::_shown( $name ). '" is no name of a variant - a slug of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters';
 
-				if( is_array( $variant ) === false || is_object( $shapes[$name] ?? null ) === false || count( $variant ) !== 2 || array_key_exists( 'label', $variant ) === false || array_key_exists( 'set', $variant ) === false )
-					return $where. 'a variant is a label and a set';
+				if( is_array( $variant ) === false || is_object( $shapes[$name] ?? null ) === false || count( $variant ) !== 1 || array_key_exists( 'label', $variant ) === false )
+					return $where. 'a variant is a label';
 
 				if( is_array( $variant['label'] ) === false || $variant['label'] === [] )
 					return $where. 'the label is a map of language => text';
@@ -1199,31 +1214,7 @@ namespace Nino {
 				if( $problem !== null )
 					return $where. 'label: '. $problem;
 
-				if( is_array( $variant['set'] ) === false || ( $variant['set'] !== [] && is_object( $shapes[$name]->set ?? null ) === false ) )
-					return $where. 'the set is a map of place => attributes';
-
-				$places = (array) ( $shapes[$name]->set ?? new \stdClass() );
-				$set = [];
-
-				foreach( $variant['set'] as $place => $attributes ) {
-
-					$place = (string) $place;
-
-					if( preg_match( self::PLACE, $place ) !== 1 )
-						return $where. '"'. self::_shown( $place ). '" is no place: "root", or the indices from the root down, such as "1.1"';
-
-					if( is_array( $attributes ) === false || ( $attributes !== [] && is_object( $places[$place] ?? null ) === false ) )
-						return $where. 'the place "'. $place. '" has a map of attribute => value';
-
-					foreach( $attributes as $attribute => $value )
-						if( preg_match( '/^[a-z][a-zA-Z0-9]*$/D', (string) $attribute ) !== 1 || strlen( (string) $attribute ) > \Nino\Components::NAME_LENGTH || is_string( $value ) === false
-							|| $value === '' || strlen( $value ) > self::MAX_NAME || preg_match( '/^[A-Za-z0-9-][A-Za-z0-9 :-]*$/D', $value ) !== 1 )
-							return $where. 'the place "'. $place. '": "'. self::_shown( (string) $attribute ). '" is no attribute with a value that is a plain word';
-
-					$set[$place] = $attributes;
-				}
-
-				$found[$name] = [ 'label' => $variant['label'], 'set' => $set ];
+				$found[$name] = $variant['label'];
 			}
 
 			return $found;
@@ -1340,29 +1331,29 @@ namespace Nino {
 		 *
 		 *	@return 	array|string							[ 'wrap' => the root, 'side' => the side of a page the schema of the root says - the one the category says for a root a feature that is off brings, until it is on -, 'id' => its id, 'calls' => name => true, 'looks' => name => words, 'slots' => the slots get() lists, 'tree' => the nodes ], or what is wrong
 		 */
-		private static function _template( array &$appData, string $source, string $category ): array|string {
+		private static function _template( array &$appData, string $source, string $category, string $what ): array|string {
 
 			if( $source === '' || trim( $source ) === '' )
-				return 'block.tpl is empty';
+				return $what. ' is empty';
 
 			if( strlen( $source ) > self::MAX_TEMPLATE )
-				return 'block.tpl is longer than '. self::MAX_TEMPLATE. ' bytes';
+				return $what. ' is longer than '. self::MAX_TEMPLATE. ' bytes';
 
 			if( str_contains( $source, "\0" ) === true || preg_match( '//u', $source ) !== 1 )
-				return 'block.tpl holds a null byte, or is not utf-8';
+				return $what. ' holds a null byte, or is not utf-8';
 
 			if( str_contains( $source, '[[' ) === true )
-				return 'block.tpl holds "[[", the beginning of a textfill: a block reads no key of the project\'s';
+				return $what. ' holds "[[", the beginning of a textfill: a block reads no key of the project\'s';
 
 			$containers = \Nino\Components::containers( $appData );
 			$notes = [];
 			$nodes = \Nino\Markup::parse( $source, $containers, $notes );
 
 			if( $notes !== [] )
-				return 'block.tpl is not read as html+ without a note: '. $notes[0]['code']. ( $notes[0]['name'] === '' ? '' : ' of "'. self::_shown( $notes[0]['name'] ). '"' ). ' at '. $notes[0]['offset'];
+				return $what. ' is not read as html+ without a note: '. $notes[0]['code']. ( $notes[0]['name'] === '' ? '' : ' of "'. self::_shown( $notes[0]['name'] ). '"' ). ' at '. $notes[0]['offset'];
 
 			if( \Nino\Markup::write( $nodes, $containers ) !== $source )
-				return 'block.tpl is not written back byte for byte by what reads it';
+				return $what. ' is not written back byte for byte by what reads it';
 
 			// One call, of a root, and nothing but blank text beside it
 			$root = null;
@@ -1371,12 +1362,12 @@ namespace Nino {
 				if( isset( $node['n'] ) === true ) {
 
 					if( $root !== null )
-						return 'block.tpl has more than one call at its top: a block has one root';
+						return $what. ' has more than one call at its top: a block has one root';
 
 					$root = $node;
 				}
 				else if( trim( (string) ( $node['t'] ?? 'x' ) ) !== '' )
-					return 'block.tpl has something beside its root that is no blank text';
+					return $what. ' has something beside its root that is no blank text';
 
 			$wraps = self::wraps( $appData );
 			$absent = self::_absent( $appData );
@@ -1388,7 +1379,7 @@ namespace Nino {
 			else if( $root !== null && isset( $absent[$root['n']] ) === true )
 				$side = in_array( $category, self::FRAMES, true ) === true ? $category : 'page';
 			else
-				return 'the root of block.tpl is one of the components that are the root of a block: '. ( $wraps === [] ? 'there is none' : implode( ', ', array_keys( $wraps ) ) );
+				return 'the root of '. $what. ' is one of the components that are the root of a block: '. ( $wraps === [] ? 'there is none' : implode( ', ', array_keys( $wraps ) ) );
 
 			$id = $root['a']['id'] ?? null;
 
@@ -1408,8 +1399,14 @@ namespace Nino {
 					}
 
 					if( $finding['code'] !== \Nino\Components::CODE_LOOK )
-						return 'block.tpl, at '. $position. ': '. $finding['code']. ( $finding['detail'] === '' ? '' : ' ('. self::_shown( (string) $finding['detail'] ). ')' ). ' - against the rules of the register';
+						return $what. ', at '. $position. ': '. $finding['code']. ( $finding['detail'] === '' ? '' : ' ('. self::_shown( (string) $finding['detail'] ). ')' ). ' - against the rules of the register';
 				}
+
+			// The marks block and variant are what a tool writes at the root of a block it puts into a page; a template of a block carries neither, on no call
+			$marked = self::_marked( $nodes, 0 );
+
+			if( $marked !== null )
+				return $what. ' writes "'. $marked. '" on a call: block and variant are written at the root of a block by the tool that puts it into a page';
 
 			$registry = \Nino\Components::components( $appData );
 			$calls = [];
@@ -1418,7 +1415,7 @@ namespace Nino {
 			$problem = self::_calls( $registry, $nodes, $id, true, null, $calls, $looks, in_array( $side, self::FRAMES, true ) );
 
 			if( $problem !== null )
-				return 'block.tpl: '. $problem;
+				return $what. ': '. $problem;
 
 			// The sources the register reads: the nearest id above the call makes the scope of a name
 			$slots = [];
@@ -1451,6 +1448,75 @@ namespace Nino {
 			ksort( $missing );
 
 			return [ 'wrap' => $root['n'], 'side' => $side, 'id' => $id, 'calls' => $calls, 'missing' => array_keys( $missing ), 'looks' => $looks, 'slots' => array_values( $slots ), 'tree' => $nodes ];
+		}
+
+		/**
+		 *	The names of the sources, ~name, that the calls of components nobody registered write in their first word or an attribute, in the form a name has in
+		 *	the files: the part of the nearest id above behind the id of the root, a hyphen, the word. What \Nino\Components::sources() cannot say of a template
+		 *	that needs a feature which is off
+		 *
+		 *	@param		array			$registry			The schemas of the register: a call of a name that has one is read by sources() and not here, as long as no call above
+		 *																	it is unknown - sources() reads nothing below an unknown call (measured: [copy ~line] in a section of Basis while Basis is off)
+		 *	@param		array			$nodes
+		 *	@param		string		$root					The id of the root of the template
+		 *	@param		string		$scope				The id of the nearest call above, '' for none
+		 *	@param		int				$depth
+		 *	@param		array			&$names				(reference) The names found
+		 *	@param		bool			$below				Whether a call above is unknown to the register
+		 *
+		 *	@return 	void
+		 */
+		private static function _blind( array $registry, array $nodes, string $root, string $scope, int $depth, array &$names, bool $below = false ): void {
+
+			if( $depth > \Nino\Markup::MAX_DEPTH )
+				return;
+
+			foreach( $nodes as $node ) {
+
+				if( is_array( $node ) === false || is_string( $node['n'] ?? null ) === false )
+					continue;
+
+				$here = is_string( $node['a']['id'] ?? null ) === true ? $node['a']['id'] : $scope;
+				$inner = $here === $root || str_starts_with( $here, $root. '-' ) === false ? '' : substr( $here, strlen( $root ) + 1 );
+
+				// A call of a component the register has is read by Components::sources(), by the rules of its schema - unless it stands below an unknown call
+				$known = isset( $registry[$node['n']] ) === true;
+				foreach( $known === true && $below === false ? [] : array_merge( [ $node['s'] ?? null ], array_values( (array) ( $node['a'] ?? [] ) ) ) as $word )
+					if( is_string( $word ) === true && $word !== '' && $word[0] === '~' )
+						$names[] = ( $inner === '' ? '' : $inner. '-' ). substr( $word, 1 );
+
+				if( is_array( $node['c'] ?? null ) === true )
+					self::_blind( $registry, $node['c'], $root, $here, $depth + 1, $names, $below === true || $known === false );
+			}
+		}
+
+		/**
+		 *	The first of the marks block and variant that a call of a tree carries
+		 *
+		 *	@param		array			$nodes
+		 *	@param		int				$depth
+		 *
+		 *	@return 	string|null								The word, null where no call has one
+		 */
+		private static function _marked( array $nodes, int $depth ): ?string {
+
+			if( $depth > \Nino\Markup::MAX_DEPTH )
+				return null;
+
+			foreach( $nodes as $node )
+				if( is_array( $node ) === true && isset( $node['n'] ) === true ) {
+
+					foreach( [ 'block', 'variant' ] as $mark )
+						if( is_array( $node['a'] ?? null ) === true && array_key_exists( $mark, $node['a'] ) === true )
+							return $mark;
+
+					$inner = is_array( $node['c'] ?? null ) === true ? self::_marked( $node['c'], $depth + 1 ) : null;
+
+					if( $inner !== null )
+						return $inner;
+				}
+
+			return null;
 		}
 
 		/**
@@ -1536,273 +1602,6 @@ namespace Nino {
 
 			return null;
 		}
-
-		/**
-		 *	The variants of a block as the functions read them: what is not a name with places of attributes that have a string for a value is not
-		 *	kept, so that nothing a hand-built block holds can throw
-		 *
-		 *	@param		mixed			$alternatives	What 'alternatives' holds
-		 *
-		 *	@return 	array										name => place => attribute => value
-		 */
-		private static function _sets( mixed $alternatives ): array {
-
-			$sets = [];
-
-			foreach( is_array( $alternatives ) === true ? $alternatives : [] as $name => $variant ) {
-
-				if( is_array( $variant ) === false || is_array( $variant['set'] ?? null ) === false )
-					continue;
-
-				$sets[$name] = [];
-
-				foreach( $variant['set'] as $place => $attributes )
-					foreach( is_array( $attributes ) === true ? $attributes : [] as $attribute => $value )
-						if( is_string( $value ) === true )
-							$sets[$name][$place][$attribute] = $value;
-			}
-
-			return $sets;
-		}
-
-		/**
-		 *	What the variants of a block set, by place: place => attribute => true, the places in the order they are first named
-		 *
-		 *	@param		array			$sets					As _sets() answers
-		 *
-		 *	@return 	array
-		 */
-		private static function _touched( array $sets ): array {
-
-			$touched = [];
-
-			foreach( $sets as $variant )
-				foreach( $variant as $place => $attributes )
-					foreach( array_keys( $attributes ) as $attribute )
-						$touched[$place][$attribute] = true;
-
-			return $touched;
-		}
-
-		/**
-		 *	The index of the root of a tree: its first call
-		 *
-		 *	@param		array			$tree
-		 *
-		 *	@return 	int|null
-		 */
-		private static function _root( array $tree ): ?int {
-
-			foreach( $tree as $at => $node )
-				if( is_array( $node ) === true && is_string( $node['n'] ?? null ) === true && is_array( $node['a'] ?? [] ) === true )
-					return (int) $at;
-
-			return null;
-		}
-
-		/**
-		 *	The root of the template of a block in the form it is put into a page in: set out by \Nino\Markup::layout(), the first call alone in a list
-		 *
-		 *	@param		mixed			$tree					The 'tree' of a block
-		 *
-		 *	@return 	array										[ the root ], or [] where there is none
-		 */
-		private static function _laid( mixed $tree ): array {
-
-			$root = is_array( $tree ) === true ? self::_root( $tree ) : null;
-
-			return $root === null ? [] : \Nino\Markup::layout( [ $tree[$root] ], 0 );
-		}
-
-		/**
-		 *	The way to a place in a tree: the index of the root among the nodes, then the indices below it. A place is 'root' or the dotted indices
-		 *	from the root down, the blanks counted, and it names a call
-		 *
-		 *	@param		array			$tree
-		 *	@param		string		$place
-		 *
-		 *	@return 	array|null								null where the tree has no call at the place
-		 */
-		private static function _steps( array $tree, string $place ): ?array {
-
-			$root = preg_match( self::PLACE, $place ) === 1 ? self::_root( $tree ) : null;
-
-			if( $root === null )
-				return null;
-
-			$steps = [ $root ];
-			$node = $tree[$root];
-
-			foreach( $place === 'root' ? [] : explode( '.', $place ) as $index ) {
-
-				$node = is_array( $node['c'] ?? null ) === true ? ( $node['c'][(int) $index] ?? null ) : null;
-
-				if( is_array( $node ) === false || is_string( $node['n'] ?? null ) === false || is_array( $node['a'] ?? [] ) === false )
-					return null;
-
-				$steps[] = (int) $index;
-			}
-
-			return $steps;
-		}
-
-		/**
-		 *	The ways to a place in a tree and in the template, where the place is the same in both: the call there has the name the template has, and
-		 *	on the way down each level has the same run of calls and blanks, by the name of each call
-		 *
-		 *	@param		array			$tree
-		 *	@param		array			$laid					As _laid() answers
-		 *	@param		string		$place
-		 *
-		 *	@return 	array|null								[ the way in the tree, the way in the template ]
-		 */
-		private static function _fit( array $tree, array $laid, string $place ): ?array {
-
-			$a = self::_steps( $tree, $place );
-			$b = self::_steps( $laid, $place );
-
-			if( $a === null || $b === null )
-				return null;
-
-			$x = $tree[$a[0]];
-			$y = $laid[$b[0]];
-
-			if( $x['n'] !== $y['n'] )
-				return null;
-
-			$kinds = static fn( array $nodes ): array => array_map( static fn( mixed $node ): string => is_array( $node ) === true && is_string( $node['n'] ?? null ) === true ? $node['n'] : '', array_values( $nodes ) );
-
-			foreach( array_slice( $a, 1 ) as $step ) {
-
-				if( $kinds( $x['c'] ) !== $kinds( $y['c'] ) )
-					return null;
-
-				$x = $x['c'][$step];
-				$y = $y['c'][$step];
-			}
-
-			return [ $a, $b ];
-		}
-
-		/**
-		 *	The node at the end of a way that _steps() found, with an empty list of attributes where it has none
-		 *
-		 *	@param		array			$tree
-		 *	@param		array			$steps
-		 *
-		 *	@return 	array
-		 */
-		private static function _node( array $tree, array $steps ): array {
-
-			$node = $tree[$steps[0]];
-
-			foreach( array_slice( $steps, 1 ) as $step )
-				$node = $node['c'][$step];
-
-			return $node + [ 'a' => [] ];
-		}
-
-		/**
-		 *	A value of an attribute as the register reads it, to be compared: what is not written is the default of the schema, a switch is on or off
-		 *
-		 *	@param		mixed			$raw					The value as a call has it, null where it is not written
-		 *	@param		array|null	$meta					[ the type, the default ] of the attribute, null where the block does not say
-		 *
-		 *	@return 	string|bool|null
-		 */
-		private static function _value( mixed $raw, ?array $meta ): string|bool|null {
-
-			if( $meta === null )
-				return is_string( $raw ) === true || is_bool( $raw ) === true ? $raw : null;
-
-			if( $raw === null )
-				$raw = $meta[1];
-
-			if( $meta[0] === 'bool' )
-				return $raw === true || ( is_string( $raw ) === true && in_array( strtolower( $raw ), \Nino\Components::ON, true ) === true );
-
-			return is_string( $raw ) === true ? $raw : ( $raw === false || $raw === null ? '' : (string) $raw );
-		}
-
-		/**
-		 *	What the template and the register say of the places of the variants: each place is a call of the template as it is put into a page, its
-		 *	attribute is one of the schema of that component that is a look - a choice or a switch that is written as a class of the
-		 *	component, so that it is how the component stands and nothing it says - and the tree with the set of the variant in it is read by the
-		 *	register as the tree of the template is: the same findings and no other, so that no value comes in that a stored tree would not take
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		array			$found				What _template() answers
-		 *	@param		array			$alternatives	What _alternatives() answers
-		 *
-		 *	@return 	array|string							place => attribute => [ type, default ] of what the variants set, or what is wrong
-		 */
-		private static function _places( array &$appData, array $found, array $alternatives ): array|string {
-
-			$defaults = [];
-
-			if( $alternatives === [] )
-				return $defaults;
-
-			$tree = self::_laid( $found['tree'] );
-			$registry = \Nino\Components::components( $appData );
-			$absent = self::_absent( $appData );
-			$before = [];
-
-			foreach( \Nino\Components::check( $appData, $tree ) as $position => $findings )
-				foreach( $findings as $finding )
-					$before[$position. '|'. $finding['code']. '|'. $finding['detail']] = true;
-
-			foreach( $alternatives as $name => $variant ) {
-
-				$where = 'block.json, variants, "'. $name. '": ';
-				$changed = $tree;
-
-				foreach( $variant['set'] as $place => $attributes ) {
-
-					$place = (string) $place;
-					$steps = self::_steps( $tree, $place );
-
-					if( $steps === null )
-						return $where. 'the place "'. $place. '" is no call of block.tpl, as it is put into a page';
-
-					$component = (string) self::_node( $tree, $steps )['n'];
-					$schema = $registry[$component] ?? null;
-
-					// What a feature that is off brings has no schema to hold a value against: the block is one that needs the feature
-					if( $schema === null && isset( $absent[$component] ) === true )
-						continue;
-
-					$node = &$changed[$steps[0]];
-
-					foreach( array_slice( $steps, 1 ) as $step )
-						$node = &$node['c'][$step];
-
-					foreach( $attributes as $attribute => $value ) {
-
-						$declared = $schema['attributes'][$attribute] ?? null;
-
-						if( $declared === null )
-							return $where. '"'. self::_shown( (string) $attribute ). '" is no attribute of "'. $component. '" at "'. $place. '"';
-
-						if( $declared['class'] !== true )
-							return $where. '"'. $attribute. '" of "'. $component. '" at "'. $place. '" is no look: a variant sets an attribute that is a class of the component, and says nothing';
-
-						$node['a'][$attribute] = $value;
-						$defaults[$place][$attribute] = [ $declared['type'], $declared['default'] ];
-					}
-
-					unset( $node );
-				}
-
-				foreach( \Nino\Components::check( $appData, $changed ) as $position => $findings )
-					foreach( $findings as $finding )
-						if( isset( $before[$position. '|'. $finding['code']. '|'. $finding['detail']] ) === false )
-							return $where. 'the register finds "'. $finding['code']. '" ('. self::_shown( (string) $finding['detail'] ). ') at '. $position. ' of the tree with the set: a value of the set is none the attribute takes';
-			}
-
-			return $defaults;
-		}
-
 		/**
 		 *	Whether a source is one a FRAME may read where a block of the pages may not: of a call whose first word is a text, a key of the text of the project
 		 *	- the form a person gives a key (\Nino\Text::isGrammarKey(): a namespace and three words, so no

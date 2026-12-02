@@ -416,6 +416,16 @@ check( 'a theme package with a svg and a webp slot, a preview, texts and a licen
 	$read === $files && \Nino\Packages::check( $app, $kind, $read ) === null && \Nino\Packages::identity( $kind, $read ) === [ 'key' => $key, 'version' => '1.0.0' ]
 	&& strlen( (string) $archive ) <= \Nino\Catalogue::ARCHIVE_BYTES[$kind] );
 
+// A block of a theme with a variant has a template four segments below the folder of the package: blocks/<block>/variants/<name>.tpl
+$withVariant = $theme;
+$withVariant['blocks/probe/block.json'] = json_encode( [ 'label' => $words( 'Ganz', 'Whole' ), 'variants' => [ 'wide' => [ 'label' => $words( 'Weit', 'Wide' ) ] ] ] + json_decode( $theme['blocks/probe/block.json'], true ) );
+$withVariant['blocks/probe/variants/wide.tpl'] = str_replace( 'id="probe"', 'id="probe" height="100"', $theme['blocks/probe/block.tpl'] );
+$archive = \Nino\Archive::write( $key, $withVariant, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] );
+$read = is_string( $archive ) === true ? \Nino\Archive::read( $archive, $key, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] ) : 'not written';
+is_array( $read ) === true && ksort( $read, SORT_STRING );
+ksort( $withVariant, SORT_STRING );
+check( 'a theme package whose block has a variant - blocks/probe/variants/wide.tpl - is written and read back as the same files, and is taken by Packages::check()', $read === $withVariant && \Nino\Packages::check( $app, $kind, $read ) === null );
+
 echo "\nWhat refuses, and where\n";
 
 // read() names the entry a refusal is about in $refused, as write() does in its answer: below the folder, or whole for the wrong folder; a character that is no printable one is a question mark

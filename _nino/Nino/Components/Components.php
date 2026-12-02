@@ -217,8 +217,9 @@ namespace Nino {
 		public const array PLACES = [ 'page', 'flow' ];
 
 		// The names an attribute may not take: what the drawing writes besides the attributes
-		// (the fixed text is read from 'text' by a component whose source is a text)
-		public const array RESERVED = [ 'value', 'source', 'content', 'class', 'text', 'look', 'lang' ];
+		// (the fixed text is read from 'text' by a component whose source is a text), and the two marks a tool writes at the root
+		// of a block it put into a page - block and variant, which check() takes at such a root and the drawing never writes
+		public const array RESERVED = [ 'value', 'source', 'content', 'class', 'text', 'look', 'lang', 'block', 'variant' ];
 
 		// The sides of a page a root of a block may be of: the page itself, its header, its footer
 		public const array SIDES = [ 'page', 'header', 'footer' ];
@@ -2527,7 +2528,9 @@ namespace Nino {
 		 *	- CODE_LOOK (F2) a look that the list of the component does not have - the schema's and what the callbacks of
 		 *	  '/nino/components/looks' add; the detail is the word
 		 *	- CODE_OUTSIDE (F3) a value that is none of what its attribute takes; CODE_FOREIGN an attribute the schema does not
-		 *	  name; the detail is the attribute
+		 *	  name; the detail is the attribute. The attributes block and variant are the marks of a block a tool put into a page: check() takes
+		 *	  both, with any value, on a call of the top level whose schema says 'block' - the root of a page, a header or a footer - and
+		 *	  they are CODE_FOREIGN on any other call
 		 *	- CODE_PLACE (F7) a component at a place that offers none for it, and the rules of offer(): CODE_ONCE (K4, for the
 		 *	  second and each after), CODE_SELF, CODE_DEPTH (K5; said once, at the first, what is below it is looked at all the same); the detail is the name
 		 *	- CODE_DUPLICATE an id of an attribute of the type id that stands twice in the tree, for the second and each after
@@ -2622,7 +2625,7 @@ namespace Nino {
 				if( ( $schema['markup'] ?? false ) === true )
 					$found[$where][] = [ 'code' => self::CODE_HTML, 'detail' => $name ];
 
-				foreach( self::_said( $appData, $run, $name, $schema, $node ) as $finding )
+				foreach( self::_said( $appData, $run, $name, $schema, $node, $path === [] && is_string( $schema['block'] ?? null ) === true ) as $finding )
 					$found[$where][] = $finding;
 
 				if( is_array( $node['c'] ?? null ) === true )
@@ -2742,10 +2745,11 @@ namespace Nino {
 		 *	@param		string		$name
 		 *	@param		array			$schema				The clean schema, the options of a method answered
 		 *	@param		array			$node
+		 *	@param		bool			$root					The call is a root of a block at the top of the tree: it may carry the marks block and variant
 		 *
 		 *	@return 	array										[ [ 'code' => ..., 'detail' => ... ], ... ]
 		 */
-		private static function _said( array &$appData, array &$run, string $name, array $schema, array $node ): array {
+		private static function _said( array &$appData, array &$run, string $name, array $schema, array $node, bool $root ): array {
 
 			$given = is_array( $node['a'] ?? null ) === true ? $node['a'] : [];
 			$findings = [];
@@ -2764,6 +2768,10 @@ namespace Nino {
 
 				// The fixed text of a component whose source is a text
 				if( $attribute === 'text' && $schema['source'] === 'text' )
+					continue;
+
+				// The marks of the block a tool put in: the root of it says which block and which variant, and nothing draws them
+				if( $root === true && ( $attribute === 'block' || $attribute === 'variant' ) )
 					continue;
 
 				$declared = $schema['attributes'][$attribute] ?? null;
