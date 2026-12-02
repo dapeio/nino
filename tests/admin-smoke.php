@@ -2158,7 +2158,7 @@ check( 'a non-manager cannot read or write the roles either', callRoles( $appDat
 [ $status ] = callUsers( $appData, 'apiSetRole', [ 'username' => 'manager@example.com', 'role' => 'editor' ] );
 check( 'apiSetRole refuses your own account - log out and ask another manager', $status === 400 );
 
-[ $status, $body ] = callRoles( $appData, 'apiSave', [ 'id' => 'reviewer', 'label' => 'Reviewer', 'perms' => [ \Nino\Modules\Text\Admin::MANAGE_PERM ] ] );
+[ $status, $body ] = callRoles( $appData, 'apiSave', [ 'id' => 'reviewer', 'label' => 'Reviewer', 'perms' => [ \Nino\Modules\Text\Admin::MANAGE_PERM ], 'create' => true ] );
 check( 'apiSave creates the role once every permission is one', $status === 200 && $body['perms'] === [ \Nino\Modules\Text\Admin::MANAGE_PERM ] && $appData['/nino/auth/roles']['reviewer']['label'] === 'Reviewer' );
 
 [ $status ] = callUsers( $appData, 'apiSetRole', [ 'username' => 'permtest@example.com', 'role' => 'reviewer' ] );

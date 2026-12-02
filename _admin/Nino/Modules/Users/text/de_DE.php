@@ -48,6 +48,7 @@ return [
 	'[[/_admin/roles/label/delete-hint]]'	=> 'Eine Rolle, die Konten halten, lässt sich nicht löschen – gib ihnen zuerst eine andere.',
 	'[[/_admin/roles/error/load]]'			=> 'Laden fehlgeschlagen.',
 	'[[/_admin/roles/error/save]]'			=> 'Speichern fehlgeschlagen.',
+	'[[/_admin/roles/error/gone]]'			=> 'Die Rolle „%s“ wurde inzwischen gelöscht; Deine Änderungen sind nicht gespeichert.',
 	'[[/_admin/roles/confirm/delete]]'	=> 'Diese Rolle wirklich löschen?',
 	'[[/_admin/roles/confirm/delete-title]]'	=> 'Rolle löschen',
 	'[[/_admin/roles/empty]]'						=> 'Noch keine Rollen.',

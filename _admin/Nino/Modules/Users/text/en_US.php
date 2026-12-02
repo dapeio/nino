@@ -48,6 +48,7 @@ return [
 	'[[/_admin/roles/label/delete-hint]]'	=> 'A role accounts hold cannot be deleted – give them another one first.',
 	'[[/_admin/roles/error/load]]'			=> 'Failed to load.',
 	'[[/_admin/roles/error/save]]'			=> 'Save failed.',
+	'[[/_admin/roles/error/gone]]'			=> 'The role “%s” has been deleted meanwhile; your changes are not saved.',
 	'[[/_admin/roles/confirm/delete]]'	=> 'Really delete this role?',
 	'[[/_admin/roles/confirm/delete-title]]'	=> 'Delete role',
 	'[[/_admin/roles/empty]]'						=> 'No roles yet.',

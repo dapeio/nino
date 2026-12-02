@@ -340,7 +340,8 @@ if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'loop', 'restore
 				}
 				else {
 					ninoUser( $appData, $mail );
-					[ $status ] = ninoCall( $appData, [ \Nino\Modules\Users\Roles::class, 'apiSave' ], [ 'id' => 'loop'. ( $i % 4 ), 'label' => 'Loop '. $i, 'perms' => [] ] );
+					// A role config.php holds is changed, one it does not hold is made: its save carries the mark that makes a role
+					[ $status ] = ninoCall( $appData, [ \Nino\Modules\Users\Roles::class, 'apiSave' ], [ 'id' => 'loop'. ( $i % 4 ), 'label' => 'Loop '. $i, 'perms' => [] ] + ( array_key_exists( 'loop'. ( $i % 4 ), (array) \Nino\AppData::stored( $appData, '/nino/auth/roles', [] ) ) === true ? [] : [ 'create' => true ] ) );
 					$seen[]	= 'save '. $status;
 				}
 			}

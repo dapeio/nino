@@ -1599,7 +1599,7 @@ check( 'a project panel that offers none leaves the tree to the workbench\'s own
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 [ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiList' );
 check( 'roles/list carries the scopes beside the permission options', $status === 200 && array_column( $body['scopes'], 'scope' ) === [ '/_admin/elements/', '/_admin/text/' ] && is_array( $body['permOptions'] ) === true );
-[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'treerole', 'label' => 'Tree', 'perms' => [ \Nino\Modules\Elements\Admin::MANAGE_PERM, $update, $title ] ] );
+[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'treerole', 'label' => 'Tree', 'perms' => [ \Nino\Modules\Elements\Admin::MANAGE_PERM, $update, $title ], 'create' => true ] );
 check( 'a role built from the tree is saved as before', $status === 200 && $appData['/nino/auth/roles']['treerole']['perms'] === [ \Nino\Modules\Elements\Admin::MANAGE_PERM, $update, $title ] );
 unset( $appData['/nino/auth/roles']['treerole'] );
 \Nino\Auth::deleteUser( $appData, 'treeperm@example.com' );

@@ -402,7 +402,13 @@ console.log('\nAdmin Roles - the drill-down');
 
 	const toasts = [];
 	page.adminUi.say = function( words ) { toasts.push( words ) };
+
+	// The registry of the shell, as far as the panel uses it: the save it hands over, and the snapshot it takes
+	const watched = {};
+	page.admin.dirty = { watchForm : function( name, form, save ) { watched[name] = save }, snapshot : function() {} };
 	load( '_admin/Nino/Modules/Users/assets/roles.js', drillContext );
+	// The rest of the suite runs as a shell without the registry: the save it was handed is all that is kept of it
+	delete page.admin.dirty;
 
 	const drilled = page.admin.roles;
 	drilled._roles = [ { id : 'editor', label : 'Editor', users : 1, perms : [ '/_admin/elements/manage' ] }, { id : 'author', label : 'Author', users : 0, perms : [] } ];
@@ -527,6 +533,60 @@ console.log('\nAdmin Roles - the drill-down');
 	check( '...and the next role that opens takes the sentence away', findAll( list, function( el ) { return hasClass( el, 'nino-admin-notice' ) } ).length === 0 );
 	drilled._showList();
 	drilled._roles.splice( -2 );
+	drilled._renderList();
+	drilled._showList();
+
+	// A save of a role that another person deleted first: the 404 is the same refusal as a deletion's. The role is not made - the save of a role that exists carries no mark that makes it -,
+	// the form is left for the list as after a deletion, what was typed has nowhere to go, and the save is reported as not written
+	drilled._roles.push( { id : 'gone-two', label : 'Gone two', users : 0, perms : [] }, { id : 'kept-two', label : 'Kept two', users : 0, perms : [] } );
+	drilled._renderList();
+	drilled._showList();
+	fire( linkOf('gone-two'), 'click' );
+	byId('roles-form-name').value = 'Gone two, renamed';
+	toasts.length = 0;
+	let reportedGone = null;
+	let outcomeGone = null;
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions, function( ok, outcome ) { reportedGone = ok; outcomeGone = outcome ?? null } );
+	check( 'the save of a role that exists sends the id and the new name and no mark that makes a role', sent[sent.length - 1].action === 'roles/save' && sent[sent.length - 1].payload.id === 'gone-two' && sent[sent.length - 1].payload.label === 'Gone two, renamed' && 'create' in sent[sent.length - 1].payload === false );
+	sent[sent.length - 1].callback( { status : 500, responseJSON : null } );
+	check( 'a save that fails for another reason keeps the role in its list and the form open, and reports false with no word of the role being gone', reportedGone === false && outcomeGone === null && linkOf('gone-two') !== undefined && form.classList.contains('admin-hidden') === false && drilled._current !== null && drilled._current.id === 'gone-two' );
+
+	// The save the shell asks for fails like any other: the shell is told false and stays, the form is open with the role and what was typed
+	let shellFailed = null;
+	watched.roles( function( ok ) { shellFailed = ok } );
+	sent[sent.length - 1].callback( { status : 500, responseJSON : null } );
+	check( 'a save the shell asks for that fails is told false, and the form stays open with the role and what was typed', shellFailed === false && form.classList.contains('admin-hidden') === false && drilled._current !== null && drilled._current.id === 'gone-two' && byId('roles-form-name').value === 'Gone two, renamed' );
+	const sentBeforeRefused = sent.length;
+	shellFailed = null;
+	byId('roles-form-name').value = '';
+	watched.roles( function( ok ) { shellFailed = ok } );
+	check( 'a save the shell asks for that the form refuses sends nothing, is told false, and the form stays open with what was typed', shellFailed === false && sent.length === sentBeforeRefused && form.classList.contains('admin-hidden') === false && drilled._current !== null && drilled._current.id === 'gone-two' && byId('roles-form-name').value === '' );
+	byId('roles-form-name').value = 'Gone two, renamed';
+
+	// The save the shell asks for when a question about unsaved input is answered with Save: a role that is gone settles the question, and the shell goes on
+	let shellAnswer = null;
+	watched.roles( function( ok ) { shellAnswer = ok } );
+	check( 'the save the shell asks for sends the role as the form holds it, and the line says it is saving', sent[sent.length - 1].action === 'roles/save' && sent[sent.length - 1].payload.id === 'gone-two' && byId('roles-form-msg').dataset.state === 'saving' );
+	const sentBeforeGone = sent.length;
+	sent[sent.length - 1].callback( { status : 404, responseJSON : { error : 'unknown role', code : 'roles_unknown', params : [ 'gone-two' ] } } );
+	const saidSave = findAll( list, function( el ) { return hasClass( el, 'nino-admin-notice' ) } );
+	check( 'the save of a role that is gone leaves it out of the list, shows the list with the focus where a deletion leaves it, and asks for nothing more of the server', linkOf('gone-two') === undefined && linkOf('kept-two') !== undefined && drilled._current === null
+		&& list.classList.contains('admin-hidden') === false && form.classList.contains('admin-hidden') === true && focusedNow() === paneTitle && sent.length === sentBeforeGone );
+	check( '...settles the question of the shell: it is told true, so that the shell goes on, and the line of the form does not stay on saving', shellAnswer === true && byId('roles-form-msg').dataset.state === 'idle' );
+	check( '...and says that the changes are not saved, as an alert at the head of the list, with no toast of a save', saidSave.length === 1 && saidSave[0].textContent === Nino.adminUi.format( text('/_admin/roles/error/gone'), 'gone-two' ) && text('/_admin/roles/error/gone') !== '' && saidSave[0].attributes.role === 'alert' && list.children[0] === saidSave[0] && toasts.length === 0 );
+
+	// The save of the form itself says that the role is gone, with the sentence's outcome, and is not reported as written
+	drilled._roles.push( { id : 'gone-three', label : 'Gone three', users : 0, perms : [] } );
+	drilled._renderList();
+	drilled._showList();
+	fire( linkOf('gone-three'), 'click' );
+	byId('roles-form-name').value = 'Gone three, renamed';
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions, function( ok, outcome ) { reportedGone = ok; outcomeGone = outcome ?? null } );
+	sent[sent.length - 1].callback( { status : 404, responseJSON : { error : 'unknown role', code : 'roles_unknown', params : [ 'gone-three' ] } } );
+	check( 'a save that finds the role gone is reported as not written and as gone', reportedGone === false && outcomeGone !== null && outcomeGone.gone === true );
+	fire( linkOf('kept-two'), 'click' );
+	drilled._showList();
+	drilled._roles.splice( -1 );
 	drilled._renderList();
 	drilled._showList();
 

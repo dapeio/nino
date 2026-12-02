@@ -3749,7 +3749,7 @@ check( 'apiSave rejects a perms array with a non-string entry', $status === 400 
 check( 'apiSave refuses a string that is not shaped like a permission', $status === 400 );
 check( '...naming it, so the typo can be found', str_contains( (string) ( $body['error'] ?? '' ), 'not a perm' ) );
 
-[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'reviewer', 'label' => 'Reviewer', 'perms' => [ '/_admin/elements/manage', '/_admin/elements/services/update/title' ] ] );
+[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'reviewer', 'label' => 'Reviewer', 'perms' => [ '/_admin/elements/manage', '/_admin/elements/services/update/title' ], 'create' => true ] );
 check( 'apiSave keeps a well-formed permission no panel offers', $status === 200 && $body['perms'] === [ '/_admin/elements/manage', '/_admin/elements/services/update/title' ] && $body['users'] === 0 );
 check( 'the role landed in config.php', \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/auth/roles']['reviewer'] === [ 'label' => 'Reviewer', 'perms' => [ '/_admin/elements/manage', '/_admin/elements/services/update/title' ] ] );
 // A role saved as the form sends it without a change - what it holds, in the order it holds it - stays as it is, byte for byte
@@ -3797,7 +3797,7 @@ check( 'a manager without full access still edits a role it holds in full', $sta
 // holding it with a password of its choosing, sign in as that - is refused
 // at every step, and so is the narrower version of the same move with any
 // permission the manager does not hold itself
-[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'super', 'label' => 'Super', 'perms' => [ '/*' ] ] );
+[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'super', 'label' => 'Super', 'perms' => [ '/*' ], 'create' => true ] );
 check( 'a manager may not write a role holding a permission it does not hold itself', $status === 403 && isset( $appData['/nino/auth/roles']['super'] ) === false );
 check( '...and the refusal names the permission', str_contains( (string) ( $body['error'] ?? '' ), '/*' ) );
 [ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'reviewer', 'label' => 'Reviewer', 'perms' => [ '/_admin/text/manage', '/_admin/elements/manage' ] ] );
@@ -3821,10 +3821,10 @@ ninoDeleteUser( $appData, 'detour@example.com' );
 $elementsDoor = '/_admin/elements/manage';
 $elementsOne 	= '/_admin/elements/testtype/insert';
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'lead', 'label' => 'Lead', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $elementsDoor, $elementsOne ] ] );
-callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'plainlead', 'label' => 'Plain lead', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $elementsDoor ] ] );
-callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'wide', 'label' => 'Wide', 'perms' => [ $elementsDoor ] ] );
-callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'described', 'label' => 'Described', 'perms' => [ $elementsDoor, $elementsOne ] ] );
+callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'lead', 'label' => 'Lead', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $elementsDoor, $elementsOne ], 'create' => true ] );
+callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'plainlead', 'label' => 'Plain lead', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $elementsDoor ], 'create' => true ] );
+callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'wide', 'label' => 'Wide', 'perms' => [ $elementsDoor ], 'create' => true ] );
+callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'described', 'label' => 'Described', 'perms' => [ $elementsDoor, $elementsOne ], 'create' => true ] );
 \Nino\Auth::insertUser( $appData, 'lead@example.com', 'lead password', [], 'lead' );
 \Nino\Auth::insertUser( $appData, 'plainlead@example.com', 'plainlead password', [], 'plainlead' );
 \Nino\Auth::insertUser( $appData, 'widehold@example.com', 'widehold password', [], 'wide' );
@@ -3841,13 +3841,13 @@ check( 'a role may not drop its own scoped entry - the door alone allows the who
 check( '...and the stored roles are as they were', $storedRoles() === $rolesBefore );
 check( '...the refusal names the panel', str_contains( (string) ( $body['error'] ?? '' ), '/_admin/elements/' ) );
 
-[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor ] ] );
+[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor ], 'create' => true ] );
 check( 'nor write a new role holding only the door it holds', $status === 403 && ( $body['code'] ?? '' ) === 'roles_grant_too_wide_scoped' && isset( $storedRoles()['door'] ) === false );
-[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor, '/_admin/elements/*' ] ] );
+[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor, '/_admin/elements/*' ], 'create' => true ] );
 check( '...nor with a blanket the lead does not hold', $status === 403 && isset( $storedRoles()['door'] ) === false );
-[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ '/*' ] ] );
+[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ '/*' ], 'create' => true ] );
 check( '...nor full access', $status === 403 && isset( $storedRoles()['door'] ) === false );
-[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor, $elementsOne ] ] );
+[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor, $elementsOne ], 'create' => true ] );
 check( 'a role described in detail within what the lead holds is written', $status === 200 && $storedRoles()['door']['perms'] === [ $elementsDoor, $elementsOne ] );
 callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiDelete', [ 'id' => 'door' ] );
 
@@ -3886,7 +3886,7 @@ check( 'isDescribed asks the definition of a list: the door and a blanket do not
 // that lost the door (a lead narrowed to managing users), nor a manager who
 // never had it
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'sock', 'label' => 'Sock', 'perms' => [ $elementsDoor, $elementsOne ] ] );
+callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'sock', 'label' => 'Sock', 'perms' => [ $elementsDoor, $elementsOne ], 'create' => true ] );
 callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'lead', 'label' => 'Lead', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM ] ] );
 \Nino\Auth::loginUser( $appData, 'lead@example.com', 'lead password' );
 [ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'sock', 'label' => 'Sock', 'perms' => [ $elementsDoor ] ] );
@@ -3921,18 +3921,18 @@ $textOne 	= '/_admin/text/update/template/page-home/*';
 $scopes 	= array_column( \Nino\Modules\Users\Admin::scopeOptions( $appData ), 'scope' );
 check( 'the scopes there are come from the panels, and the text panel is one of them', in_array( '/_admin/text/', $scopes, true ) === true && in_array( '/_admin/elements/', $scopes, true ) === true );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'textlead', 'label' => 'Text lead', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $textDoor, $textOne ] ] );
+callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'textlead', 'label' => 'Text lead', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $textDoor, $textOne ], 'create' => true ] );
 \Nino\Auth::insertUser( $appData, 'textlead@example.com', 'textlead password', [], 'textlead' );
 \Nino\Auth::loginUser( $appData, 'textlead@example.com', 'textlead password' );
-[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'textdoor', 'label' => 'Text door', 'perms' => [ $textDoor ] ] );
+[ $status, $body ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'textdoor', 'label' => 'Text door', 'perms' => [ $textDoor ], 'create' => true ] );
 check( 'a role holding only the door of the text panel is refused the same way, naming that panel', $status === 403 && ( $body['code'] ?? '' ) === 'roles_grant_too_wide_scoped' && str_contains( (string) ( $body['error'] ?? '' ), '/_admin/text/' ) );
-[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'textdoor', 'label' => 'Text door', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $textDoor, $textOne ] ] );
+[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'textdoor', 'label' => 'Text door', 'perms' => [ \Nino\Modules\Users\Admin::MANAGE_PERM, $textDoor, $textOne ], 'create' => true ] );
 check( '...and one described within what it holds is written', $status === 200 );
 
 // An account that is not described in detail for a panel holds all of it,
 // and may hand out all of it; full access is never limited
 \Nino\Auth::loginUser( $appData, 'plainlead@example.com', 'plainlead password' );
-[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor ] ] );
+[ $status ] = callDev( $appData, \Nino\Modules\Users\Roles::class, 'apiSave', [ 'id' => 'door', 'label' => 'Door', 'perms' => [ $elementsDoor ], 'create' => true ] );
 check( 'a manager with no scoped permission writes the door-only role', $status === 200 && $storedRoles()['door']['perms'] === [ $elementsDoor ] );
 [ $status ] = callDev( $appData, \Nino\Modules\Users\Admin::class, 'apiCreate', [ 'mail' => 'viadoor@example.com', 'pw' => 'a-long-enough-password', 'role' => 'door' ] );
 check( '...creates an account with it', $status === 200 );

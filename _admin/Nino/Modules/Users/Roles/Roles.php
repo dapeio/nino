@@ -441,7 +441,7 @@ namespace Nino\Modules\Users {
 		}
 
 		/**
-		 *	Create or change a role (with `create` true: create only, an id that is taken is a 409). Every permission has to be shaped like one
+		 *	Create or change a role (with `create` true: create only, an id that is taken is a 409; without it an id that is not there is a 404 `roles_unknown`). Every permission has to be shaped like one
 		 *	(PERM_PATTERN) and is refused by name otherwise, so a typo cannot
 		 *	end up in config.php looking like a grant; '/*' stands alone, since
 		 *	it covers everything else already. Tried on a copy first, for the
@@ -469,7 +469,7 @@ namespace Nino\Modules\Users {
 			}
 
 			// The form that makes a new role says so: an id that is taken is refused, and the role that holds it stays as it is.
-			// A request without the mark creates or changes, as it always did
+			// A request without the mark changes a role that exists: one that another request deleted since is refused and stays deleted
 			if( ( $data['create'] ?? false ) === true && array_key_exists( $id, self::all( $appData ) ) === true ) {
 				\Nino\Http::fail( $request, 409, 'a role with this id exists', 'roles_id_taken', [], 'id' );
 				return;
@@ -513,6 +513,12 @@ namespace Nino\Modules\Users {
 				// against the roles config.php holds, and the role that holds it stays as it is
 				if( ( $data['create'] ?? false ) === true && array_key_exists( $id, self::all( $fresh ) ) === true ) {
 					\Nino\Http::fail( $request, 409, 'a role with this id exists', 'roles_id_taken', [], 'id' );
+					return;
+				}
+
+				// Decided under the lock, as the id that is taken is: a role that is not there is not changed
+				if( ( $data['create'] ?? false ) !== true && array_key_exists( $id, self::all( $fresh ) ) === false ) {
+					\Nino\Http::fail( $request, 404, 'unknown role', 'roles_unknown', [ $id ] );
 					return;
 				}
 

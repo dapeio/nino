@@ -26,6 +26,61 @@ $types	= '/_admin/types/manage';
 $door		= '/_admin/elements/manage';
 $entry	= '/_admin/elements/testtype/insert';
 
+/**
+ *	The app data of one request that boots from the sandbox on disk, as it finds config.php when it starts: no account is signed in on it
+ *
+ *	@param		string		$sandbox
+ *
+ *	@return 	array
+ */
+function usersBootFrom( string $sandbox ): array {
+
+	$request = [ './nino/uid' => $sandbox ];
+
+	\Nino\AppData::prepare( $request );
+
+	$request['./nino/filesystem/path']				= $sandbox;
+	$request['./nino/filesystem/configpath']	= $sandbox. '/private';
+	$request['./nino/filesystem/contentpath']	= $sandbox. '/private';
+	$request['./nino/filesystem/publicpath']	= $sandbox. '/public';
+
+	\Nino\AppData::init( $request );
+
+	$request['./nino/locales/current']	= 'de_DE';
+	$request['/nino/locales/native']		= 'de_DE';
+	$request['/nino/locales/available']	= [ 'de_DE', 'en_US' ];
+	$request['/nino/dir']								= '';
+	$request['/nino/modules']						= [];
+	$request['/nino/install/texts']			= \Nino\VERSION;
+	$request['/nino/admin/backups']			= false;
+	$request['./nino/test/sandbox']			= $sandbox;
+	$request['./nino/auth/baseline']		= $request['/nino/auth/user'] ?? [];
+
+	return $request;
+}
+
+// The other tab of the race below, a process of its own: php suite save-role <sandbox> <id> <label>. It boots from the files, signs in, says so on its
+// output, and sends the save of a role once its input says go - after the process that started it deleted that role. Its answer is the one line it prints
+if( ( $argv[1] ?? '' ) === 'save-role' ) {
+
+	[ , , $sandbox, $id, $label ] = $argv;
+
+	$request = usersBootFrom( $sandbox );
+
+	\Nino\Auth::loginUser( $request, 'dev2@example.com', PW );
+
+	echo "booted\n";
+	fflush( STDOUT );
+
+	if( fgets( STDIN ) === false )
+		exit( 3 );
+
+	[ $status, $body ] = ninoCall( $request, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'id' => $id, 'label' => $label, 'perms' => [ '/_admin/types/manage' ] ], 'roles/save' );
+
+	echo json_encode( [ $status, is_array( $body ) === true ? ( $body['code'] ?? '' ) : '' ] ). "\n";
+	exit( 0 );
+}
+
 $app = ninoSandbox( 'users-server' );
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
@@ -589,28 +644,9 @@ echo "\nA role written by one request survives a request that booted before it\n
  */
 $bootRequest = static function( string $who ) use ( &$app ): array {
 
-	$sandbox = ninoSandboxDir( $app );
-	$request = [ './nino/uid' => $sandbox ];
+	$request = usersBootFrom( ninoSandboxDir( $app ) );
 
-	\Nino\AppData::prepare( $request );
-
-	$request['./nino/filesystem/path']				= $sandbox;
-	$request['./nino/filesystem/configpath']	= $sandbox. '/private';
-	$request['./nino/filesystem/contentpath']	= $sandbox. '/private';
-	$request['./nino/filesystem/publicpath']	= $sandbox. '/public';
-
-	\Nino\AppData::init( $request );
-
-	$request['./nino/locales/current']	= 'de_DE';
-	$request['/nino/locales/native']		= 'de_DE';
-	$request['/nino/locales/available']	= [ 'de_DE', 'en_US' ];
-	$request['/nino/dir']								= '';
-	$request['/nino/modules']						= [];
-	$request['/nino/install/texts']			= \Nino\VERSION;
-	$request['/nino/admin/backups']			= false;
-	$request['./nino/test/sandbox']			= $sandbox;
-	$request['./nino/auth/baseline']		= $request['/nino/auth/user'] ?? [];
-	$request['./nino/auth/current']			= \Nino\Auth::getUser( $request, $who. '@example.com' );
+	$request['./nino/auth/current'] = \Nino\Auth::getUser( $request, $who. '@example.com' );
 
 	return $request;
 };
@@ -657,6 +693,39 @@ $second	= $bootRequest( 'dev2' );
 $sendBooted( $first, 'roles/delete', [ 'id' => 'wide' ] );
 [ $status, $body ] = $sendBooted( $second, 'roles/delete', [ 'id' => 'wide' ] );
 check( 'a second delete of a role that is gone is a 404 "roles_unknown"', $status === 404 && ( $body['code'] ?? '' ) === 'roles_unknown' );
+
+// A save of a role that another request deleted since is refused, and writes nothing: the role stays deleted. The form that makes a role carries the mark and is not refused
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$second	= $bootRequest( 'dev2' );
+$sendBooted( $first, 'roles/delete', [ 'id' => 'wide' ] );
+[ $status, $body ] = $sendBooted( $second, 'roles/save', [ 'id' => 'wide', 'label' => 'Wide, renamed by the second', 'perms' => [ $types ] ] );
+check( 'a save of a role that is gone is a 404 "roles_unknown" and the role stays gone', $status === 404 && ( $body['code'] ?? '' ) === 'roles_unknown' && isset( $rolesOnDisk()['wide'] ) === false );
+[ $status ] = $sendBooted( $second, 'roles/save', [ 'id' => 'wide', 'label' => 'Wide, made by the second', 'perms' => [ $types ], 'create' => true ] );
+check( '...and the same id made with the mark of the form that makes a role is made', $status === 200 && ( $rolesOnDisk()['wide']['label'] ?? '' ) === 'Wide, made by the second' );
+
+// The same with a process of its own for the other tab: it booted while the role stood, the role is deleted here, and only then does it send its save
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$tab		= proc_open( [ PHP_BINARY, __FILE__, 'save-role', ninoSandboxDir( $app ), 'wide', 'Wide, renamed in the other tab' ], [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $tabPipes );
+$booted	= is_resource( $tab ) === true ? fgets( $tabPipes[1] ) : false;
+[ $status ] = $sendBooted( $first, 'roles/delete', [ 'id' => 'wide' ] );
+check( 'the fixture: the other tab has booted while the role stood, and the role is then deleted', $booted === "booted\n" && $status === 200 && isset( $rolesOnDisk()['wide'] ) === false );
+
+if( is_resource( $tab ) === true ) {
+	fwrite( $tabPipes[0], "go\n" );
+	fclose( $tabPipes[0] );
+	$tabAnswer = json_decode( (string) fgets( $tabPipes[1] ), true );
+	fclose( $tabPipes[1] );
+	fclose( $tabPipes[2] );
+	$tabEnded = proc_close( $tab );
+}
+else {
+	$tabAnswer	= null;
+	$tabEnded		= -1;
+}
+
+check( 'the save of the process that booted before the deletion is a 404 "roles_unknown", and the role stays gone', $tabEnded === 0 && $tabAnswer === [ 404, 'roles_unknown' ] && isset( $rolesOnDisk()['wide'] ) === false );
 
 // --- What depends on the state of others is decided under the lock, against what config.php holds ---
 

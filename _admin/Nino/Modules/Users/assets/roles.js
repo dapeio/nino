@@ -1124,7 +1124,7 @@
 		 *	@param		{Element}	idInput
 		 *	@param		{Element}	nameInput
 		 *	@param		{Object}	permissions		See _renderPermissions()
-		 *	@param		{Function}	[done]			Called once with true when the role was written, false otherwise
+		 *	@param		{Function}	[done]			Called once with true when the role was written, false otherwise; with false and { gone : true } when another person deleted the role
 		 *
 		 *	@return		void
 		 */
@@ -1146,22 +1146,33 @@
 		 *	@param		{string}		id
 		 *	@param		{string}		label
 		 *	@param		{Array}			perms
-		 *	@param		{Function}	[done]				Called once with true when the role was written, false otherwise
+		 *	@param		{Function}	[done]				Called once with true when the role was written, false otherwise; with false and { gone : true } when the role was deleted by another person
 		 *
 		 *	@return		void
 		 */
 		_send : function( id, label, perms, done ) {
 
-			const report = function( ok ) {
+			const report = function( ok, outcome ) {
 				if( typeof done === 'function' )
-					done( ok );
+					done( ok, outcome );
 			};
 
 			const line = Nino.admin.roles._line;
+			const making = Nino.admin.roles._current === null;
 
 			line.saving();
 
-			Nino.admin.roles._apiCall( 'save', Object.assign( { id : id, label : label, perms : perms }, Nino.admin.roles._current === null ? { create : true } : {} ), function( status, response ) {
+			Nino.admin.roles._apiCall( 'save', Object.assign( { id : id, label : label, perms : perms }, making === true ? { create : true } : {} ), function( status, response ) {
+
+				// A role that another person deleted since the list was read is not made by its Save: the form is left for the list as after a deletion, which says
+				// that the changes are not saved. What was typed has nowhere to go: the save is reported as not written and as gone, which settles the shell's question
+				// about unsaved input. A new role carries the mark that creates it and is never gone
+				if( making === false && Nino.admin.roles._isGone( status, response ) === true ) {
+					line.idle();
+					Nino.admin.roles._drop( id, Nino.adminUi.format( Nino.content.getText('/_admin/roles/error/gone'), id ) );
+					report( false, { gone : true } );
+					return;
+				}
 
 				if( status !== 200 ) {
 					Nino.admin.roles._refused( line, status, response );
@@ -1226,23 +1237,22 @@
 		},
 
 		/**
-		 *	A role that is gone leaves the list as after a deletion, the form is left for the list, and the list says the sentence of the refusal as an alert at its head: what was
+		 *	A role that is gone leaves the list as after a deletion, the form is left for the list, and the list says the sentence as an alert at its head: what was
 		 *	typed in the form has nowhere to go. The next role that opens takes the sentence away
 		 *
 		 *	@param		{string}		id						The role that was the form's
-		 *	@param		{number}		status
-		 *	@param		{*}					response
+		 *	@param		{string}		sentence			What the list says
 		 *
 		 *	@return		void
 		 */
-		_drop : function( id, status, response ) {
+		_drop : function( id, sentence ) {
 
 			Nino.admin.roles._roles = Nino.admin.roles._roles.filter( function( r ) { return r.id !== id } );
 			Nino.admin.roles._current = null;
 			Nino.admin.roles._renderList();
 			Nino.admin.roles._showList();
 
-			const note = Nino.adminUi.notice( Nino.adminUi.api.errorText( status, response, '/_admin/roles/error/save' ) );
+			const note = Nino.adminUi.notice( sentence );
 
 			note.setAttribute( 'role', 'alert' );
 			dc.getElementById('roles-list').insertBefore( note, dc.getElementById('roles-list').firstChild );
@@ -1279,7 +1289,7 @@
 						}
 
 						if( gone === true )
-							return Nino.admin.roles._drop( role.id, status, response );
+							return Nino.admin.roles._drop( role.id, Nino.adminUi.api.errorText( status, response, '/_admin/roles/error/save' ) );
 
 						Nino.admin.roles._roles = Nino.admin.roles._roles.filter( function( r ) { return r.id !== role.id } );
 						Nino.admin.roles._current = null;
@@ -1297,7 +1307,10 @@
 	if( typeof Nino.admin.dirty === 'object' )
 		Nino.admin.dirty.watchForm( 'roles', function() { return dc.getElementById('roles-form') }, function( done ) {
 			const parts = Nino.admin.roles._parts;
-			Nino.admin.roles._save( parts.idInput, parts.nameInput, parts.permissions, done );
+			Nino.admin.roles._save( parts.idInput, parts.nameInput, parts.permissions, function( ok, outcome ) {
+				// A role that is gone is settled for the question: nothing of it is left unsaved, and the shell goes on with what it was asked to do
+				done( ok === true || ( outcome !== undefined && outcome.gone === true ) );
+			} );
 		} );
 
 })(window, document, document.documentElement, document.body);
