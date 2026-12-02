@@ -15,7 +15,10 @@
  *													tree the panels offer (scopes()) and ticked off again in
  *													a list of their own, and a summary says in plain words
  *													what the role may do. Every view has its address:
- *													#users/roles, #users/roles/@new and #users/roles/<id>. Manager-only, same
+ *													#users/roles, #users/roles/@new and #users/roles/<id>. A role of the list
+ *													has the stamp of its state, which a save and a delete send back: a role that was
+ *													changed since is the question of the workbench - Reload, Cancel or Overwrite - and
+ *													one that was deleted since leaves the list. Manager-only, same
  *													gate the backend enforces independently (see
  *													Roles/Roles.php beside it). A role that holds a
  *													permission the signed-in account does not is shown in
@@ -394,10 +397,11 @@
 
 			const msg = dc.createElement('p');
 			msg.id = 'roles-form-msg';
+			const save = Nino.adminUi.button( Nino.content.getText( role === null ? '/_admin/roles/label/create' : '/_admin/common/label/save' ), null, { type : 'submit' } );
 			const bar = Nino.adminUi.actionBar( {
 				danger	: deleteBtn,
 				status	: { line : msg, fresh : role === null },
-				primary	: Nino.adminUi.button( Nino.content.getText( role === null ? '/_admin/roles/label/create' : '/_admin/common/label/save' ), null, { type : 'submit' } ),
+				primary	: save,
 			} );
 
 			Nino.admin.roles._line = bar.line;
@@ -407,7 +411,7 @@
 
 			wrap.appendChild( form );
 
-			Nino.admin.roles._parts = { idInput : idInput, nameInput : nameInput, permissions : permissions };
+			Nino.admin.roles._parts = { idInput : idInput, nameInput : nameInput, permissions : permissions, save : save, remove : deleteBtn };
 
 			if( role === null )
 				idInput.focus();
@@ -1141,16 +1145,18 @@
 
 		/**
 		 *	Send the role. A refusal is said in the line of the bar and, where it names the id or the name, under that
-		 *	field
+		 *	field. The save carries the stamp of the state the form was drawn from: a role that was changed since is the
+		 *	question of the workbench (see _conflict()), whose Overwrite sends the save once more without the stamp
 		 *
 		 *	@param		{string}		id
 		 *	@param		{string}		label
 		 *	@param		{Array}			perms
 		 *	@param		{Function}	[done]				Called once with true when the role was written, false otherwise; with false and { gone : true } when the role was deleted by another person
+		 *	@param		{boolean}		[overwrite]		The save that answers a conflict: sent without the stamp
 		 *
 		 *	@return		void
 		 */
-		_send : function( id, label, perms, done ) {
+		_send : function( id, label, perms, done, overwrite ) {
 
 			const report = function( ok, outcome ) {
 				if( typeof done === 'function' )
@@ -1158,11 +1164,18 @@
 			};
 
 			const line = Nino.admin.roles._line;
-			const making = Nino.admin.roles._current === null;
+			const current = Nino.admin.roles._current;
+			const making = current === null;
+			const payload = { id : id, label : label, perms : perms };
+
+			if( making === true )
+				payload.create = true;
+			else if( overwrite !== true && typeof current.stamp === 'string' )
+				payload.stamp = current.stamp;
 
 			line.saving();
 
-			Nino.admin.roles._apiCall( 'save', Object.assign( { id : id, label : label, perms : perms }, making === true ? { create : true } : {} ), function( status, response ) {
+			Nino.admin.roles._apiCall( 'save', payload, function( status, response ) {
 
 				// A role that another person deleted since the list was read is not made by its Save: the form is left for the list as after a deletion, which says
 				// that the changes are not saved. What was typed has nowhere to go: the save is reported as not written and as gone, which settles the shell's question
@@ -1171,6 +1184,21 @@
 					line.idle();
 					Nino.admin.roles._drop( id, Nino.adminUi.format( Nino.content.getText('/_admin/roles/error/gone'), id ) );
 					report( false, { gone : true } );
+					return;
+				}
+
+				// A role that another tab or person changed since the form was drawn is not written over: the person answers
+				if( making === false && Nino.admin.roles._conflicted( status, response ) === true ) {
+
+					// What is typed is not saved while the question stands
+					line.dirty();
+					Nino.admin.roles._conflict( status, response, id, {
+						opener : Nino.admin.roles._parts.save,
+						text : {},
+						onOverwrite : function() { Nino.admin.roles._send( id, label, perms, done, true ) },
+						onCancel : function() { report( false ) },
+						onReload : function() { report( false ) },
+					} );
 					return;
 				}
 
@@ -1188,16 +1216,97 @@
 						report( true );
 						return;
 					}
-					Nino.admin.roles._roles = listResponse.roles;
-					Nino.admin.roles._permOptions = listResponse.permOptions;
-					Nino.admin.roles._groups = listResponse.groups;
-					Nino.admin.roles._scopes = listResponse.scopes || [];
+					Nino.admin.roles._take( listResponse );
+
+					// The form is drawn from what the list holds, and its stamp is the one the save answered - computed under the lock of the save -, not the one a read
+					// after it finds: a change somebody else made in between is then a conflict for the form's next save and is not taken for the state the form has
+					const written = Nino.admin.roles._roles.find( function( r ) { return r.id === response.id } );
+
+					if( written !== undefined && typeof response.stamp === 'string' )
+						written.stamp = response.stamp;
+
 					Nino.admin.roles._renderList();
 					Nino.admin.roles._openRole( response.id, true );
 					Nino.admin.roles._line.saved();
 					report( true );
 				} );
 			} );
+		},
+
+		/**
+		 *	Take in what roles/list answered
+		 *
+		 *	@param		{Object}		response
+		 *
+		 *	@return		void
+		 */
+		_take : function( response ) {
+
+			Nino.admin.roles._roles = response.roles;
+			Nino.admin.roles._permOptions = response.permOptions;
+			Nino.admin.roles._groups = response.groups;
+			Nino.admin.roles._scopes = response.scopes || [];
+		},
+
+		/**
+		 *	The question of the workbench for a role that another tab or person changed since the form was drawn: Reload drops what was typed and shows the role as it is stored,
+		 *	Cancel leaves the form as it is, Overwrite is the caller's own - the save or the delete once more, without the stamp
+		 *
+		 *	@param		{number}		status
+		 *	@param		{Object}		response			The refusal, see _conflicted()
+		 *	@param		{string}		id						The role
+		 *	@param		{Object}		answers				{ opener, text, onOverwrite, onCancel, onReload } - opener is the button that asked, which gets the focus back when the question is closed - onCancel and onReload are told that the question is answered
+		 *
+		 *	@return		void
+		 */
+		_conflict : function( status, response, id, answers ) {
+
+			const roles = Nino.admin.roles;
+			const line = roles._line;
+			const sentence = Nino.adminUi.api.errorText( status, response, '/_admin/roles/error/save' );
+
+			Nino.adminUi.conflict( {
+				message : sentence,
+				opener : answers.opener,
+				text : answers.text,
+				onOverwrite : answers.onOverwrite,
+				onCancel : answers.onCancel,
+				onReload : function() {
+
+					roles._apiCall( 'list', {}, function( listStatus, listResponse ) {
+
+						if( listStatus !== 200 || listResponse === null ) {
+							line.error( listStatus, listResponse, '/_admin/roles/error/load' );
+							answers.onCancel();
+							return;
+						}
+
+						roles._take( listResponse );
+						roles._renderList();
+
+						// A role that is gone is no role to show: the form is left for the list, which says that nothing was saved. Reload shows the stored role with the focus in its form, as after opening it
+						if( roles._roles.some( function( r ) { return r.id === id } ) === false )
+							roles._drop( id, Nino.adminUi.format( Nino.content.getText('/_admin/roles/error/gone'), id ) );
+						else
+							roles._openRole( id, true );
+
+						answers.onReload();
+					} );
+				},
+			} );
+		},
+
+		/**
+		 *	Whether the server refused a save or a delete because the role was changed since the form was drawn from it - a refusal the person answers with Reload, Cancel or
+		 *	Overwrite. A role that is gone is _isGone()
+		 *
+		 *	@param		{number}		status
+		 *	@param		{*}					response
+		 *
+		 *	@return		{boolean}
+		 */
+		_conflicted : function( status, response ) {
+			return status === 409 && response !== null && typeof response === 'object' && response.code === 'roles_conflict';
 		},
 
 		/**
@@ -1225,7 +1334,8 @@
 		},
 
 		/**
-		 *	Whether a refusal says that the role is not there: another person deleted it since the list was read
+		 *	Whether a refusal says that the role is not there: another person deleted it since the list was read - for a request that carries the stamp
+		 *	(roles_conflict_gone) as for one that does not (roles_unknown)
 		 *
 		 *	@param		{number}		status
 		 *	@param		{*}					response
@@ -1233,7 +1343,7 @@
 		 *	@return		{boolean}
 		 */
 		_isGone : function( status, response ) {
-			return status === 404 && response !== null && typeof response === 'object' && response.code === 'roles_unknown';
+			return response !== null && typeof response === 'object' && ( ( status === 404 && response.code === 'roles_unknown' ) || ( status === 409 && response.code === 'roles_conflict_gone' ) );
 		},
 
 		/**
@@ -1277,26 +1387,43 @@
 						return;
 
 					const role = Nino.admin.roles._current;
+					// The role as the form was drawn from it: the delete is of that state, and of no other
+					const stamp = typeof role.stamp === 'string' ? role.stamp : null;
 
-					Nino.admin.roles._apiCall( 'delete', { id : role.id }, function( status, response ) {
+					const send = function( stamped ) {
 
-						// A role that another person deleted first is gone all the same: it leaves the list as after a deletion, and the list says the sentence of the refusal
-						const gone = Nino.admin.roles._isGone( status, response );
+						Nino.admin.roles._apiCall( 'delete', stamped === true && stamp !== null ? { id : role.id, stamp : stamp } : { id : role.id }, function( status, response ) {
 
-						if( status !== 200 && gone === false ) {
-							Nino.admin.roles._line.error( status, response, '/_admin/roles/error/save' );
-							return;
-						}
+							// A role that was changed since the form was drawn is the question of the workbench: Delete sends the delete without the stamp
+							if( Nino.admin.roles._conflicted( status, response ) === true )
+								return Nino.admin.roles._conflict( status, response, role.id, {
+									opener : Nino.admin.roles._parts.remove,
+									text : { overwrite : Nino.content.getText('/_admin/roles/confirm/delete-title') },
+									onOverwrite : function() { send( false ) },
+									onCancel : function() {},
+									onReload : function() {},
+								} );
 
-						if( gone === true )
-							return Nino.admin.roles._drop( role.id, Nino.adminUi.api.errorText( status, response, '/_admin/roles/error/save' ) );
+							// A role that another person deleted first is gone all the same: it leaves the list as after a deletion, and the list says the sentence of the refusal
+							const gone = Nino.admin.roles._isGone( status, response );
 
-						Nino.admin.roles._roles = Nino.admin.roles._roles.filter( function( r ) { return r.id !== role.id } );
-						Nino.admin.roles._current = null;
-						Nino.admin.roles._renderList();
-						Nino.admin.roles._showList();
-						Nino.adminUi.say( Nino.content.getText('/_admin/common/msg/deleted') );
-					} );
+							if( status !== 200 && gone === false ) {
+								Nino.admin.roles._line.error( status, response, '/_admin/roles/error/save' );
+								return;
+							}
+
+							if( gone === true )
+								return Nino.admin.roles._drop( role.id, Nino.adminUi.api.errorText( status, response, '/_admin/roles/error/save' ) );
+
+							Nino.admin.roles._roles = Nino.admin.roles._roles.filter( function( r ) { return r.id !== role.id } );
+							Nino.admin.roles._current = null;
+							Nino.admin.roles._renderList();
+							Nino.admin.roles._showList();
+							Nino.adminUi.say( Nino.content.getText('/_admin/common/msg/deleted') );
+						} );
+					};
+
+					send( true );
 				},
 			} );
 		},

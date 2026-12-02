@@ -59,11 +59,13 @@ function usersBootFrom( string $sandbox ): array {
 	return $request;
 }
 
-// The other tab of the race below, a process of its own: php suite save-role <sandbox> <id> <label>. It boots from the files, signs in, says so on its
-// output, and sends the save of a role once its input says go - after the process that started it deleted that role. Its answer is the one line it prints
+// The other tab of the races below, a process of its own: php suite save-role <sandbox> <id> <label> [<stamp>]. It boots from the files, signs in, says so on its
+// output, and sends the save of a role once its input says go - after the process that started it deleted or changed that role - with the stamp it was given, where it
+// was given one. Its answer is the one line it prints
 if( ( $argv[1] ?? '' ) === 'save-role' ) {
 
 	[ , , $sandbox, $id, $label ] = $argv;
+	$stamp = $argv[5] ?? null;
 
 	$request = usersBootFrom( $sandbox );
 
@@ -75,7 +77,7 @@ if( ( $argv[1] ?? '' ) === 'save-role' ) {
 	if( fgets( STDIN ) === false )
 		exit( 3 );
 
-	[ $status, $body ] = ninoCall( $request, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'id' => $id, 'label' => $label, 'perms' => [ '/_admin/types/manage' ] ], 'roles/save' );
+	[ $status, $body ] = ninoCall( $request, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'id' => $id, 'label' => $label, 'perms' => [ '/_admin/types/manage' ] ] + ( $stamp === null ? [] : [ 'stamp' => $stamp ] ), 'roles/save' );
 
 	echo json_encode( [ $status, is_array( $body ) === true ? ( $body['code'] ?? '' ) : '' ] ). "\n";
 	exit( 0 );
@@ -726,6 +728,176 @@ else {
 }
 
 check( 'the save of the process that booted before the deletion is a 404 "roles_unknown", and the role stays gone', $tabEnded === 0 && $tabAnswer === [ 404, 'roles_unknown' ] && isset( $rolesOnDisk()['wide'] ) === false );
+
+// --- A role carries the stamp of its state ---------------------------------------------------------
+
+echo "\nA form of a role posts back the state it was read at\n";
+
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$second	= $bootRequest( 'dev2' );
+
+/**
+ *	The stamp roles/list gives a role to a request that boots at this point: what a form is drawn from
+ */
+$stampOf = static function( string $id ) use ( $sendBooted, $bootRequest ): ?string {
+
+	$request = $bootRequest( 'dev' );
+
+	[ , $body ] = $sendBooted( $request, 'roles/list', [] );
+
+	foreach( $body['roles'] ?? [] as $role )
+		if( $role['id'] === $id )
+			return is_string( $role['stamp'] ?? null ) === true ? $role['stamp'] : null;
+
+	return null;
+};
+
+$codeOf = static fn( array $answer ): string => (string) ( $answer[1]['code'] ?? '' );
+
+$stamp = $stampOf( 'editor' );
+check( 'roles/list gives every role a stamp, a text that is another for another role and the same for the same role read twice', is_string( $stamp ) === true && $stamp !== '' && $stamp === $stampOf( 'editor' ) && $stamp !== $stampOf( 'spare' ) );
+
+$answer = $sendBooted( $second, 'roles/save', [ 'id' => 'editor', 'label' => 'Editor, relabelled by the second', 'perms' => [ $text ] ] );
+check( 'the stamp of a role is another once its name was changed', $answer[0] === 200 && $stampOf( 'editor' ) !== $stamp );
+
+$disked = $disk();
+$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'editor', 'label' => 'Editor, relabelled by the first', 'perms' => [ $text, $types ], 'stamp' => $stamp ] );
+check( 'a save of the state that was read before another tab changed the role is a 409 "roles_conflict" with the id, and writes nothing', $answer[0] === 409 && $codeOf( $answer ) === 'roles_conflict' && ( $answer[1]['params'] ?? null ) === [ 'editor' ] && $disk() === $disked && $rolesOnDisk()['editor']['label'] === 'Editor, relabelled by the second' );
+
+$saved = $stampOf( 'editor' );
+$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'editor', 'label' => 'Editor, relabelled by the first', 'perms' => [ $text, $types ], 'stamp' => $saved ] );
+check( 'a save of the state that stands is written, and its answer names the stamp the list gives next', $answer[0] === 200 && is_string( $answer[1]['stamp'] ?? null ) === true && $answer[1]['stamp'] === $stampOf( 'editor' ) && $answer[1]['stamp'] !== $saved );
+
+$twice = $sendBooted( $first, 'roles/save', [ 'id' => 'editor', 'label' => 'Editor, relabelled twice', 'perms' => [ $text ], 'stamp' => $answer[1]['stamp'] ] );
+check( 'the form that saved goes on with the stamp of the answer, with no read in between: it is no conflict with itself', $twice[0] === 200 && $rolesOnDisk()['editor']['label'] === 'Editor, relabelled twice' );
+
+$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'editor', 'label' => 'Editor, relabelled twice', 'perms' => [ '/*' ], 'stamp' => $twice[1]['stamp'] ] );
+check( 'full access is part of the state: the stamp of a role that became full access is another one', $answer[0] === 200 && $answer[1]['stamp'] !== $twice[1]['stamp'] && $answer[1]['stamp'] === $stampOf( 'editor' ) );
+
+// A change that is the same as the stored state is no change: the stamp is the state, not the number of saves
+$kept = $sendBooted( $first, 'roles/save', [ 'id' => 'spare', 'label' => 'Spare', 'perms' => [ $text ], 'stamp' => $stampOf( 'spare' ) ] );
+check( 'a save that writes what stands answers the same stamp', $kept[0] === 200 && $kept[1]['stamp'] === $stampOf( 'spare' ) );
+
+// A role that another tab deleted
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$second	= $bootRequest( 'dev2' );
+$stamp	= $stampOf( 'spare' );
+$sendBooted( $second, 'roles/delete', [ 'id' => 'spare' ] );
+$disked = $disk();
+$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'spare', 'label' => 'Spare, saved late', 'perms' => [ $text ], 'stamp' => $stamp ] );
+check( 'a save of a role that another tab deleted is a 409 "roles_conflict_gone", and nothing is written or made anew', $answer[0] === 409 && $codeOf( $answer ) === 'roles_conflict_gone' && ( $answer[1]['params'] ?? null ) === [ 'spare' ] && $disk() === $disked && isset( $rolesOnDisk()['spare'] ) === false );
+$answer = $sendBooted( $first, 'roles/delete', [ 'id' => 'spare', 'stamp' => $stamp ] );
+check( 'a delete of a role that is gone is a 409 "roles_conflict_gone" with a stamp - and the 404 "roles_unknown" it is without one', $answer[0] === 409 && $codeOf( $answer ) === 'roles_conflict_gone' && $disk() === $disked && $codeOf( $sendBooted( $first, 'roles/delete', [ 'id' => 'spare' ] ) ) === 'roles_unknown' );
+
+// A role that another tab deleted and made anew under the id: the form that read the one before is a conflict
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$second	= $bootRequest( 'dev2' );
+$stamp	= $stampOf( 'wide' );
+$sendBooted( $second, 'roles/delete', [ 'id' => 'wide' ] );
+$sendBooted( $second, 'roles/save', [ 'id' => 'wide', 'label' => 'Wide, made anew', 'perms' => [ $text ], 'create' => true ] );
+$disked = $disk();
+$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'wide', 'label' => 'Wide, saved from the old form', 'perms' => [ $types ], 'stamp' => $stamp ] );
+check( 'a save from the form of a role that was deleted and made anew under its id is a 409 "roles_conflict", and the new role stands', $answer[0] === 409 && $codeOf( $answer ) === 'roles_conflict' && $disk() === $disked && $rolesOnDisk()['wide'] === [ 'label' => 'Wide, made anew', 'perms' => [ $text ] ] );
+$answer = $sendBooted( $first, 'roles/delete', [ 'id' => 'wide', 'stamp' => $stamp ] );
+check( 'a delete from that form is a 409 "roles_conflict" too, and the new role stands', $answer[0] === 409 && $codeOf( $answer ) === 'roles_conflict' && $disk() === $disked );
+
+// The delete of a role that was changed
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$second	= $bootRequest( 'dev2' );
+$stamp	= $stampOf( 'spare' );
+$sendBooted( $second, 'roles/save', [ 'id' => 'spare', 'label' => 'Spare, renamed', 'perms' => [ $text ] ] );
+$disked = $disk();
+$answer = $sendBooted( $first, 'roles/delete', [ 'id' => 'spare', 'stamp' => $stamp ] );
+check( 'a delete of a role that another tab changed is a 409 "roles_conflict", and the role stays', $answer[0] === 409 && $codeOf( $answer ) === 'roles_conflict' && $disk() === $disked && isset( $rolesOnDisk()['spare'] ) === true );
+$answer = $sendBooted( $first, 'roles/delete', [ 'id' => 'spare', 'stamp' => $stampOf( 'spare' ) ] );
+check( 'a delete of the state that stands is done', $answer[0] === 200 && isset( $rolesOnDisk()['spare'] ) === false );
+
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$answer = $sendBooted( $first, 'roles/delete', [ 'id' => 'wide' ] );
+check( 'a delete with no stamp is done as it was: the role goes whatever its state is', $answer[0] === 200 && isset( $rolesOnDisk()['wide'] ) === false );
+
+// What is not a stamp: refused before anything is decided, nothing written
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$stamp	= $stampOf( 'spare' );
+$disked = $disk();
+
+foreach( [ 'a number' => 7, 'a list' => [ 'x' ], 'null' => null, 'a flag' => true ] as $kind => $invalid ) {
+
+	$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'spare', 'label' => 'Spare, stamped with '. $kind, 'perms' => [ $text ], 'stamp' => $invalid ] );
+	check( 'a save with a stamp that is '. $kind. ' is a 400 "roles_invalid_stamp" at the field stamp, nothing written', $answer[0] === 400 && $codeOf( $answer ) === 'roles_invalid_stamp' && ( $answer[1]['field'] ?? '' ) === 'stamp' && $disk() === $disked );
+
+	$answer = $sendBooted( $first, 'roles/delete', [ 'id' => 'spare', 'stamp' => $invalid ] );
+	check( 'a delete with a stamp that is '. $kind. ' is a 400 "roles_invalid_stamp", and the role stays', $answer[0] === 400 && $codeOf( $answer ) === 'roles_invalid_stamp' && $disk() === $disked );
+}
+
+$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'brand-new', 'label' => 'Brand new', 'perms' => [ $text ], 'create' => true, 'stamp' => $stamp ] );
+check( 'a role that is to be made has no state to carry: a stamp with `create` is a 400 "roles_invalid_stamp", and the role is not made', $answer[0] === 400 && $codeOf( $answer ) === 'roles_invalid_stamp' && isset( $rolesOnDisk()['brand-new'] ) === false && $disk() === $disked );
+
+check( 'the lock of config.php is free after every answer above', $lockFree() === true );
+
+// The same with a process of its own for the other tab: it read the stamp while the role stood as it was read, the role is changed here, and only then does it send its save
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$stamp	= $stampOf( 'side' );
+$tab		= proc_open( [ PHP_BINARY, __FILE__, 'save-role', ninoSandboxDir( $app ), 'side', 'Side, renamed in the other tab', (string) $stamp ], [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $tabPipes );
+$booted	= is_resource( $tab ) === true ? fgets( $tabPipes[1] ) : false;
+[ $status ] = $sendBooted( $first, 'roles/save', [ 'id' => 'side', 'label' => 'Side, renamed here', 'perms' => [ $types, $text ] ] );
+check( 'the fixture: the other tab has booted and holds the stamp of the role, and the role is then changed', $booted === "booted\n" && $status === 200 && is_string( $stamp ) === true && $rolesOnDisk()['side']['label'] === 'Side, renamed here' );
+
+if( is_resource( $tab ) === true ) {
+	fwrite( $tabPipes[0], "go\n" );
+	fclose( $tabPipes[0] );
+	$tabAnswer = json_decode( (string) fgets( $tabPipes[1] ), true );
+	fclose( $tabPipes[1] );
+	fclose( $tabPipes[2] );
+	$tabEnded = proc_close( $tab );
+}
+else {
+	$tabAnswer	= null;
+	$tabEnded		= -1;
+}
+
+check( 'the save of the process that holds the stamp from before the change is a 409 "roles_conflict", and the change stands', $tabEnded === 0 && $tabAnswer === [ 409, 'roles_conflict' ] && $rolesOnDisk()['side'] === [ 'label' => 'Side, renamed here', 'perms' => [ $types, $text ] ] );
+
+// ...and a process that holds the stamp of the state that stands is written
+$restore( $worldA );
+$stamp	= $stampOf( 'side' );
+$tab		= proc_open( [ PHP_BINARY, __FILE__, 'save-role', ninoSandboxDir( $app ), 'side', 'Side, renamed in the other tab', (string) $stamp ], [ [ 'pipe', 'r' ], [ 'pipe', 'w' ], [ 'pipe', 'w' ] ], $tabPipes );
+$booted	= is_resource( $tab ) === true ? fgets( $tabPipes[1] ) : false;
+
+if( is_resource( $tab ) === true ) {
+	fwrite( $tabPipes[0], "go\n" );
+	fclose( $tabPipes[0] );
+	$tabAnswer = json_decode( (string) fgets( $tabPipes[1] ), true );
+	fclose( $tabPipes[1] );
+	fclose( $tabPipes[2] );
+	$tabEnded = proc_close( $tab );
+}
+else {
+	$tabAnswer	= null;
+	$tabEnded		= -1;
+}
+
+check( 'the save of the process whose stamp is the state that stands is written', $booted === "booted\n" && $tabEnded === 0 && $tabAnswer === [ 200, '' ] && $rolesOnDisk()['side']['label'] === 'Side, renamed in the other tab' );
+
+// What is not the role's own is not in its stamp: the accounts that hold it and the other roles
+$restore( $worldA );
+$first	= $bootRequest( 'dev' );
+$stamp	= $stampOf( 'spare' );
+$sendBooted( $first, 'users/role', [ 'username' => 'ed2@example.com', 'role' => 'spare' ] );
+$whileHeld = $stampOf( 'spare' );
+$sendBooted( $first, 'users/role', [ 'username' => 'ed2@example.com', 'role' => 'editor' ] );
+$sendBooted( $first, 'roles/save', [ 'id' => 'extra', 'label' => 'Extra', 'perms' => [ $text ], 'create' => true ] );
+$sendBooted( $first, 'roles/delete', [ 'id' => 'wide' ] );
+$sendBooted( $first, 'roles/save', [ 'id' => 'side', 'label' => 'Side, renamed', 'perms' => [ $types ] ] );
+$answer = $sendBooted( $first, 'roles/save', [ 'id' => 'spare', 'label' => 'Spare, renamed', 'perms' => [ $text ], 'stamp' => $stamp ] );
+check( 'the stamp of a role is the same while an account holds it, once it is given and taken back, and while other roles are made, changed and deleted: the stamped save is a 200', $whileHeld === $stamp && $stampOf( 'editor' ) !== null && $answer[0] === 200 && $rolesOnDisk()['spare']['label'] === 'Spare, renamed' );
 
 // --- What depends on the state of others is decided under the lock, against what config.php holds ---
 

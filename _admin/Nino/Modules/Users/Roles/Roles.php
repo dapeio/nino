@@ -408,12 +408,59 @@ namespace Nino\Modules\Users {
 		}
 
 		/**
+		 *	The state of a role as it is stored, as one opaque string: its name and its permissions - what roles/save
+		 *	writes, full access ('/*') among them. A form of the role posts back the stamp it was read with, and a role
+		 *	that was changed, or deleted and made anew, since has another one
+		 *
+		 *	@param		array 		$appData			App data, or the copy the roles are decided against
+		 *	@param		string		$id						The role
+		 *
+		 *	@return 	string|null								Null for a role that is not there
+		 */
+		public static function stamp( array $appData, string $id ): ?string {
+
+			$role = self::all( $appData )[$id] ?? null;
+
+			return $role === null ? null : hash( 'sha256', serialize( [ $id, $role['label'], $role['perms'] ] ) );
+		}
+
+		/**
+		 *	Whether the stamp a request carries is the state the role has under the lock: null where it is, else the
+		 *	refusal is set - 409 roles_conflict for a role that was changed, 409 roles_conflict_gone for one that is not there
+		 *
+		 *	@param		array 		$fresh				The roles and accounts config.php holds (see lockStored())
+		 *	@param		array 		&$request			(reference) Current server request
+		 *	@param		string		$id						The role
+		 *	@param		string		$stamp				What the request carries
+		 *
+		 *	@return 	bool											True when the request is refused and the response set
+		 */
+		private static function _refuseStale( array $fresh, array &$request, string $id, string $stamp ): bool {
+
+			$current = self::stamp( $fresh, $id );
+
+			if( $current === null ) {
+				\Nino\Http::fail( $request, 409, 'the role "'. $id. '" was removed since the form was read', 'roles_conflict_gone', [ $id ] );
+				return true;
+			}
+
+			if( hash_equals( $current, $stamp ) === false ) {
+				\Nino\Http::fail( $request, 409, 'the role "'. $id. '" was changed since the form was read', 'roles_conflict', [ $id ] );
+				return true;
+			}
+
+			return false;
+		}
+
+		/**
 		 *	Every role, how many accounts hold each, the permissions the picker
 		 *	offers (see \Nino\Modules\Users\Admin::permOptions() - what a role may
 		 *	hold is wider than that, see apiSave()), the order it lists their
 		 *	groups in (the rail's, then 'other') and the scoped permissions
 		 *	the panels list for the three selects (see
-		 *	\Nino\Modules\Users\Admin::scopeOptions())
+		 *	\Nino\Modules\Users\Admin::scopeOptions()). Every role carries its
+		 *	'stamp' (see stamp()): the form of a role posts it back with its save
+		 *	and its delete
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -427,7 +474,7 @@ namespace Nino\Modules\Users {
 
 			$roles = [];
 			foreach( self::all( $appData ) as $id => $role )
-				$roles[] = [ 'id' => $id, 'label' => $role['label'], 'perms' => $role['perms'], 'users' => self::holders( $appData, $id ), 'canChange' => self::beyond( $appData, $id ) === '' && self::heldBeyond( $appData, $id ) === '', 'heldBeyond' => self::beyond( $appData, $id ) === '' && self::heldBeyond( $appData, $id ) !== '' ];
+				$roles[] = [ 'id' => $id, 'label' => $role['label'], 'perms' => $role['perms'], 'users' => self::holders( $appData, $id ), 'stamp' => (string) self::stamp( $appData, $id ), 'canChange' => self::beyond( $appData, $id ) === '' && self::heldBeyond( $appData, $id ) === '', 'heldBeyond' => self::beyond( $appData, $id ) === '' && self::heldBeyond( $appData, $id ) !== '' ];
 
 			\Nino\Http::ok( $request, [
 				'roles' 				=> $roles,
@@ -446,7 +493,12 @@ namespace Nino\Modules\Users {
 		 *	end up in config.php looking like a grant; '/*' stands alone, since
 		 *	it covers everything else already. Tried on a copy first, for the
 		 *	two refusals the class docblock names. Decided against the roles
-		 *	config.php holds, under its lock, and only this role is set in them
+		 *	config.php holds, under its lock, and only this role is set in them.
+		 *	A save of a role that exists carries the 'stamp' the list gave it: under the lock, before anything else is
+		 *	held against what is stored, a role that was changed since is refused with 409 (roles_conflict) and one that was removed since
+		 *	with 409 (roles_conflict_gone), and nothing is written or made anew; a stamp that is no string, or one with
+		 *	`create`, is refused with 400 (roles_invalid_stamp). A request with no stamp is written as it is posted.
+		 *	The answer names the 'stamp' of the role as it was written, computed under the lock
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -465,6 +517,12 @@ namespace Nino\Modules\Users {
 
 			if( preg_match( self::ID_PATTERN, $id ) !== 1 ) {
 				\Nino\Http::fail( $request, 400, 'a role id is a slug: lowercase letters, digits and hyphens, starting with a letter', 'roles_invalid_id', [], 'id' );
+				return;
+			}
+
+			// As posted, whatever it is: the state of a role that is to be made is none, and a stamp that is no text is no state
+			if( array_key_exists( 'stamp', $data ) === true && ( is_string( $data['stamp'] ) === false || ( $data['create'] ?? false ) === true ) ) {
+				\Nino\Http::fail( $request, 400, 'invalid stamp', 'roles_invalid_stamp', [], 'stamp' );
 				return;
 			}
 
@@ -508,6 +566,11 @@ namespace Nino\Modules\Users {
 				return;
 
 			try {
+
+				// What the form was read at is compared with what config.php holds under the lock: before anything is held against what is stored, so that a
+				// role that changed or went is a conflict and not a refusal about the values of a form that is out of date
+				if( array_key_exists( 'stamp', $data ) === true && self::_refuseStale( $fresh, $request, $id, $data['stamp'] ) === true )
+					return;
 
 				// The form that makes a new role says so: an id that is taken is refused
 				// against the roles config.php holds, and the role that holds it stays as it is
@@ -553,7 +616,7 @@ namespace Nino\Modules\Users {
 				$appData['/nino/auth/roles'] = $next['/nino/auth/roles'];
 				\Nino\AppData::writeContentData( $appData, [ '/nino/auth/roles' ] );
 
-				\Nino\Http::ok( $request, [ 'id' => $id, 'label' => $label, 'perms' => $perms, 'users' => self::holders( $fresh, $id ) ] );
+				\Nino\Http::ok( $request, [ 'id' => $id, 'label' => $label, 'perms' => $perms, 'users' => self::holders( $fresh, $id ), 'stamp' => self::stamp( $next, $id ) ] );
 			} finally {
 				\Nino\Filesystem::unlockFile( $appData, '/config.php' );
 			}
@@ -639,7 +702,10 @@ namespace Nino\Modules\Users {
 		/**
 		 *	Delete a role nobody holds - an account with a dangling role would
 		 *	silently lose what the role granted, so the accounts come first.
-		 *	Decided against the roles config.php holds, under its lock
+		 *	Decided against the roles config.php holds, under its lock. A request that carries the 'stamp' the list
+		 *	gave the role is refused first with 409 where the role was changed since (roles_conflict) or removed since
+		 *	(roles_conflict_gone), and nothing is written; a stamp that is no string is refused with 400
+		 *	(roles_invalid_stamp). One with no stamp deletes the role as it is and answers 404 for a role that is not there
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -651,7 +717,13 @@ namespace Nino\Modules\Users {
 			if( \Nino\Admin\Admin::guardPerm( $appData, $request, self::MANAGE_PERM ) === false )
 				return;
 
-			$id = \Nino\Admin\Admin::postString( \Nino\Admin\Admin::postData(), 'id' );
+			$data = \Nino\Admin\Admin::postData();
+			$id 	= \Nino\Admin\Admin::postString( $data, 'id' );
+
+			if( array_key_exists( 'stamp', $data ) === true && is_string( $data['stamp'] ) === false ) {
+				\Nino\Http::fail( $request, 400, 'invalid stamp', 'roles_invalid_stamp', [], 'stamp' );
+				return;
+			}
 
 			// Read, checked and written under one lock, as apiSave() does
 			$fresh = self::lockStored( $appData, $request, self::MANAGE_PERM );
@@ -660,6 +732,9 @@ namespace Nino\Modules\Users {
 				return;
 
 			try {
+
+				if( array_key_exists( 'stamp', $data ) === true && self::_refuseStale( $fresh, $request, $id, $data['stamp'] ) === true )
+					return;
 
 				if( isset( self::all( $fresh )[$id] ) === false ) {
 					\Nino\Http::fail( $request, 404, 'unknown role', 'roles_unknown', [ $id ] );

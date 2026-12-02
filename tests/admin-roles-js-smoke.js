@@ -590,6 +590,133 @@ console.log('\nAdmin Roles - the drill-down');
 	drilled._renderList();
 	drilled._showList();
 
+	// The state a role was read at: its save and its delete send the stamp back, and a role that another tab changed is the question of the workbench
+	const asked = [];
+	page.adminUi.conflict = function( options ) { asked.push( options ); return true };
+
+	const listOf = function( roles ) { return { status : 200, responseJSON : { roles : roles, permOptions : OPTIONS, groups : [ 'content', 'other' ], scopes : SCOPES } } };
+	const standing = drilled._roles.slice();
+	const openStamped = function() {
+		drilled._roles.push( { id : 'stamped', label : 'Stamped', users : 0, perms : [], stamp : 'S1' }, { id : 'kept-stamp', label : 'Kept', users : 0, perms : [], stamp : 'K1' } );
+		drilled._renderList();
+		drilled._showList();
+		fire( linkOf('stamped'), 'click' );
+		byId('roles-form-name').value = 'Stamped, typed';
+	};
+	const closeStamped = function() {
+		drilled._showList();
+		drilled._roles = standing.slice();
+		drilled._renderList();
+		drilled._showList();
+		asked.length = 0;
+	};
+	const lastSent = function() { return sent[sent.length - 1] };
+
+	openStamped();
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions, function( ok ) { reportedGone = ok } );
+	check( 'the save of a role sends the stamp the list gave it', lastSent().action === 'roles/save' && lastSent().payload.stamp === 'S1' && 'create' in lastSent().payload === false );
+
+	// 409 roles_conflict: the question, with the sentence of the server, and nothing is thrown away
+	const sentBeforeAsk = sent.length;
+	reportedGone = null;
+	lastSent().callback( { status : 409, responseJSON : { error : 'changed', code : 'roles_conflict', params : [ 'stamped' ] } } );
+	check( 'a role that another tab changed is the question of the workbench with the sentence of the refusal, once, and the save is not reported yet', asked.length === 1 && asked[0].message === Nino.adminUi.format( text('/_admin/error/roles_conflict'), 'stamped' ) && text('/_admin/error/roles_conflict') !== '' && reportedGone === null && sent.length === sentBeforeAsk );
+	check( '...the form stays open with what was typed, and the line says that it is not saved', form.classList.contains('admin-hidden') === false && byId('roles-form-name').value === 'Stamped, typed' && byId('roles-form-msg').dataset.state === 'dirty' );
+
+	asked[0].onCancel();
+	check( '...Cancel sends nothing, leaves the form as it is and reports the save as not written', reportedGone === false && sent.length === sentBeforeAsk && form.classList.contains('admin-hidden') === false && byId('roles-form-name').value === 'Stamped, typed' && drilled._current.stamp === 'S1' );
+
+	// Overwrite: the save once more, without the stamp, and the form takes the stamp the answer names - not the one a list read after it holds
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions, function( ok ) { reportedGone = ok } );
+	lastSent().callback( { status : 409, responseJSON : { error : 'changed', code : 'roles_conflict', params : [ 'stamped' ] } } );
+	asked[1].onOverwrite();
+	check( '...Overwrite sends the same save without the stamp', lastSent().action === 'roles/save' && lastSent().payload.id === 'stamped' && lastSent().payload.label === 'Stamped, typed' && 'stamp' in lastSent().payload === false && 'create' in lastSent().payload === false );
+	lastSent().callback( { status : 200, responseJSON : { id : 'stamped', label : 'Stamped, typed', perms : [], users : 0, stamp : 'S3' } } );
+	check( '...and asks for the list', lastSent().action === 'roles/list' );
+	lastSent().callback( listOf( [ { id : 'stamped', label : 'Stamped, typed', users : 0, perms : [], stamp : 'S9' } ] ) );
+	check( '...the form is the saved role with the stamp of the answer of the save, and the save is reported as written', drilled._current !== null && drilled._current.id === 'stamped' && drilled._current.stamp === 'S3' && reportedGone === true && byId('roles-form-name').value === 'Stamped, typed' );
+
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions );
+	check( 'the next save of the form sends that stamp: the form does not meet itself', lastSent().action === 'roles/save' && lastSent().payload.stamp === 'S3' );
+	closeStamped();
+
+	// Reload: what was typed is dropped and the role as it is stored is shown, with its stamp
+	openStamped();
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions, function( ok ) { reportedGone = ok } );
+	lastSent().callback( { status : 409, responseJSON : { error : 'changed', code : 'roles_conflict', params : [ 'stamped' ] } } );
+	check( 'the question of a save returns the focus to the Save button', asked[0].opener === drilled._parts.save && asked[0].opener !== undefined );
+	asked[0].onReload();
+	check( 'Reload asks for the list, and shows nothing before it is read', lastSent().action === 'roles/list' && byId('roles-form-name').value === 'Stamped, typed' );
+	reportedGone = null;
+	lastSent().callback( listOf( [ { id : 'stamped', label : 'Stamped, by the other tab', users : 0, perms : [], stamp : 'S4' } ] ) );
+	check( '...and then the role as it is stored, with its stamp: what was typed is gone', drilled._current !== null && drilled._current.stamp === 'S4' && byId('roles-form-name').value === 'Stamped, by the other tab' && form.classList.contains('admin-hidden') === false && reportedGone === false );
+	check( '...and the focus is in the form, as after opening it, not on the page', focusedNow() === backLinkOf() && focusedNow() !== null );
+	closeStamped();
+
+	// Reload of a role that is gone by then: the form is left for the list, which says so
+	openStamped();
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions, function( ok ) { reportedGone = ok } );
+	lastSent().callback( { status : 409, responseJSON : { error : 'changed', code : 'roles_conflict', params : [ 'stamped' ] } } );
+	asked[0].onReload();
+	lastSent().callback( listOf( [] ) );
+	check( 'Reload of a role that is gone since leaves the form for the list, which says that the changes are not saved', drilled._current === null && form.classList.contains('admin-hidden') === true && linkOf('stamped') === undefined
+		&& findAll( list, function( el ) { return hasClass( el, 'nino-admin-notice' ) && el.textContent === Nino.adminUi.format( text('/_admin/roles/error/gone'), 'stamped' ) } ).length === 1 );
+	closeStamped();
+
+	// 409 roles_conflict_gone is the refusal of a role that is not there, as the 404 is: no question, the list says that the changes are not saved
+	openStamped();
+	reportedGone = null;
+	outcomeGone = null;
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions, function( ok, outcome ) { reportedGone = ok; outcomeGone = outcome ?? null } );
+	lastSent().callback( { status : 409, responseJSON : { error : 'removed', code : 'roles_conflict_gone', params : [ 'stamped' ] } } );
+	check( 'a save of a role that was deleted since, with its stamp, asks nothing: it is reported as not written and as gone, and the list says that the changes are not saved', asked.length === 0 && reportedGone === false && outcomeGone !== null && outcomeGone.gone === true && linkOf('stamped') === undefined && drilled._current === null
+		&& findAll( list, function( el ) { return hasClass( el, 'nino-admin-notice' ) && el.textContent === Nino.adminUi.format( text('/_admin/roles/error/gone'), 'stamped' ) } ).length === 1 );
+	closeStamped();
+
+	// The delete carries the stamp too; a role that was changed is the question, whose Delete sends it without
+	openStamped();
+	drilled._delete();
+	check( 'the delete of a role sends the stamp of the state the form was drawn from', lastSent().action === 'roles/delete' && lastSent().payload.id === 'stamped' && lastSent().payload.stamp === 'S1' );
+	lastSent().callback( { status : 409, responseJSON : { error : 'changed', code : 'roles_conflict', params : [ 'stamped' ] } } );
+	check( 'a delete of a role that was changed since is the question, whose Overwrite is named Delete, and the role is still in the list', asked.length === 1 && asked[0].message === Nino.adminUi.format( text('/_admin/error/roles_conflict'), 'stamped' ) && asked[0].text.overwrite === text('/_admin/roles/confirm/delete-title') && linkOf('stamped') !== undefined && form.classList.contains('admin-hidden') === false );
+	const sentBeforeCancel = sent.length;
+	asked[0].onCancel();
+	check( '...the focus goes back to the Delete button', asked[0].opener === drilled._parts.remove && asked[0].opener !== undefined );
+	check( '...Cancel sends nothing', sent.length === sentBeforeCancel && linkOf('stamped') !== undefined );
+	asked[0].onOverwrite();
+	check( '...Delete sends the delete without the stamp', lastSent().action === 'roles/delete' && lastSent().payload.id === 'stamped' && 'stamp' in lastSent().payload === false );
+	lastSent().callback( { status : 200, responseJSON : {} } );
+	check( '...and the role is gone from the list', linkOf('stamped') === undefined && drilled._current === null );
+	closeStamped();
+
+	openStamped();
+	drilled._delete();
+	lastSent().callback( { status : 409, responseJSON : { error : 'removed', code : 'roles_conflict_gone', params : [ 'stamped' ] } } );
+	check( 'a delete of a role that was deleted since leaves the list as after a deletion, and says the sentence of the refusal, with no question', asked.length === 0 && linkOf('stamped') === undefined && drilled._current === null
+		&& findAll( list, function( el ) { return hasClass( el, 'nino-admin-notice' ) && el.textContent === Nino.adminUi.format( text('/_admin/error/roles_conflict_gone'), 'stamped' ) } ).length === 1 );
+	closeStamped();
+
+	// A role the list gave no stamp is saved and deleted as before, and a role that is made has no state to send
+	drilled._roles.push( { id : 'plain', label : 'Plain', users : 0, perms : [] } );
+	drilled._renderList();
+	drilled._showList();
+	fire( linkOf('plain'), 'click' );
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions );
+	check( 'a role with no stamp is saved without one', lastSent().action === 'roles/save' && 'stamp' in lastSent().payload === false );
+	drilled._delete();
+	check( '...and deleted without one', lastSent().action === 'roles/delete' && 'stamp' in lastSent().payload === false );
+	drilled._showList();
+	drilled._roles = drilled._roles.filter( function( r ) { return r.id !== 'plain' } );
+	drilled._renderList();
+	drilled._showList();
+	fire( findAll( list, function( el ) { return el.className === 'nino-admin-btn-primary' } )[0], 'click' );
+	byId('roles-form-id').value = 'brand-new';
+	byId('roles-form-name').value = 'Brand new';
+	drilled._save( drilled._parts.idInput, drilled._parts.nameInput, drilled._parts.permissions );
+	check( 'the form that makes a role sends the mark that makes it and no stamp', lastSent().action === 'roles/save' && lastSent().payload.create === true && 'stamp' in lastSent().payload === false );
+	lastSent().callback( { status : 500, responseJSON : null } );
+	drilled._showList();
+
 	// What a role is called is only ever text
 	drilled._roles.push( { id : 'markup', label : '<img src=x onerror=1>', users : 0, perms : [] } );
 	drilled._renderList();
@@ -652,7 +779,7 @@ console.log('\nAdmin Roles - the drill-down');
 
 check( 'the words of the refusals the server names by code are worded in English and in German', [ 'en_US', 'de_DE' ].every( function( locale ) {
 	const words = fills('_admin/Nino/Modules/Users/text/'+ locale+ '.php');
-	return [ '/_admin/error/roles_role_beyond', '/_admin/error/roles_role_beyond_scoped', '/_admin/error/roles_role_held_beyond', '/_admin/error/roles_role_held_beyond_scoped' ].every( function( key ) { return typeof words[key] === 'string' && words[key] !== '' } );
+	return [ '/_admin/error/roles_role_beyond', '/_admin/error/roles_role_beyond_scoped', '/_admin/error/roles_role_held_beyond', '/_admin/error/roles_role_held_beyond_scoped', '/_admin/error/roles_conflict', '/_admin/error/roles_conflict_gone', '/_admin/error/roles_invalid_stamp' ].every( function( key ) { return typeof words[key] === 'string' && words[key] !== '' } );
 } ) );
 
 done();
