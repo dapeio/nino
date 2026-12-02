@@ -338,6 +338,32 @@ const unknown = say( [ '/_admin/elements/manage', '/_admin/old/thing', '/_admin/
 check( 'what nothing explains is named by its string', unknown.indexOf( Nino.adminUi.format( text('/_admin/roles/summary/unknown'), '/_admin/old/thing' ) ) !== -1
 	&& unknown.indexOf( Nino.adminUi.format( text('/_admin/roles/summary/unknown'), '/_admin/elements/services/update/surprise' ) ) !== -1 );
 
+// A right of an area that has no blanket stands one segment below its panel: the panel is not in detail mode, and the right is still named
+const WITH_PAGES = SCOPES.concat( [
+	{ scope : '/_admin/pages/', door : '/_admin/pages/manage', label : 'Pages', areas : [
+		{ id : 'develop', label : 'Develop', actions : [
+			{ id : 'html', label : '/_admin/elements/scope/insert', perm : '/_admin/pages/develop' },
+		] },
+	] },
+] );
+const WITH_PAGES_OPTIONS = OPTIONS.concat( [ { perm : '/_admin/pages/manage', label : 'Pages', group : 'content', offered : true } ] );
+const own = Nino.adminUi.format( text('/_admin/roles/summary/single'), 'Pages · Develop · '+ text('/_admin/elements/scope/insert') );
+const single = roles.summarize( [ '/_admin/pages/manage', '/_admin/elements/manage', '/_admin/pages/develop', '/_admin/pages/develop' ], WITH_PAGES_OPTIONS, WITH_PAGES );
+check( 'a right of an area of its own, held beside the door, is named by its place in the list of permissions, once', single.length === 2
+	&& single[0] === Nino.adminUi.format( text('/_admin/roles/summary/doors'), ELEMENTS+ ', Pages' ) && single[1] === own );
+const shut = roles.summarize( [ '/_admin/pages/develop' ], WITH_PAGES_OPTIONS, WITH_PAGES );
+check( '...held without the door, only the line that says the area stays shut is said', shut.length === 1
+	&& shut[0] === Nino.adminUi.format( text('/_admin/roles/summary/nodoor'), 'Pages', '/_admin/pages/manage' ) );
+// A panel whose prefix lacks the closing slash shares its letters with another one: the right of the other panel is not named twice
+const sharing = roles.summarize( [ '/_admin/z', '/_admin/pages' ], WITH_PAGES_OPTIONS, WITH_PAGES.concat( [
+	{ scope : '/_admin/', door : '/_admin/z', label : 'Wide', areas : [ { id : 'x', label : 'X', actions : [ { id : 'y', label : '/_admin/elements/scope/delete', perm : '/_admin/pages' } ] } ] },
+	{ scope : '/_admin/pag', door : '/_admin/pag/manage', label : 'Pag', areas : [ { id : 'x', label : 'X', actions : [ { id : 'y', label : '/_admin/elements/scope/delete', perm : '/_admin/pag/y' } ] } ] },
+] ) );
+check( '...and a panel whose path only starts like the path of another does not name the right of that one', sharing.filter( function( line ) { return line.indexOf( 'Wide · X · ' ) !== -1 } ).length === 1
+	&& sharing.every( function( line ) { return line.indexOf( '“Pag”' ) === -1 } ) );
+
+check( '...and is not named a second time as one that nothing explains', single.every( function( line ) { return line.indexOf( '/_admin/pages/develop' ) === -1 } ) );
+
 parts = draw( [ '/_admin/elements/manage' ] );
 check( 'the form carries the summary and refreshes it on every change', summary( parts ).join('|') === Nino.adminUi.format( text('/_admin/roles/summary/doors'), ELEMENTS ) );
 tick( parts, '/_admin/text/manage', true );

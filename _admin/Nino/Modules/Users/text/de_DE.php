@@ -140,6 +140,7 @@ return [
 	'[[/_admin/roles/summary/action]]'	=> '%s: %s',
 	'[[/_admin/roles/summary/fields]]'	=> '%s: %s (%s)',
 	'[[/_admin/roles/summary/nodoor]]'	=> 'in „%s“ nichts tun, solange „%s“ fehlt – der Bereich bleibt zu.',
+	'[[/_admin/roles/summary/single]]'	=> 'außerdem tun: %s.',
 	'[[/_admin/roles/summary/unknown]]'	=> 'außerdem tun, was „%s“ erlaubt.',
 	'[[/_admin/lockout/locked/title]]'	=> 'Gesperrte Konten',
 	'[[/_admin/lockout/locked/empty]]'	=> 'Kein Konto ist gesperrt.',

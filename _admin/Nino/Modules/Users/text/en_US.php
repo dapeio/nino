@@ -140,6 +140,7 @@ return [
 	'[[/_admin/roles/summary/action]]'	=> '%s: %s',
 	'[[/_admin/roles/summary/fields]]'	=> '%s: %s (%s)',
 	'[[/_admin/roles/summary/nodoor]]'	=> 'do nothing in “%s” while “%s” is missing - the area stays closed.',
+	'[[/_admin/roles/summary/single]]'	=> 'also do: %s.',
 	'[[/_admin/roles/summary/unknown]]'	=> 'also do what “%s” allows.',
 	'[[/_admin/lockout/locked/title]]'	=> 'Locked accounts',
 	'[[/_admin/lockout/locked/empty]]'	=> 'No account is locked.',

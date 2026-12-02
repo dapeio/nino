@@ -967,7 +967,8 @@
 		/**
 		 *	What a role may do, as lines to read after "This role may …". The
 		 *	whole of it: full access; the areas its permissions open; per panel
-		 *	in detail mode what it allows there; a panel it holds single
+		 *	in detail mode what it allows there; the single permissions of a
+		 *	panel that is not in detail mode; a panel it holds single
 		 *	permissions for but does not open; and every permission nothing
 		 *	explains, by its string. No DOM
 		 *
@@ -997,8 +998,27 @@
 
 			scopes.forEach( function( scope ) {
 
-				if( state[scope.scope] !== true )
+				if( state[scope.scope] !== true ) {
+
+					// A panel that is not in detail mode is described by its door alone, and so a permission of the tree held on its
+					// own - one segment below the panel, like the right to develop - would go unsaid: it is named here, by the name the
+					// list of permissions gives it, once however often it is held
+					const segment = scope.scope.slice( -1 ) === '/' ? scope.scope : scope.scope+ '/';
+					const own = perms.filter( function( perm, at ) {
+						return perm !== scope.door && perm.indexOf( segment ) === 0 && tree[perm] !== undefined && perms.indexOf( perm ) === at;
+					} );
+
+					// Without the door the panel stays shut and the rights do nothing: only the line that says so
+					if( own.length > 0 ) {
+
+						if( roles.covers( perms, scope.door ) === true )
+							lines.push( say( '/_admin/roles/summary/single', own.map( function( perm ) { return tree[perm] } ).join('; ') ) );
+						else
+							lines.push( say( '/_admin/roles/summary/nodoor', Nino.adminUi.text( scope.label ), scope.door ) );
+					}
+
 					return;
+				}
 
 				const panel = Nino.adminUi.text( scope.label );
 				const allowed = [];
