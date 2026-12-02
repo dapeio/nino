@@ -152,8 +152,8 @@ namespace Nino {
 
 		/**
 		 *	Whether a flag of a shortcode is on. A shortcode without a schema takes
-		 *	one two ways: a bare word - [copy block] - is on, and a named one -
-		 *	[copy block="no"] - is read by the words a component's bool attribute
+		 *	one two ways: a bare word - [copy pre] - is on, and a named one -
+		 *	[copy pre="no"] - is read by the words a component's bool attribute
 		 *	is read by, \Nino\Components::ON and OFF, case and a space
 		 *	around the word ignored. Any other word, and a value that is no
 		 *	string, leave it to $default.
