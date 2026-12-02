@@ -47,22 +47,29 @@
 		--brand-second: var(--brand-second-base);
 		--brand-on-second: var(--brand-on-second-base);
 
+		/*	The three factors of the brand: only the feature Design sets them. The size of the page, the type and the room are each
+			multiplied by theirs, through every calc(), clamp() and min() that reads them	*/
+		--brand-scale-size: 1;
+		--brand-scale-text: 1;
+		--brand-scale-space: 1;
+
 		/*	The page: the theme's	*/
 		--page-size: 100%;
 		--page-width: 72rem;
+		--page-gutter: var(--page-space-3);
 		--page-leading: 1.6;
-		--page-space-1: .25rem;
-		--page-space-2: .5rem;
-		--page-space-3: 1rem;
-		--page-space-4: 1.5rem;
-		--page-space-5: 2.5rem;
-		--page-space-6: 4rem;
-		--page-text-1: .875rem;
-		--page-text-2: 1rem;
-		--page-text-3: 1.125rem;
-		--page-text-4: 1.375rem;
-		--page-text-5: clamp( 1.6rem, 1.25rem + 1.6vw, 2.25rem );
-		--page-text-6: clamp( 2rem, 1.3rem + 3.2vw, 3.5rem );
+		--page-space-1: calc( .25rem * var(--brand-scale-space) );
+		--page-space-2: calc( .5rem * var(--brand-scale-space) );
+		--page-space-3: calc( 1rem * var(--brand-scale-space) );
+		--page-space-4: calc( 1.5rem * var(--brand-scale-space) );
+		--page-space-5: calc( 2.5rem * var(--brand-scale-space) );
+		--page-space-6: calc( 4rem * var(--brand-scale-space) );
+		--page-text-1: calc( .875rem * var(--brand-scale-text) );
+		--page-text-2: calc( 1rem * var(--brand-scale-text) );
+		--page-text-3: calc( 1.125rem * var(--brand-scale-text) );
+		--page-text-4: calc( 1.375rem * var(--brand-scale-text) );
+		--page-text-5: calc( clamp( 1.6rem, 1.25rem + 1.6vw, 2.25rem ) * var(--brand-scale-text) );
+		--page-text-6: calc( clamp( 2rem, 1.3rem + 3.2vw, 3.5rem ) * var(--brand-scale-text) );
 		--page-radius: .375rem;
 		--page-line: 1px;
 		--page-motion: .15s;
@@ -70,11 +77,11 @@
 		--page-weight-text: 400;
 
 		color-scheme: var(--brand-scheme);
-		font-size: var(--page-size);
+		font-size: calc( var(--page-size) * var(--brand-scale-size) );
 
 		/*	How far a focused or linked element is kept from the top of the window, for a bar that stands there (the sticky
 			header of Basis is 77px high): a theme with a taller bar sets it	*/
-		--page-scroll-pad: 5rem;
+		--page-scroll-pad: calc( 3rem + 2 * var(--page-space-3) );
 		scroll-padding-top: var(--page-scroll-pad);
 	}
 
@@ -200,7 +207,7 @@
 
 	/*	A page of a module of the kernel - the imprint, the privacy policy, the maintenance page - is an article
 		of plain text: readable on a site that has no feature at all	*/
-	main > article { width: min( 100% - 2 * var(--page-space-3), 46rem ); margin: var(--page-space-5) auto; }
+	main > article { width: min( 100% - 2 * var(--page-gutter), 46rem ); margin: var(--page-space-5) auto; }
 	main > article :where( h1 ) { font-size: var(--page-text-5); margin-bottom: var(--page-space-4); }
 	main > article :where( h2, h3 ) { font-size: var(--page-text-4); margin: var(--page-space-5) 0 var(--page-space-2); }
 	main > article :where( p, ul, ol ) + :where( p, ul, ol ) { margin-top: var(--page-space-3); }

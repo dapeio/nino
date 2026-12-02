@@ -644,7 +644,7 @@ check( 'the skip link is shown when the keyboard reaches it: hidden only while i
 	str_contains( $ninoCss, '.nino-sr-only:not(:focus):not(:focus-within)' ) === true && preg_match( '/a\.nino-sr-only:focus \{[^}]*position:\s*fixed[^}]*z-index:\s*1000[^}]*background:\s*var\(--brand-ground\)/', $ninoCss ) === 1 );
 check( 'an element that is hidden is hidden, whatever display a rule gives its tag, but for one that is found by the page search: no !important',
 	str_contains( $ninoCss, '[hidden]:not( [hidden="until-found"] ) { display: none; }' ) === true && strpos( $ninoCss, '[hidden]:not(' ) > strpos( $ninoCss, 'img, picture, svg' ) );
-check( 'the room under a bar that stands at the top is one token, which html keeps a focused element from', preg_match( '/--page-scroll-pad:\s*5rem/', $ninoCss ) === 1 && str_contains( $ninoCss, 'scroll-padding-top: var(--page-scroll-pad);' ) === true );
+check( 'the room under a bar that stands at the top is one token, which html keeps a focused element from', preg_match( '/--page-scroll-pad:\s*calc\( 3rem \+ 2 \* var\(--page-space-3\) \);/', $ninoCss ) === 1 && str_contains( $ninoCss, 'scroll-padding-top: var(--page-scroll-pad);' ) === true );
 check( 'the foot of a short page stands at the bottom: body is a column of at least the height of the window, and main takes the rest',
 	preg_match( '/\n\tbody \{\n.*?min-height:\s*100dvh;.*?display:\s*flex;\s*flex-direction:\s*column;/s', $ninoCss ) === 1 && preg_match( '/main \{ flex: 1 0 auto;/', $ninoCss ) === 1 );
 
@@ -2281,7 +2281,17 @@ check( '...which the same unit ships, or it would resolve to nothing', isset( $b
 	as --page-size, and sets the size of the root from it	*/
 preg_match_all( '/--page-size:\s*([^;]+);/', (string) file_get_contents( __DIR__. '/../_nino/Nino.css' ), $rootSizes );
 check( 'Nino.css sets the root size once, as a percentage and not as a length, and the root takes it', count( $rootSizes[1] ) === 1 && str_ends_with( trim( $rootSizes[1][0] ), '%' ) === true
-	&& str_contains( (string) file_get_contents( __DIR__. '/../_nino/Nino.css' ), 'font-size: var(--page-size);' ) === true );
+	&& str_contains( (string) file_get_contents( __DIR__. '/../_nino/Nino.css' ), 'font-size: calc( var(--page-size) * var(--brand-scale-size) );' ) === true );
+
+/*	The three factors of the brand are declared at 1 in Nino.css, and each step of the type and of the room carries its factor, so a
+	factor that Design sets reaches every part, the page of the wizard and form.css alike	*/
+$ninoCssText = (string) file_get_contents( __DIR__. '/../_nino/Nino.css' );
+$factorsCarried = [];
+foreach ( [ 'size', 'text', 'space' ] as $factor ) { $factorsCarried[] = preg_match_all( '/--brand-scale-'. $factor. ':\s*1;/', $ninoCssText ) === 1; }
+foreach ( [ 'text', 'space' ] as $factor ) {
+	foreach ( [ 1, 2, 3, 4, 5, 6 ] as $step ) { $factorsCarried[] = preg_match( '/--page-'. $factor. '-'. $step. ':\s*calc\(.*\*\s*var\(--brand-scale-'. $factor. '\)\s*\);/', $ninoCssText ) === 1; }
+}
+check( 'Nino.css declares the three factors of the brand at 1, and the size of the root and each step of the type and of the room carry theirs', in_array( false, $factorsCarried, true ) === false && count( $factorsCarried ) === 15 );
 
 /*	A font stack is a comma separated list of family names, and the quotes in it belong to the single name that needs them - "Segoe UI". A value
 	quoted as a whole is one family whose name happens to contain commas: no system has it, and the generic keyword that should have caught the
@@ -2421,10 +2431,10 @@ foreach( glob( __DIR__. '/fixtures/kit/Kit/groups/*/part/part.css' ) ?: [] as $f
 // The lines of the parts that are the parts' alone: a line the reset or the site's own stylesheet says as well is no mark of a feature
 $sharedCss = (string) file_get_contents( dirname( __DIR__ ). '/_nino/Nino.css' ). $baseCss;
 $partRules = array_filter( array_map( 'trim', explode( "\n", $partCss ) ), static fn( string $line ): bool => strlen( $line ) > 30 && preg_match( '/^[.a-z:][^{]*\{.*\}$/', $line ) === 1 && str_contains( $sharedCss, $line ) === false );
-check( 'the style bundle of a fresh starter site is the reset and the stylesheet of the site: no look of the form, no group of a feature is registered, it carries no line of a part of one ('. count( $partRules ). ' lines of the parts of the test feature looked for), and it is at most 20 KB (19203 bytes measured); Nino.css alone is at most 12 KB; the look of the form is the bundle of the module',
+check( 'the style bundle of a fresh starter site is the reset and the stylesheet of the site: no look of the form, no group of a feature is registered, it carries no line of a part of one ('. count( $partRules ). ' lines of the parts of the test feature looked for), and it is at most 20 KB (19203 bytes measured); Nino.css alone is at most 13 KB; the look of the form is the bundle of the module',
 	strlen( $keysBundle ) > 15000 && strlen( $keysBundle ) <= 20 * 1024 && str_contains( $keysBundle, '.site-header' ) === true && str_contains( $keysBundle, '.nino-form' ) === false && str_contains( $keysFormBundle, '.nino-form' ) === true && str_contains( $keysBundle, '--brand-color-1' ) === true
 	&& \Nino\Components::groups( $keysBuilt ) === [] && count( $partRules ) > 10 && array_filter( $partRules, static fn( string $line ): bool => str_contains( $keysBundle, $line ) === true ) === []
-	&& filesize( dirname( __DIR__ ). '/_nino/Nino.css' ) <= 12 * 1024 );
+	&& filesize( dirname( __DIR__ ). '/_nino/Nino.css' ) <= 13 * 1024 );
 $keysApp['/nino/modules'] = \Nino\Filesystem::getFileContent( $keysApp, '/config.php', [] )['/nino/modules'];
 \Nino\Features::registerComponents( $keysApp );
 // The Features panel of the workbench has no feature on a fresh starter site: a feature that stands in the features directory is listed and off

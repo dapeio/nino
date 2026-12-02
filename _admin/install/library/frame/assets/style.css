@@ -1,7 +1,7 @@
 /*	style.css - This site's own stylesheet: the layer "project", the last of the css bundle's four, so a rule here wins over Nino.css and the
 	stylesheets of the features. The bundle wraps the file in its layer: write rules, not the layer. It reads only the tokens --brand-... and
 	--page-... of Nino.css - turn them here, as in  :root { --brand-color-1: #0a7d5a; }  - and the classes are the site's own	*/
-.wrap { width: min(100% - 2 * var(--page-space-3), var(--page-width)); margin-inline: auto; }
+.wrap { width: min(100% - 2 * var(--page-gutter), var(--page-width)); margin-inline: auto; }
 .button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: var(--page-space-2) var(--page-space-4); border-radius: var(--page-radius); background: var(--brand-accent); color: var(--brand-on-accent); font: 600 1rem/1.2 var(--brand-font-button); text-decoration: none; }
 .button:hover { filter: brightness(.9); }
 /* a word that is longer than its box breaks where the box ends: the name of a company in a title, a card, the foot or a button */
