@@ -514,6 +514,9 @@ namespace Nino {
 			if( self::_unknownTypeSpelling( $appData, $uri ) === true )
 				return false;
 
+			if( self::_unnamedElement( $uri ) === true )
+				return false;
+
 			// The cache of the request first, then the type file by the rule the write asks under its lock as well
 			$element = \Nino\Elements::getElement( $appData, $uri, $locale );
 
@@ -535,6 +538,9 @@ namespace Nino {
 				return false;
 
 			if( self::_unknownTypeSpelling( $appData, $uri ) === true )
+				return false;
+
+			if( self::_unnamedElement( $uri, true, true ) === true )
 				return false;
 
 			if( \Nino\Elements::getElement( $appData, $uri, $locale ) !== false )
@@ -719,6 +725,9 @@ namespace Nino {
 			if( self::_unknownTypeSpelling( $appData, $uri ) === true )
 				return false;
 
+			if( self::_unnamedElement( $uri ) === true )
+				return false;
+
 			// Verify locale
 			$locale = self::_locale( $appData, $locale );
 
@@ -729,6 +738,14 @@ namespace Nino {
 			if( isset( self::PLACEHOLDERS[$typeUri] ) === true ) {
 
 				trigger_error( 'Element type \''. $typeUri. '\' is the kernel\'s and is never written.' );
+
+				return false;
+			}
+
+			// A type file that does not parse is a type that does not exist, as one that returns no array is
+			if( self::_parses( $appData, self::_typeFile( $typeUri ) ) === false ) {
+
+				trigger_error( 'Element type \''. $typeUri. '\' does not exist.' );
 
 				return false;
 			}
@@ -899,7 +916,19 @@ namespace Nino {
 		 *	@return 	array							Empty for a type that is not there
 		 */
 		static public function typeData( array &$appData, string $type ): array {
-			return \Nino\Filesystem::getFileContent( $appData, self::_typeFile( $type ), [] );
+
+			// A type file that does not parse, or returns no array, is answered as one that is not there, which is
+			// how getElementFile() answers it, with the notice of that one. Measured with a file that ends in '] ;' and one that returns 5
+			$file = self::_parses( $appData, self::_typeFile( $type ) ) === true ? \Nino\Filesystem::getFileContent( $appData, self::_typeFile( $type ), [] ) : false;
+
+			if( is_array( $file ) === false ) {
+
+				trigger_error( 'Invalid element php file \''. self::_typeFile( $type ). '\'' );
+
+				return [];
+			}
+
+			return $file;
 		}
 
 		/**
@@ -1388,8 +1417,8 @@ namespace Nino {
 		 *
 		 *	  1. the type is one of types()								400 'invalid type, uri or locale'	elements_type_unknown
 		 *	  2. the uri: not empty (a numbered type
-		 *	     assigns it to an insert), no '/', and for a
-		 *	     new element a slug of letters, digits,
+		 *	     assigns it to an insert), not '*', no '/', and
+		 *	     for a new element a slug of letters, digits,
 		 *	     hyphens and underscores								400 'invalid type, uri or locale'	elements_uri_invalid
 		 *	  3. the locale is one of the site's						400 'invalid type, uri or locale'	elements_locale_invalid
 		 *	  4. the option 'was' is an array and the option
@@ -1469,7 +1498,7 @@ namespace Nino {
 			// then it has a uri like any other.
 			$numbered = $isNew === true && $uri === '' && self::readAutoincrement( self::typeData( $appData, $type ) ) !== null;
 
-			if( ( $uri === '' && $numbered === false ) || str_contains( $uri, '/' ) === true || ( $isNew === true && $numbered === false && self::_validNewUri( $uri ) === false ) )
+			if( ( $uri === '' && $numbered === false ) || ( $uri !== '' && self::refusesName( $uri ) === true ) || ( $isNew === true && $numbered === false && self::_validNewUri( $uri ) === false ) )
 				return self::_refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' );
 
 			if( \Nino\Locales::verifyLocale( $appData, $locale ) === false )
@@ -1620,7 +1649,7 @@ namespace Nino {
 		 *	Delete an element in every language, with the pictures its image fields name where they are the
 		 *	type's own uploads (see removable()). The checks are the panel's, made in this order, the first
 		 *	that fails answers: the type is one of types() (400 'invalid type or uri', elements_type_unknown),
-		 *	the uri is not empty and holds no '/' (the same, elements_uri_invalid), the scoped delete right
+		 *	the uri is not empty, is not '*' and holds no '/' (the same, elements_uri_invalid), the scoped delete right
 		 *	(403 'not allowed to delete elements of this type', elements_delete_not_allowed), then the
 		 *	delete of deleteElement(), whose return value decides: anything but true is a refusal, 409 with
 		 *	the sentence of the last notice of the delete, or 'delete vetoed' (elements_vetoed); a notice that
@@ -1655,7 +1684,7 @@ namespace Nino {
 			if( in_array( $type, self::types( $appData ), true ) === false )
 				return self::_refusal( 400, 'invalid type or uri', 'elements_type_unknown' );
 
-			if( $uri === '' || str_contains( $uri, '/' ) === true )
+			if( self::refusesName( $uri ) === true )
 				return self::_refusal( 400, 'invalid type or uri', 'elements_uri_invalid' );
 
 			// The shape of the stamp is checked like the ones above: before anything is locked and before the rights
@@ -1811,8 +1840,10 @@ namespace Nino {
 			if( str_starts_with( $filename, $prefix ) === false || strlen( $filename ) === strlen( $prefix ) || str_contains( $filename, '..' ) === true )
 				return false;
 
+			// A type file that cannot be read may name the file: what cannot be looked at is not known to be unnamed, and the
+			// picture stays. Measured with a second type whose file has a syntax error and one that returns 5, both naming it
 			foreach( self::types( $appData ) as $other )
-				if( in_array( $filename, self::_namedImages( $appData, $other ), true ) === true )
+				if( self::_readsAsType( $appData, self::_typeFile( $other ) ) === false || in_array( $filename, self::_namedImages( $appData, $other ), true ) === true )
 					return false;
 
 			return true;
@@ -1931,8 +1962,8 @@ namespace Nino {
 		/**
 		 *	A new element uri becomes both an array key and (for image fields) a
 		 *	filename component, so it is held to the slug syntax the form's own
-		 *	hint promises. Only new ones: reading and deleting never re-validate,
-		 *	so a uri written by hand stays reachable
+		 *	hint promises. Only new ones: reading, changing and deleting never re-validate
+		 *	(but for '' and '*', which name no element), so a uri written by hand stays reachable
 		 *
 		 *	@param		string		$uri
 		 *
@@ -2029,7 +2060,9 @@ namespace Nino {
 
 			$typeFile = self::_typeFile( $typeUri );
 
-			$file = \Nino\Filesystem::getFileContent( $appData, $typeFile, false );
+			// A type file with a syntax error throws a ParseError where it is included: it is as unusable as one that returns
+			// no array and is answered the same way. Measured with a type file that ends in '] ;' and one that returns 5
+			$file = self::_parses( $appData, $typeFile ) === true ? \Nino\Filesystem::getFileContent( $appData, $typeFile, false ) : false;
 
 			// A type file that is there and returns no array (return 5, a
 			// string, null, true, an object, or no return at all) is as
@@ -2060,8 +2093,8 @@ namespace Nino {
 
 			$typeFile = self::_typeFile( $typeUri );
 
-			// Check if element exists
-			if( \Nino\Filesystem::getFileContent( $appData, $typeFile, '' ) !== '' )
+			// Check if element exists. A file that is there and does not parse is there
+			if( self::_parses( $appData, $typeFile ) === false || \Nino\Filesystem::getFileContent( $appData, $typeFile, '' ) !== '' )
 				return ! trigger_error( 'Element type \''. $typeUri. '\' already exists.' );
 
 			if( \Nino\Filesystem::putFileContent( $appData, $typeFile, self::_newTypeData( $model, $autoincrement ) ) === false )
@@ -2188,6 +2221,10 @@ namespace Nino {
 			$typeUri	= '/'. $name;
 			$typeFile = self::_typeFile( $typeUri );
 			$failed 	= 'could not write /elements/'. $name. '.php';
+
+			// Judged before the lock is taken. A file that is there and does not parse is somebody's to repair, as one that returns no array is
+			if( self::_parses( $appData, $typeFile ) === false )
+				return true;
 
 			if( \Nino\Filesystem::lockFile( $appData, $typeFile ) === false )
 				return $failed;
@@ -2371,6 +2408,142 @@ namespace Nino {
 			trigger_error( 'Element uri \''. $uri. '\' has no leading slash (expected \'/type/slug\').' );
 
 			return true;
+		}
+
+		/**
+		 *	Whether a name cannot be given to a new element, or an element moved to it: none, '*' (the row of the type
+		 *	file that every element inherits its defaults from, and the name of the bucket of the values that hold in
+		 *	every language), '.' and '..', one that holds a '/' or a control character (NUL among them), U+0085, the
+		 *	right-to-left override U+202E, or bytes that are no UTF-8. The name of a new element is made into a file
+		 *	name for its pictures and shown in lists and logs, which these break. What is stored under another name
+		 *	stays reachable (see _unaddressable()); a name that passes this is not thereby a good one for a new
+		 *	element (see _validNewUri())
+		 *
+		 *	@param		string		$slug					The element's name within the type
+		 *
+		 *	@return 	bool
+		 */
+		static private function _cannotBeElement( string $slug ): bool {
+			return $slug === '*' || $slug === '.' || $slug === '..' || str_contains( $slug, '/' ) === true || preg_match( '/^[^\x00-\x1f\x7f\x{85}\x{202e}]+$/u', $slug ) !== 1;
+		}
+
+		/**
+		 *	Whether a name cannot be the name of an element that is stored already: none, and '*', which is the row
+		 *	every element inherits its defaults from and the bucket of the values of every language. This is all a
+		 *	writer of an existing element refuses: nobody builds a path from the name of an element that is in the
+		 *	type file, and an element that a hand-written file or an earlier writer stored under any other name
+		 *	('..', 'a/b', a name with a NUL) is read, shown, changed and deleted as it is. (A picture's file name is
+		 *	made of the name by the workbench's upload, which has a rule of its own.)
+		 *
+		 *	@param		string		$slug					The element's name within the type
+		 *
+		 *	@return 	bool
+		 */
+		static private function _unaddressable( string $slug ): bool {
+			return $slug === '' || $slug === '*';
+		}
+
+		/**
+		 *	Whether the name of a picture's file may be made of an element's name, and whether a name is one that
+		 *	save() and remove() take: the name is one segment of the uri, so no '/', and not what _unaddressable()
+		 *	says. With $forPath the name is made into the path of a picture: it is then held to the rule of a new
+		 *	element's name, which keeps a '..' or a control character out of a file name
+		 *
+		 *	@internal	Internal to the kernel and the workbench's Elements panel
+		 *
+		 *	@param		string		$slug					The element's name within the type
+		 *	@param		bool			$forPath			true where a file name is made of it
+		 *
+		 *	@return 	bool							true where the name is refused
+		 */
+		static public function refusesName( string $slug, bool $forPath = false ): bool {
+			return self::_unaddressable( $slug ) === true || str_contains( $slug, '/' ) === true || ( $forPath === true && self::_cannotBeElement( $slug ) === true );
+		}
+
+		/**
+		 *	Whether the element uri of an older writer names no element: the rule of _cannotBeElement() where the
+		 *	writer makes a new name ($new: an insert), the one of _unaddressable() otherwise, for the part after
+		 *	the type ('/news//slug' is the name '/slug', '/news/slug/' the name 'slug/'). A writer refuses such a uri
+		 *	before it locks or writes anything. A uri with no type separator is left to the writer, which has its own
+		 *	notice, and so is an empty name where the caller allows one
+		 *
+		 *	@param		string		$uri					The element uri, with its leading slash
+		 *	@param		bool			$new					The writer makes a name: the insert of an element
+		 *	@param		bool			$allowEmpty		An insert into a numbered type names none: the number is allocated under the lock
+		 *
+		 *	@return 	bool							true, with a notice, for a uri that cannot name an element
+		 */
+		static private function _unnamedElement( string $uri, bool $new = false, bool $allowEmpty = false ): bool {
+
+			$pos = strpos( substr( $uri, 1 ), '/' );
+
+			if( $pos === false )
+				return false;
+
+			$slug = substr( $uri, $pos + 2 );
+
+			if( $allowEmpty === true && $slug === '' )
+				return false;
+
+			if( ( $new === true ? self::_cannotBeElement( $slug ) : self::_unaddressable( $slug ) ) === false )
+				return false;
+
+			trigger_error( 'Element uri \''. self::_escaped( $uri ). '\' is no element name (expected \'/type/slug\').' );
+
+			return true;
+		}
+
+		/**
+		 *	Whether a type file that is there reads as a type: it parses and returns an array. A file that is not there
+		 *	reads as one with nothing in it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$typeFile			The virtual path of the type file
+		 *
+		 *	@return 	bool
+		 */
+		static private function _readsAsType( array &$appData, string $typeFile ): bool {
+			return self::_parses( $appData, $typeFile ) === true && is_array( \Nino\Filesystem::getFileContent( $appData, $typeFile, [] ) ) === true;
+		}
+
+		/**
+		 *	Whether the type file of a type reads: a file with a syntax error throws a ParseError where it is included,
+		 *	which no caller of a writer can be asked to expect. It is judged like a file that returns no array - the
+		 *	reader answers false with a notice, a writer says the type does not exist - and the file is not touched. A
+		 *	file that is not there reads, as far as this goes: the writers have their own answer to it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$typeFile			The virtual path of the type file
+		 *
+		 *	@return 	bool							false for a type file that does not parse
+		 */
+		static private function _parses( array &$appData, string $typeFile ): bool {
+
+			try {
+				\Nino\Filesystem::getFileContent( $appData, $typeFile, false );
+			}
+			catch( \ParseError ) {
+				return false;
+			}
+
+			return true;
+		}
+
+		/**
+		 *	A uri as a notice names it: the characters that would make the log line unreadable or mislead it are written out
+		 *	- control characters and bytes that are no UTF-8 in octal, U+0085 and U+202E (which turns the text after it round) as
+		 *	\u{85} and \u{202E}
+		 *
+		 *	@param		string		$uri
+		 *
+		 *	@return 	string
+		 */
+		static private function _escaped( string $uri ): string {
+
+			if( preg_match( '//u', $uri ) !== 1 )
+				return addcslashes( $uri, "\0..\37\177..\377" );
+
+			return strtr( addcslashes( $uri, "\0..\37\177" ), [ "\u{85}" => '\\u{85}', "\u{202E}" => '\\u{202E}' ] );
 		}
 
 		/**
@@ -2951,6 +3124,14 @@ namespace Nino {
 				return false;
 			}
 
+			// A type file that does not parse is a type that does not exist, as one that returns no array is
+			if( self::_parses( $appData, self::_typeFile( $typeUri ) ) === false ) {
+
+				trigger_error( 'Element type \''. $typeUri. '\' does not exist.' );
+
+				return false;
+			}
+
 			// See deleteElement()'s identical pre-lock: distinguishes "could
 			// not lock" from "type file missing" below, rather than folding
 			// both into the same 'notfound' outcome and message
@@ -3067,6 +3248,7 @@ namespace Nino {
 				if(
 					$newTypeUri !== $typeUri
 					|| $newElementUri === ''
+					|| ( $data['.uri'] !== $uri && self::_cannotBeElement( $newElementUri ) === true )
 					|| ( $data['.locale'] !== '*' && self::_known( $appData, $data['.locale'] ) === false )
 				) {
 					trigger_error( 'Callback returned an invalid element URI or locale for \''. $uri. '\'.' );

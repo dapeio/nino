@@ -1373,6 +1373,23 @@ check( 'a text key that holds a line break takes the newlines of its translation
 check( 'a blocks field keeps the paragraphs and the list of its translation', ( $formatsElements['en_US']['item']['body'] ?? '' ) === '<p>One</p><ul><li>a</li><li>b</li></ul>' );
 check( 'a breaks field keeps its newlines, and loses its tags like any plain field', ( $formatsElements['en_US']['item']['note'] ?? '' ) === "L1\nL2 x" );
 
+// An element stored by hand under a name that is no slug - '..' - is translated like any other: the import writes its fields through
+// updateElement(), which refuses a name that names no element ('' and '*') and takes every other one
+\Nino\Filesystem::putFileContent( $appData, '/elements/translationhand.php', [
+	'title'	=> 'Translation by hand',
+	'model'	=> [ 'title' => [ 'type' => 'string', 'locale' => true ] ],
+	'*'			=> [ '*' => [], '..' => [] ],
+	'de_DE'	=> [ '..' => [ 'title' => 'Von Hand' ] ],
+	'en_US'	=> [ '..' => [ 'title' => 'By hand' ] ],
+] );
+unset( $appData['./nino/elements/cache'] );
+
+$handTranslation = $translation;
+$handTranslation['text'] = [];
+$handTranslation['elements'] = [ 'translationhand' => [ '..' => [ 'title' => 'Translated by hand' ] ] ];
+[ $status, $result ] = callDev( $appData, \Nino\Modules\Language\Translations::class, 'apiImport', [ 'targetLocale' => 'en_US', 'translation' => $handTranslation ] );
+check( 'the import of the translation of an element stored under the name \'..\': its field is imported, none is skipped', $status === 200 && $result['elements'] === [ 'imported' => 1, 'skipped' => 0 ] && ( \Nino\Filesystem::getFileContent( $appData, '/elements/translationhand.php', [] )['en_US']['..']['title'] ?? '' ) === 'Translated by hand' );
+
 $badTranslation = $translation;
 $badTranslation['version'] = 99;
 [ $status ] = callDev( $appData, \Nino\Modules\Language\Translations::class, 'apiImport', [ 'targetLocale' => 'en_US', 'translation' => $badTranslation ] );
@@ -1785,6 +1802,93 @@ foreach( $refusals as [ $label, $action, $data, $expectedStatus, $expectedBody ]
 	[ $status, $bytes ] = liveBytes( $appData, $action, $data );
 	check( 'POST '. $label. ': '. $expectedStatus. ' and the bytes of the sentence with its code', $status === $expectedStatus && $bytes === bytesOf( $expectedBody ) );
 }
+
+// The image actions of the panel on the row '*' of a type file, which is no element: the upload of a picture for it wrote the file, took it
+// back after the refusal of the write and answered 400 elements_save_failed (measured). Refused before anything is written, with the
+// code of every other uri that names no element. A picture's file is named after the element, so the upload refuses a name that cannot be
+// part of a path as well; the removal of a picture reads the file from the field and refuses '*' and '' only, so an element stored as '..'
+// gets its picture removed
+$typeBytesOf = static fn( string $uri ): string|false => @file_get_contents( $sandbox. '/private/elements/'. $uri. '.php' );
+$imagesBelow = static function() use ( $sandbox ): array {
+	$found = [];
+	foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $sandbox. '/public', \FilesystemIterator::SKIP_DOTS ) ) as $file )
+		if( $file->isFile() === true && str_contains( $file->getPathname(), '/.cache/' ) === false )
+			$found[] = substr( $file->getPathname(), strlen( $sandbox ) );
+	sort( $found );
+	return $found;
+};
+$uploadPng = $sandbox. '/upload-probe.png';
+$gd = imagecreatetruecolor( 10, 10 );
+imagepng( $gd, $uploadPng );
+$_FILES['file'] = [ 'name' => 'probe.png', 'type' => 'image/png', 'tmp_name' => $uploadPng, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize( $uploadPng ) ];
+$imagesBefore = $imagesBelow();
+$typeBefore = $typeBytesOf( 'apitype' );
+$uriInvalid = bytesOf( [ 'error' => 'invalid type, uri or locale', 'code' => 'elements_uri_invalid' ] );
+foreach( [ 'uploadimage' => [ '*', '..', "a\0b" ], 'removeimage' => [ '*' ] ] as $action => $names )
+	foreach( $names as $name ) {
+		[ $status, $bytes ] = liveBytes( $appData, 'elements/'. $action, [ 'type' => 'apitype', 'uri' => $name, 'locale' => 'de_DE', 'key' => 'pic' ] );
+		check( 'POST '. $action. ' with the bytes of a picture for the name \''. addcslashes( $name, "\0..\37\177" ). '\': 400 elements_uri_invalid', $status === 400 && $bytes === $uriInvalid );
+	}
+check( '...no file is written below public/ (the picture is not made and not taken back) and the type file is as it was', $imagesBelow() === $imagesBefore && $typeBytesOf( 'apitype' ) === $typeBefore );
+
+$dots = \Nino\Filesystem::getFileContent( $appData, '/elements/apitype.php', [] );
+$dots['*']['..'] = [ 'title' => 'Dots', 'pic' => 'elements/apitype/dots.10x10.png' ];
+\Nino\Filesystem::putFileContent( $appData, '/elements/apitype.php', $dots );
+\Nino\Filesystem::putFileContent( $appData, '/images/elements/apitype/dots.10x10.png', 'bytes' );
+unset( $appData['./nino/elements/cache'] );
+[ $status, $bytes ] = liveBytes( $appData, 'elements/removeimage', [ 'type' => 'apitype', 'uri' => '..', 'locale' => 'de_DE', 'key' => 'pic' ] );
+check( 'POST removeimage of an element stored as \'..\': 200 and the field is empty - the file is no upload of the element\'s own, so it stays', $status === 200 && ( \Nino\Elements::getElement( $appData, '/apitype/..', 'de_DE' )['pic'] ?? null ) === '' && \Nino\Filesystem::fileExists( $appData, '/images/elements/apitype/dots.10x10.png' ) === true );
+check( '...and the picture of that element is uploaded to no path: the upload is refused', liveBytes( $appData, 'elements/uploadimage', [ 'type' => 'apitype', 'uri' => '..', 'locale' => 'de_DE', 'key' => 'pic' ] ) === [ 400, $uriInvalid ] );
+\Nino\Elements::deleteElement( $appData, '/apitype/..', '*' );
+@unlink( $sandbox. '/public/images/elements/apitype/dots.10x10.png' );
+unset( $_FILES['file'] );
+unlink( $uploadPng );
+
+// A type file with a syntax error, read by every action of the panel that reads a type: the answer of a type that is not there or has
+// no model, never a ParseError out of the request (which is a 500 in a live request)
+file_put_contents( $sandbox. '/private/elements/apibroken.php', "<?php return [ 'title' => 'Broken', 'model' => [ 'title' => [ 'type' => 'string' ] ], '*' => [ 'a' => [ 'title' => 'A' ] ] ;\n" );
+$brokenBytes = $typeBytesOf( 'apibroken' );
+$brokenCalls = [
+	'elements/types'		=> [],
+	'elements/list'			=> [ 'type' => 'apibroken' ],
+	'elements/get'			=> [ 'type' => 'apibroken', 'uri' => 'a' ],
+	'elements/fills'		=> [ 'type' => 'apibroken', 'field' => 'title' ],
+	'elements/save'			=> [ 'type' => 'apibroken', 'uri' => 'a', 'locale' => 'de_DE', 'fields' => [ 'title' => 'X' ] ],
+	'elements/delete'		=> [ 'type' => 'apibroken', 'uri' => 'a' ],
+	'elements/uploadimage'	=> [ 'type' => 'apibroken', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'pic' ],
+	'elements/removeimage'	=> [ 'type' => 'apibroken', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'pic' ],
+	'types/list'				=> [],
+	'types/get'					=> [ 'uri' => 'apibroken' ],
+	'types/save'				=> [ 'uri' => 'apibroken', 'title' => 'Broken', 'model' => [ 'title' => [ 'type' => 'string' ] ] ],
+	'types/create'			=> [ 'uri' => 'apibroken', 'title' => 'Broken', 'model' => [ 'title' => [ 'type' => 'string' ] ] ],
+];
+$brokenAnswers = [];
+foreach( $brokenCalls as $action => $data ) {
+	try {
+		$brokenAnswers[$action] = liveBytes( $appData, $action, $data )[0];
+	} catch( \Throwable $e ) {
+		$brokenAnswers[$action] = get_class( $e );
+	}
+}
+check( 'a type file with a syntax error: every action of the panel answers, none lets a ParseError out - the types and the list answer, a type that is not there is a 404, a type that exists a 409, the rest a refusal',
+	$brokenAnswers === [ 'elements/types' => 200, 'elements/list' => 200, 'elements/get' => 404, 'elements/fills' => 403, 'elements/save' => 400, 'elements/delete' => 409, 'elements/uploadimage' => 400, 'elements/removeimage' => 400, 'types/list' => 200, 'types/get' => 404, 'types/save' => 404, 'types/create' => 409 ] );
+check( '...and the file is as it was', $typeBytesOf( 'apibroken' ) === $brokenBytes );
+unlink( $sandbox. '/private/elements/apibroken.php' );
+
+// A type file that returns no array is a type that is not there for the type editor as well: saving it wrote into the scalar and answered
+// a 500 with 'Cannot use a scalar value as an array' (measured with a file that returns 5)
+file_put_contents( $sandbox. '/private/elements/apiscalar.php', "<?php return 5;\n" );
+$scalarAnswers = [];
+foreach( [ 'types/save' => [ 'uri' => 'apiscalar', 'title' => 'Scalar', 'model' => [ 'title' => [ 'type' => 'string' ] ] ], 'types/get' => [ 'uri' => 'apiscalar' ], 'types/create' => [ 'uri' => 'apiscalar', 'title' => 'Scalar', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] ] as $action => $data ) {
+	try {
+		$scalarAnswers[$action] = liveBytes( $appData, $action, $data )[0];
+	} catch( \Throwable $e ) {
+		$scalarAnswers[$action] = get_class( $e );
+	}
+}
+check( 'a type file that returns 5: types/save and types/get answer 404, types/create 409, and the file is as it was', $scalarAnswers === [ 'types/save' => 404, 'types/get' => 404, 'types/create' => 409 ] && $typeBytesOf( 'apiscalar' ) === "<?php return 5;\n" );
+unlink( $sandbox. '/private/elements/apiscalar.php' );
+unset( $appData['./nino/elements/cache'], $appData['./nino/filesystem/cache'] );
 
 // The write failures of the type editor: a 500 with its code and nothing written. A save and a create fail where the lock of the
 // type file cannot be taken - a directory stands in the place of the lock file, which no account, root included, can open as a file.

@@ -113,6 +113,25 @@ function stampMove( array &$appData, mixed &$data ): void {
 		$data['.uri'] = $data['.uri']. '-moved';
 }
 
+/** A field callback that moves the element it is handed to the uri a global (set in $GLOBALS['moveTo']) names */
+function moveElsewhere( array &$appData, mixed &$data ): void {
+	$data['.uri'] = $GLOBALS['moveTo'];
+}
+
+/** Everything a project holds that a write could have changed - the type files, the logs, the texts, the config - and nothing of the locks, which a lock leaves behind as empty files */
+function projectBytes( string $sandbox ): string {
+
+	$hash = [];
+
+	foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $sandbox, \FilesystemIterator::SKIP_DOTS ) ) as $file )
+		if( $file->isFile() === true && str_contains( $file->getPathname(), '/.locks/' ) === false )
+			$hash[ substr( $file->getPathname(), strlen( $sandbox ) ) ] = md5_file( $file->getPathname() );
+
+	ksort( $hash );
+
+	return json_encode( $hash, JSON_THROW_ON_ERROR );
+}
+
 /** A callback of the update of the type that writes a field nobody sent, where $stampBump says so */
 function stampBump( array &$appData, mixed &$data ): void {
 
@@ -742,6 +761,109 @@ check( 'updateElement() of such a type: false and one notice', $result === false
 check( '...no veto was asked, no lock file was made and the type file is as it was', $asked === [] && ( glob( $sandbox. '/private/data/.locks/*.lock' ) ?: [] ) === $locksBefore && (string) file_get_contents( $typeFile ) === $newsBefore );
 foreach( [ '/nino/elements/delete/NEWS', '/nino/elements/NEWS/insert', '/nino/elements/NEWS/update' ] as $hook )
 	unset( $app['./nino/callbacks'][$hook] );
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+echo "every writer refuses an address that cannot be an element: nothing is written, no hook is asked, no lock is made\n";
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+// The row '*' of a type file holds what every element inherits. Measured on a type file with one element: update of '/news/*' wrote
+// into the row, delete took it out, insert of '/news//slug', '/news/slug/', '/news/..' and '/news/a<NUL>b' wrote an element of that
+// name, and so did save() and remove() for '*'. A new element or a move gets a name that is none of those; an element that is stored
+// is changed and deleted under any name but '' and '*'
+$asked = [];
+$spy = static function( array &$appData, mixed &$data ) use ( &$asked ): void { $asked[] = 'asked'; };
+foreach( [ '/nino/elements/delete/fresh', '/nino/elements/fresh/insert', '/nino/elements/fresh/update', '/nino/elements/committed' ] as $hook )
+	\Nino\Callbacks::registerCallback( $app, $hook, $spy );
+
+// A type file nobody has locked: a refused write that took the lock would make its lock file
+file_put_contents( $sandbox. '/private/elements/fresh.php', "<?php return [ 'model' => [ 'title' => [ 'type' => 'string' ] ], '*' => [ '*' => [], 'one' => [ 'title' => 'One' ] ] ];\n" );
+$freshLock = $sandbox. '/private/data/.locks/'. sha1( \Nino\Filesystem::lockKey( $app, '/elements/fresh.php' ) ). '.lock';
+$projectBefore = projectBytes( $sandbox );
+// The notice writes out what would unsettle a log line: control characters and bytes that are no UTF-8 in octal, U+0085 and U+202E as \u{85} and \u{202E}
+$notAnElement = static fn( string $uri ): string => "Element uri '". ( preg_match( '//u', $uri ) === 1 ? str_replace( [ "\u{85}", "\u{202E}" ], [ '\\u{85}', '\\u{202E}' ], addcslashes( $uri, "\0..\37\177" ) ) : addcslashes( $uri, "\0..\37\177..\377" ) ). "' is no element name (expected '/type/slug').";
+
+foreach( [ '*' => '/fresh/*', '//slug' => '/fresh//slug', 'slug/' => '/fresh/slug/', '..' => '/fresh/..', '.' => '/fresh/.', 'NUL' => "/fresh/a\0b", '../x' => '/fresh/../x', 'tab' => "/fresh/a\tb", 'LF' => "/fresh/a\nb", 'CR' => "/fresh/a\rb", 'U+202E' => "/fresh/a\u{202E}b", 'U+0085' => "/fresh/a\u{85}b", 'bytes that are no UTF-8' => "/fresh/a\xffb" ] as $name => $uri ) {
+
+	[ $result, $notices ] = caught( static function() use ( &$app, $uri ): mixed { return \Nino\Elements::insertElement( $app, $uri, [ 'title' => 'F' ], 'de_DE' ); } );
+	check( 'insertElement() of '. $name. ': false and the one notice that says it names no element', $result === false && $notices === [ $notAnElement( $uri ) ] );
+}
+
+[ , $notices ] = caught( static function() use ( &$app ): mixed { return \Nino\Elements::insertElement( $app, "/fresh/a\u{202E}b\u{85}c", [ 'title' => 'F' ], 'de_DE' ); } );
+check( 'the notice of a name with U+202E and U+0085 holds them as \\u{202E} and \\u{85}', $notices === [ "Element uri '/fresh/a\\u{202E}b\\u{85}c' is no element name (expected '/type/slug')." ] );
+[ , $notices ] = caught( static function() use ( &$app ): mixed { return \Nino\Elements::insertElement( $app, "/fresh/a\xffb\0", [ 'title' => 'F' ], 'de_DE' ); } );
+check( 'the notice of a name of bytes that are no UTF-8 holds them in octal', $notices === [ "Element uri '/fresh/a\\377b\\000' is no element name (expected '/type/slug')." ] );
+
+foreach( [ '/fresh/*', '/fresh/' ] as $uri ) {
+
+	[ $result, $notices ] = caught( static function() use ( &$app, $uri ): mixed { return \Nino\Elements::updateElement( $app, $uri, [ 'title' => 'U' ], 'de_DE' ); } );
+	check( 'updateElement() of \''. $uri. '\': false and the one notice', $result === false && $notices === [ $notAnElement( $uri ) ] );
+	[ $result, $notices ] = caught( static function() use ( &$app, $uri ): mixed { return \Nino\Elements::deleteElement( $app, $uri, '*' ); } );
+	check( 'deleteElement() of \''. $uri. '\': false and the one notice', $result === false && $notices === [ $notAnElement( $uri ) ] );
+}
+check( '...nothing was written anywhere (type files, logs, texts, config), no hook was asked and no lock file was made', projectBytes( $sandbox ) === $projectBefore && $asked === [] && file_exists( $freshLock ) === false );
+
+foreach( [ '*', '', 'a/b' ] as $name ) {
+
+	$label = $name === '' ? 'an empty name' : '\''. $name. '\'';
+	check( 'save() as an update of '. $label. ': 400 elements_uri_invalid', \Nino\Elements::save( $app, 'fresh', $name, 'de_DE', [ 'title' => 'T' ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
+	check( 'save() as an insert of '. $label. ': 400 elements_uri_invalid', \Nino\Elements::save( $app, 'fresh', $name, 'de_DE', [ 'title' => 'T' ], [ 'new' => true ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
+	check( 'remove() of '. $label. ': 400 elements_uri_invalid', \Nino\Elements::remove( $app, 'fresh', $name ) === refusal( 400, 'invalid type or uri', 'elements_uri_invalid' ) );
+}
+check( '...they leave the project as it was, ask no hook and make no lock file', projectBytes( $sandbox ) === $projectBefore && $asked === [] && file_exists( $freshLock ) === false );
+foreach( [ '/nino/elements/delete/fresh', '/nino/elements/fresh/insert', '/nino/elements/fresh/update', '/nino/elements/committed' ] as $hook )
+	unset( $app['./nino/callbacks'][$hook] );
+
+// An element stored by hand - or by a writer that took any name - under a name that would be refused for a new one is read, changed and
+// deleted: the writers refuse '' and '*' for it and nothing else, since nobody builds a path from the name of a stored element. save()
+// and remove() take one segment of the uri, so a name with a '/' stays out of their reach
+$firstBefore = \Nino\Elements::getElement( $app, '/news/first', 'de_DE' );
+$handNames = [ '..' => true, '.' => true, "a\0b" => true, "a\tb" => true, "a\nb" => true, '/x' => false, 'slug/' => false, 'a/b' => false, "a\u{202E}b" => true ];
+$byHand = \Nino\Filesystem::getFileContent( $app, '/elements/news.php', [] );
+foreach( array_keys( $handNames ) as $name )
+	$byHand['*'][(string) $name] = [ 'title' => 'By hand' ];
+\Nino\Filesystem::putFileContent( $app, '/elements/news.php', $byHand );
+unset( $app['./nino/elements/cache'] );
+$handNote = static fn( string $name ): string => addcslashes( $name, "\0..\37\177" );
+
+foreach( $handNames as $name => $segment ) {
+
+	$name = (string) $name;
+	$uri = '/news/'. $name;
+	check( 'an element stored as \''. $handNote( $name ). '\' is read', ( \Nino\Elements::getElement( $app, $uri, 'de_DE' )['title'] ?? null ) === 'By hand' );
+	check( '...changed by updateElement(), in the language of the site and in another one', is_array( \Nino\Elements::updateElement( $app, $uri, [ 'title' => 'Edited' ], 'de_DE' ) ) && is_array( \Nino\Elements::updateElement( $app, $uri, [ 'body' => 'English' ], 'en_US' ) ) && \Nino\Elements::getElement( $app, $uri, 'en_US' )['body'] === 'English' );
+
+	if( $segment === true ) {
+		check( '...changed by save()', ( \Nino\Elements::save( $app, 'news', $name, 'de_DE', [ 'title' => 'Saved' ] )['ok'] ?? false ) === true && \Nino\Elements::getElement( $app, $uri, 'de_DE' )['title'] === 'Saved' );
+		check( '...and deleted by remove()', ( \Nino\Elements::remove( $app, 'news', $name )['ok'] ?? false ) === true && \Nino\Elements::getElement( $app, $uri, 'de_DE' ) === false );
+	}
+	else {
+		check( '...save() and remove() take one segment of the uri: elements_uri_invalid', \Nino\Elements::save( $app, 'news', $name, 'de_DE', [ 'title' => 'Saved' ] )['code'] === 'elements_uri_invalid' && \Nino\Elements::remove( $app, 'news', $name )['code'] === 'elements_uri_invalid' );
+		check( '...and deleted by deleteElement()', \Nino\Elements::deleteElement( $app, $uri, '*' ) === true && \Nino\Elements::getElement( $app, $uri, 'de_DE' ) === false );
+	}
+}
+check( 'the element \'first\' and the type file\'s row \'*\' are what they were', \Nino\Elements::getElement( $app, '/news/first', 'de_DE' ) === $firstBefore && array_key_exists( '*', \Nino\Filesystem::getFileContent( $app, '/elements/news.php', [] )['*'] ) === true );
+
+// A callback that moves the element to a name that cannot be one is a refusal as well: the write is vetoed with a notice and nothing is
+// moved. An element stored as '..' and left where it is by that callback is no move: its name is not judged
+\Nino\Callbacks::registerCallback( $app, '/probe/moveelsewhere', 'moveElsewhere' );
+caught( static function() use ( &$app ): mixed { return \Nino\Elements::insertElementType( $app, '/moving', [ 'title' => [ 'type' => 'string' ], 'mv' => [ 'type' => 'string', 'callbacks' => [ '/probe/moveelsewhere' ] ] ] ); } );
+caught( static function() use ( &$app ): mixed { return \Nino\Elements::insertElement( $app, '/moving/m1', [ 'title' => 'Stays' ], 'de_DE' ); } );
+$movingFile = \Nino\Filesystem::getFileContent( $app, '/elements/moving.php', [] );
+$movingFile['*']['..'] = [ 'title' => 'Dots' ];
+\Nino\Filesystem::putFileContent( $app, '/elements/moving.php', $movingFile );
+unset( $app['./nino/elements/cache'] );
+$movingBefore = projectBytes( $sandbox );
+foreach( [ '/moving/*', '/moving/a/b', '/moving/..', '/moving/a'. "\0". 'b', "/moving/a\u{202E}b" ] as $target ) {
+	$GLOBALS['moveTo'] = $target;
+	[ $result, $notices ] = caught( static function() use ( &$app ): mixed { return \Nino\Elements::updateElement( $app, '/moving/m1', [ 'mv' => 'go' ], 'de_DE' ); } );
+	check( 'a field callback that moves an element to \''. addcslashes( $target, "\0..\37\177" ). '\' is refused: false, and the type files are as they were', $result === false && count( $notices ) === 1 && str_starts_with( $notices[0], 'Callback returned an invalid element URI' ) && projectBytes( $sandbox ) === $movingBefore );
+	$saved = \Nino\Elements::save( $app, 'moving', 'm1', 'de_DE', [ 'mv' => 'go' ] );
+	check( '...save() answers it as a veto, 400 elements_vetoed', $saved['ok'] === false && $saved['code'] === 'elements_vetoed' && projectBytes( $sandbox ) === $movingBefore );
+}
+$GLOBALS['moveTo'] = '/moving/..';
+check( 'a callback that leaves the element stored as \'..\' where it is lets the update through', is_array( \Nino\Elements::updateElement( $app, '/moving/..', [ 'mv' => 'go' ], 'de_DE' ) ) && \Nino\Elements::getElement( $app, '/moving/..', 'de_DE' )['mv'] === 'go' );
+$GLOBALS['moveTo'] = '/moving/m1-moved';
+check( 'a move to a name that can be one goes through', is_array( \Nino\Elements::updateElement( $app, '/moving/m1', [ 'mv' => 'go' ], 'de_DE' ) ) && \Nino\Elements::getElement( $app, '/moving/m1-moved', 'de_DE' ) !== false && \Nino\Elements::getElement( $app, '/moving/m1', 'de_DE' ) === false );
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 echo "save() - two windows: the stamp of what was read, compared under the lock of the type file\n";

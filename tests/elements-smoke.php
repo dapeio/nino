@@ -1594,6 +1594,7 @@ $typeForms = [
 	'true'		=> '<?php return true;',
 	'object'	=> '<?php return new stdClass;',
 	'no return'	=> '<?php $x = 1;',
+	'syntax error'	=> '<?php return [ \'model\' => [], \'*\' => [ \'a\' => [ \'title\' => \'A\' ] ] ;',
 ];
 foreach( $typeForms as $form => $code ) {
 	$formApp	= ninoSandbox( 'elements-typeform' );
@@ -1609,6 +1610,78 @@ foreach( $typeForms as $form => $code ) {
 		$formAnswers = [ get_class( $e ) ];
 	}
 	check( 'a type file that is '. $form. ' answers false to a query and a read, each with one entry in the log', $formAnswers === [ false, false ] && count( ninoWarnings() ) === 2 );
+}
+
+// ...and every writer answers it as it answers one that returns no array: a type that does not exist, the file as it was, no lock left, nothing thrown.
+// A file that does not parse throws a ParseError where it is included, which a writer let through
+foreach( [ 'a syntax error' => '<?php return [ \'model\' => [ \'title\' => [ \'type\' => \'string\' ] ] ;', 'no array' => '<?php return 5;' ] as $form => $code ) {
+
+	$formApp	= ninoSandbox( 'elements-typeform' );
+	$formFile	= \Nino\Filesystem::path( $formApp, '/elements/formtype.php' );
+	@mkdir( dirname( $formFile ), 0777, true );
+	file_put_contents( $formFile, $code );
+	ninoWarnings();
+
+	$formWrites = [];
+	foreach( [
+		'insertElement'			=> static fn(): mixed => \Nino\Elements::insertElement( $formApp, '/formtype/b', [ 'title' => 'B' ], 'en_US' ),
+		'updateElement'			=> static fn(): mixed => \Nino\Elements::updateElement( $formApp, '/formtype/a', [ 'title' => 'U' ], 'en_US' ),
+		'deleteElement'			=> static fn(): mixed => \Nino\Elements::deleteElement( $formApp, '/formtype/a', '*' ),
+		'insertElementType'	=> static fn(): mixed => \Nino\Elements::insertElementType( $formApp, '/formtype', [ 'title' => [ 'type' => 'string' ] ] ),
+	] as $writer => $call ) {
+		try {
+			$formWrites[$writer] = $call();
+		} catch( \Throwable $e ) {
+			$formWrites[$writer] = get_class( $e );
+		}
+	}
+	check( 'every writer answers a type file with '. $form. ' false, and throws nothing', array_values( $formWrites ) === [ false, false, false, false ] );
+	check( '...the file is as it was and no lock is held on it', (string) file_get_contents( $formFile ) === $code && \Nino\Filesystem::isLocked( $formApp, '/elements/formtype.php' ) === false );
+	try {
+		$formSeed = \Nino\Elements::seed( $formApp, '/formtype', [ 'model' => [ 'title' => [ 'type' => 'string' ] ], '*' => [ 'z' => [ 'title' => 'Z' ] ] ], [ 'en_US' ] );
+	} catch( \Throwable $e ) {
+		$formSeed = get_class( $e );
+	}
+	check( 'the seed of a unit leaves it to be repaired: true, the file as it was, nothing thrown', $formSeed === true && (string) file_get_contents( $formFile ) === $code );
+
+	// The readers and the functions of the panel answer it as a type that is not there, and say so in the log: none throws, the model is none
+	$goodPicture = 'elements/goodtype/g.10x10.png';
+	\Nino\Elements::insertElementType( $formApp, '/goodtype', [ 'title' => [ 'type' => 'string' ], 'pic' => [ 'type' => 'image', 'width' => 10, 'height' => 10 ] ] );
+	\Nino\Elements::insertElement( $formApp, '/goodtype/g', [ 'title' => 'G', 'pic' => $goodPicture ], 'en_US' );
+	\Nino\Filesystem::putFileContent( $formApp, '/images/'. $goodPicture, 'bytes' );
+	$formThrown = [];
+	foreach( [
+		'typeData'					=> static fn(): mixed => \Nino\Elements::typeData( $formApp, 'formtype' ) === [],
+		'typeTitle'					=> static fn(): mixed => \Nino\Elements::typeTitle( $formApp, 'formtype' ) === 'formtype',
+		'rights'						=> static fn(): mixed => is_array( \Nino\Elements::rights( $formApp, 'formtype' ) ),
+		'readTypes'					=> static fn(): mixed => ( \Nino\Elements::readTypes( $formApp )['ok'] ?? false ) === true,
+		'readList'					=> static fn(): mixed => is_array( \Nino\Elements::readList( $formApp, 'formtype' ) ),
+		'read'							=> static fn(): mixed => \Nino\Elements::read( $formApp, 'formtype', 'a' )['ok'] === false,
+		'save'							=> static fn(): mixed => \Nino\Elements::save( $formApp, 'formtype', 'a', 'en_US', [ 'title' => 'S' ] )['ok'] === false,
+		'save as an insert'	=> static fn(): mixed => \Nino\Elements::save( $formApp, 'formtype', 'b', 'en_US', [ 'title' => 'S' ], [ 'new' => true ] )['ok'] === false,
+		'remove'						=> static fn(): mixed => \Nino\Elements::remove( $formApp, 'formtype', 'a' )['ok'] === false,
+		'imageFilenames'		=> static fn(): mixed => \Nino\Elements::imageFilenames( $formApp, 'formtype', '/a' ) === [],
+		'removable'					=> static fn(): mixed => \Nino\Elements::removable( $formApp, 'goodtype', $goodPicture ) === false,
+	] as $reader => $call ) {
+		try {
+			$formThrown[$reader] = $call();
+		} catch( \Throwable $e ) {
+			$formThrown[$reader] = get_class( $e );
+		}
+	}
+	check( 'every reader and function of the panel answers a type file with '. $form. ' as a type that is not there, and none throws', array_keys( array_filter( $formThrown, static fn( mixed $answer ): bool => $answer !== true ) ) === [] );
+
+	// What a type file that cannot be read may name is not known: the picture of a good type stays where it is, as it does while the file is
+	// unreadable, whatever the file names. The picture is the good type's own upload and no element of a readable type names it
+	try {
+		$removed = \Nino\Elements::remove( $formApp, 'goodtype', 'g' );
+	} catch( \Throwable $e ) {
+		$removed = get_class( $e );
+	}
+	check( 'removing an element of a good type while a type file with '. $form. ' cannot be read: ok, the element is gone and its picture stays', is_array( $removed ) === true && $removed['ok'] === true && \Nino\Elements::getElement( $formApp, '/goodtype/g', 'en_US' ) === false && \Nino\Filesystem::fileExists( $formApp, '/images/'. $goodPicture ) === true );
+	unlink( $formFile );
+	check( '...and once the file is repaired - here gone - the picture is the type\'s to remove', \Nino\Elements::removable( $formApp, 'goodtype', $goodPicture ) === true );
+	ninoWarnings();
 }
 
 

@@ -216,9 +216,15 @@ namespace Nino\Modules\Elements {
 				return;
 			}
 
-			$typeData = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', false );
+			// A type file that does not parse is no type that can be opened: answered as one that is not there
+			try {
+				$typeData = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', false );
+			}
+			catch( \ParseError ) {
+				$typeData = false;
+			}
 
-			if( $typeData === false ) {
+			if( is_array( $typeData ) === false ) {
 				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
@@ -525,6 +531,20 @@ namespace Nino\Modules\Elements {
 
 			if( $danglingReference !== null ) {
 				self::_refuseReference( $request, $danglingReference );
+				return;
+			}
+
+			// A type file that does not parse, or returns no array, is a type that is not there: mutate() would let the ParseError out, and
+			// the callback below would write into the scalar it is handed. Measured with a file that ends in '] ;' and one that returns 5
+			try {
+				$stored = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', false );
+			}
+			catch( \ParseError ) {
+				$stored = null;
+			}
+
+			if( $stored !== false && is_array( $stored ) === false ) {
+				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
 
@@ -972,7 +992,15 @@ namespace Nino\Modules\Elements {
 				return;
 			}
 
-			if( \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', '' ) !== '' ) {
+			// A file that is there and does not parse is a type that exists: it is repaired by hand, never written over
+			try {
+				$exists = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', '' ) !== '';
+			}
+			catch( \ParseError ) {
+				$exists = true;
+			}
+
+			if( $exists === true ) {
 				\Nino\Http::fail( $request, 409, 'type already exists', 'types_exists', [], 'uri' );
 				return;
 			}

@@ -498,7 +498,7 @@ namespace Nino\Modules\Elements {
 			$locale 	= \Nino\Admin\Admin::postString( $data, 'locale' );
 			$key 			= \Nino\Admin\Admin::postString( $data, 'key' );
 
-			if( self::_refusedTarget( $appData, $request, $type, $uri, $locale ) === true )
+			if( self::_refusedTarget( $appData, $request, $type, $uri, $locale, true ) === true )
 				return;
 
 			if( self::_refusedStamp( $request, $data ) === true )
@@ -950,14 +950,15 @@ namespace Nino\Modules\Elements {
 		 *	@param		string		$type					Element type, as the request names it
 		 *	@param		string		$uri					Element uri within the type
 		 *	@param		string		$locale				Locale of the request
+		 *	@param		bool			$forPath			true where a file name is made of the uri (the upload): '..' and control characters are refused too
 		 *
 		 *	@return 	bool										Whether the request was refused and the response is set
 		 */
-		private static function _refusedTarget( array &$appData, array &$request, string $type, string $uri, string $locale ): bool {
+		private static function _refusedTarget( array &$appData, array &$request, string $type, string $uri, string $locale, bool $forPath = false ): bool {
 
 			if( in_array( $type, self::types( $appData ), true ) === false )
 				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_type_unknown' );
-			elseif( $uri === '' || str_contains( $uri, '/' ) === true )
+			elseif( \Nino\Elements::refusesName( $uri, $forPath ) === true )
 				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_uri_invalid' );
 			elseif( \Nino\Locales::verifyLocale( $appData, $locale ) === false )
 				\Nino\Http::fail( $request, 400, 'invalid type, uri or locale', 'elements_locale_invalid' );

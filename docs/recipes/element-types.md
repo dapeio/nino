@@ -142,7 +142,16 @@ and `readList()` after its own guard, as the panel's `elements/types` and
 `elements/list` do for the workbench, and names the language of the titles and
 the labels with the option `locale` ([The types and the list](../features.md#elements-types-and-list)).
 `insertElement()`, `updateElement()` and `deleteElement()` check none of that and
-are for code that needs no such checks.
+are for code that needs no such checks. They and `save()` and `remove()` do refuse an
+address that cannot be an element, before anything is locked or written. `insertElement()` -
+and a callback that moves an element - take a new name that is not empty, not `*` (the row every
+element inherits its defaults from), not `.` or `..`, holds no `/`, no control character such as NUL,
+no U+0085 or U+202E and only valid UTF-8. `updateElement()` and `deleteElement()` refuse an empty
+name and `*` and take every other name: an element that is stored under any other name,
+a slug or not, stays readable, updatable and deletable. The older writers answer `false` with a
+notice, `save()` and `remove()` `elements_uri_invalid` (their uri is one segment: no `/`, not empty, not `*`).
+A type file that does not parse, or returns no array, is a type that is not there: the readers
+answer `false`, `[]` or a refusal with a notice in the log, and the writers say the type does not exist.
 
 The `title` of a type file is a string. The workbench shows the text `/_admin/elements/type/<type>/title` of the project in the language of the workbench in its place where there is one (`\Nino\Elements::typeTitle()`, which takes a language as its third argument where the caller speaks another), the way it shows the text `/_admin/elements/type/<type>/hint` as the hint of the type; a language without that text takes the text of another language, and without any text the `title` of the file is shown, else the name of the type. A `title` that is no string counts as none.
 
