@@ -367,9 +367,12 @@ namespace Nino {
 			if( $stream === false )
 				return self::_answer( false, 0, '', 'the request failed' );
 
-			// Set by the http wrapper beside a successful fopen()
+			// The http wrapper keeps the status line and the headers of the answer in the
+			// stream's meta data; the last status line is the one that counts. Where the
+			// entry is missing or is no list, there is no status
+			$wrapperData = stream_get_meta_data( $stream )['wrapper_data'] ?? [];
 			$status = 0;
-			foreach( $http_response_header as $line )
+			foreach( is_array( $wrapperData ) === true ? $wrapperData : [] as $line )
 				if( preg_match( '#^HTTP/\S+\s+(\d{3})#', (string) $line, $m ) === 1 )
 					$status = (int) $m[1];
 
