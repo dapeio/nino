@@ -2497,7 +2497,7 @@
 
 			wrap.id = 'keys-record';
 
-			const view = { key : null, creating : true, fields : [], wrap : wrap, form : null, global : null, value : null, badge : Nino.adminUi.el( 'p', 'admin-key-worklang' ), mark : null };
+			const view = { key : null, creating : true, fields : [], wrap : wrap, form : null, global : null, value : null, badge : Nino.adminUi.el( 'p', 'admin-key-worklang' ), mark : null, made : null };
 
 			view.mark = function() {
 
@@ -2574,6 +2574,51 @@
 			const key = view.form.key();
 			const value = view.value.value;
 
+			// The server made the key, and the form holds it from then on: where the keys could not be read afterwards, the next send reads them and
+			// opens the key, with what was typed since as unsaved input - asking the server to make it once more would be refused as a key that exists, and its record would stay the form of a new one
+			const open = function() {
+
+				keys._load( function( loadStatus, loadResponse ) {
+
+					if( loadStatus !== 200 || loadResponse === null )
+						return done( false, { error : word('/_admin/keys/error/reload') } );
+
+					const group = keys._model.rowOf[key];
+
+					if( group === undefined )
+						return done( false, { error : word('/_admin/keys/error/reload') } );
+
+					// The table of the row that holds the key is behind the record, and the address is the key's
+					keys._release();
+					keys._group = group;
+					keys._drawGroup( group );
+					keys._shown = 'group';
+					Nino.adminUi.showLevel( 'keys-form', { focus : false } );
+
+					done( true, { row : keys._find( key ) } );
+
+					// What was typed after the key was made is not in the key: the record of it is drawn with that as unsaved input, which is saved as any other
+					const made = view.made;
+					const typed = { global : view.global.checked, value : view.value.value };
+
+					if( made !== null && ( typed.global !== made.global || typed.value !== made.value ) && keys._view !== null && keys._view.key === key ) {
+
+						const carry = {};
+
+						if( typed.value !== made.value )
+							carry.texts = { [ made.global === true ? '*' : keys._locale() ] : typed.value };
+
+						if( typed.global !== made.global )
+							carry.shape = { global : typed.global };
+
+						keys._view.draw( carry );
+					}
+				} );
+			};
+
+			if( view.made !== null && view.made.key === key )
+				return open();
+
 			keys._apiCall( 'create', { key : key, global : view.global.checked, value : value, values : { [ keys._locale() ] : value } }, function( status, response ) {
 
 				if( status !== 200 || response === null ) {
@@ -2594,27 +2639,9 @@
 
 				// A key of a template is one the rows of that template did not have
 				keys._wrote( key.indexOf('/template/') === 0 ? [ 'texts', 'templates' ] : [ 'texts' ] );
+				view.made = { key : key, global : view.global.checked, value : value };
 
-				keys._load( function( loadStatus, loadResponse ) {
-
-					if( loadStatus !== 200 || loadResponse === null )
-						return done( false, { error : word('/_admin/keys/error/reload') } );
-
-					const group = keys._model.rowOf[key];
-
-
-					if( group === undefined )
-						return done( false, { error : word('/_admin/keys/error/reload') } );
-
-					// The table of the row that holds the key is behind the record, and the address is the key's
-					keys._release();
-					keys._group = group;
-					keys._drawGroup( group );
-					keys._shown = 'group';
-					Nino.adminUi.showLevel( 'keys-form', { focus : false } );
-
-					done( true, { row : keys._find( key ) } );
-				} );
+				open();
 			} );
 		},
 

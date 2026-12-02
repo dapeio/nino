@@ -1659,6 +1659,9 @@ function keysPage( response, options ) {
 		}
 
 		if( name === 'create' ) {
+			// A key that exists is refused, as the real server does
+			if( entry( payload.key ) !== undefined )
+				return [ 409, { error : 'key already exists', code : 'keys_exists', params : [ payload.key ], field : 'key' } ];
 			response.keys.push( textEntry( payload.key, payload.global === true ? { '*' : payload.value } : { de_DE : payload.value, en_US : '' }, { formatSet : false, maxlengthSet : false } ) );
 			return [ 200, { ok : true, key : payload.key } ];
 		}
@@ -3242,6 +3245,83 @@ const barButtons = d => tag( byClass( d, 'nino-admin-actionbar' )[0], 'button' )
 	typeKey( idIn( d, 'keys-form-name' ), 'new-name' );
 	k.save( d );
 	check( '...and the next send makes the key', k.writes().at(-1).endpoint === 'create' && k.subtitleOf( k.record() ) === '/project/company/general/new-name' );
+}
+
+{
+	// the key is made and the keys cannot be read afterwards: the form stays, and the next send reads the keys and opens the key - it does not make it a second time
+	const k = keysShown();
+
+	fire( k.newButton(), 'click' );
+	const d = k.record();
+	typeKey( idIn( d, 'keys-form-category' ), 'company' );
+	typeKey( idIn( d, 'keys-form-part' ), 'general' );
+	typeKey( idIn( d, 'keys-form-name' ), 'made-once' );
+	typeKey( idIn( d, 'keys-form-new-value' ), 'Einmal' );
+	const MADE = '/project/company/general/made-once';
+	k.handle.down = true;
+	k.save( d );
+	check( 'a key that was made while the keys could not be read stays the form of a new key, with the sentence that it was saved and not read', k.record() === d && k.panel._record.creating() === true && k.lineText( d ) === W('/_admin/keys/error/reload') && k.writes().filter( c => c.endpoint === 'create' ).length === 1 && k.entry( MADE ) !== undefined );
+	k.save( d );
+	check( '...the next send, the keys still not read, makes nothing and says the same', k.record() === d && k.panel._record.creating() === true && k.lineText( d ) === W('/_admin/keys/error/reload') && k.writes().filter( c => c.endpoint === 'create' ).length === 1 );
+	k.handle.down = false;
+	k.save( d );
+	check( '...and the send after the keys can be read opens the record of the key, which stands once, and the server was asked to make it once', k.record() === d && k.panel._record.creating() === false && k.subtitleOf( d ) === MADE && k.hash() === keyAddress( 'project/company', MADE ) && k.writes().filter( c => c.endpoint === 'create' ).length === 1
+		&& k.ids().filter( id => id === MADE ).length === 1 && k.controlOf( d, 'de_DE' ).value === 'Einmal' );
+}
+
+{
+	// what is typed after the key was made and before the keys could be read is not lost: the record of the key holds it as unsaved input
+	const k = keysShown();
+
+	fire( k.newButton(), 'click' );
+	const d = k.record();
+	typeKey( idIn( d, 'keys-form-category' ), 'company' );
+	typeKey( idIn( d, 'keys-form-part' ), 'general' );
+	typeKey( idIn( d, 'keys-form-name' ), 'made-typed' );
+	typeKey( idIn( d, 'keys-form-new-value' ), 'Erst' );
+	const MADE = '/project/company/general/made-typed';
+	k.handle.down = true;
+	k.save( d );
+	typeKey( idIn( d, 'keys-form-new-value' ), 'Danach' );
+	k.handle.down = false;
+	k.save( d );
+	check( 'a value typed after the key was made, while the keys could not be read, is in the record of the key as unsaved input - and was not written by the send that opened it', k.record() === d && k.subtitleOf( d ) === MADE && k.controlOf( d, 'de_DE' ).value === 'Danach' && dirtyNow( k ) === true
+		&& k.writes().filter( c => c.endpoint === 'create' ).length === 1 && k.entry( MADE ).values.de_DE === 'Erst' );
+	k.save( d );
+	check( '...and the next Save writes it to the key as any other text', k.entry( MADE ).values.de_DE === 'Danach' && dirtyNow( k ) === false && k.writes().filter( c => c.endpoint === 'create' ).length === 1 );
+}
+
+// the key is made, the keys cannot be read, the person changes the switch of one text for all languages and/or the text, and sends a second time
+for( const [ label, first, flip, text ] of [ [ 'only the switch', false, true, null ], [ 'the switch and the text, from a text per language', false, true, 'Neu' ], [ 'the switch off and the text, from one text for all languages', true, true, 'Neu' ] ] ) {
+
+	const k = keysShown();
+
+	fire( k.newButton(), 'click' );
+	const d = k.record();
+	const NAME = 'sw-'+ label.length;
+	const SW = '/project/company/general/'+ NAME;
+	typeKey( idIn( d, 'keys-form-category' ), 'company' );
+	typeKey( idIn( d, 'keys-form-part' ), 'general' );
+	typeKey( idIn( d, 'keys-form-name' ), NAME );
+	typeKey( idIn( d, 'keys-form-new-value' ), 'Alt' );
+	if( first === true )
+		tick( idIn( d, 'keys-form-new-global' ) );
+	k.handle.down = true;
+	k.save( d );
+	if( flip === true )
+		tick( idIn( d, 'keys-form-new-global' ) );
+	if( text !== null )
+		typeKey( idIn( d, 'keys-form-new-value' ), text );
+	k.handle.down = false;
+	k.save( d );
+	const r = k.record();
+	const shown = k.fields( r ).map( f => f.dataset.locale );
+	const holder = k.fields( r )[0];
+	const field = k.controlOf( r, shown[0] );
+	check( label+ ': the record of the key shows the switch as typed, the text where the stored shape has it, and all of it as unsaved input - with nothing written by the send that opened it', k.subtitleOf( r ) === SW && k.global( r ).checked === ( first !== flip ) && field.value === ( text ?? 'Alt' ) && dirtyNow( k ) === true && k.writes().filter( c => c.endpoint !== 'create' ).length === 0 && holder !== undefined );
+	k.save( r );
+	const stored = k.entry( SW );
+	check( label+ ': the next Save writes the switch'+ ( text === null ? '' : ' and the text' )+ ', and nothing is left unsaved', stored.global === ( first !== flip ) && Object.values( stored.values ).includes( text ?? 'Alt' ) && dirtyNow( k ) === false );
 }
 
 {
