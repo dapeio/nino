@@ -3221,7 +3221,7 @@ namespace Nino {
 		 *	@param		string		$staging			Absolute path of the directory the archive was unpacked into
 		 *	@param		array 		$except				Archive names that are not asked about: the files a feature restores itself in its callback, which the kernel does not copy
 		 *
-		 *	@return 	array										The archive names, eg. 'data/crm.sqlite', of the staged files that are held, in the order of the staging
+		 *	@return 	array										The archive names, eg. 'data/crm.sqlite', of the staged files that are held, in the order of the bytes of their names
 		 */
 		public static function heldByRequest( array &$appData, string $staging, array $except = [] ): array {
 
@@ -3253,6 +3253,11 @@ namespace Nino {
 				return [];
 
 			$held = array_flip( @file_get_contents( self::$locksFile ?? self::LOCKS ) === false ? self::_openHere( $entries ) : self::held( $entries ) );
+
+			// A folder lists its files in an order of its own - as they were made, the other way round, or by a hash of the name, which differs from one
+			// filesystem to the next (seen: the same staging came in two orders on two machines). The names are read by a person, in the
+			// answer and in the log, so they come in one order everywhere
+			sort( $staged, SORT_STRING );
 
 			return array_values( array_filter( $staged, static fn( string $name ): bool => isset( $held[$name] ) === true ) );
 		}

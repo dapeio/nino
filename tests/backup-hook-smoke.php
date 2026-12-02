@@ -1674,6 +1674,38 @@ PHP );
 
 				return $names;
 			} )() === [ [ 'data/sub/x.db' ], [ 'data/crm.sqlite', 'data/sub/x.db' ] ] );
+		check( '...the names come in the order of the bytes of their names, whatever order the folder lists its files in',
+			( static function() use ( &$use, $useDir, $useData, $useList, $ownLine, $ownPid ): array {
+
+				$stage	= $useDir. '/stage-order';
+				$lines	= '';
+				$made		= [ 'q.db', 'b.db', 'm/z.db', 'x.db', 'a.db', 'm/c.db', 'k.db', 'e.db' ];
+
+				mkdir( $stage. '/data/m', 0755, true );
+				mkdir( $useData. '/m' );
+
+				// Made in an order that is neither the one of the names nor its reverse: a folder that lists its files as they were made, one that lists the
+				// newest first and one that lists them by a hash each give an order that is not the one asked for
+				foreach( $made as $name ) {
+
+					file_put_contents( $stage. '/data/'. $name, 'x' );
+					file_put_contents( $useData. '/'. $name, 'x' );
+
+					$lines .= $ownLine( $useData. '/'. $name, $ownPid ). "\n";
+				}
+
+				file_put_contents( $useList, $lines );
+				\Nino\Backup::$locksFile = $useList;
+				$names = \Nino\Backup::heldByRequest( $use, $stage );
+				\Nino\Backup::$locksFile = null;
+
+				foreach( $made as $name )
+					unlink( $useData. '/'. $name );
+
+				rmdir( $useData. '/m' );
+
+				return $names;
+			} )() === [ 'data/a.db', 'data/b.db', 'data/e.db', 'data/k.db', 'data/m/c.db', 'data/m/z.db', 'data/q.db', 'data/x.db' ] );
 
 		// Where the list of the locks cannot be read, the open descriptors of the process say what the process has open: nothing is opened or closed to ask
 		$ownUnlisted = static function( ?string $fds ) use ( &$use, $ownStage, $useDir ): array {
