@@ -1185,9 +1185,18 @@ namespace Nino\Modules\Elements {
 			// the per-request cache, and nothing about a vanished file evicts them
 			unset( $appData['./nino/elements/cache'] );
 
-			foreach( array_keys( $filenames ) as $filename )
-				if( Admin::removable( $appData, $typeUri, (string) $filename ) === true )
-					\Nino\Images::delete( $appData, (string) $filename );
+			foreach( array_keys( $filenames ) as $filename ) {
+
+				if( Admin::removable( $appData, $typeUri, (string) $filename ) === false )
+					continue;
+
+				\Nino\Images::delete( $appData, (string) $filename );
+
+				\Nino\Elements::tidyFolder( $appData, $typeUri, (string) $filename );
+			}
+
+			// The folder of the type goes once nothing is in it; names of an earlier upload lie directly in it and keep it
+			@rmdir( \Nino\Filesystem::path( $appData, '/images/elements/'. $typeUri ) );
 
 			// A type that was deleted is on the list of what was removed
 			// (\Nino\Elements::REMOVED), with no element named: whoever puts a type

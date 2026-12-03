@@ -1733,7 +1733,7 @@ namespace Nino {
 			// are taken out and the exception goes on. A throw before the write finds the file still naming them,
 			// which removable() keeps
 			catch( \Throwable $e ) {
-				self::_dropPictures( $appData, $type, $found['images'] ?? [] );
+				self::_releasePictures( $appData, $type, $found['images'] ?? [] );
 				throw $e;
 			}
 			finally {
@@ -1751,8 +1751,9 @@ namespace Nino {
 
 			// Only once the element itself is actually gone - an "image" field's
 			// value is just a filename reference, deleting the element wouldn't
-			// otherwise touch the file it points to at all
-			self::_dropPictures( $appData, $type, $found['images'] ?? [] );
+			// otherwise touch the file it points to at all. Under the lock of the type file, as an upload
+			// writes under it: a picture that an element created meanwhile names is not taken, nor its folder
+			self::_releasePictures( $appData, $type, $found['images'] ?? [] );
 
 			return [ 'ok' => true ];
 		}
@@ -1769,13 +1770,44 @@ namespace Nino {
 		 */
 		static private function _dropPictures( array &$appData, string $type, array $filenames ): void {
 
-			foreach( $filenames as $filename )
-				if( self::removable( $appData, $type, $filename ) === true )
-					\Nino\Images::delete( $appData, $filename );
+			foreach( $filenames as $filename ) {
+
+				if( self::removable( $appData, $type, $filename ) === false )
+					continue;
+
+				\Nino\Images::delete( $appData, $filename );
+				self::tidyFolder( $appData, $type, $filename );
+			}
 		}
 
 		/**
-		 *	Delete the pictures a save took out of an image field. The lock is taken for the look at the file: a
+		 *	Take the folder of an element's pictures away once no file is in it: a picture is stored as
+		 *	elements/<type>/<element>/<field>.<W>x<H>.<ext>, and the folder is the one the name of the picture gives, never one
+		 *	put together from a uri. rmdir() takes an empty folder and nothing else - a file of another field, one that arrives
+		 *	between the delete and this call, a hidden file, a folder and a link all keep it, and a refusal is no error. A name
+		 *	of an earlier upload lies in the folder of the type, which is not touched. Measured with a folder that holds a
+		 *	hidden file, one that holds a folder and one that is a link to a folder
+		 *
+		 *	@internal	Internal to the kernel and the workbench's Types panel, no part of the interface a feature builds on
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The bare name of the type
+		 *	@param		string		$filename			A filename below /images/ that removable() accepted
+		 *
+		 *	@return 	void
+		 */
+		static public function tidyFolder( array &$appData, string $type, string $filename ): void {
+
+			$folder = dirname( $filename );
+
+			if( dirname( $folder ) !== 'elements/'. $type )
+				return;
+
+			@rmdir( \Nino\Filesystem::path( $appData, '/images/'. $folder ) );
+		}
+
+		/**
+		 *	Delete the pictures a save took out of an image field, or the pictures of an element that is gone. The lock is taken for the look at the file: a
 		 *	picture another element or another language names is not released, and an upload of the same name
 		 *	(the names are deterministic) that waits for this lock is not deleted under its feet
 		 *
@@ -1787,6 +1819,8 @@ namespace Nino {
 		 */
 		static private function _releasePictures( array &$appData, string $type, array $released ): void {
 
+			// A lock that cannot be taken keeps the pictures: a picture left on the disk is garbage, a picture deleted without the
+			// lock may be the upload of a request that holds it
 			if( $released === [] || \Nino\Filesystem::lockFile( $appData, self::_typeFile( $type ) ) === false )
 				return;
 
