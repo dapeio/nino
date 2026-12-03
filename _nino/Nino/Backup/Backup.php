@@ -97,8 +97,8 @@ namespace Nino {
 
 		// Where a test lets a file go or change in the moment a writer of the project does (see pack()): called with 'looked' and the name of a file that was found there
 		// before anything is decided of it, with 'read' after the files were looked at and before they are read, with 'opening' and the name of a file between the look
-		// of the open and the open itself (see _open()), with 'opened' and the name of a file after the kernel opened and checked it and before php reads it, with 'written' after the tar is written and before it is read back, with 'probe' before the tar of one name that the read-back asks PharData about is made, and with 'failed' after the
-		// writing failed. 'read', 'written' and 'failed' come with the number of the try, which is 1; 'read' and 'written' with the path of the plain tar, 'probe' with that of the tar of one name, in place of a name. A static of the class, which no file of a project - config.php and so an archive - can set
+		// of the open and the open itself (see _open()), with 'opened' and the name of a file after the kernel opened and checked it and before php reads it, with 'written' after the tar is written and before it is read back, with 'probe' before the tar of one name that the read-back asks PharData about is made, with 'compressed' after the gzip is closed and before it is read back, and with 'failed' after the
+		// writing failed. 'read', 'written' and 'failed' come with the number of the try, which is 1; 'read' and 'written' with the path of the plain tar, 'probe' with that of the tar of one name, in place of a name, 'compressed' with that of the gzip. A static of the class, which no file of a project - config.php and so an archive - can set
 		public static ?\Closure $packing = null;
 
 		// What a test says of a name in place of the rule of carries(): called with the archive name, true where the tar carries it. A static of the class, which no file of a project - config.php and so an archive - can set
@@ -4012,11 +4012,12 @@ namespace Nino {
 
 		/**
 		 *	Compress a tar into a gzip file, in pieces, and read the result back
-		 *	to its end: what comes out must be as long as what went in. Every
-		 *	step is checked, and the last one is read back because the close of a
-		 *	gzip stream says nothing of the last piece that php could not write
-		 *	- a disk that is full leaves a file that ends short and reports no
-		 *	error
+		 *	to its end: what comes out must be as long as what went in and must
+		 *	end in the trailer of what went in (its CRC32 and its length modulo
+		 *	2^32, each four bytes, least significant first). Every step is
+		 *	checked, and the last one is read back because the close of a gzip
+		 *	stream says nothing of the last piece that php could not write - a
+		 *	disk that is full leaves a file that ends short and reports no error
 		 *
 		 *	@param		string		$tar					Absolute path of the tar
 		 *	@param		string		$gz						Where the compressed copy is written
@@ -4036,7 +4037,8 @@ namespace Nino {
 				throw new \RuntimeException( 'the backup could not be compressed', self::WRITE_FAILED );
 			}
 
-			$total = 0;
+			$total 	= 0;
+			$crc 		= hash_init( 'crc32b' );
 
 			try {
 				while( feof( $in ) === false ) {
@@ -4052,6 +4054,8 @@ namespace Nino {
 					if( @gzwrite( $out, $piece ) !== strlen( $piece ) )
 						throw new \RuntimeException( 'the backup could not be written', self::WRITE_FAILED );
 
+					hash_update( $crc, $piece );
+
 					$total += strlen( $piece );
 				}
 			}
@@ -4063,19 +4067,35 @@ namespace Nino {
 			if( $closed !== true )
 				throw new \RuntimeException( 'the backup could not be written', self::WRITE_FAILED );
 
+			if( self::$packing !== null )
+				( self::$packing )( 'compressed', 1, $gz );
+
 			// Read back to its end, without keeping it
 			$back 	= @gzopen( $gz, 'rb' );
 			$length = 0;
+			$ended 	= false;
 
 			if( $back === false )
 				throw new \RuntimeException( 'the backup could not be read back', self::WRITE_FAILED );
 
-			while( gzeof( $back ) === false ) {
+			while( true ) {
+
+				// The stream is whole only where zlib says it reached its end: a read that gives nothing or fails before that is a file that ends short
+				if( gzeof( $back ) === true ) {
+					$ended = true;
+					break;
+				}
 
 				$piece = @gzread( $back, 1048576 );
 
-				if( $piece === false || $piece === '' )
+				if( $piece === false )
 					break;
+
+				// Nothing more to give: the end of a stream that is empty is only known by asking for a piece
+				if( $piece === '' ) {
+					$ended = gzeof( $back );
+					break;
+				}
 
 				$length += strlen( $piece );
 
@@ -4086,8 +4106,28 @@ namespace Nino {
 
 			gzclose( $back );
 
-			if( $length !== $total )
+			if( $ended === false || $length !== $total )
 				throw new \RuntimeException( 'the backup is not whole: there was no room to write it, or it could not be written', self::WRITE_FAILED );
+
+			// zlib hands over every byte of a stream whose last 1 to 16 bytes are gone - the end of the deflate stream and the trailer - without a word, so the trailer is read from the file
+			// itself (measured: a gzip cut by each of 1 to 16 bytes reads back to its full length with gzread() and gzeof()): at least a header of 10 bytes and a trailer of 8, and the last 8 are
+			// the CRC32 of what went in and its length modulo 2^32, each as 4 bytes with the least significant first. hash_final() answers the CRC32 with the most significant byte first,
+			// so it is turned over with unpack() and pack(). The length is taken modulo 2^32 as the format has it (an archive of more than 4 GiB carries its length that way and
+			// reads back whole; it is not made in a test, the arithmetic is the whole of it)
+			$size = @filesize( $gz );
+			$file = $size === false || $size < 18 ? false : @fopen( $gz, 'rb' );
+			$end 	= '';
+
+			if( $file !== false ) {
+
+				if( fseek( $file, -8, SEEK_END ) === 0 )
+					$end = (string) fread( $file, 8 );
+
+				fclose( $file );
+			}
+
+			if( $end !== pack( 'V2', unpack( 'N', hash_final( $crc, true ) )[1], $total & 0xFFFFFFFF ) )
+				throw new \RuntimeException( 'the backup is not whole: its end is missing', self::WRITE_FAILED );
 		}
 
 		/**
