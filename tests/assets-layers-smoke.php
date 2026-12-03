@@ -313,6 +313,159 @@ $stamp = (string) file_get_contents( $path );
 \Nino\Modules\Assets::doShortcode( $appData, [ '/.cache/old.css' ] );
 check( '...and a bundle that is current is left as it is', (string) file_get_contents( $path ) === $stamp && $old !== '' );
 
+// --- A file rewritten with the length and the time it had ----------------------
+
+echo "The cache - a file of the same length, rewritten in the second of the build\n";
+
+$ignored	= ninoWarnings();
+$link			= static fn( array &$appData, string $target ): string => \Nino\Modules\Assets::doShortcode( $appData, [ $target ] );
+$version	= static fn( string $tag ): string => preg_match( '/\?v=([0-9a-f]{12})/', $tag, $found ) === 1 ? $found[1] : '';
+$colour		= \Nino\Filesystem::path( $appData, '/assets/colour.css' );
+// A time after the build: the file is not older than the bundle whatever second the build is made in, and the call needs no clock
+$same			= time() + 1000;
+
+$appData['/nino/html/assets']['/.cache/colour.css'] = [ '/assets/colour.css' ];
+\Nino\Filesystem::putFileContent( $appData, '/assets/colour.css', ':root { --colour: #112233; }' );
+touch( $colour, $same );
+clearstatcache();
+$first		= $link( $appData, '/.cache/colour.css' );
+$built		= (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/colour.css' ) );
+
+\Nino\Filesystem::putFileContent( $appData, '/assets/colour.css', ':root { --colour: #445566; }' );
+touch( $colour, $same );
+clearstatcache();
+$second		= $link( $appData, '/.cache/colour.css' );
+$rebuilt	= (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/colour.css' ) );
+
+check( 'a file rewritten with the same length and the same time shows in the bundle: the content and the version in the link are the new ones',
+	str_contains( $built, '#112233' ) === true && str_contains( $rebuilt, '#445566' ) === true && str_contains( $rebuilt, '#112233' ) === false
+	&& $version( $first ) !== '' && $version( $second ) !== '' && $version( $first ) !== $version( $second ) );
+
+$stamp		= (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/colour.css' ) );
+$third		= $link( $appData, '/.cache/colour.css' );
+check( '...and the next request with the file as it is leaves the bundle and its link as they are', $third === $second && (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/colour.css' ) ) === $stamp );
+
+// A file older than the bundle: a change of its length is seen by size and time alone
+touch( $colour, time() - 3600 );
+clearstatcache();
+$link( $appData, '/.cache/colour.css' );
+$aged			= (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/colour.css' ) );
+\Nino\Filesystem::putFileContent( $appData, '/assets/colour.css', ':root { --colour: #7788aa; --more: 1; }' );
+touch( $colour, time() - 1800 );
+clearstatcache();
+$link( $appData, '/.cache/colour.css' );
+check( 'a file that is older than the bundle and changes its length and its time is seen',
+	str_contains( $aged, '#445566' ) === true && str_contains( (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/colour.css' ) ), '--more: 1' ) === true );
+
+// The edge: a file whose time is the time of the bundle. The bundle is built with the file at $edge, then the bundle is given the same time - the state of a build
+// made in that second - and the file is rewritten with the same length and the time it had
+$edge			= time() - 100;
+$bundle		= \Nino\Filesystem::path( $appData, '/.cache/edge.css' );
+$appData['/nino/html/assets']['/.cache/edge.css'] = [ '/assets/edge.css' ];
+$edgeFile	= \Nino\Filesystem::path( $appData, '/assets/edge.css' );
+\Nino\Filesystem::putFileContent( $appData, '/assets/edge.css', ':root { --edge: #111111; }' );
+touch( $edgeFile, $edge );
+clearstatcache();
+$link( $appData, '/.cache/edge.css' );
+touch( $bundle, $edge );
+\Nino\Filesystem::putFileContent( $appData, '/assets/edge.css', ':root { --edge: #222222; }' );
+touch( $edgeFile, $edge );
+clearstatcache();
+$link( $appData, '/.cache/edge.css' );
+check( 'a file whose time is the time of the bundle and that is rewritten with the same length shows in the bundle',
+	str_contains( (string) file_get_contents( $bundle ), '#222222' ) === true && str_contains( (string) file_get_contents( $bundle ), '#111111' ) === false );
+
+// A bundle that was built in the second of its file: the stamp holds the content of the file, and the time of the bundle is the time of the file. The
+// bundle is built once more when that second has passed, so that the file is older than it and is read no more. The state is made as the build of that second
+// leaves it: the stamp of the file as it is for the time $edge, written as the first line of the bundle
+$stampOf	= static function( array &$appData, array $files, int $builtAt ): string {
+	$settles = false;
+	return ( new ReflectionMethod( \Nino\Modules\Assets::class, '_getFileHashes' ) )->invokeArgs( null, [ &$appData, $files, true, $builtAt, &$settles ] );
+};
+$mtime		= static function( string $path ): int { clearstatcache(); return (int) filemtime( $path ); };
+$setUp		= static function( array &$appData, string $target, array $files ) use ( $stampOf, $edge ): string {
+	$path = \Nino\Filesystem::path( $appData, $target );
+	$appData['/nino/html/assets'][$target] = $files;
+	\Nino\Modules\Assets::doShortcode( $appData, [ $target ] );
+	file_put_contents( $path, '/**'. $stampOf( $appData, $files, $edge ). '**/'. PHP_EOL. (string) preg_replace( '/^[^\n]*\n/', '', (string) file_get_contents( $path ) ) );
+	touch( $path, $edge );
+	return $path;
+};
+touch( $edgeFile, $edge );
+$settled	= $setUp( $appData, '/.cache/settle.css', [ '/assets/edge.css' ] );
+$link( $appData, '/.cache/settle.css' );
+check( 'a bundle that stands in the second of its file is built once the second has passed: its time is after the file', $mtime( $settled ) > $edge );
+$marker		= time() - 60;
+touch( $settled, $marker );
+$link( $appData, '/.cache/settle.css' );
+$link( $appData, '/.cache/settle.css' );
+check( '...and no request after that builds it', $mtime( $settled ) === $marker );
+
+// Sources older than the bundle build nothing, and neither does a source with a time in the future
+$old			= \Nino\Filesystem::path( $appData, '/assets/old.css' );
+$appData['/nino/html/assets']['/.cache/old-sources.css'] = [ '/assets/old.css', '/assets/edge.css' ];
+\Nino\Filesystem::putFileContent( $appData, '/assets/old.css', ':root { --old: 1; }' );
+touch( $old, time() - 7200 );
+touch( $edgeFile, time() - 7200 );
+clearstatcache();
+$link( $appData, '/.cache/old-sources.css' );
+$oldBundle	= \Nino\Filesystem::path( $appData, '/.cache/old-sources.css' );
+touch( $oldBundle, $marker );
+$link( $appData, '/.cache/old-sources.css' );
+$link( $appData, '/.cache/old-sources.css' );
+check( 'a request with sources that are older than the bundle leaves the bundle as it is', $mtime( $oldBundle ) === $marker );
+
+$appData['/nino/html/assets']['/.cache/future.css'] = [ '/assets/old.css' ];
+touch( $old, time() + 1000 );
+clearstatcache();
+$link( $appData, '/.cache/future.css' );
+$futureBundle	= \Nino\Filesystem::path( $appData, '/.cache/future.css' );
+touch( $futureBundle, $marker );
+$link( $appData, '/.cache/future.css' );
+$link( $appData, '/.cache/future.css' );
+check( 'a source with a time in the future builds nothing at the requests after the first', $mtime( $futureBundle ) === $marker );
+
+// The stamp is made of the bytes the bundle holds. The cache of \Nino\Filesystem stands for a reader that was given the old bytes of a file
+// that was written meanwhile with the size and the time it had; the next process reads the file
+$held			= \Nino\Filesystem::path( $appData, '/assets/held.css' );
+$appData['/nino/html/assets']['/.cache/held.css'] = [ '/assets/held.css' ];
+$heldTime	= time() + 1000;
+\Nino\Filesystem::putFileContent( $appData, '/assets/held.css', ':root { --held: #aaaaaa; }' );
+touch( $held, $heldTime );
+clearstatcache();
+$link( $appData, '/.cache/held.css' );
+file_put_contents( $held, ':root { --held: #bbbbbb; }' );
+touch( $held, $heldTime );
+clearstatcache();
+$link( $appData, '/.cache/held.css' );
+$heldBundle	= \Nino\Filesystem::path( $appData, '/.cache/held.css' );
+$appData['./nino/filesystem/cache'] = [];
+$link( $appData, '/.cache/held.css' );
+check( 'a bundle that was made from bytes other than the ones in the file is rebuilt when the file is read: its stamp is the one of the bytes it holds',
+	str_contains( (string) file_get_contents( $heldBundle ), '#bbbbbb' ) === true );
+
+// The bundle that stylesheet() gives is the one the next link writes, where no bundle is on disk
+$appData['/nino/html/assets']['/.cache/next.css'] = [ '/assets/old.css', '/assets/edge.css', '/assets/colour.css' ];
+$expected	= \Nino\Modules\Assets::stylesheet( $appData, '/.cache/next.css' );
+$link( $appData, '/.cache/next.css' );
+check( 'stylesheet() of a bundle that is not on disk is the file the next link writes, stamp line included',
+	$expected !== '' && $expected === (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/next.css' ) ) );
+
+// --- The tag of a link --------------------------------------------------------------
+
+echo "The link - what a callback answers is the tag of one link\n";
+
+$preview	= true;
+$tagging	= static function( array &$appData, string $tag ) use ( &$preview ): ?string {
+	return $preview === true ? '<link rel="stylesheet" data-preview href="[[filename]]" />' : null;
+};
+\Nino\Callbacks::registerCallback( $appData, '/nino/shortcodes/assets/output/css', $tagging );
+$withIt		= $link( $appData, '/.cache/colour.css' );
+$preview	= false;
+$without	= $link( $appData, '/.cache/colour.css' );
+check( 'a callback that answers another tag changes the link it is asked for', str_contains( $withIt, 'data-preview' ) === true );
+check( '...and the next link, where it answers nothing, is the plain tag', str_contains( $without, 'data-preview' ) === false && str_starts_with( $without, '<link rel="stylesheet" href="' ) === true && str_contains( $without, 'type="text/css"' ) === true );
+
 // --- The bundle in memory -------------------------------------------------------------
 
 echo "stylesheet() - the bundle as a string, files put in place of others\n";
