@@ -31,6 +31,7 @@ return [
 	'[[/_admin/keys/notice/renamed]]'	=> 'Umbenannt. Den alten Schlüssel nennen weiterhin, unverändert: %s.',
 	'[[/_admin/keys/notice/deleted]]'	=> 'Gelöscht. Den Schlüssel nennen weiterhin, unverändert: %s.',
 	'[[/_admin/keys/reference/template]]'	=> 'Vorlage %s',
+	'[[/_admin/keys/reference/unread]]'	=> 'Vorlage %s, die sich nicht lesen ließ und nicht geprüft wurde',
 	'[[/_admin/keys/reference/role]]'	=> 'Rolle %s',
 	'[[/_admin/keys/reference/account]]'	=> 'Konto %s',
 	'[[/_admin/keys/reference/accounts]]'	=> '%s Konten',

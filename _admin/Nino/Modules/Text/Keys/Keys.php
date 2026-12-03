@@ -1686,20 +1686,60 @@ namespace Nino\Modules\Text {
 		 *	or the address of a link. Only a key that begins with a slash is one: [[name]] in mail-user.tpl is a placeholder the code
 		 *	of the template's own shortcode fills in. The scan and the report of what still names a key ask the same extraction
 		 *
+		 *	A template that cannot be read - it is not readable, vanished since the folder was listed, or is no text to read - ends the
+		 *	request where $unread is null: the scan reads before anything is written, and a gap in its list would go unseen. Where $unread is
+		 *	given, the template is left out of the answer and its name is added to the list; the report that follows a write asks it so,
+		 *	since a write that stands is not failed by what is read afterwards
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array|null	&$unread			(reference) Where a template that could not be read is named, null to have it end the request
 		 *
 		 *	@return 	array										File name of the template => [ key, ... ], each key once, in the order the template reads them
 		 */
-		private static function _reads( array &$appData ): array {
+		private static function _reads( array &$appData, ?array &$unread = null ): array {
 
 			$reads = [];
 
 			foreach( glob( \Nino\Filesystem::path( $appData, '/templates' ). '/*.tpl' ) ?: [] as $file ) {
 
 				// A directory that is called x.tpl is no template
-				$content = is_file( $file ) === true ? file_get_contents( $file ) : false;
-				if( $content === false || preg_match_all( '/\[\[([^\[\]]+)\]\]/', $content, $matches ) === false )
+				if( is_file( $file ) === false )
 					continue;
+
+				$read = self::_read( $appData, $file, $unread !== null );
+
+				if( $read === null ) {
+
+					if( $unread !== null )
+						$unread[] = basename( $file );
+
+					continue;
+				}
+
+				$reads[basename( $file )] = $read;
+			}
+
+			return $reads;
+		}
+
+		/**
+		 *	The keys one template reads, see _reads()
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$file					Path of the template
+		 *	@param		bool			$quiet				Whether what goes wrong is no error of the request: the read is silenced and whatever the markup reader throws is caught
+		 *
+		 *	@return 	array|null								null for a template that could not be read
+		 */
+		private static function _read( array &$appData, string $file, bool $quiet ): ?array {
+
+			try {
+
+				// The silence is the point: a read that fails raises a warning, and the handler of the runtime ends the request on it
+				$content = $quiet === true ? @file_get_contents( $file ) : file_get_contents( $file );
+
+				if( $content === false || preg_match_all( '/\[\[([^\[\]]+)\]\]/', $content, $matches ) === false )
+					return null;
 
 				// What the template names as the text of a component reads as a
 				// fill does: the key it asks for, to be known or to be missing
@@ -1707,16 +1747,25 @@ namespace Nino\Modules\Text {
 				foreach( \Nino\Components::sources( $appData, $content, (string) \Nino\Modules\Template::category( basename( $file ) ) ) as $component )
 					if( in_array( $component['kind'], [ 'text', 'link' ], true ) === true )
 						$read[] = $component['source'];
+			}
+			catch( \Nino\Failure $failure ) {
+				throw $failure;
+			}
+			catch( \Throwable $thrown ) {
 
-				$reads[basename( $file )] = array_values( array_filter( array_unique( $read ), static fn( string $key ): bool => str_starts_with( $key, '/' ) ) );
+				if( $quiet === false )
+					throw $thrown;
+
+				return null;
 			}
 
-			return $reads;
+			return array_values( array_filter( array_unique( $read ), static fn( string $key ): bool => str_starts_with( $key, '/' ) ) );
 		}
 
 		/**
 		 *	The report of what still names a key, for the answer of a request that has written: it cannot fail that request. Whatever
-		 *	goes wrong while it is gathered, the answer is the answer of the write that stands, with nothing named
+		 *	goes wrong while it is gathered, the answer is the answer of the write that stands, with nothing named. A template that cannot be read
+		 *	is named as one that was not checked, and the log has one line for all of them
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$key					The key that was renamed or deleted
@@ -1727,7 +1776,15 @@ namespace Nino\Modules\Text {
 		private static function _report( array &$appData, string $key, ?string $newKey ): array {
 
 			try {
-				return self::_references( $appData, $key, $newKey );
+
+				$references = self::_references( $appData, $key, $newKey );
+				$unread 		= array_column( array_filter( $references, static fn( array $reference ): bool => $reference['kind'] === 'unread' ), 'name' );
+
+				// One line for the request, as the log of the runtime takes a warning of the user level: it is no failure of the request
+				if( $unread !== [] )
+					trigger_error( 'Text keys: the templates '. implode( ', ', $unread ). ' could not be read for what still names "'. $key. '"; they are named as not checked', E_USER_WARNING );
+
+				return $references;
 			}
 			catch( \Nino\Failure $failure ) {
 				throw $failure;
@@ -1748,15 +1805,20 @@ namespace Nino\Modules\Text {
 		 *	@param		string		$key					The key that was renamed or deleted
 		 *	@param		string|null	$newKey				The new name of a rename, null for a delete
 		 *
-		 *	@return 	array										[ [ 'kind' => 'template'|'role'|'account'|'accounts'|'uncovered', 'name' => ..., 'field' => $key ], ... ], by kind and name; 'accounts' is the number of accounts, for anyone who may not see their mails
+		 *	@return 	array										[ [ 'kind' => 'template'|'unread'|'role'|'account'|'accounts'|'uncovered', 'name' => ..., 'field' => $key ], ... ], by kind and name; 'unread' is a template that could not be read, so that nothing is known of it; 'accounts' is the number of accounts, for anyone who may not see their mails
 		 */
 		private static function _references( array &$appData, string $key, ?string $newKey ): array {
 
 			$references = [];
+			$unread 		= [];
 
-			foreach( self::_reads( $appData ) as $file => $reads )
+			foreach( self::_reads( $appData, $unread ) as $file => $reads )
 				if( in_array( $key, $reads, true ) === true )
 					$references[] = [ 'kind' => 'template', 'name' => (string) $file, 'field' => $key ];
+
+			// A template that could not be read may name the key: the answer says it was not looked at
+			foreach( $unread as $file )
+				$references[] = [ 'kind' => 'unread', 'name' => $file, 'field' => $key ];
 
 			if( class_exists( '\\Nino\\Modules\\Users\\Roles' ) === true ) {
 

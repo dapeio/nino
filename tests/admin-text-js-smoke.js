@@ -2841,6 +2841,14 @@ const DELETE = () => W('/_admin/keys/confirm/delete-title');
 	single.answerAsk( DELETE() );
 	check( 'one account is worded in the singular, a number above one in the plural', noticeOf( single ).join() === F( '/_admin/keys/notice/deleted', F( '/_admin/keys/reference/accounts-one', '1' ) ) && W('/_admin/keys/reference/accounts-one') !== W('/_admin/keys/reference/accounts') && W('/_admin/keys/reference/accounts-one').indexOf('%s') !== -1 );
 
+	// A template the server could not read is told as one that was not checked, in the words of its own kind
+	const unread = keysRecord( PAGE, K1 );
+	unread.handle.references = [ { kind : 'template', name : 'page-a.tpl', field : K1 }, { kind : 'unread', name : 'page-b.tpl', field : K1 } ];
+	fire( unread.button( unread.record(), DELETE() ), 'click' );
+	unread.answerAsk( DELETE() );
+	check( 'a template that could not be read is worded as one that was not checked, after the templates that were', noticeOf( unread ).join() === F( '/_admin/keys/notice/deleted', [ line( 'template', 'page-a.tpl' ), line( 'unread', 'page-b.tpl' ) ].join(', ') )
+		&& W('/_admin/keys/reference/unread') !== '' && W('/_admin/keys/reference/unread').indexOf('%s') !== -1 && W('/_admin/keys/reference/unread') !== W('/_admin/keys/reference/template') );
+
 	// A mail that is made of digits is a mail, and is not read as a number
 	const digits = keysRecord( PAGE, K1 );
 	digits.handle.references = [ { kind : 'account', name : '12345', field : K1 } ];

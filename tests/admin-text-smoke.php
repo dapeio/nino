@@ -3488,6 +3488,103 @@ $rfTemplates = array_column( $body['references'] ?? [], 'name' );
 check( 'a delete names exactly the templates that keys/scan lists for the key it left without a text', $status === 200 && $rfTemplates !== [] && array_column( $scan['missing'], 'files', 'key' )[$rfTemplateKey] === $rfTemplates
 	&& array_unique( array_column( $body['references'], 'kind' ) ) === [ 'template' ] );
 
+// A template that cannot be read once the texts are written: the write stands and is answered as done, the template is named as not checked, and the log has
+// its line of the write and one line of the template. The read fails for the template of the fixture only after a text file was replaced
+$rfUnread = static function( string $action, array $data ) use ( &$rfApp, $rfSnap, $rfAs ): array {
+
+	kwRestore( $rfApp, $rfSnap );
+	$rfAs( 'dev@example.com' );
+	$logged = count( kwLog( $rfApp ) );
+	$written = false;
+	ninoWarnings();
+
+	FaultFs::on( [ 'rename' => static function( string $to ) use ( &$written ): bool {
+
+		if( str_contains( $to, '/private/text/' ) === true )
+			$written = true;
+
+		return false;
+	}, 'read' => static function( string $path ) use ( &$written ): bool {
+		return $written === true && str_ends_with( $path, '/templates/page-reffill.tpl' );
+	} ] );
+
+	try {
+		[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Admin\Admin::class, 'handlePost' ], $data, $action );
+	}
+	finally {
+		FaultFs::off();
+	}
+
+	return [ 'status' => $status, 'body' => $body, 'written' => $written, 'warnings' => ninoWarnings(), 'logged' => count( kwLog( $rfApp ) ) - $logged ];
+};
+
+$rfRead = $rfUnread( 'keys/rename', [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ] );
+check( 'a rename whose template cannot be read after the write is 200: the key is renamed and has its line of the log', $rfRead['written'] === true && $rfRead['status'] === 200 && ( $rfRead['body']['ok'] ?? false ) === true
+	&& \Nino\Text::entry( $rfApp, $rfTemplateKey ) === null && \Nino\Text::entry( $rfApp, '/template/page-refcomp/intro/heading' ) !== null && $rfRead['logged'] === 1 );
+check( '...the template is named as not checked, the others as they are named, each with the old key as its field', array_column( $rfRead['body']['references'] ?? [], 'kind' ) === [ 'template', 'template', 'template', 'unread' ]
+	&& $rfNames( $rfRead['body'] ) === [ 'template:page-refcomp.tpl', 'template:page-refmulti.tpl', 'template:page-reftext.tpl', 'unread:page-reffill.tpl' ] && array_unique( array_column( $rfRead['body']['references'], 'field' ) ) === [ $rfTemplateKey ] );
+check( '...and the log of the errors has one line for it and the read is not an error of the request', count( $rfRead['warnings'] ) === 1 && str_contains( $rfRead['warnings'][0], 'page-reffill.tpl' ) === true && str_contains( $rfRead['warnings'][0], $rfTemplateKey ) === true );
+
+$rfRead = $rfUnread( 'keys/delete', [ 'key' => $rfTemplateKey ] );
+check( 'a delete whose template cannot be read after the write is 200: the key is gone, has its line of the log, and the template is named as not checked', $rfRead['written'] === true && $rfRead['status'] === 200
+	&& \Nino\Text::entry( $rfApp, $rfTemplateKey ) === null && $rfRead['logged'] === 1
+	&& $rfNames( $rfRead['body'] ) === [ 'template:page-refcomp.tpl', 'template:page-refmulti.tpl', 'template:page-reftext.tpl', 'unread:page-reffill.tpl' ] && count( $rfRead['warnings'] ) === 1 && str_contains( $rfRead['warnings'][0], 'page-reffill.tpl' ) === true );
+
+// The same under the error handler of the runtime, which ends a request on any error php raises: a child process, since the handler exits. The read of the
+// template is silenced, so no error is raised and the answer is the one of the write that stands
+$rfChild = static function( string $method, array $data ) use ( &$rfApp, $rfSnap, $rfAs ): array {
+
+	kwRestore( $rfApp, $rfSnap );
+	$rfAs( 'dev@example.com' );
+
+	$job = json_encode( [ 'method' => $method, 'data' => $data, 'template' => 'page-reffill.tpl' ] );
+	$process = proc_open( [ PHP_BINARY, '-d', 'sys_temp_dir='. sys_get_temp_dir(), __DIR__. '/fixtures/keysread-child.php', ninoSandboxDir( $rfApp ), json_encode( $_SESSION ), $job ],
+		[ 0 => [ 'file', '/dev/null', 'r' ], 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+
+	if( is_resource( $process ) === false )
+		return [ 'answer' => null, 'error' => 'no process' ];
+
+	$out = (string) stream_get_contents( $pipes[1] );
+	$error = (string) stream_get_contents( $pipes[2] );
+	proc_close( $process );
+
+	return [ 'answer' => json_decode( trim( $out ), true ), 'error' => trim( $error ) ];
+};
+
+foreach( [ 'apiRename' => [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ], 'apiDelete' => [ 'key' => $rfTemplateKey ] ] as $method => $data ) {
+
+	$rfRead = $rfChild( $method, $data );
+	$rfAnswer = $rfRead['answer'];
+	check( $method. ' whose template cannot be read after the write, under the error handler of the runtime, is answered 200 and names the template as not checked', is_array( $rfAnswer ) === true && $rfAnswer['status'] === 200
+		&& in_array( 'unread:page-reffill.tpl', $rfNames( $rfAnswer['body'] ), true ) === true && $rfRead['error'] === '' );
+}
+
+// A template the markup reader fails on is as unread as one that cannot be opened: the register is made to hold a component that is no schema
+kwRestore( $rfApp, $rfSnap );
+$rfAs( 'dev@example.com' );
+ninoWarnings();
+$rfRegistry = $rfApp[\Nino\Components::REGISTRY];
+$rfApp[\Nino\Components::REGISTRY]['band-title'] = 'no schema';
+[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ], 'keys/rename' );
+$rfApp[\Nino\Components::REGISTRY] = $rfRegistry;
+check( 'a rename whose markup reader fails on a template is 200 and names the template as not checked', $status === 200 && \Nino\Text::entry( $rfApp, $rfTemplateKey ) === null && in_array( 'unread:page-refcomp.tpl', $rfNames( $body ), true ) === true );
+
+// Where nothing fails the answer has no template that was not checked and the log has no line: the read of the template is silenced only where the write stands
+kwRestore( $rfApp, $rfSnap );
+$rfAs( 'dev@example.com' );
+ninoWarnings();
+[ $status, $body ] = $rfCall( 'dev@example.com', 'apiRename', [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ] );
+check( 'a rename that has every template to read answers no template that was not checked and logs nothing', $status === 200 && in_array( 'unread', array_column( $body['references'] ?? [], 'kind' ), true ) === false && ninoWarnings() === [] );
+
+// The scan reads before any write and a template it cannot read is no gap to leave out unseen: the read raises its error as it does for any caller
+kwRestore( $rfApp, $rfSnap );
+ninoWarnings();
+FaultFs::on( [ 'read' => static fn( string $path ): bool => str_ends_with( $path, '/templates/page-reffill.tpl' ) ] );
+ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiScan' ] );
+FaultFs::off();
+$rfScanned = ninoWarnings();
+check( 'keys/scan that cannot read a template raises the error of the read, which ends a request of the runtime', count( $rfScanned ) === 1 && str_contains( $rfScanned[0], 'page-reffill.tpl' ) === true && str_contains( $rfScanned[0], 'Failed to open stream' ) === true );
+
 echo "...a refusal\n";
 
 kwRestore( $rfApp, $rfSnap );
