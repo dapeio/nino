@@ -242,6 +242,10 @@ The **Log** panel shows the activity log: who signed in and what was changed in 
 
 The page a visitor gets is the project's own `templates/page-maintenance.tpl` where it has one - copied in by hand from the module's own `install/` directory, with `/module/maintenance/page/title` and `/module/maintenance/page/text` as its two texts, from then on editable in the Text panel like any other key - and otherwise the module's plain page in the site's native language, so the switch works from the moment the module exists. Nothing in the setup wizard installs the styled version on its own.
 
+## Backups
+
+A restore may remove files that were made after the archive, in the trees the archive holds whole (texts, elements, templates, assets, pictures, blocks, fonts and the data folders of features that name them); the safety copy that is made first holds every file it removes, and the answer says how many were removed. The question before a restore is the same for every archive, because the stamp that says whether an archive holds its trees whole is inside the encrypted archive. On the recovery page a restore with a recovery key typed, and the restore of an archive from a file, open the archive as one of another project and remove nothing. Where the archives are, how they are made and what they hold is under [Backups and Restoration](deployment.md#backups-and-restoration).
+
 ## Recovery
 
 `/_admin/recovery.php` is the way back in when the accounts themselves are what is broken: every developer password forgotten, or a restore gone wrong. It asks for the **recovery password** set in the wizard's last step – not a login; the workbench asks for it in one place only, the **Recovery password** tab of Users, which changes it – and offers three things:
