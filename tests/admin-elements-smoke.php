@@ -52,11 +52,103 @@ function peerApp( string $sandbox ): array {
 	return $peer;
 }
 
-// The second process of a race: php admin-elements-smoke.php peer save <sandbox> <json>, a save() of another request on the same project
+/**
+ *	The panel's upload of a small picture, as a request of its own: a real file for $_FILES, removed whatever the upload does
+ *
+ *	@param		array 		&$appData
+ *	@param		array 		$data					type, uri, locale, key
+ *	@param		bool			$alpha				A png with transparency, which a jpeg of the same name is not
+ *	@param		int				$variant			0 or 1: two pictures of other bytes
+ *
+ *	@return		array										[ statusCode, body, request ]
+ */
+function uploadPicture( array &$appData, array $data, bool $alpha = false, int $variant = 0 ): array {
+
+	$image = imagecreatetruecolor( 300, 150 );
+
+	if( $alpha === true ) {
+		imagealphablending( $image, false );
+		imagesavealpha( $image, true );
+		imagefill( $image, 0, 0, imagecolorallocatealpha( $image, $variant > 0 ? 200 : 0, $variant > 0 ? 0 : 200, 0, 64 ) );
+	}
+	else
+		imagefill( $image, 0, 0, imagecolorallocate( $image, $variant > 0 ? 200 : 0, 0, $variant > 0 ? 0 : 200 ) );
+
+	$path = tempnam( sys_get_temp_dir(), 'nino-upload-' );
+	$alpha === true ? imagepng( $image, $path ) : imagejpeg( $image, $path, 90 );
+	$_FILES['file'] = [ 'tmp_name' => $path, 'error' => UPLOAD_ERR_OK, 'name' => 'probe', 'size' => (int) filesize( $path ) ];
+
+	try {
+		return ninoCall( $appData, [ \Nino\Modules\Elements\Admin::class, 'apiUploadImage' ], $data );
+	}
+	finally {
+		@unlink( $path );
+	}
+}
+
+/** Whether a process waits for the lock of a type file of the sandbox: /proc/locks lists a waiter with "->" on the inode of its lock file */
+function lockWaits( array &$appData, string $virtual ): bool {
+
+	clearstatcache();
+	$inode = @fileinode( \Nino\Filesystem::path( $appData, '/data' ). '/.locks/'. sha1( \Nino\Filesystem::lockKey( $appData, $virtual ) ). '.lock' );
+
+	if( $inode === false )
+		return false;
+
+	foreach( file( '/proc/locks' ) ?: [] as $line )
+		if( str_contains( $line, '->' ) === true && preg_match( '/:'. $inode. ' /', $line ) === 1 )
+			return true;
+
+	return false;
+}
+
+// The second process of a race: php admin-elements-smoke.php peer <mode> <sandbox> <json> - 'save', a save() of another request on the same
+// project; 'upload', the panel's upload of a picture; 'writeafter', a write of the type file the moment its lock is let go; 'hold', the lock of a type file held until the file that says go is there, and the
+// element deleted under it
 if( ( $argv[1] ?? '' ) === 'peer' ) {
 
 	$args		= json_decode( $argv[4], true );
 	$peer		= peerApp( $argv[3] );
+
+	if( $argv[2] === 'upload' ) {
+
+		$peer['/nino/images/webp'] = false;
+		ninoBoot( $peer );
+		\Nino\Auth::loginUser( $peer, 'api-admin@example.com', 'correct horse battery staple' );
+
+		[ $status, $body ] = uploadPicture( $peer, $args['data'], ( $args['alpha'] ?? false ) === true, (int) ( $args['variant'] ?? 0 ) );
+		echo json_encode( [ 'status' => $status, 'body' => $body ] );
+		exit( 0 );
+	}
+
+	// 'writeafter': waits for the lock file of a type file and changes the type file at once, as a writer that waited for the lock does
+	if( $argv[2] === 'writeafter' ) {
+
+		$handle = fopen( $args['lock'], 'c' );
+		flock( $handle, LOCK_EX );
+		file_put_contents( $args['file'], "\n", FILE_APPEND );
+		flock( $handle, LOCK_UN );
+		echo 'wrote';
+		exit( 0 );
+	}
+
+	if( $argv[2] === 'hold' ) {
+
+		$file = '/elements/'. $args['type']. '.php';
+
+		if( \Nino\Filesystem::lockFile( $peer, $file ) === false )
+			exit( 1 );
+
+		file_put_contents( $args['locked'], 'locked' );
+
+		while( is_file( $args['go'] ) === false )
+			usleep( 2000 );
+
+		echo json_encode( \Nino\Elements::remove( $peer, $args['type'], $args['uri'] ) );
+		\Nino\Filesystem::unlockFile( $peer, $file );
+		exit( 0 );
+	}
+
 	$result	= \Nino\Elements::save( $peer, $args['type'], $args['uri'], $args['locale'], $args['fields'], $args['options'] ?? [] );
 
 	echo json_encode( [ 'ok' => $result['ok'], 'code' => $result['code'] ?? '' ] );
@@ -2250,6 +2342,207 @@ check( 'POST delete of an element nobody changed, with the whole answer of the g
 [ $status, $bytes ] = liveBytes( $appData, 'elements/delete', [ 'type' => 'apitype', 'uri' => 'del2', 'was' => $was ] );
 check( 'POST delete of an element that is gone, with a was: 200 all the same', $status === 200 && $bytes === "{\n    \"ok\": true\n}" );
 ninoUser( $appData, 'api-described@example.com', [ '/_admin/elements/manage', '/_admin/elements/apitype/update/title' ] );
+
+// An image upload is whole or it is none: what an upload leaves is the picture the element names, or what was there before it
+echo "apiUploadImage - an upload that fails leaves the element and its image as they were\n";
+
+ninoUser( $appData, 'api-admin@example.com', [ '/*' ] );
+
+\Nino\Elements::insertElementType( $appData, '/apiup', [ 'title' => [ 'type' => 'string' ], 'photo' => [ 'type' => 'image', 'width' => 40, 'height' => 40 ], 'local' => [ 'type' => 'image', 'width' => 40, 'height' => 40, 'locale' => true ] ] );
+$upWindow = static function() use ( &$appData ): array {
+	$copy = $appData;
+	unset( $copy['./nino/elements/cache'], $copy['./nino/filesystem/cache'] );
+	$copy['/nino/images/webp'] = false;
+	return $copy;
+};
+$upTarget	= static fn( string $uri ): array => [ 'type' => 'apiup', 'uri' => $uri, 'locale' => 'de_DE', 'key' => 'photo' ];
+$upName		= static function( string $uri ) use ( $upWindow ): mixed { $copy = $upWindow(); return \Nino\Elements::getElement( $copy, '/apiup/'. $uri, '*' )['photo'] ?? null; };
+$upFiles	= static fn( string $uri ): array => array_map( 'basename', glob( $sandbox. '/public/images/elements/apiup/'. $uri. '*' ) ?: [] );
+$upBytes	= static fn( string $name ): string => (string) @file_get_contents( $sandbox. '/public/images/'. $name );
+$upThrows	= static function( string $callback, array &$copy, array $data, bool $alpha ): string {
+	\Nino\Callbacks::registerCallback( $copy, $callback, static function( array &$appData, mixed &$data ): mixed { throw new \RuntimeException( 'callback threw' ); } );
+	try {
+		uploadPicture( $copy, $data, $alpha, 1 );
+		return 'returned';
+	}
+	catch( \RuntimeException $e ) {
+		return $e->getMessage();
+	}
+};
+
+foreach( [ 'same' => false, 'other' => true ] as $kind => $alpha ) {
+
+	$uri = 'throw-'. $kind;
+	\Nino\Elements::insertElement( $appData, '/apiup/'. $uri, [ 'title' => 'T' ], 'de_DE' );
+	$copy = $upWindow();
+	[ , $first ] = uploadPicture( $copy, $upTarget( $uri ) );
+	$held = $first['filename'];
+	$heldBytes = $upBytes( $held );
+	$filesBefore = $upFiles( $uri );
+
+	$copy = $upWindow();
+	$said = $upThrows( '/nino/elements/apiup/update', $copy, $upTarget( $uri ), $alpha );
+	check( 'an upload of '. ( $alpha ? 'another format' : 'the same format' ). ' whose update callback throws: the exception goes on', $said === 'callback threw' );
+	check( '...the element names the picture it named, with the bytes it had, and no other file of the element is on the disk', $upName( $uri ) === $held && $upBytes( $held ) === $heldBytes && $upFiles( $uri ) === $filesBefore );
+	check( '...and the lock of the type file is let go', \Nino\Filesystem::isLocked( $copy, '/elements/apiup.php' ) === false );
+
+	$copy = $upWindow();
+	[ $status, $body ] = uploadPicture( $copy, $upTarget( $uri ), $alpha, 1 );
+	check( '...the next upload succeeds, and the element and the disk name the same picture', $status === 200 && $upName( $uri ) === $body['filename'] && $upBytes( $body['filename'] ) !== '' && $upFiles( $uri ) === [ basename( $body['filename'] ) ] );
+}
+
+// A hook of /nino/elements/committed runs once the type file is written: the element names the new picture, so that is the picture kept
+\Nino\Elements::insertElement( $appData, '/apiup/throw-late', [ 'title' => 'T' ], 'de_DE' );
+$copy = $upWindow();
+[ , $first ] = uploadPicture( $copy, $upTarget( 'throw-late' ) );
+$copy = $upWindow();
+$said = $upThrows( '/nino/elements/committed', $copy, $upTarget( 'throw-late' ), true );
+check( 'an upload whose committed hook throws once the element is written: the exception goes on, the element names the new picture, it is on the disk and the old one is gone', $said === 'callback threw' && $upName( 'throw-late' ) === 'elements/apiup/throw-late-photo.40x40.png' && $upBytes( 'elements/apiup/throw-late-photo.40x40.png' ) !== '' && $upFiles( 'throw-late' ) === [ 'throw-late-photo.40x40.png' ] );
+
+// An element deleted while an upload waits for the lock of its type file: the process that holds the lock deletes it and lets go
+$signal = static fn( string $name ): string => $sandbox. '/signal-'. $name;
+$peerStart = static function( string $mode, array $args ) use ( $sandbox ): array {
+	$process = proc_open( [ PHP_BINARY, '-d', 'sys_temp_dir='. sys_get_temp_dir(), __FILE__, 'peer', $mode, $sandbox, (string) json_encode( $args ) ], [ 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+	return [ $process, $pipes ];
+};
+$peerEnd = static function( array $peer ): string {
+	$out = stream_get_contents( $peer[1][1] ). stream_get_contents( $peer[1][2] );
+	fclose( $peer[1][1] );
+	fclose( $peer[1][2] );
+	proc_close( $peer[0] );
+	return trim( $out );
+};
+$peerRuns = static fn( array $peer ): bool => (bool) ( proc_get_status( $peer[0] )['running'] ?? false );
+$waitFor = static function( callable $condition, array $peers ) use ( $peerRuns ): void { while( $condition() !== true && count( array_filter( $peers, $peerRuns ) ) > 0 ) usleep( 2000 ); };
+
+\Nino\Elements::insertElement( $appData, '/apiup/gone', [ 'title' => 'T' ], 'de_DE' );
+// An update callback that throws while a second process waits for the lock of the type file and writes it the moment the lock is let go:
+// the upload undoes its own picture and nothing else, whichever format it had. The lock of a write is let go on the way out of a throw
+// (measured), so the type file is no witness of whether the write happened
+if( is_readable( '/proc/locks' ) === false )
+	echo "  skip - an upload whose callback throws while another writer waits for the lock of the type file leaves the old picture as it was: /proc/locks is not there, and it is what tells that the writer waits\n";
+else {
+	$typeFilePath = $sandbox. '/private/elements/apiup.php';
+	$lockPath = \Nino\Filesystem::path( $appData, '/data' ). '/.locks/'. sha1( \Nino\Filesystem::lockKey( $appData, '/elements/apiup.php' ) ). '.lock';
+	$lost = [];
+
+	foreach( [ 'the same format' => false, 'another format' => true ] as $kind => $alpha ) {
+
+		$lost[$kind] = [];
+
+		for( $round = 0; $round < 5; $round++ ) {
+
+			$uri = 'race-'. ( $alpha ? 'o' : 's' ). $round;
+			\Nino\Elements::insertElement( $appData, '/apiup/'. $uri, [ 'title' => 'T' ], 'de_DE' );
+			$copy = $upWindow();
+			[ , $first ] = uploadPicture( $copy, $upTarget( $uri ) );
+			$held = $first['filename'];
+			$heldSha = sha1( $upBytes( $held ) );
+			$writer = null;
+
+			$copy = $upWindow();
+			\Nino\Callbacks::registerCallback( $copy, '/nino/elements/apiup/update', static function( array &$appData, mixed &$data ) use ( &$writer, $lockPath, $typeFilePath, $peerStart ): mixed {
+				$writer = $peerStart( 'writeafter', [ 'lock' => $lockPath, 'file' => $typeFilePath ] );
+				while( lockWaits( $appData, '/elements/apiup.php' ) === false && proc_get_status( $writer[0] )['running'] === true )
+					usleep( 200 );
+				throw new \RuntimeException( 'callback threw' );
+			} );
+
+			try {
+				uploadPicture( $copy, $upTarget( $uri ), $alpha, 1 );
+			}
+			catch( \RuntimeException $e ) {
+			}
+
+			$wrote = $peerEnd( $writer );
+			$kept = $wrote === 'wrote' && $upName( $uri ) === $held && sha1( $upBytes( $held ) ) === $heldSha && $upFiles( $uri ) === [ basename( $held ) ];
+			$lost[$kind][] = $kept;
+		}
+	}
+
+	check( 'an upload whose update callback throws while a second process waits for the lock and writes the type file at once: the old picture is kept, with its bytes, and no file of the upload is left - the same format and another one, five times each', array_unique( array_merge( $lost['the same format'], $lost['another format'] ) ) === [ true ] );
+}
+
+if( is_readable( '/proc/locks' ) === false )
+	echo "  skip - an upload that waits for the lock of the type file and finds its element deleted is 404 elements_unknown and leaves no file: /proc/locks is not there, and it is what tells that the upload waits\n";
+else {
+	$holder = $peerStart( 'hold', [ 'type' => 'apiup', 'uri' => 'gone', 'locked' => $signal( 'locked' ), 'go' => $signal( 'go' ) ] );
+	$waitFor( static fn(): bool => is_file( $signal( 'locked' ) ), [ $holder ] );
+	$uploader = $peerStart( 'upload', [ 'data' => $upTarget( 'gone' ) ] );
+	$waitFor( static function() use ( &$appData ): bool { return lockWaits( $appData, '/elements/apiup.php' ); }, [ $uploader ] );
+	file_put_contents( $signal( 'go' ), 'go' );
+	$removed = json_decode( $peerEnd( $holder ), true );
+	$answer = json_decode( $peerEnd( $uploader ), true );
+	check( 'a second process deletes the element while the upload waits for the lock', $removed === [ 'ok' => true ] && \Nino\Elements::getElement( $upWindow(), '/apiup/gone', '*' ) === false );
+	check( '...the upload is 404 elements_unknown, the code the panel sends for an element that is none, and not elements_save_failed', ( $answer['status'] ?? 0 ) === 404 && ( $answer['body']['code'] ?? '' ) === 'elements_unknown' );
+	check( '...and no picture of the deleted element is left on the disk', $upFiles( 'gone' ) === [] );
+}
+
+// A save that carries the stamp of an image field: a picture another request uploaded since is the conflict, whatever the cache of this one holds
+\Nino\Elements::insertElement( $appData, '/apiup/stamped', [ 'title' => 'Read' ], 'de_DE' );
+$copy = $upWindow();
+[ , $first ] = uploadPicture( $copy, $upTarget( 'stamped' ) );
+$read = $first['filename'];
+$stale = $upWindow();
+\Nino\Elements::getElement( $stale, '/apiup/stamped', 'de_DE' );
+$other = $upWindow();
+[ $status, $body ] = uploadPicture( $other, $upTarget( 'stamped' ), true );
+check( 'another request uploads a picture of another format into the field', $status === 200 && $body['filename'] !== $read );
+$fresh = $upWindow();
+\Nino\Elements::getElement( $fresh, '/apiup/stamped', 'de_DE' );
+$conflicts = [];
+foreach( [ 'a cache from before the upload' => $stale, 'a cache from after it' => $fresh ] as $what => $window ) {
+	[ $status, $body ] = ninoCall( $window, [ \Nino\Modules\Elements\Admin::class, 'apiSave' ], [ 'type' => 'apiup', 'uri' => 'stamped', 'locale' => 'de_DE', 'fields' => [ 'photo' => $read, 'title' => 'Mine' ], 'was' => [ 'photo' => $read, 'title' => 'Read' ] ] );
+	$conflicts[$what] = [ $status, $body['code'] ?? '', $body['field'] ?? '' ];
+}
+check( 'a save with the stamp of an image field after another request uploaded into it: 409 elements_changed with a cache from before the upload and with one from after, never elements_image_upload', $conflicts === [ 'a cache from before the upload' => [ 409, 'elements_changed', 'photo' ], 'a cache from after it' => [ 409, 'elements_changed', 'photo' ] ] );
+check( '...and nothing of the save is written', ( \Nino\Elements::getElement( $upWindow(), '/apiup/stamped', 'de_DE' )['title'] ?? null ) === 'Read' );
+
+// A save that forces leaves the stamp out: a name that is none the field holds is the image rule's, 400 elements_image_upload, with either cache
+// and for a field of every language as for a global one
+foreach( [ 'photo' => '*', 'local' => 'de_DE' ] as $field => $bucket ) {
+
+	$uri = 'forced-'. $field;
+	\Nino\Elements::insertElement( $appData, '/apiup/'. $uri, [ 'title' => 'Read' ], 'de_DE' );
+	$copy = $upWindow();
+	[ , $first ] = uploadPicture( $copy, [ 'type' => 'apiup', 'uri' => $uri, 'locale' => 'de_DE', 'key' => $field ] );
+	$read = $first['filename'];
+	$stale = $upWindow();
+	\Nino\Elements::getElement( $stale, '/apiup/'. $uri, 'de_DE' );
+	$other = $upWindow();
+	uploadPicture( $other, [ 'type' => 'apiup', 'uri' => $uri, 'locale' => 'de_DE', 'key' => $field ], true );
+	$fresh = $upWindow();
+	\Nino\Elements::getElement( $fresh, '/apiup/'. $uri, 'de_DE' );
+	$answers = [];
+
+	foreach( [ 'a cache from before the upload' => $stale, 'a cache from after it' => $fresh ] as $what => $window ) {
+		[ $status, $body ] = ninoCall( $window, [ \Nino\Modules\Elements\Admin::class, 'apiSave' ], [ 'type' => 'apiup', 'uri' => $uri, 'locale' => 'de_DE', 'fields' => [ $field => $read, 'title' => 'Mine' ], 'was' => [ $field => $read, 'title' => 'Read' ], 'force' => true ] );
+		$answers[$what] = [ $status, $body['code'] ?? '' ];
+	}
+
+	check( 'a forced save of the name an image field held when it was read, after another upload changed it ('. ( $bucket === '*' ? 'a global field' : 'a field of every language' ). '): 400 elements_image_upload with either cache, nothing written', $answers === [ 'a cache from before the upload' => [ 400, 'elements_image_upload' ], 'a cache from after it' => [ 400, 'elements_image_upload' ] ] && ( \Nino\Elements::getElement( $upWindow(), '/apiup/'. $uri, 'de_DE' )['title'] ?? null ) === 'Read' );
+}
+
+// A name that is none the field holds is no field the form left alone, whatever the stamp says: the image rule refuses it and nothing is written
+\Nino\Elements::insertElement( $appData, '/apiup/named', [ 'title' => 'Read' ], 'de_DE' );
+$copy = $upWindow();
+[ , $first ] = uploadPicture( $copy, $upTarget( 'named' ) );
+$read = $first['filename'];
+$copy = $upWindow();
+[ $status, $body ] = ninoCall( $copy, [ \Nino\Modules\Elements\Admin::class, 'apiSave' ], [ 'type' => 'apiup', 'uri' => 'named', 'locale' => 'de_DE', 'fields' => [ 'photo' => 'elements/apiup/other.40x40.png', 'title' => 'Mine' ], 'was' => [ 'photo' => $read, 'title' => 'Read' ] ] );
+check( 'a save that posts another name than the one it read for an image field: 400 elements_image_upload, and nothing is written', $status === 400 && ( $body['code'] ?? '' ) === 'elements_image_upload' && $upName( 'named' ) === $read && ( \Nino\Elements::getElement( $upWindow(), '/apiup/named', 'de_DE' )['title'] ?? null ) === 'Read' );
+
+// A field of every language holds a name for each: a save in one language of what it read is no conflict
+\Nino\Elements::insertElement( $appData, '/apiup/tongues', [ 'title' => 'Read' ], 'de_DE' );
+$names = [];
+foreach( [ 'de_DE', 'en_US' ] as $tongue ) {
+	$copy = $upWindow();
+	[ , $first ] = uploadPicture( $copy, [ 'type' => 'apiup', 'uri' => 'tongues', 'locale' => $tongue, 'key' => 'local' ] );
+	$names[$tongue] = $first['filename'];
+}
+$copy = $upWindow();
+[ $status, $body ] = ninoCall( $copy, [ \Nino\Modules\Elements\Admin::class, 'apiSave' ], [ 'type' => 'apiup', 'uri' => 'tongues', 'locale' => 'en_US', 'fields' => [ 'local' => $names['en_US'], 'title' => 'Mine' ], 'was' => [ 'local' => $names['en_US'], 'title' => 'Read' ] ] );
+check( 'a field of every language holds one name for each: the two names differ, and a save in en_US of what it read there is 200', $names['de_DE'] !== $names['en_US'] && $status === 200 && ( \Nino\Elements::getElement( $upWindow(), '/apiup/tongues', 'en_US' )['local'] ?? null ) === $names['en_US'] );
 
 // Accounts that hold exactly one of the rights of a type: the one that adds may not delete, the one that deletes may not add
 \Nino\Elements::insertElementType( $appData, '/apishots', [ 'title' => [ 'type' => 'string' ], 'pic' => [ 'type' => 'image', 'width' => 10, 'height' => 10 ] ] );

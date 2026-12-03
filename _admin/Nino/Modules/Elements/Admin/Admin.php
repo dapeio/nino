@@ -585,6 +585,13 @@ namespace Nino\Modules\Elements {
 			// What this request read of the element before the lock is not what the file holds when the lock is taken
 			unset( $appData['./nino/elements/cache'] );
 
+			// The element was there before the lock and is not when it is taken: a delete that held the lock first. Measured with a
+			// second process that deleted the element while the upload waited: 400 elements_save_failed, and no file left behind
+			if( \Nino\Elements::getElement( $appData, $elementUri, '*' ) === false ) {
+				\Nino\Http::fail( $request, 404, 'element not found - save it once before uploading an image', 'elements_unknown' );
+				return;
+			}
+
 			// The value to overwrite, per the field's own scope (matches how
 			// \Nino\Elements::_writeElementData() itself routes a save for this key)
 			$oldElement 	= \Nino\Elements::getElement( $appData, $elementUri, $isLocaleField ? $locale : '*' );
@@ -648,7 +655,26 @@ namespace Nino\Modules\Elements {
 			// the same bytes
 			$inode		= self::_fileInode( $appData, $filename );
 
-			$result = \Nino\Elements::updateElement( $appData, $elementUri, [ $key => $filename ], $locale );
+			// A callback of the write that throws - an update callback runs before the type file is written, a '/nino/elements/committed'
+			// hook after it - leaves the bytes just written over the old picture (same name) or a file of its own (another name),
+			// and no answer. Measured with an update callback that throws, on a same-format and on a format-changing upload: the new
+			// bytes lay over the old ones, or both files lay there. Whether the type file was written is not told by looking at it: the
+			// write let go of the lock on the way out and a writer that waited for it may have changed the file at once (measured with a
+			// second process that did). So both files are judged as the refused write judges them, each under a lock taken afresh:
+			// the new one goes where it is the bytes this request wrote and no element names it (_undoUpload()), the old one where no
+			// element names it any more (_letGo()). Then the exception goes on
+			try {
+				$result = \Nino\Elements::updateElement( $appData, $elementUri, [ $key => $filename ], $locale );
+			}
+			catch( \Throwable $e ) {
+
+				self::_undoUpload( $appData, $type, $filename, $oldFilename, $oldBytes, $ours, $inode );
+
+				if( is_string( $oldFilename ) === true && $oldFilename !== '' && $oldFilename !== $filename )
+					self::_letGo( $appData, $type, $oldFilename );
+
+				throw $e;
+			}
 
 			if( is_array( $result ) === false ) {
 				// process() writes deterministic paths. A same-format replacement
@@ -928,6 +954,29 @@ namespace Nino\Modules\Elements {
 			foreach( [ 'was', 'force' ] as $option )
 				if( array_key_exists( $option, $data ) === true )
 					$options[$option] = $data[$option];
+
+			// A field that the form read as one name and posts as that name is a field it did not change: a picture that another
+			// window uploaded since is the conflict of the stamp, 409 elements_changed, whatever this request's cache of the element
+			// still holds. save() judges a posted name before the lock by that cache, so the same request was 409 or
+			// 400 elements_image_upload by what the cache held (measured: a format-changing upload by a second request, then this save
+			// with a cache from before and one from after). The name that cache holds is posted instead, which passes that check, and
+			// the stamp is compared under the lock with the file as locked. A save that forces leaves the stamp out, and the rule
+			// of save() stands as it is
+			if( is_array( $options['was'] ?? null ) === true && ( $options['force'] ?? false ) !== true ) {
+
+				$model = self::typeData( $appData, $type )['model'] ?? [];
+
+				foreach( $fields as $key => $value ) {
+
+					if( ( $model[$key]['type'] ?? '' ) !== 'image' || is_string( $value ) === false || $value === '' || ( $options['was'][$key] ?? null ) !== $value )
+						continue;
+
+					$element = \Nino\Elements::getElement( $appData, '/'. $type. '/'. $uri, ( $model[$key]['locale'] ?? false ) === true ? $locale : '*' );
+
+					if( is_array( $element ) === true && is_string( $element[$key] ?? null ) === true )
+						$fields[$key] = $element[$key];
+				}
+			}
 
 			// Every check, in its order, is \Nino\Elements::save()'s
 			$result = \Nino\Elements::save( $appData, $type, $uri, $locale, $fields, $options );
