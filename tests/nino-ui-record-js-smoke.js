@@ -116,9 +116,9 @@ function setup( edit, extra ) {
 }
 
 /** The Escape key as a dialog with a guard has it: the keydown it takes itself and, where nobody prevented it, the cancel event and the close */
-function escape( dialog ) {
+function escape( dialog, press ) {
 	let prevented = false;
-	fire( dialog, 'keydown', { key : 'Escape', preventDefault : function() { prevented = true } } );
+	fire( dialog, 'keydown', Object.assign( { key : 'Escape', preventDefault : function() { prevented = true } }, press ?? {} ) );
 	if( prevented === false ) {
 		fire( dialog, 'cancel', { preventDefault : function() { prevented = true } } );
 		if( prevented === false )
@@ -320,6 +320,36 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	s.record.open( 'r03', {} );
 	escape( s.dialog() );
 	check( 'Escape closes the record, the way the cross does - the history takes the entry off', s.dialog() === null && s.h.went.join() === '-1' && rowEl( s, 'r03' ).focused === true );
+}
+
+
+// --- Escape with input that is not saved: a composition, a key that is held --------------
+
+{
+	const s = setup( true );
+	const shown = () => s.h.dialogs.filter( d => d.open ).length;
+
+	s.record.open( 'r03', {} );
+	typeInto( s.dialog(), 'Changed' );
+
+	// An IME takes Escape to cancel its composition: the record asks nothing, and what the browser makes of the key (a cancel event) is no way out either
+	escape( s.dialog(), { isComposing : true } );
+	check( 'Escape in a composition asks nothing and closes nothing', shown() === 1 && s.dialog() === s.first() && tag( s.first(), 'input' )[0].value === 'Changed' );
+	escape( s.dialog(), { keyCode : 229 } );
+	check( '...so does the keyCode 229 of a browser that does not say isComposing', shown() === 1 && s.dialog() === s.first() );
+	escape( s.dialog() );
+	check( '...and the Escape that follows the composition asks, as it does', shown() === 2 );
+	fire( tag( s.dialog(), 'button' )[1], 'click' );
+
+	// A key that is held: the repeats are not presses
+	let taken = false;
+	fire( s.first(), 'keydown', { key : 'Escape', repeat : true, preventDefault : function() { taken = true } } );
+	check( 'a repeat of Escape on a record with input closes nothing and asks nothing, and is taken from the browser', taken === true && shown() === 1 && tag( s.first(), 'input' )[0].value === 'Changed' );
+
+	escape( s.dialog() );
+	check( 'the first press of Escape asks', shown() === 2 );
+	escape( s.dialog() );
+	check( 'a new press of Escape closes the question with Cancel, and the record keeps its input', shown() === 1 && s.dialog() === s.first() && tag( s.first(), 'input' )[0].value === 'Changed' && s.calls.save.length === 0 );
 }
 
 

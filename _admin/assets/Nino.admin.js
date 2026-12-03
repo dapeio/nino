@@ -2440,13 +2440,61 @@
 
 			// The Escape key closes it too, and says no - unless the guard has a reason to keep it. A dialog
 			// that has a guard takes the key itself: a browser lets a cancelled close pass the second time
-			// the key is pressed with nothing done in between, so cancel alone does not keep a form open
+			// the key is pressed with nothing done in between, so cancel alone does not keep a form open.
+			//
+			// Two presses are not an answer. Escape in a composition (an IME takes it to cancel the composition: isComposing, or keyCode 229) is the IME's and
+			// asks nothing. A held Escape (repeats every 30 ms) acts once: its repeats close nothing and answer no question. Measured in Chromium with a record
+			// that has unsaved input: repeats arrived on the question that the first press opened, or on the record between two questions, and the record went
+			// away with its input. Once the first press has kept the dialog open (a question stands on it), the repeats are taken at the document until the key is released
 			if( typeof options.guard === 'function' )
 				dialog.addEventListener( 'keydown', function( event ) {
+
 					if( event.key !== 'Escape' )
 						return;
+
+					// The key is taken from the browser, which would send a 'cancel' for it: a second one in a row cannot be cancelled in Chromium (measured with two
+					// compositions in a row, each ended by Escape) and would close the dialog without the guard, with the input
+					if( event.isComposing === true || event.keyCode === 229 ) {
+						event.preventDefault();
+						return;
+					}
+
 					event.preventDefault();
+
+					if( event.repeat === true )
+						return;
+
 					handle.close( cancel.value, true );
+
+					if( dialog.open !== true || typeof dc.addEventListener !== 'function' )
+						return;
+
+					const held = function( press ) {
+
+						if( press.key !== 'Escape' )
+							return;
+
+						// A new press ends the hold and goes to the dialog as any press does
+						if( press.repeat !== true ) {
+							release();
+							return;
+						}
+
+						press.preventDefault();
+						press.stopPropagation();
+					};
+
+					const release = function( up ) {
+
+						if( up !== undefined && up !== null && up.type === 'keyup' && up.key !== 'Escape' )
+							return;
+
+						dc.removeEventListener( 'keydown', held, true );
+						dc.removeEventListener( 'keyup', release, true );
+					};
+
+					dc.addEventListener( 'keydown', held, true );
+					dc.addEventListener( 'keyup', release, true );
 				} );
 
 			// The surface behind a modal dialog is the dialog's own box as far as an event can tell: a press on it has the dialog itself as its

@@ -93,14 +93,20 @@ function world( shell, options ) {
 	};
 
 	const keys = [];
-	doc.addEventListener = function( name, fn ) { if( name === 'keydown' ) keys.push( fn ) };
-	doc.removeEventListener = function( name, fn ) { const at = keys.indexOf( fn ); if( at !== -1 ) keys.splice( at, 1 ) };
+	const ups = [];
+	doc.addEventListener = function( name, fn ) { if( name === 'keydown' ) keys.push( fn ); else if( name === 'keyup' ) ups.push( fn ) };
+	doc.removeEventListener = function( name, fn ) {
+		const list = name === 'keyup' ? ups : keys;
+		const at = list.indexOf( fn );
+		if( at !== -1 )
+			list.splice( at, 1 );
+	};
 
 	const sandbox = { console : console, document : doc, Nino : Nino };
 	sandbox.window = { Nino : Nino, matchMedia : function() { return { matches : options.wide === true } }, confirm : options.confirm ?? function() { throw new Error('a dialog of the design system is not the browser\'s confirm') } };
 	load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 
-	return { ui : Nino.adminUi, dialogs : dialogs, doc : doc, keys : keys, body : doc.body, sandbox : sandbox, flush : function() { pending.splice( 0 ).forEach( dialog => fire( dialog, 'close' ) ) } };
+	return { ui : Nino.adminUi, dialogs : dialogs, doc : doc, keys : keys, ups : ups, body : doc.body, sandbox : sandbox, flush : function() { pending.splice( 0 ).forEach( dialog => fire( dialog, 'close' ) ) } };
 }
 
 const buttons = dialog => findAll( dialog, el => el.tagName === 'BUTTON' );
@@ -108,11 +114,12 @@ const tag = ( dialog, name ) => findAll( dialog, el => el.tagName === name.toUpp
 const last = w => w.dialogs[w.dialogs.length - 1];
 
 /** The Escape key: the keydown a dialog with a guard takes itself and, where nobody prevented it, the cancel event and the close that follows. Answers whether the dialog is still open */
-function escape( dialog ) {
+function escape( dialog, press, cancelable ) {
 	let prevented = false;
-	fire( dialog, 'keydown', { key : 'Escape', preventDefault : function() { prevented = true } } );
+	fire( dialog, 'keydown', Object.assign( { key : 'Escape', preventDefault : function() { prevented = true } }, press ?? {} ) );
 	if( prevented === false ) {
-		fire( dialog, 'cancel', { preventDefault : function() { prevented = true } } );
+		// A cancel that a browser does not let be cancelled (the second Escape in a row, nothing done in between) closes the dialog whatever the listener says
+		fire( dialog, 'cancel', { cancelable : cancelable !== false, preventDefault : function() { if( cancelable !== false ) prevented = true } } );
 		if( prevented === false )
 			dialog.close();
 	}
@@ -1324,6 +1331,69 @@ function keyed() {
 		fire( main( last( w ) ), 'click' );
 		check( 'a form asked for in the onClose of the one before is opened', next !== null && next !== false && last( w ).open === true && w.dialogs.length === 2 );
 	}
+}
+
+
+// --- Escape on a dialog with a guard: a composition, a key that is held ---------------------------------
+
+{
+	const w = world();
+	const changed = () => {
+		w.ui.formDialog( { title : 'Save as', fields : [ { key : 'name', label : 'Name', value : 'Base' } ], submit : 'Save', cancel : 'Cancel', onSubmit : function() {}, onCancel : function() {} } );
+		const form = last( w );
+		const field = tag( form, 'input' )[0];
+		field.value = 'Other';
+		fire( field, 'input' );
+		return { form : form, field : field };
+	};
+	const up = ( name, press ) => {
+		const out = { taken : false, stopped : false };
+		( name === 'keyup' ? w.ups : w.keys ).slice().forEach( fn => fn( Object.assign( { type : name, key : 'Escape', repeat : false, preventDefault : function() { out.taken = true }, stopPropagation : function() { out.stopped = true } }, press ?? {} ) ) );
+		return out;
+	};
+	const open = () => w.dialogs.filter( d => d.open === true ).length;
+
+	const { form, field } = changed();
+
+	// An IME takes Escape to cancel its composition: nothing is asked, and the cancel event that a browser sends after the key is no way out either
+	check( 'Escape in a composition keeps the form and asks nothing', escape( form, { isComposing : true } ) === true && open() === 1 && field.value === 'Other' );
+	check( '...so does the keyCode 229 of a browser that does not say isComposing', escape( form, { keyCode : 229 } ) === true && open() === 1 );
+	const composed = press => { let prevented = false; fire( form, 'keydown', Object.assign( { key : 'Escape', preventDefault : function() { prevented = true } }, press ) ); return prevented };
+	check( 'Escape in a composition is taken from the browser, whose cancel for a second one in a row cannot be cancelled', composed( { isComposing : true } ) === true && composed( { keyCode : 229 } ) === true );
+	check( '...two and three in a row, with the cancel that is not cancelable, keep the form and ask nothing', escape( form, { isComposing : true }, false ) === true && escape( form, { isComposing : true }, false ) === true && escape( form, { keyCode : 229 }, false ) === true && open() === 1 && field.value === 'Other' );
+	check( '...and the cancel that comes with no key at all is the guard\'s: it asks', ( () => { let prevented = false; fire( form, 'cancel', { preventDefault : function() { prevented = true } } ); return prevented === true && open() === 2 } )() );
+	last( w ).close();
+
+	// A key that is held acts once
+	let taken = false;
+	fire( form, 'keydown', { key : 'Escape', repeat : true, preventDefault : function() { taken = true } } );
+	check( 'a repeat of Escape on a form with input asks nothing, closes nothing and is taken from the browser', taken === true && open() === 1 && w.keys.length === 0 );
+
+	check( 'the first press of Escape asks', escape( form ) === true && open() === 2 );
+	const question = last( w );
+	const repeated = up( 'keydown', { repeat : true } );
+	check( 'a repeat that comes while the question is open is taken before the question gets it: the question stands and nothing is lost',
+		repeated.taken === true && repeated.stopped === true && open() === 2 && question.open === true && form.open === true && field.value === 'Other' );
+	check( '...a key other than Escape is not taken', up( 'keydown', { key : 'a', repeat : true } ).taken === false );
+	up( 'keyup', { key : 'a' } );
+	check( '...nor does another key let go end the hold', up( 'keydown', { repeat : true } ).taken === true );
+	up( 'keyup' );
+	check( 'Escape let go ends the hold, and the repeats are the browser\'s', up( 'keydown', { repeat : true } ).taken === false && w.keys.length === 0 && w.ups.length === 0 );
+
+	// Pressed anew: the question answers Escape with its Cancel, as it does
+	check( 'a new press of Escape on the question closes it with its Cancel', escape( question ) === false && open() === 1 && form.open === true && field.value === 'Other' );
+
+	// A press that comes with no release seen ends the hold
+	escape( form );
+	up( 'keydown', { repeat : true } );
+	const anew = up( 'keydown' );
+	check( 'a new press of Escape ends the hold when no release was seen, and reaches the dialog: it is not taken', w.keys.length === 0 && w.ups.length === 0 && anew.taken === false && anew.stopped === false );
+
+	// A form that has nothing typed in it goes at the first press, and holds nothing
+	const clean = world();
+	clean.ui.formDialog( { title : 'Plain', fields : [ { key : 'name', label : 'Name', value : 'Base' } ], submit : 'Save', cancel : 'Cancel', onSubmit : function() {}, onCancel : function() {} } );
+	const plain = last( clean );
+	check( 'a form without input closes at the first Escape and holds nothing', plain.open === true && escape( plain ) === false && clean.keys.length === 0 && clean.ups.length === 0 );
 }
 
 
