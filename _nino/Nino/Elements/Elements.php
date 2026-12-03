@@ -901,7 +901,7 @@ namespace Nino {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	array							List of type names, sorted
+		 *	@return 	array							List of type names, sorted as text (strcmp): '10' before '9'
 		 */
 		static public function types( array &$appData ): array {
 
@@ -909,7 +909,8 @@ namespace Nino {
 			foreach( glob( \Nino\Filesystem::path( $appData, '/elements' ). '/*.php' ) ?: [] as $file )
 				$types[] = basename( $file, '.php' );
 
-			sort( $types );
+			// As text, the order of every list of type names the panel answers: sort() alone puts a numeric-looking name such as '9' before '10'
+			sort( $types, SORT_STRING );
 
 			return $types;
 		}

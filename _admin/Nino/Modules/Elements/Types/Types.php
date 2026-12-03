@@ -137,7 +137,7 @@ namespace Nino\Modules\Elements {
 
 		/**
 		 *	The 'title' a type file stores, which the form edits: the name of the type where the file has
-		 *	none or a value that is no text (a hand-written array), so no script is handed anything else
+		 *	none, a value that is no text (a hand-written array) or a text of blanks, so no script is handed anything else
 		 *
 		 *	@param		array 		$typeData			The type file
 		 *	@param		string		$typeUri			The bare name of the type
@@ -145,12 +145,13 @@ namespace Nino\Modules\Elements {
 		 *	@return 	string
 		 */
 		private static function _storedTitle( array $typeData, string $typeUri ): string {
-			return is_string( $typeData['title'] ?? null ) === true ? $typeData['title'] : $typeUri;
+			// A title of blanks is none, as \Nino\Elements::typeTitle() counts it
+			return ( is_string( $typeData['title'] ?? null ) === true && trim( $typeData['title'] ) !== '' ) ? $typeData['title'] : $typeUri;
 		}
 
 		/**
 		 *	Every element type with its title and field count, sorted by
-		 *	uri - what apiList() answers
+		 *	uri as text (the order of Admin::types()) - what apiList() answers
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -169,13 +170,6 @@ namespace Nino\Modules\Elements {
 					'fieldCount' 	=> count( $typeData['model'] ?? [] ),
 				];
 			}
-
-			// strcmp, not the sort() Admin::types() applies: sort() orders
-			// numeric-looking names as numbers, '9' before '10', and this list
-			// has always been ordered as plain strings - a hand-written type
-			// file may carry such a name (the panel only creates ones that start
-			// with a letter, see isValidTypeUri())
-			usort( $types, fn( array $a, array $b ) => strcmp( $a['uri'], $b['uri'] ) );
 
 			return $types;
 		}

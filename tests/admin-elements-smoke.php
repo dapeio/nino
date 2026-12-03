@@ -2469,6 +2469,32 @@ $numeric = static function( string $action, array $data ) use ( &$appData ): arr
 [ $status, $body ] = $numeric( 'types/list', [] );
 check( 'the list of the tab holds the type 2024', $status === 200 && in_array( '2024', array_map( static fn( array $row ): string => (string) $row['uri'], $body['types'] ?? [] ), true ) === true );
 
+// Names of digits sort as text in every list of types, the one of the tab and the one of the panel alike: '10' before '9' before 'a'
+foreach( [ '9', '10', 'a' ] as $orderName )
+	\Nino\Filesystem::putFileContent( $appData, '/elements/'. $orderName. '.php', [ 'title' => 'Order '. $orderName, 'model' => [ 'title' => [ 'type' => 'string' ] ], '*' => [ '*' => [] ] ] );
+
+[ $listStatus, $listBody ] = $numeric( 'types/list', [] );
+[ $panelStatus, $panelBody ] = $numeric( 'elements/types', [] );
+$listOrder = array_map( static fn( array $row ): string => (string) $row['uri'], $listBody['types'] ?? [] );
+$panelOrder = array_map( static fn( array $row ): string => (string) $row['type'], $panelBody['types'] ?? [] );
+$textOrder = $listOrder;
+sort( $textOrder, SORT_STRING );
+check( 'types/list and elements/types answer the types in the same order, ordered as text', $listStatus === 200 && $panelStatus === 200 && $listOrder === $panelOrder && $listOrder === $textOrder );
+check( '...the names 10, 9 and a stand in that order in both', array_values( array_intersect( $listOrder, [ '9', '10', 'a' ] ) ) === [ '10', '9', 'a' ] && array_values( array_intersect( $panelOrder, [ '9', '10', 'a' ] ) ) === [ '10', '9', 'a' ] );
+
+foreach( [ '9', '10', 'a' ] as $orderName )
+	unlink( $sandbox. '/private/elements/'. $orderName. '.php' );
+
+// A title of blanks is none: the name of the type, in the tab's list, in the form and in what a save without a title writes
+\Nino\Filesystem::putFileContent( $appData, '/elements/blanks.php', [ 'title' => " \t ", 'model' => [ 'title' => [ 'type' => 'string' ] ], '*' => [ '*' => [] ] ] );
+[ , $body ] = $numeric( 'types/list', [] );
+check( 'a type whose stored title is blanks is listed by its name', ( array_column( $body['types'] ?? [], 'title', 'uri' )['blanks'] ?? null ) === 'blanks' );
+[ , $body ] = $numeric( 'types/get', [ 'uri' => 'blanks' ] );
+check( '...types/get answers its name as the title', ( $body['title'] ?? null ) === 'blanks' );
+[ $status, $body ] = $numeric( 'types/save', [ 'uri' => 'blanks', 'title' => '', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] );
+check( '...and types/save with no title writes the name, not the blanks', $status === 200 && ( $body['title'] ?? null ) === 'blanks' && ( \Nino\Filesystem::getFileContent( $appData, '/elements/blanks.php', [] )['title'] ?? null ) === 'blanks' );
+unlink( $sandbox. '/private/elements/blanks.php' );
+
 [ $status, $body ] = $numeric( 'types/get', [ 'uri' => '2024' ] );
 check( 'types/get opens a type whose name is no slug: its name, title and model', $status === 200 && ( $body['uri'] ?? null ) === '2024' && ( $body['title'] ?? null ) === 'Year' && array_keys( $body['model'] ?? [] ) === [ 'title', 'note' ] );
 check( '...and counts its elements', ( $body['elements'] ?? null ) === 1 );
