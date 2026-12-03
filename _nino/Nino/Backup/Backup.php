@@ -1846,9 +1846,10 @@ namespace Nino {
 
 					// Not the log of errors: \Nino\Runtime::_recordError() appends to data/logs.<year>-<month>.php under the lock of that file, which the restore holds by one
 					// register of locks and the runtime of a request asks through another (the register is kept for each array of app data): the same process would open a
-					// second handle on the file and wait for the first. A notice that the restore itself raises - the files the snapshot leaves out, a file that cannot be
-					// put back - is recorded while the locks are held, and the restore would wait for ever. The file is put back like every php file below data/ (by a
-					// rename, whole); a writer of the log in another request may write over it, or be written over, which costs a line of a log and no datum
+					// second handle on the file and wait for the first. A notice that is recorded while the locks are held - one of php itself, such as a deprecation, or one
+					// that a callback of a feature raises under a handler of its own - would make the restore wait for ever; the notices of the restore itself are held until
+					// the files are back (see hold()). The file is put back like every php file below data/ (by a rename, whole); a writer of the log in another request may write
+					// over it, or be written over, which costs a line of a log and no datum
 					if( self::lockPath( $name ) !== null && preg_match( '#^data/logs\.\d{4}-\d{2}\.php$#D', $name ) !== 1 )
 						$groups[$entry][] = '/'. $name;
 				}
@@ -3207,6 +3208,136 @@ namespace Nino {
 		 */
 		public static function logged( string $name ): string {
 			return (string) preg_replace_callback( '/[^\x20-\x5b\x5d-\x7e]/', static fn( array $match ): string => sprintf( '\\x%02x', ord( $match[0] ) ), $name );
+		}
+
+		// The calls of hold() that have not returned: [ the handler of the call, its notices (by reference) ] each. A request that ends inside one - an exit, a fatal error, the
+		// limit of the time or of the memory - tells what it holds from the function it registered to shut down (see hold())
+		private static array $_holding = [];
+
+		// Whether that function is registered
+		private static bool $_shutdown = false;
+
+		/**
+		 *	Run a call and keep back the notices it raises (the user levels of notice, warning and deprecation) without the handler in force recording them: they are
+		 *	handed back in $held, with the file and line they were raised at, for tell() to raise where the call is over. Every other error goes to the handler in force as it is.
+		 *	For a call whose notices are no use until what it did has held: a restore puts the log of errors of the month back from the archive, which takes the lines the
+		 *	restore wrote before it with it; and a notice that says what an archive lacks is no use where the archive was never published.
+		 *
+		 *	A request that ends inside the call tells what the call holds as it shuts down, so that they are in the log whichever way the request ends. The handler of the call is
+		 *	taken away when it is over, with every handler that the call set and did not take away: one that is left standing would hold every notice of the rest of the request
+		 *
+		 *	@param		callable	$run						The call
+		 *	@param		array 		&$held					(reference) Set: [ level, message, file, line ] of each notice the call raised, oldest first; the notices of an earlier call stay in it
+		 *
+		 *	@return 	mixed											What the call answered
+		 */
+		public static function hold( callable $run, array &$held ): mixed {
+
+			// What was in force before this handler, set below: the handler needs it and is needed to set it
+			$chain = new \stdClass();
+			$chain->previous = null;
+			$mine = static function( int $level, string $message, string $file = '', int $line = 0 ) use ( &$held, &$chain ): bool {
+
+				if( in_array( $level, [ E_USER_NOTICE, E_USER_WARNING, E_USER_DEPRECATED ], true ) === false )
+					return $chain->previous === null ? false : ( $chain->previous )( $level, $message, $file, $line ) !== false;
+
+				// Silenced with @ by the code that raised it: the handler is called all the same, and the one that would have recorded it asks for itself
+				if( ( error_reporting() & $level ) !== 0 )
+					$held[] = [ $level, $message, $file, $line ];
+
+				return true;
+			};
+
+			$chain->previous = set_error_handler( $mine );
+
+			if( self::$_shutdown === false ) {
+				self::$_shutdown = true;
+				register_shutdown_function( [ self::class, 'tellHeld' ] );
+			}
+
+			$key = array_key_last( self::$_holding ) === null ? 0 : array_key_last( self::$_holding ) + 1;
+			self::$_holding[$key] = [ $mine, &$held ];
+
+			try {
+				return $run();
+			}
+			finally {
+				unset( self::$_holding[$key] );
+				self::_release( $mine );
+			}
+		}
+
+		/**
+		 *	Tell what the calls of hold() that never returned still hold, the newest first: the function a request shuts down with (see hold())
+		 *
+		 *	@return 	void
+		 */
+		public static function tellHeld(): void {
+
+			while( self::$_holding !== [] ) {
+
+				$key = array_key_last( self::$_holding );
+				[ $mine, $held ] = self::$_holding[$key];
+
+				unset( self::$_holding[$key] );
+				self::_release( $mine );
+				self::tell( $held );
+			}
+		}
+
+		/**
+		 *	Take the handler of a call of hold() away, and the handlers that were set above it. Where it is not among them - something took it away already - the handlers stay as they were
+		 *
+		 *	@param		\Closure	$mine						The handler of the call
+		 *
+		 *	@return 	void
+		 */
+		private static function _release( \Closure $mine ): void {
+
+			$above = [];
+
+			while( true ) {
+
+				$handler = set_error_handler( static fn(): bool => false );
+				restore_error_handler();
+
+				if( $handler === null ) {
+
+					// Not among them: what was taken is put back, the first of it first
+					foreach( array_reverse( $above ) as $one )
+						set_error_handler( $one );
+
+					return;
+				}
+
+				restore_error_handler();
+
+				if( $handler === $mine )
+					return;
+
+				$above[] = $handler;
+			}
+		}
+
+		/**
+		 *	Raise the notices that hold() kept back, through the handler that is in force when this is called - one that holds them as well, where this is called inside another call
+		 *	of hold() - with the file and line they were raised at
+		 *
+		 *	@param		array 		$held						What hold() handed back
+		 *
+		 *	@return 	void
+		 */
+		public static function tell( array $held ): void {
+
+			// The handler in force, which php only gives back by setting another: a dummy that is removed at once
+			$handler = set_error_handler( static fn(): bool => false );
+			restore_error_handler();
+
+			foreach( $held as [ $level, $message, $file, $line ] )
+				if( $handler === null )
+					trigger_error( $message, $level );
+				else
+					$handler( $level, $message, $file, $line );
 		}
 
 		/**

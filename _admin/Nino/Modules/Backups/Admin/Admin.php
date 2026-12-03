@@ -949,13 +949,22 @@ namespace Nino\Modules\Backups {
 			if( \Nino\Filesystem::lockFile( $appData, \Nino\Modules\Backups::LOCK_PATH, false ) === false )
 				return [ 409, 'a backup or a restore is running', 'backups_busy' ];
 
+			// What the restore tells of the files it leaves out or cannot put back is raised when it is over, with its locks let go: the log of errors of the month is one of
+			// the files it puts back from the archive, and a line written before that is a line the archive's file takes with it. A restore that returns or throws tells in the
+			// finally below, one that the request ends in the middle of - an exit, a fatal error - from the function that hold() has the request shut down with
+			// (see \Nino\Backup::hold()). The log gets no lock of the restore for it (see \Nino\Backup::lockPaths())
+			$told = [];
+
 			try {
 				$dir = self::_backupDir( $appData );
 
-				return self::_restoreArchive( $appData, $dir, $dir === false ? '' : $dir. '/'. $date. '.php', $notice, $key );
+				return \Nino\Backup::hold( static function() use ( &$appData, $dir, $date, &$notice, $key ): true|array {
+					return self::_restoreArchive( $appData, $dir, $dir === false ? '' : $dir. '/'. $date. '.php', $notice, $key );
+				}, $told );
 			}
 			finally {
 				\Nino\Filesystem::unlockFile( $appData, \Nino\Modules\Backups::LOCK_PATH );
+				\Nino\Backup::tell( $told );
 			}
 		}
 
@@ -979,6 +988,7 @@ namespace Nino\Modules\Backups {
 				return [ 409, 'a backup or a restore is running', 'backups_busy' ];
 
 			$temp 	= '';
+			$told 	= [];
 			[ $guardFiles ] = self::_guard();
 
 			try {
@@ -1000,12 +1010,15 @@ namespace Nino\Modules\Backups {
 				if( $staged !== true )
 					return $staged;
 
-				return self::_restoreArchive( $appData, $dir, $temp, $notice, $key );
+				return \Nino\Backup::hold( static function() use ( &$appData, $dir, $temp, &$notice, $key ): true|array {
+					return self::_restoreArchive( $appData, $dir, $temp, $notice, $key );
+				}, $told );
 			}
 			finally {
 				if( $temp !== '' )
 					@unlink( $temp );
 				\Nino\Filesystem::unlockFile( $appData, \Nino\Modules\Backups::LOCK_PATH );
+				\Nino\Backup::tell( $told );
 			}
 		}
 
@@ -1403,7 +1416,8 @@ namespace Nino\Modules\Backups {
 
 				// The trees the archive holds whole, and what it says it left out of them, with the names it holds - read before a callback or a file in use takes
 				// one out of the staging: where what was made after the archive is removed at the end (see \Nino\Backup::stale()). The note of an archive of this
-				// project only: one that was opened with a key that was typed says nothing a restore may rely on to take a file of the project away
+				// project only: one that was opened with a key that was typed says nothing a restore may rely on to take a file of the project away. The names the stamp
+				// calls unfit count: an archive of a php or a kernel that carried fewer names left them out, and the snapshot of this one holds the live files of those names
 				if( $foreign === false && $snap !== [] && is_array( $stamp ) === true && is_array( $stamp['whole'] ?? null ) === true ) {
 
 					$trees		= array_values( array_filter( $stamp['whole'], 'is_string' ) );
@@ -2070,9 +2084,13 @@ namespace Nino\Modules\Backups {
 				// One pass over the files, as a backup is made (see \Nino\Backup::pack())
 				$raw = array_map( 'strval', array_keys( (array) ( $notes['raw'] ?? [] ) ) );
 
+				// The notices of the packing are raised once the snapshot is published (see \Nino\Modules\Backups::_create())
 				$packed = [];
+				$told = [];
 
-				\Nino\Backup::pack( $appData, $manifest, $tmpTar, $notes, $held, $packed, $unfit );
+				\Nino\Backup::hold( static function() use ( &$appData, $manifest, $tmpTar, $notes, &$held, &$packed, &$unfit ): void {
+					\Nino\Backup::pack( $appData, $manifest, $tmpTar, $notes, $held, $packed, $unfit );
+				}, $told );
 
 				// What this request holds a lock on is not in the snapshot, and so is no file to give back, nor is a name the tar does not carry as it is
 				$snap = array_intersect_key( array_diff_key( $snap, array_flip( $held ) ), array_flip( $packed ) );
@@ -2083,6 +2101,8 @@ namespace Nino\Modules\Backups {
 				// itself, which never replaces an archive of the name: a snapshot the list
 				// offers is a whole one or none
 				\Nino\Modules\Backups::publish( $snapshot, \Nino\Backup\Seal::pieces( $tmpTar. '.gz', $key ) );
+
+				\Nino\Backup::tell( $told );
 			}
 			finally {
 				@unlink( $tmpTar );
