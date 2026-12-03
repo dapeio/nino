@@ -2494,11 +2494,6 @@ const saidAt = ( d, control ) => findAll( d, el => has( el, 'nino-admin-field-er
 		const k = keysRecord( PAGE, K1 );
 		const d = k.record();
 		const main = byClass( byClass( d, 'nino-admin-actionbar' )[0], 'nino-admin-btn-primary' )[0];
-		// ... and an element that was emptied away by innerHTML holds no node of its former children in a page, which the stand-in does not know: its parent link stays
-		for( let above = k.controlOf( d, 'de_DE' ).parentNode; above !== null && above !== d.parentNode; above = above.parentNode ) {
-			const inside = above.contains;
-			above.contains = node => node.isConnected === true && inside( node );
-		}
 		[ k.controlOf( d, 'de_DE' ), k.controlOf( d, 'en_US' ), k.limit( d ), k.format( d ) ].forEach( control => {
 			let off = false;
 			Object.defineProperty( control, 'disabled', { configurable : true, get : () => off, set : value => { off = value === true; if( off === true && k.h.doc.activeElement === control ) { control.blur(); k.h.doc.body.focus(); if( how === 'moved' ) elsewhere.focus() } } } );
@@ -3625,6 +3620,41 @@ const SCAN = { missing : [
 		fire( tag( k.form, 'form' )[0], 'submit' );
 		check( 'a scan that failed at a row after the rows before it were written tells the shell the texts were written, though its code is the one of a request that could be given back', k.touches.join() === 'texts' );
 	}
+}
+
+// --- the stand-in page of the harness: timers, contains() and the focus -----------------------------------------------------------------------------
+
+{
+	// A change followed by an at once is one request: the wait the change set is taken back by clearTimeout(), and the timers that are run afterwards send nothing more
+	const h = adminPage();
+	const requests = [];
+	const frame = h.ui.previewFrame( { split : { frame : null, reload : () => {}, width : () => null }, send : ( token, answer ) => { requests.push( token ); answer( 200, { token : 't', query : 'q=t', ttl : 900 } ) }, address : query => '/p?'+ query } );
+	frame.schedule();
+	frame.flush();
+	h.runTimers();
+	check( 'a preview that is flushed after a change sends one request, and the timer the change set sends no second', requests.length === 1 && h.box.timers.length === 0 );
+	frame.schedule();
+	frame.stop();
+	h.runTimers();
+	check( 'a preview that is stopped sends nothing from the wait it had', requests.length === 1 );
+
+	const parent = element('div');
+	const child = parent.appendChild( element('span') );
+	const deep = child.appendChild( element('b') );
+	check( 'contains() is true for the element itself and for what is below it, and false for what is above', parent.contains( parent ) === true && parent.contains( deep ) === true && deep.contains( parent ) === false );
+	parent.innerHTML = '';
+	check( 'contains() is false for a node that innerHTML emptied away and for what is below it, as in a page', parent.contains( child ) === false && parent.contains( deep ) === false && child.contains( deep ) === true );
+	const other = element('div');
+	other.appendChild( child );
+	check( 'a node that is put somewhere else is below its new parent', other.contains( child ) === true && other.contains( deep ) === true && parent.contains( child ) === false );
+
+	const field = element('input');
+	const holder = element('div');
+	holder.appendChild( field );
+	field.focus();
+	check( 'the element in focus is the one that has it', h.doc.activeElement === field );
+	holder.innerHTML = '';
+	check( 'an element in focus that was emptied away has lost the focus', h.doc.activeElement === null );
 }
 
 // --- the words --------------------------------------------------------------------------------------------------------------------------------------------

@@ -1662,7 +1662,7 @@ foreach( $source as $file ) {
 	$text = (string) file_get_contents( $path );
 	// \Nino\Http::fail() names the code as its fourth argument; \Nino\Pages answers a refusal that is turned into one, its code the third; \Nino\Elements answers
 	// a refusal as a result whose code is the third argument of its _refusal()
-	foreach( [ [ 'Http::fail(', 3 ], [ '_refuse(', 2 ], [ 'self::_refusal(', 2 ] ] as [ $needle, $codeAt ] ) {
+	foreach( [ [ 'Http::fail(', 3 ], [ 'self::_refuse(', 2 ], [ 'self::_refusal(', 2 ] ] as [ $needle, $codeAt ] ) {
 		$offset = 0;
 		while( ( $at = strpos( $text, $needle, $offset ) ) !== false ) {
 			// The arguments of the call, split where the commas are not inside a string or a bracket

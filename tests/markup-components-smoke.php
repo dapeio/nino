@@ -104,7 +104,6 @@ $appData['/nino/http/routes'] = [
 // --- The probes ------------------------------------------------------------
 
 /*	The schema of the prototype: the grid, the card, the titles, the text and the button	*/
-$variant = [ 'type' => 'choice', 'options' => [ 'regular' ], 'default' => 'regular' ];
 $schemas = [
 	'section-wrap' => [ 'label' => 'Wrap', 'in' => [ 'page' ], 'offers' => [ 'section-wrap' ], 'looks' => [ 'band' ],
 		'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '' ],

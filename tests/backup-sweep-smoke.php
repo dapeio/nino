@@ -655,9 +655,9 @@ $linkList = [ 'templates/link.tpl' => [ $sandbox. '/private/templates/link.tpl',
 
 check( 'a list that names a link removes nothing: the link is left, and so is the file it points to', $removed === 0 && $kept === [ 'templates/link.tpl' ] && is_link( $sandbox. '/private/templates/link.tpl' ) === true && is_file( $sandbox. '/outside/secret.tpl' ) === true );
 
-// --- A name with a line break: the backup of such a project is none, and so the restore does not begin -----------------------------------------
+// --- A name with a line break: no archive carries the file, so the restore leaves it where it is and names it -------------------------------------
 
-echo "\nA name that no archive can carry\n";
+echo "\nA file whose name no archive can carry stays in place and is named\n";
 
 $appData	= sweepProject( 'backup-sweep-newline' );
 $sandbox	= ninoSandboxDir( $appData );

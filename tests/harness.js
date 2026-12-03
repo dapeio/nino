@@ -504,11 +504,14 @@ function element( tag ) {
 				return el.children.filter( function( child ) { return matches( child, selector.slice( 9 ) ) } );
 			return findAll( el, function( node ) { return matches( node, selector ) } );
 		},
-		// Whether a node is this element or below it
+		// Whether a node is this element or below it - and still held by its parent: a node that innerHTML emptied away keeps its parentNode here, and is not inside in a page
 		contains : function( node ) {
-			for( let held = node; held !== null && held !== undefined; held = held.parentNode )
+			for( let held = node; held !== null && held !== undefined; held = held.parentNode ) {
 				if( held === el )
 					return true;
+				if( held.parentNode !== null && held.parentNode !== undefined && held.parentNode.children.indexOf( held ) === -1 )
+					return false;
+			}
 			return false;
 		},
 		matches : function( selector ) { return matches( el, selector ) },
@@ -826,6 +829,8 @@ function adminPage( structure, options ) {
 	const states = [ null ];
 	let at = 0;
 	const went = [];
+	const timerIds = new Map();
+	let lastTimer = 0;
 
 	const box = {
 		console : console,
@@ -840,8 +845,14 @@ function adminPage( structure, options ) {
 		matchMedia : function() { return { matches : false } },
 		// A timer is kept and run by the suite that asks for it, never by the clock
 		timers : [],
-		setTimeout : function( fn ) { box.timers.push( fn ); return box.timers.length },
-		clearTimeout : function() {},
+		// A timer that was cleared is not run: it leaves the list under the number setTimeout() gave it
+		setTimeout : function( fn ) { const id = ++lastTimer; box.timers.push( fn ); timerIds.set( id, fn ); return id },
+		clearTimeout : function( id ) {
+			const fn = timerIds.get( id );
+			timerIds.delete( id );
+			if( fn !== undefined && box.timers.indexOf( fn ) !== -1 )
+				box.timers.splice( box.timers.indexOf( fn ), 1 );
+		},
 		listeners : [],
 		addEventListener : function( name, fn ) { if( name === 'hashchange' ) box.listeners.push( fn ) },
 		removeEventListener : function( name, fn ) { const at = box.listeners.indexOf( fn ); if( at !== -1 ) box.listeners.splice( at, 1 ) },
@@ -855,8 +866,8 @@ function adminPage( structure, options ) {
 	doc.querySelectorAll = function( selector ) { return selector === '#admin-content-wrap > [data-panel]' ? panes : baseAll( selector ) };
 	doc.body = element('body');
 	doc.documentElement = { lang : 'en' };
-	// The element that has the focus, as the page has it
-	Object.defineProperty( doc, 'activeElement', { get : function() { return inFocus }, configurable : true } );
+	// The element that has the focus, as the page has it: one that was taken out of the page has lost it, and the page has no element in focus
+	Object.defineProperty( doc, 'activeElement', { get : function() { return inFocus !== null && inFocus.isConnected === false ? null : inFocus }, configurable : true } );
 	doc.createElement = function( tag ) {
 		const created = element( tag );
 		if( tag === 'dialog' ) {
