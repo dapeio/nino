@@ -891,7 +891,7 @@ function callUploadImage( array &$appData, array $data, bool $alpha = false, int
 check( 'a valid upload for an image field succeeds', $status === 200 && is_string( $body['filename'] ?? null ) === true );
 
 $firstFilename = $body['filename'];
-check( 'the sole image field on this type needs no key/locale disambiguation in the path', $firstFilename === 'elements/imagedemo/item1.40x40.jpg' );
+check( 'the name of a picture is made of the element and the field, also where the type has no other image field', $firstFilename === 'elements/imagedemo/item1/photo.40x40.jpg' );
 
 $uploadPath = \Nino\Filesystem::path( $appData, '/images/'. $firstFilename );
 check( 'the processed file actually exists on disk', is_file( $uploadPath ) === true );
@@ -908,7 +908,7 @@ check( 'a same-format replacement overwrites the same deterministic path, not a 
 // When the output format itself changes (a png-with-alpha source this time), the path
 // changes with it (different extension) - the old, now-orphaned .jpg must be cleaned up
 [ $status3, $body3 ] = callUploadImage( $appData, [ 'type' => 'imagedemo', 'uri' => 'item1', 'locale' => 'de_DE', 'key' => 'photo' ], true );
-check( 'switching output format succeeds and yields a differently-named file', $status3 === 200 && ( $body3['filename'] ?? null ) === 'elements/imagedemo/item1.40x40.png' );
+check( 'switching output format succeeds and yields a differently-named file', $status3 === 200 && ( $body3['filename'] ?? null ) === 'elements/imagedemo/item1/photo.40x40.png' );
 check( 'the old .jpg is deleted once the new .png is committed (no orphan across a format change)', is_file( $uploadPath ) === false );
 
 // A veto of the element write that names a field answers the image routes of the
@@ -928,7 +928,7 @@ check( 'removing the picture is answered the same way when its write is refused'
 if( function_exists( 'imagewebp' ) === true && ( imagetypes() & IMG_WEBP ) !== 0 ) {
 	$appData['/nino/images/webp'] = true;
 	[ $statusWebp, $bodyWebp ] = callUploadImage( $appData, [ 'type' => 'imagedemo', 'uri' => 'item1', 'locale' => 'de_DE', 'key' => 'photo' ] );
-	check( 'with webp on the upload is a webp', $statusWebp === 200 && ( $bodyWebp['filename'] ?? null ) === 'elements/imagedemo/item1.40x40.webp' );
+	check( 'with webp on the upload is a webp', $statusWebp === 200 && ( $bodyWebp['filename'] ?? null ) === 'elements/imagedemo/item1/photo.40x40.webp' );
 	[ $statusWebp2, $bodyWebp2 ] = callUploadImage( $appData, [ 'type' => 'imagedemo', 'uri' => 'item1', 'locale' => 'de_DE', 'key' => 'photo' ], true );
 	check( '...and a source that would have changed the format keeps the same name, so nothing is orphaned', $statusWebp2 === 200 && ( $bodyWebp2['filename'] ?? null ) === ( $bodyWebp['filename'] ?? '' ) );
 	$appData['/nino/images/webp'] = false;
@@ -1076,12 +1076,12 @@ $fitData = [ 'type' => 'imagefit', 'uri' => 'item1', 'locale' => 'de_DE' ];
 [ $status, $body ] = callUploadImage( $appData, $fitData + [ 'key' => 'logo' ], false, 0, 800, 100 );
 $wideFile = \Nino\Filesystem::path( $appData, '/images/'. ( $body['filename'] ?? '-' ) );
 check( 'an upload to a field that fits is named for the box it fits - ".fit<W>x<H>" - and sits in the box with the proportions of its source', $status === 200
-	&& ( $body['filename'] ?? null ) === 'elements/imagefit/item1-logo.fit100x60.jpg' && is_file( $wideFile ) === true
+	&& ( $body['filename'] ?? null ) === 'elements/imagefit/item1/logo.fit100x60.jpg' && is_file( $wideFile ) === true
 	&& array_slice( getimagesize( $wideFile ), 0, 2 ) === [ 100, 13 ] );
 check( '...and it says nothing of a size below the target, which a fit never scales up', ( $body['belowTarget'] ?? null ) === false && ( $body['source'] ?? null ) === [ 'width' => 800, 'height' => 100 ] );
 
 [ $status, $body ] = callUploadImage( $appData, $fitData + [ 'key' => 'logo' ], false, 0, 200, 300 );
-check( 'a tall source of the same field is as high as the box and as wide as its proportions say, and replaces the first file', $status === 200 && ( $body['filename'] ?? null ) === 'elements/imagefit/item1-logo.fit100x60.jpg'
+check( 'a tall source of the same field is as high as the box and as wide as its proportions say, and replaces the first file', $status === 200 && ( $body['filename'] ?? null ) === 'elements/imagefit/item1/logo.fit100x60.jpg'
 	&& array_slice( getimagesize( $wideFile ), 0, 2 ) === [ 40, 60 ] );
 
 [ $status, $body ] = callUploadImage( $appData, $fitData + [ 'key' => 'logo' ], false, 0, 40, 20 );
@@ -1089,7 +1089,7 @@ check( 'a source smaller than the box keeps its own size, and the upload does no
 
 [ $status, $body ] = callUploadImage( $appData, $fitData + [ 'key' => 'crop' ], false, 0, 800, 100 );
 $cropFile = \Nino\Filesystem::path( $appData, '/images/'. ( $body['filename'] ?? '-' ) );
-check( 'a field without fit is cut to its box: the exact size, and the name without fit', $status === 200 && ( $body['filename'] ?? null ) === 'elements/imagefit/item1-crop.100x60.jpg'
+check( 'a field without fit is cut to its box: the exact size, and the name without fit', $status === 200 && ( $body['filename'] ?? null ) === 'elements/imagefit/item1/crop.100x60.jpg'
 	&& array_slice( getimagesize( $cropFile ), 0, 2 ) === [ 100, 60 ] && ( $body['belowTarget'] ?? null ) === false );
 
 [ $status, $body ] = callRemoveImage( $appData, $fitData + [ 'key' => 'logo' ] );
@@ -1103,9 +1103,128 @@ callRemoveImage( $appData, $fitData + [ 'key' => 'logo' ] );
 check( 'a picture cut before the field fitted is deleted by its removal', \Nino\Filesystem::fileExists( $appData, '/images/elements/imagefit/item1-logo.100x60.jpg' ) === false );
 
 // ...and the name of another element, or of the other field, is not the field's own
-\Nino\Elements::updateElement( $appData, '/imagefit/item1', [ 'logo' => 'elements/imagefit/item1-crop.100x60.jpg' ], 'de_DE' );
+\Nino\Elements::updateElement( $appData, '/imagefit/item1', [ 'logo' => 'elements/imagefit/item1/crop.100x60.jpg' ], 'de_DE' );
 callRemoveImage( $appData, $fitData + [ 'key' => 'logo' ] );
 check( 'a fit field whose value names the other field\'s file clears the value but leaves the file', is_file( $cropFile ) === true );
+
+// The name of a picture is made of the element, the field and the language in a form no other triple has (joined with "-", element a with
+// field b-c and element a-b with field c both gave the file a-b-c, and the later upload replaced the picture of the other)
+\Nino\Elements::insertElementType( $appData, '/imagenames', [
+	'b-c' 		=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+	'c' 			=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+	'x-de_DE'	=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+	'x' 			=> [ 'type' => 'image', 'width' => 20, 'height' => 20, 'locale' => true ],
+	'Photo'		=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+	'photo'		=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+	'a.b'			=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+] );
+foreach( [ 'a', 'a-b', 'A', 'Ab', 'ab', 'ä', 'a.b', '-a', '_a' ] as $nameUri )
+	\Nino\Elements::insertElement( $appData, '/imagenames/'. $nameUri, [], 'de_DE' );
+
+$nameOf = static function( string $uri, string $key, string $locale = 'de_DE', int $variant = 0 ) use ( &$appData ): string {
+	[ $status, $body ] = callUploadImage( $appData, [ 'type' => 'imagenames', 'uri' => $uri, 'locale' => $locale, 'key' => $key ], false, $variant, 80, 40 );
+	return $status === 200 ? (string) $body['filename'] : 'status '. $status;
+};
+$bytesOf = static fn( string $name ): string => (string) @file_get_contents( \Nino\Filesystem::path( $appData, '/images/'. $name ) );
+
+$first = $nameOf( 'a', 'b-c', 'de_DE', 0 );
+$firstBytes = $bytesOf( $first );
+$second = $nameOf( 'a-b', 'c', 'de_DE', 1 );
+check( 'element a with field b-c and element a-b with field c write two files, and the second upload leaves the first picture as it was', $first !== $second
+	&& str_starts_with( $first, 'elements/imagenames/' ) === true && is_file( \Nino\Filesystem::path( $appData, '/images/'. $first ) ) === true
+	&& $bytesOf( $first ) === $firstBytes && $bytesOf( $second ) !== '' && $bytesOf( $second ) !== $firstBytes );
+
+// ...and the other way round: the element that has the longer name uploads first
+foreach( [ 'd', 'd-b' ] as $nameUri )
+	\Nino\Elements::insertElement( $appData, '/imagenames/'. $nameUri, [], 'de_DE' );
+$third = $nameOf( 'd-b', 'c', 'de_DE', 0 );
+$thirdBytes = $bytesOf( $third );
+$fourth = $nameOf( 'd', 'b-c', 'de_DE', 1 );
+check( '...and the same the other way round: a/b-c uploaded after a-b/c leaves the picture of a-b/c as it was', $third !== $fourth && $bytesOf( $third ) === $thirdBytes && $thirdBytes !== '' && $bytesOf( $fourth ) !== $thirdBytes );
+
+$global = $nameOf( 'a', 'x-de_DE' );
+$perLocale = $nameOf( 'a', 'x', 'de_DE', 1 );
+$globalBytes = $bytesOf( $global );
+$perLocaleOther = $nameOf( 'a', 'x', 'en_US', 2 );
+check( 'a field called x-de_DE and the field x of the language de_DE write two files, and so do x in two languages', count( array_unique( [ $global, $perLocale, $perLocaleOther ] ) ) === 3
+	&& $bytesOf( $global ) === $globalBytes && is_file( \Nino\Filesystem::path( $appData, '/images/'. $perLocale ) ) === true );
+
+$names = [ $nameOf( 'A', 'photo' ), $nameOf( 'Ab', 'photo' ), $nameOf( 'ab', 'photo' ), $nameOf( 'a', 'Photo' ), $nameOf( 'a', 'photo' ), $nameOf( 'ä', 'photo' ), $nameOf( 'a.b', 'photo' ), $nameOf( 'a', 'a.b' ), $nameOf( '-a', 'photo' ), $nameOf( '_a', 'photo' ) ];
+check( 'names that differ in the case of a letter, in a dot or in a letter beyond ASCII are two files, also for a disk that does not tell upper from lower case', count( array_unique( array_map( 'strtolower', $names ) ) ) === count( $names )
+	&& count( array_filter( $names, static fn( string $name ): bool => is_file( \Nino\Filesystem::path( $appData, '/images/'. $name ) ) === false ) ) === 0 );
+check( '...and each is a name a url takes as it is and a restore with a typed key takes: a folder for the element, a file that starts with a letter, a digit or "_", letters of one case, digits, "-" and "_"', count( array_filter( $names, static fn( string $name ): bool => preg_match( '#^elements/imagenames/[a-z0-9_][a-z0-9_-]*/[a-z0-9_][a-z0-9_-]*\.20x20\.(?:jpg|png|webp)$#D', $name ) !== 1 ) ) === 0 );
+
+// An element called a~~b or a__b, with a picture of an earlier name, keeps it when the element a uploads to its field b
+\Nino\Elements::insertElementType( $appData, '/imageclash', [ 'b' => [ 'type' => 'image', 'width' => 20, 'height' => 20 ] ] );
+foreach( [ 'a~~b', 'a__b', 'a' ] as $clashUri ) {
+	\Nino\Elements::insertElement( $appData, '/imageclash/'. $clashUri, [], 'de_DE' );
+	if( $clashUri !== 'a' ) {
+		\Nino\Filesystem::putFileContent( $appData, '/images/elements/imageclash/'. $clashUri. '.20x20.jpg', 'earlier picture of '. $clashUri );
+		\Nino\Elements::updateElement( $appData, '/imageclash/'. $clashUri, [ 'b' => 'elements/imageclash/'. $clashUri. '.20x20.jpg' ], 'de_DE' );
+	}
+}
+[ $status, $body ] = callUploadImage( $appData, [ 'type' => 'imageclash', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'b' ], false, 0, 80, 40 );
+check( 'an element named like the escape of another (a~~b, a__b) keeps its earlier picture when a uploads to its field b', $status === 200
+	&& \Nino\Filesystem::getFileContent( $appData, '/images/elements/imageclash/a~~b.20x20.jpg', '' ) === 'earlier picture of a~~b'
+	&& \Nino\Filesystem::getFileContent( $appData, '/images/elements/imageclash/a__b.20x20.jpg', '' ) === 'earlier picture of a__b'
+	&& ( $body['filename'] ?? '' ) !== 'elements/imageclash/a~~b.20x20.jpg' && ( $body['filename'] ?? '' ) !== 'elements/imageclash/a__b.20x20.jpg' );
+
+// The folder of an element goes with its last picture, and stays while another field of the element has one
+$folder = \Nino\Filesystem::path( $appData, '/images/elements/imagenames/d' );
+[ $status, $body ] = callRemoveImage( $appData, [ 'type' => 'imagenames', 'uri' => 'd', 'locale' => 'de_DE', 'key' => 'b-c' ] );
+check( 'removing the last picture of an element takes its folder away', $status === 200 && is_dir( $folder ) === false );
+$keepFolder = \Nino\Filesystem::path( $appData, '/images/elements/imagenames/a' );
+callRemoveImage( $appData, [ 'type' => 'imagenames', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'b-c' ] );
+check( '...and not while a picture of another field of the element is in it', is_dir( $keepFolder ) === true && count( glob( $keepFolder. '/*' ) ?: [] ) > 0 );
+
+// An element name and a field name that are long give a name the disk takes, and two long names that differ at the end two names
+$longUri = str_repeat( 'long-element-name-', 20 );
+foreach( [ 'one', 'two' ] as $longEnd )
+	\Nino\Elements::insertElement( $appData, '/imagenames/'. $longUri. $longEnd, [], 'de_DE' );
+$longOne = $nameOf( $longUri. 'one', 'a.b' );
+$longTwo = $nameOf( $longUri. 'two', 'a.b' );
+check( 'a long element name and a long field give a folder and a file name of at most 255 bytes, and two that differ at their end are two files', strlen( basename( $longOne ) ) <= 255 && strlen( basename( $longTwo ) ) <= 255 && strlen( basename( dirname( $longOne ) ) ) <= 255 && strlen( basename( dirname( $longTwo ) ) ) <= 255
+	&& $longOne !== $longTwo && is_file( \Nino\Filesystem::path( $appData, '/images/'. $longOne ) ) === true && is_file( \Nino\Filesystem::path( $appData, '/images/'. $longTwo ) ) === true );
+
+// A picture an earlier upload stored stays where it is, names the element's field and goes with it: a replaced picture is
+// the old file's to delete only where no element names it, a removed one where it is the field's own
+\Nino\Elements::insertElementType( $appData, '/imageearlier', [
+	'photo' 	=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+	'lead' 		=> [ 'type' => 'image', 'width' => 20, 'height' => 20 ],
+] );
+foreach( [ 'a', 'a-photo' ] as $earlierUri )
+	\Nino\Elements::insertElement( $appData, '/imageearlier/'. $earlierUri, [], 'de_DE' );
+foreach( [ 'a-photo', 'a-photo-lead' ] as $earlierFile )
+	\Nino\Filesystem::putFileContent( $appData, '/images/elements/imageearlier/'. $earlierFile. '.20x20.jpg', 'an earlier picture' );
+\Nino\Elements::updateElement( $appData, '/imageearlier/a', [ 'photo' => 'elements/imageearlier/a-photo.20x20.jpg' ], 'de_DE' );
+\Nino\Elements::updateElement( $appData, '/imageearlier/a-photo', [ 'lead' => 'elements/imageearlier/a-photo-lead.20x20.jpg' ], 'de_DE' );
+\Nino\Elements::updateElement( $appData, '/imageearlier/a-photo', [ 'photo' => 'elements/imageearlier/a-photo.20x20.jpg' ], 'de_DE' );
+
+[ $status, $body ] = callRemoveImage( $appData, [ 'type' => 'imageearlier', 'uri' => 'a-photo', 'locale' => 'de_DE', 'key' => 'lead' ] );
+check( 'a picture an earlier upload stored under the field\'s own name goes with its removal', $status === 200 && \Nino\Filesystem::fileExists( $appData, '/images/elements/imageearlier/a-photo-lead.20x20.jpg' ) === false );
+
+[ $status, $body ] = callUploadImage( $appData, [ 'type' => 'imageearlier', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'photo' ], false, 0, 80, 40 );
+check( 'a new upload to a field that held an earlier name makes a file of the new name; the earlier file stays while another element names it', $status === 200 && ( $body['filename'] ?? '' ) === 'elements/imageearlier/a/photo.20x20.jpg'
+	&& \Nino\Filesystem::fileExists( $appData, '/images/elements/imageearlier/a-photo.20x20.jpg' ) === true );
+
+[ $status, $body ] = callUploadImage( $appData, [ 'type' => 'imageearlier', 'uri' => 'a-photo', 'locale' => 'de_DE', 'key' => 'photo' ], false, 0, 80, 40 );
+check( '...and once the last element that names it takes a new name, the earlier file is gone', $status === 200 && \Nino\Filesystem::fileExists( $appData, '/images/elements/imageearlier/a-photo.20x20.jpg' ) === false
+	&& \Nino\Filesystem::fileExists( $appData, '/images/elements/imageearlier/a/photo.20x20.jpg' ) === true && \Nino\Filesystem::fileExists( $appData, '/images/elements/imageearlier/a-photo/photo.20x20.jpg' ) === true );
+
+// The earlier forms of the name - a type with one image field names the file after the element alone, a field per language adds the
+// language - are the field's own and are deleted with its picture
+\Nino\Elements::insertElementType( $appData, '/imageone', [ 'photo' => [ 'type' => 'image', 'width' => 20, 'height' => 20 ] ] );
+\Nino\Elements::insertElementType( $appData, '/imagelang', [ 'photo' => [ 'type' => 'image', 'width' => 20, 'height' => 20, 'locale' => true ] ] );
+\Nino\Elements::insertElement( $appData, '/imageone/a', [], 'de_DE' );
+\Nino\Elements::insertElement( $appData, '/imagelang/a', [], 'de_DE' );
+\Nino\Filesystem::putFileContent( $appData, '/images/elements/imageone/a.20x20.jpg', 'earlier picture' );
+\Nino\Filesystem::putFileContent( $appData, '/images/elements/imagelang/a-en_US.20x20.jpg', 'earlier picture' );
+\Nino\Elements::updateElement( $appData, '/imageone/a', [ 'photo' => 'elements/imageone/a.20x20.jpg' ], 'de_DE' );
+\Nino\Elements::updateElement( $appData, '/imagelang/a', [ 'photo' => 'elements/imagelang/a-en_US.20x20.jpg' ], 'en_US' );
+callRemoveImage( $appData, [ 'type' => 'imageone', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'photo' ] );
+callRemoveImage( $appData, [ 'type' => 'imagelang', 'uri' => 'a', 'locale' => 'en_US', 'key' => 'photo' ] );
+check( 'the picture of an earlier upload to the only image field of a type, named after the element alone, is deleted with its removal', \Nino\Filesystem::fileExists( $appData, '/images/elements/imageone/a.20x20.jpg' ) === false );
+check( 'the picture of an earlier upload to a field per language, named after the element and the language, is deleted with its removal', \Nino\Filesystem::fileExists( $appData, '/images/elements/imagelang/a-en_US.20x20.jpg' ) === false );
 
 // A save gives an image field no value of its own: the name is written by the upload, shown on
 // public pages and the file that is deleted with the picture. The field keeps what it holds,

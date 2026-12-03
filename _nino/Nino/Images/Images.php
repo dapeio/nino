@@ -118,7 +118,7 @@ namespace Nino {
 		 *	Validate, turn upright, center-crop and resize raw uploaded image bytes
 		 *	to exactly $targetWidth x $targetHeight, then store the result at $basePath
 		 *	with an extension appended for the chosen output format - the
-		 *	caller picks $basePath deterministically (eg. "elements/<type>/<uri>"),
+		 *	caller picks $basePath deterministically (eg. "elements/<type>/<uri>/<field>"),
 		 *	so re-uploading the *same slot at the same configured dimensions*
 		 *	overwrites in place rather than accumulating orphaned files. The
 		 *	target size is baked into the filename (see below) - changing a
@@ -1028,7 +1028,7 @@ namespace Nino {
 			// process() and fit() only ever hand out names they built below our
 			// own upload dir - "<basePath>.<W>x<H>" or "<basePath>.fit<W>x<H>",
 			// then ".webp", or ".png"/".jpg" with webp off (eg.
-			// "elements/<type>/<uri>.800x600.webp") - and a RENDER handler a path
+			// "elements/<type>/<uri>/<field>.800x600.webp") - and a RENDER handler a path
 			// below it too; but a stored value could in theory have been
 			// hand-edited, so never trust it blindly
 			if( $filename === '' || str_contains( $filename, '..' ) === true || str_starts_with( $filename, '/' ) === true )
@@ -1071,7 +1071,7 @@ namespace Nino {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$filename			A filename below /images/, as process() and fit() answered it
 		 *
-		 *	@return 	string							Eg. '/public/images/elements/news/launch.800x600.webp'
+		 *	@return 	string							Eg. '/public/images/elements/news/launch/image.800x600.webp'
 		 */
 		public static function getUrl( array &$appData, string $filename ): string {
 			return \Nino\Filesystem::url( $appData, self::UPLOAD_DIR. '/'. $filename );

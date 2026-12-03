@@ -369,8 +369,10 @@ namespace Nino\Modules\Elements {
 			try {
 				unset( $appData['./nino/elements/cache'] );
 
-				if( self::removable( $appData, $type, $filename ) === true )
+				if( self::removable( $appData, $type, $filename ) === true ) {
 					\Nino\Images::delete( $appData, $filename );
+					self::_tidyFolder( $appData, $type, $filename );
+				}
 			}
 			finally {
 				\Nino\Filesystem::unlockFile( $appData, '/elements/'. $type. '.php' );
@@ -407,8 +409,10 @@ namespace Nino\Modules\Elements {
 
 				if( $filename === $oldFilename && is_string( $oldBytes ) === true )
 					\Nino\Images::restore( $appData, $filename, $oldBytes );
-				elseif( $filename === $oldFilename || self::removable( $appData, $type, $filename ) === true )
+				elseif( $filename === $oldFilename || self::removable( $appData, $type, $filename ) === true ) {
 					\Nino\Images::delete( $appData, $filename );
+					self::_tidyFolder( $appData, $type, $filename );
+				}
 			}
 			finally {
 				\Nino\Filesystem::unlockFile( $appData, '/elements/'. $type. '.php' );
@@ -465,11 +469,135 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
+		 *	The path, without the size and the extension, of the picture one image field of one element stores for one
+		 *	language: elements/<type>/<uri>/<key>, with .<language> for a field per language - one folder for each element,
+		 *	and in it a file for each field and language. The element and the field are each written so that no other
+		 *	element or field can be written the same: a letter of a to z, a digit and "-" stand for themselves, "_" is "__", a
+		 *	capital is "_" and its letter in lower case, every other byte is "_" and its three decimal digits, and a "-" at
+		 *	the start is written that way as well (the name of a file below images/ starts with a letter, a digit or "_" when
+		 *	a restore is made with a typed key, see \Nino\Backup::codeRefusal()). A "_" is followed by a letter, three digits
+		 *	or another "_" and by nothing else, so the part reads back to what it was one way only, and no two names differ
+		 *	in the case of a letter alone (a disk that does not tell upper from lower case keeps the files apart). The language
+		 *	is written "xx-xx" in lower case. Measured on the names of the earlier uploads, which joined the three with "-":
+		 *	element a with field b-c and element a-b with field c both wrote a-b-c, and the later upload replaced the picture
+		 *	of the other element. An earlier name lies in the folder of the type itself, and the name of an element holds no "/", so no name written
+		 *	here is the name of an earlier upload. A part longer than 100 bytes is
+		 *	cut after a whole piece past the hundredth byte and ends in the first 32 digits of the sha256 of the whole part, so a long
+		 *	element or field name still gives a file name the disk takes, and a cut part is longer than any part that is not cut
+		 *
+		 *	@param		string		$type					Element type
+		 *	@param		string		$uri					Element uri within the type
+		 *	@param		string		$key					The image field
+		 *	@param		string|null	$locale				The language of a field per language (\Nino\Locales::PATTERN), null for any other field
+		 *
+		 *	@return 	string										Below /images/
+		 */
+		private static function _imageBase( string $type, string $uri, string $key, ?string $locale ): string {
+
+			$base = 'elements/'. $type. '/'. self::_imageNamePart( $uri ). '/'. self::_imageNamePart( $key );
+
+			// Two letters, "_" and two capitals: this is the only form the name takes
+			if( $locale !== null )
+				$base .= '.'. strtolower( str_replace( '_', '-', $locale ) );
+
+			return $base;
+		}
+
+		/**
+		 *	One part of a picture's name as _imageBase() writes it
+		 *
+		 *	@param		string		$part					An element uri or a field
+		 *
+		 *	@return 	string
+		 */
+		private static function _imageNamePart( string $part ): string {
+
+			$written = '';
+
+			foreach( str_split( $part ) as $at => $byte ) {
+
+				if( preg_match( '/^[a-z0-9]$/D', $byte ) === 1 || ( $byte === '-' && $at > 0 ) )
+					$written .= $byte;
+				elseif( $byte === '_' )
+					$written .= '__';
+				elseif( preg_match( '/^[A-Z]$/D', $byte ) === 1 )
+					$written .= '_'. strtolower( $byte );
+				else
+					$written .= sprintf( '_%03d', ord( $byte ) );
+			}
+
+			if( strlen( $written ) <= 100 )
+				return $written;
+
+			preg_match_all( '/__|_[a-z]|_\d{3}|[^_]/', $written, $pieces );
+
+			$cut = '';
+			foreach( $pieces[0] as $piece ) {
+				if( strlen( $cut ) > 100 )
+					break;
+				$cut .= $piece;
+			}
+
+			return $cut. substr( hash( 'sha256', $written ), 0, 32 );
+		}
+
+		/**
+		 *	Take the folder of an element's pictures away once no picture is in it. rmdir() refuses a folder that holds a
+		 *	file, so a picture of another field stays with its folder; a name of an earlier upload lies in the folder of the
+		 *	type, which is not touched. Called with the lock of the type file held, as every write of a picture is
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					Element type
+		 *	@param		string		$filename			A filename below /images/
+		 *
+		 *	@return 	void
+		 */
+		private static function _tidyFolder( array &$appData, string $type, string $filename ): void {
+
+			$folder = dirname( $filename );
+
+			if( dirname( $folder ) !== 'elements/'. $type )
+				return;
+
+			@rmdir( \Nino\Filesystem::path( $appData, '/images/'. $folder ) );
+		}
+
+		/**
+		 *	The path an upload of an earlier name stored one image field of one element under, without the size and the
+		 *	extension: elements/<type>/<uri>, with "-<key>" where the type has more than one image field and "-<language>" for
+		 *	a field per language. Two fields could write the same file under it (see _imageBase()), so no upload is
+		 *	named by it; it is read to know the files that were stored under it, which stay where they are and go with their picture
+		 *
+		 *	@param		string		$type					Element type
+		 *	@param		string		$uri					Element uri within the type
+		 *	@param		string		$key					The image field
+		 *	@param		string|null	$locale				The language of a field per language, null for any other field
+		 *	@param		array 		$model				The type's model
+		 *
+		 *	@return 	string										Below /images/
+		 */
+		private static function _earlierImageBase( string $type, string $uri, string $key, ?string $locale, array $model ): string {
+
+			$imageFieldCount = 0;
+			foreach( $model as $modelField )
+				if( ( $modelField['type'] ?? '' ) === 'image' )
+					$imageFieldCount++;
+
+			$basePath = 'elements/'. $type. '/'. $uri;
+			if( $imageFieldCount > 1 )
+				$basePath .= '-'. $key;
+			if( $locale !== null )
+				$basePath .= '-'. $locale;
+
+			return $basePath;
+		}
+
+		/**
 		 *	Upload, process and store a new image for one "image"-typed model
 		 *	field of an already-saved element. Committed immediately (not tied
 		 *	to the form's Save button, unlike every other field). Stored
-		 *	at a deterministic path (elements/<type>/<uri>, disambiguated with
-		 *	the key/locale only where a real collision is possible), so a
+		 *	at a deterministic path (elements/<type>/<uri>~~<key>, with the
+		 *	language for a field per language, see _imageBase()), so a
 		 *	replace overwrites in place - the rare leftover (the output format
 		 *	itself changed, eg. jpeg -> png) is cleaned up once the new file is
 		 *	safely written and the element record actually updated. The answer
@@ -612,24 +740,12 @@ namespace Nino\Modules\Elements {
 			$width 		= (int) ( $model[$key]['width'] ?? 0 );
 			$height 	= (int) ( $model[$key]['height'] ?? 0 );
 
-			// Deterministic path - re-uploading the same slot overwrites in place,
-			// so there's nothing to clean up beyond the case where the name itself
-			// changes: the type's width or height for this field changed, or the
-			// format did (webp switched on or off, or with webp off a png with
-			// alpha replacing a jpeg) - handled below via the old/new filename diff.
-			// Only disambiguated with "-key"/"-locale" where a collision is actually
-			// possible (more than one image field on this type, or a per-locale one),
-			// so the common case is exactly "elements/<type>/<uri>.<W>x<H>.<ext>"
-			$imageFieldCount = 0;
-			foreach( $model as $modelField )
-				if( ( $modelField['type'] ?? '' ) === 'image' )
-					$imageFieldCount++;
-
-			$basePath = 'elements/'. $type. '/'. $uri;
-			if( $imageFieldCount > 1 )
-				$basePath .= '-'. $key;
-			if( $isLocaleField === true )
-				$basePath .= '-'. $locale;
+			// Deterministic path - re-uploading the same slot overwrites in place, so there's nothing to clean up beyond the
+			// case where the name itself changes: the type's width or height for this field changed, or the format did (webp
+			// switched on or off, or with webp off a png with alpha replacing a jpeg) - handled below via the old/new
+			// filename diff. The name is made of the element, the field and (for a field per language) the language, in a
+			// form no other triple has (see _imageBase())
+			$basePath = self::_imageBase( $type, $uri, $key, $isLocaleField === true ? $locale : null );
 
 			// A field that fits sets the whole picture into its box, a field that
 			// does not cuts the picture to it
@@ -713,8 +829,8 @@ namespace Nino\Modules\Elements {
 		 *	Take the image out of one "image"-typed field of a saved element,
 		 *	committed immediately like the upload: the field is written empty,
 		 *	and only then is the file deleted - and only if it is one this
-		 *	element's own upload wrote (exactly the name apiUploadImage()
-		 *	builds for this field and language) and no other image field or
+		 *	element's own upload wrote (the name apiUploadImage() builds for this
+		 *	field and language, or the one an earlier upload built, see _earlierImageBase()) and no other image field or
 		 *	language of the element still names it. Answering [ 'filename' => null ] for a field
 		 *	that holds none makes the call safe to repeat. A request may carry a 'stamp' as the upload does: a
 		 *	field that holds another picture than the one it was taken of is 409 elements_image_changed and
@@ -802,22 +918,14 @@ namespace Nino\Modules\Elements {
 				\Nino\Filesystem::unlockFile( $appData, '/elements/'. $type. '.php' );
 			}
 
-			// The exact name apiUploadImage() writes, "-key" and "-locale" only
-			// where it adds them: elements/<type>/<uri>[-<key>][-<locale>].<w>x<h>.<ext>,
-			// or .fit<w>x<h>.<ext> for a picture set into its box - a picture
-			// cut to the box, under a field that has no 'fit' or lost it, is as much its own
-			$imageFieldCount = 0;
-			foreach( $model as $modelField )
-				if( ( $modelField['type'] ?? '' ) === 'image' )
-					$imageFieldCount++;
-
-			$basePath = 'elements/'. $type. '/'. $uri;
-			if( $imageFieldCount > 1 )
-				$basePath .= '-'. $key;
-			if( $isLocaleField === true )
-				$basePath .= '-'. $locale;
-
-			$owned = preg_match( '#^'. preg_quote( $basePath, '#' ). '\.(?:fit)?\d+x\d+\.[a-z0-9]+$#', $old ) === 1;
+			// The names apiUploadImage() writes: _imageBase().<w>x<h>.<ext>, or .fit<w>x<h>.<ext> for a
+			// picture set into its box - a picture cut to the box, under a field that has no 'fit' or lost it, is as much its
+			// own. A picture an earlier upload stored is the field's own as well: it lies in the folder of the type, as <uri>[-<key>][-<locale>],
+			// the "-key" only where the type had more than one image field, and goes with the picture it is (_earlierImageBase())
+			$owned = false;
+			foreach( [ self::_imageBase( $type, $uri, $key, $isLocaleField === true ? $locale : null ), self::_earlierImageBase( $type, $uri, $key, $isLocaleField === true ? $locale : null, $model ) ] as $basePath )
+				if( preg_match( '#^'. preg_quote( $basePath, '#' ). '\.(?:fit)?\d+x\d+\.[a-z0-9]+$#', $old ) === 1 )
+					$owned = true;
 
 			if( $owned === true )
 				self::_letGo( $appData, $type, $old );

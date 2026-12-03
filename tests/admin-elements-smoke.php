@@ -2357,7 +2357,7 @@ $upWindow = static function() use ( &$appData ): array {
 };
 $upTarget	= static fn( string $uri ): array => [ 'type' => 'apiup', 'uri' => $uri, 'locale' => 'de_DE', 'key' => 'photo' ];
 $upName		= static function( string $uri ) use ( $upWindow ): mixed { $copy = $upWindow(); return \Nino\Elements::getElement( $copy, '/apiup/'. $uri, '*' )['photo'] ?? null; };
-$upFiles	= static fn( string $uri ): array => array_map( 'basename', glob( $sandbox. '/public/images/elements/apiup/'. $uri. '*' ) ?: [] );
+$upFiles	= static fn( string $uri ): array => array_map( 'basename', glob( $sandbox. '/public/images/elements/apiup/'. $uri. '/*' ) ?: [] );
 $upBytes	= static fn( string $name ): string => (string) @file_get_contents( $sandbox. '/public/images/'. $name );
 $upThrows	= static function( string $callback, array &$copy, array $data, bool $alpha ): string {
 	\Nino\Callbacks::registerCallback( $copy, $callback, static function( array &$appData, mixed &$data ): mixed { throw new \RuntimeException( 'callback threw' ); } );
@@ -2397,7 +2397,7 @@ $copy = $upWindow();
 [ , $first ] = uploadPicture( $copy, $upTarget( 'throw-late' ) );
 $copy = $upWindow();
 $said = $upThrows( '/nino/elements/committed', $copy, $upTarget( 'throw-late' ), true );
-check( 'an upload whose committed hook throws once the element is written: the exception goes on, the element names the new picture, it is on the disk and the old one is gone', $said === 'callback threw' && $upName( 'throw-late' ) === 'elements/apiup/throw-late-photo.40x40.png' && $upBytes( 'elements/apiup/throw-late-photo.40x40.png' ) !== '' && $upFiles( 'throw-late' ) === [ 'throw-late-photo.40x40.png' ] );
+check( 'an upload whose committed hook throws once the element is written: the exception goes on, the element names the new picture, it is on the disk and the old one is gone', $said === 'callback threw' && $upName( 'throw-late' ) === 'elements/apiup/throw-late/photo.40x40.png' && $upBytes( 'elements/apiup/throw-late/photo.40x40.png' ) !== '' && $upFiles( 'throw-late' ) === [ 'photo.40x40.png' ] );
 
 // An element deleted while an upload waits for the lock of its type file: the process that holds the lock deletes it and lets go
 $signal = static fn( string $name ): string => $sandbox. '/signal-'. $name;
@@ -3038,6 +3038,51 @@ check( 'elements/types of a request in one language and a session in another: th
 \Nino\Filesystem::removeDir( ninoSandboxDir( $answers ) );
 
 echo "\n";
+
+// A picture uploaded through the panel is in an archive that a restore with a typed key takes: what that restore holds a file below
+// images/ to is its name (\Nino\Backup::codeRefusal()), and the name an upload writes is one it takes
+$restoreProject = static function( string $name, string $mail ): array {
+
+	$project = ninoSandbox( $name );
+	$dir = ninoSandboxDir( $project );
+	mkdir( $dir. '/private/.backups', 0755, true );
+	mkdir( $dir. '/public', 0755, true );
+	\Nino\Filesystem::putFileContent( $project, '/config.php', [
+		'/nino/error/display'			=> true,
+		'/nino/locales/native'		=> $project['/nino/locales/native'],
+		'/nino/locales/available'	=> $project['/nino/locales/available'],
+	] );
+	$project['/nino/auth/roles'] = \Nino\Modules\Users\Roles::defaults( $project );
+	ninoUser( $project, $mail, [ '/*' ], 'pw of '. $name );
+	\Nino\Admin\Recovery::set( $project, 'recovery password of '. $name );
+	\Nino\Modules\Backups::recoveryKey( $project );
+	$project['/nino/images/webp'] = false;
+
+	return $project;
+};
+
+$lost = $restoreProject( 'names-restore-old', 'owner@old.example' );
+$lostDir = ninoSandboxDir( $lost );
+\Nino\Elements::insertElementType( $lost, '/team', [ 'photo' => [ 'type' => 'image', 'width' => 20, 'height' => 20 ], 'Lead.x' => [ 'type' => 'image', 'width' => 20, 'height' => 20, 'locale' => true ] ] );
+\Nino\Elements::insertElement( $lost, '/team/Anna_B', [], 'de_DE' );
+$restored = [];
+foreach( [ 'photo', 'Lead.x' ] as $restoreKey ) {
+	[ , $restoredBody ] = uploadPicture( $lost, [ 'type' => 'team', 'uri' => 'Anna_B', 'locale' => 'de_DE', 'key' => $restoreKey ] );
+	$restored[] = (string) ( $restoredBody['filename'] ?? '' );
+}
+\Nino\Modules\Backups::now( $lost );
+$archives = array_values( array_filter( glob( $lostDir. '/private/.backups/*.php' ) ?: [], static fn( string $file ): bool => preg_match( '#/\d{4}-\d{2}-\d{2}-\d{6}(-manual)?\.php$#', $file ) === 1 ) );
+
+$found = $restoreProject( 'names-restore-new', 'owner@new.example' );
+$foundDir = ninoSandboxDir( $found );
+$upload = $foundDir. '/upload.bin';
+copy( (string) ( $archives[0] ?? '' ), $upload );
+$_FILES['file'] = [ 'name' => 'backup.php', 'type' => 'application/octet-stream', 'tmp_name' => $upload, 'error' => UPLOAD_ERR_OK, 'size' => (int) filesize( $upload ) ];
+\Nino\Runtime::setSessionValue( $found, \Nino\Admin\Recovery::SESSION_KEY, true );
+[ $status, $body ] = ninoCall( $found, [ \Nino\Admin\Recovery::class, 'handlePost' ], [ 'key' => (string) $lost['/nino/backup/key'] ], 'recovery/restore-file' );
+check( 'an archive with pictures uploaded through the panel is restored with the key typed, and the pictures are where the elements name them', count( $archives ) === 1 && $status === 200 && count( array_filter( $restored ) ) === 2
+	&& count( array_filter( $restored, static fn( string $file ): bool => is_file( $foundDir. '/public/images/'. $file ) === true ) ) === 2 );
+
 
 ninoDone( $appData );
 
