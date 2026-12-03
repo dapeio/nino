@@ -1328,6 +1328,26 @@
 					toolbar.appendChild( btn );
 				} );
 
+			/**
+			 *	Close the link bar and give the focus back to the editor, at the place the link was asked for
+			 *
+			 *	@return		boolean			Whether the focus went back to the editor
+			 */
+			function closeLinkbar() {
+
+				const range = savedRange;
+
+				linkbar.hidden = true;
+				savedRange = null;
+
+				if( range === null )
+					return false;
+
+				content.focus();
+				select( range );
+				return true;
+			}
+
 			linkOk.addEventListener( 'click', function() {
 
 				const href = linkInput.value.trim();
@@ -1340,34 +1360,63 @@
 				linkbar.hidden = true;
 				savedRange = null;
 				onChange();
+
+				// The caret goes behind the new link and nothing stays selected: the linked text is what the next Enter or the next character
+				// would replace (measured in Chromium: the text of the link was still selected after OK)
+				const made = currentRange();
+				const link = made === null ? null : ( made.endContainer.nodeType === 1 ? made.endContainer : made.endContainer.parentNode );
+
+				if( link !== null && link.tagName === 'A' && content.contains( link ) === true ) {
+					const after = dc.createRange();
+					after.setStartAfter( link );
+					after.collapse( true );
+					select( after );
+				}
 			} );
 
-			linkCancel.addEventListener( 'click', function() {
-				linkbar.hidden = true;
-				savedRange = null;
+			linkCancel.addEventListener( 'click', closeLinkbar );
+
+			// The key that closed or applied the bar is still down: the editor does nothing with it until it is let go or the editor loses the focus. The
+			// focus is in the editor by then and the text the link was asked for is selected or the caret is behind the link, so a repeat that reached the editor
+			// would act on it: an Enter replaces the text by paragraphs, an Escape reaches the record, which asks whether to leave it (measured in Chromium: a held
+			// Enter on OK, on Cancel and in the address wiped the text, and a held Escape opened and closed the question of the record)
+			let armed = null;
+
+			// Escape in the bar closes the bar like Cancel and is taken there: it does not reach the record the editor stands in, which would ask
+			// whether to leave it (measured in Chromium: Escape in the address of a link opened the question about the unsaved record). A second
+			// Escape, in the editor, is the editor's. A key the browser is composing with is the composition's
+			linkbar.addEventListener( 'keydown', function( ev ) {
+				if( ev.key !== 'Escape' || ev.isComposing === true || ev.keyCode === 229 )
+					return;
+				ev.preventDefault();
+				ev.stopPropagation();
+				if( ev.repeat !== true && closeLinkbar() === true )
+					armed = 'Escape';
 			} );
 
-			// Enter in the address of a link applies the link: it is not the main button of the form the editor stands in. A held key sets the link once - the
-			// repeats take nothing - and, as the link is set, the key that set it does nothing in the editor until it is let go: the linked text stays selected, and
-			// a repeat that reached the editor would replace it by a paragraph (measured in Chromium: a held Enter in the address wiped the text)
-			let armed = false;
-
-			linkInput.addEventListener( 'keydown', function( ev ) {
+			// Enter in the address of a link, or on its OK or Cancel button, applies or drops the link: it is not the main button of the form the editor
+			// stands in. A held key acts once - the repeats take nothing - and the key that did it is held back from the editor until it is let go
+			function pressButton( ev, button ) {
 				if( ev.key !== 'Enter' || ev.isComposing === true || ev.keyCode === 229 )
 					return;
 				ev.preventDefault();
 				if( ev.repeat === true )
 					return;
-				linkOk.click();
-				armed = linkbar.hidden === true;
-			} );
+				button.click();
+				if( linkbar.hidden === true )
+					armed = 'Enter';
+			}
+
+			linkInput.addEventListener( 'keydown', function( ev ) { pressButton( ev, linkOk ) } );
+			linkOk.addEventListener( 'keydown', function( ev ) { pressButton( ev, linkOk ) } );
+			linkCancel.addEventListener( 'keydown', function( ev ) { pressButton( ev, linkCancel ) } );
 
 			content.addEventListener( 'keyup', function( ev ) {
-				if( ev.key === 'Enter' )
-					armed = false;
+				if( ev.key === armed )
+					armed = null;
 			} );
 
-			content.addEventListener( 'blur', function() { armed = false } );
+			content.addEventListener( 'blur', function() { armed = null } );
 
 			content.addEventListener( 'input', onChange );
 
@@ -1378,9 +1427,11 @@
 				if( ev.isComposing === true || ev.keyCode === 229 )
 					return;
 
-				// The Enter that set the link is still down
-				if( ev.key === 'Enter' && armed === true ) {
+				// The key that closed or applied the bar is still down
+				if( armed !== null && ev.key === armed ) {
 					ev.preventDefault();
+					if( armed === 'Escape' )
+						ev.stopPropagation();
 					return;
 				}
 
