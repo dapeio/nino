@@ -294,7 +294,7 @@ namespace Nino\Modules {
 					$stat			= self::_stat( $filepath );
 
 					if( $stat !== null )
-						$hash .= self::_fileStamp( $appData, $filepath, $layered, $builtAt, $stat, null, $settles );
+						$hash .= self::_fileStamp( $appData, $file, $filepath, $layered, $builtAt, $stat, null, $settles );
 				}
 
 				return sha1( $hash );
@@ -330,6 +330,7 @@ namespace Nino\Modules {
 		 *	of the next request, whichever of the two it was caught between.
 		 *
 		 *	@param		array 				&$appData			(reference) Array with current app data
+		 *	@param		string				$file					The path as the bundle lists it
 		 *	@param		string				$filepath			The absolute path of the file
 		 *	@param		bool					$layered			Whether the bundle puts each file in a layer
 		 *	@param		int						$builtAt			The time the bundle was built at
@@ -339,18 +340,52 @@ namespace Nino\Modules {
 		 *
 		 *	@return 	string
 		 */
-		private static function _fileStamp( array &$appData, string $filepath, bool $layered, int $builtAt, array $stat, ?string $text, bool &$settles ): string {
+		private static function _fileStamp( array &$appData, string $file, string $filepath, bool $layered, int $builtAt, array $stat, ?string $text, bool &$settles ): string {
 
 			$part = $filepath. '|'. $stat[0]. '|'. $stat[1];
 
 			if( $stat[1] >= $builtAt ) {
-				$part .= '|'. ( $text !== null ? sha1( $text ) : (string) sha1_file( $filepath ) );
+				$part .= '|'. ( $text !== null ? sha1( $text ) : self::_contentHash( $appData, $file, $filepath ) );
 
 				if( $text === null && $stat[1] < time() )
 					$settles = true;
 			}
 
 			return $part. ( $layered === true ? '|'. ( self::_layerOf( $appData, $filepath ) ?? '' ) : '' );
+		}
+
+		/**
+		 *	What the bundle reads of a source, as the text its stamp is made of: a string as it is, the content of a .php or
+		 *	.json file (see \Nino\Filesystem::getFileContent()) serialized
+		 *
+		 *	@param		mixed					$source				What \Nino\Filesystem::getFileContent() gave
+		 *
+		 *	@return 	string
+		 */
+		private static function _textOf( mixed $source ): string {
+
+			return is_string( $source ) === true ? $source : serialize( $source );
+		}
+
+		/**
+		 *	The hash of a racy file, of the same thing _compose() hashed when it built the bundle. A .php or .json source is
+		 *	not read as its bytes but as what it gives, and so the bundle holds it: the stamp of the build is made of that,
+		 *	and hashing the bytes here never matched it - the bundle was built at every request until the second of the
+		 *	file had passed, and for a file with a time in the future at every request. Measured with a .php source whose
+		 *	time is in the future, over 5 requests: 5 builds with the bytes hashed, 1 with what the file gives. Any other file is its bytes.
+		 *
+		 *	@param		array 				&$appData			(reference) Array with current app data
+		 *	@param		string				$file					The path as the bundle lists it
+		 *	@param		string				$filepath			The absolute path of the file
+		 *
+		 *	@return 	string
+		 */
+		private static function _contentHash( array &$appData, string $file, string $filepath ): string {
+
+			if( in_array( strtolower( pathinfo( $filepath, PATHINFO_EXTENSION ) ), [ 'php', 'json' ], true ) === true )
+				return sha1( self::_textOf( \Nino\Filesystem::getFileContent( $appData, $file, '' ) ) );
+
+			return (string) sha1_file( $filepath );
 		}
 
 		/**
@@ -491,10 +526,10 @@ namespace Nino\Modules {
 			$target		= $pathinfo['dirname']. '/'. $pathinfo['basename'];
 			$builtAt	= time();
 
-			\Nino\Filesystem::putFileContent( $appData, $target, self::_compose( $appData, $pathinfo, $assetFiles, [], $builtAt ) );
-
-			// The bundle's time is the one its stamp was made with, not the second the write ended in: the next request compares with it
-			@touch( \Nino\Filesystem::path( $appData, $target ), $builtAt );
+			// The bundle's time is the one its stamp was made with, not the second the write ended in: the next request compares with it.
+			// A write that failed leaves the bundle that was there, and its time is left as it is: a new one would make its files look older than it
+			if( \Nino\Filesystem::putFileContent( $appData, $target, self::_compose( $appData, $pathinfo, $assetFiles, [], $builtAt ) ) === true )
+				@touch( \Nino\Filesystem::path( $appData, $target ), $builtAt );
 		}
 
 		/**
@@ -527,7 +562,7 @@ namespace Nino\Modules {
 				$source		= $swap[$file] ?? \Nino\Filesystem::getFileContent( $appData, $file, '' );
 
 				if( $stat !== null )
-					$hash .= self::_fileStamp( $appData, $filepath, $layered, $builtAt, $stat, is_string( $source ) === true ? $source : serialize( $source ), $settles );
+					$hash .= self::_fileStamp( $appData, $file, $filepath, $layered, $builtAt, $stat, self::_textOf( $source ), $settles );
 
 				$content .= $layered === true && is_string( $source ) === true
 					? self::_layer( $source, self::_layerOf( $appData, \Nino\Filesystem::path( $appData, $file ) ), $file, $imports )

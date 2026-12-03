@@ -451,6 +451,64 @@ $link( $appData, '/.cache/next.css' );
 check( 'stylesheet() of a bundle that is not on disk is the file the next link writes, stamp line included',
 	$expected !== '' && $expected === (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/next.css' ) ) );
 
+// A php or json source of a bundle: the bundle reads what the file gives (getFileContent()), and the stamp is made of that - when the bundle is built and when
+// it is compared. A source with a time in the future stays racy and builds nothing (its time has not passed): the bundle is built once, and no request after
+// that builds it. Counted by the time of the bundle, which each build sets to the second it was made in
+$marker		= time() - 60;
+$builds		= static function( array &$appData, string $target, int $requests ) use ( $link, $mtime, $marker ): int {
+	$path		= \Nino\Filesystem::path( $appData, $target );
+	$count	= 0;
+
+	for( $i = 0; $i < $requests; $i++ ) {
+		touch( $path, $marker );
+		$link( $appData, $target );
+		$count += $mtime( $path ) !== $marker ? 1 : 0;
+	}
+
+	return $count;
+};
+foreach( [ 'php' => [ '/assets/data.php', '<?php return ".data { color: #111111; }";' ], 'json' => [ '/assets/data.json', '{"a":"b"}' ] ] as $kind => [ $file, $body ] ) {
+	$target	= '/.cache/data-'. $kind. '.css';
+	$source	= \Nino\Filesystem::path( $appData, $file );
+	$appData['/nino/html/assets'][$target] = [ $file ];
+	file_put_contents( $source, $body );
+	touch( $source, time() + 1000 );
+	clearstatcache();
+	ninoWarnings();
+	$link( $appData, $target );
+	check( 'a '. $kind. ' source with a time in the future: the bundle is built once and no request after that builds it', $builds( $appData, $target, 4 ) === 0 );
+	ninoWarnings();
+}
+
+// A source rewritten with the same length and the same time shows in the bundle: the content is what is hashed
+$target	= '/.cache/data-change.css';
+$source	= \Nino\Filesystem::path( $appData, '/assets/change.php' );
+$future	= time() + 1000;
+$appData['/nino/html/assets'][$target] = [ '/assets/change.php' ];
+file_put_contents( $source, '<?php return ".change { color: #aaaaaa; }";' );
+touch( $source, $future );
+clearstatcache();
+$link( $appData, $target );
+file_put_contents( $source, '<?php return ".change { color: #bbbbbb; }";' );
+touch( $source, $future );
+clearstatcache();
+// The next process reads the file: the cache of \Nino\Filesystem would answer the old bytes for the same size and time
+$appData['./nino/filesystem/cache'] = [];
+$link( $appData, $target );
+$changed	= (string) file_get_contents( \Nino\Filesystem::path( $appData, $target ) );
+check( 'a php source rewritten with the same length and the same time shows in the bundle', str_contains( $changed, '#bbbbbb' ) === true && str_contains( $changed, '#aaaaaa' ) === false );
+check( '...and the bundle after that is left as it is', $builds( $appData, $target, 3 ) === 0 );
+
+// A bundle that cannot be written (here its place holds a folder) is not touched: its time stays as it was
+$blocked	= \Nino\Filesystem::path( $appData, '/.cache/blocked.css' );
+$appData['/nino/html/assets']['/.cache/blocked.css'] = [ '/assets/edge.css' ];
+mkdir( $blocked );
+touch( $blocked, $marker );
+clearstatcache();
+ninoErrors( static function() use ( $link, &$appData ): void { $link( $appData, '/.cache/blocked.css' ); } );
+check( 'a bundle whose write failed has its time left as it was', is_dir( $blocked ) === true && $mtime( $blocked ) === $marker );
+ninoWarnings();
+
 // --- The tag of a link --------------------------------------------------------------
 
 echo "The link - what a callback answers is the tag of one link\n";
