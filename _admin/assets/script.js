@@ -2114,6 +2114,11 @@
 				};
 				const say = function( key, ...params ) { refuse( shown.pw, pw, Nino.adminUi.format( text( key ), ...params ) ) };
 
+				// One login at a time. Enter in a field closes the dialog with 'login' without the button, which a disabled
+				// button does not stop: a second Enter before the answer would send a second request (measured in Chromium)
+				if( go.disabled === true )
+					return;
+
 				Nino.adminUi.clearFieldErrors( shown.form );
 
 				if( user.value === '' ) {

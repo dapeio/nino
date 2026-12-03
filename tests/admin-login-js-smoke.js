@@ -146,6 +146,9 @@ sandbox.Nino.http.sendRequest = function( uri, method, callback ) { callback( { 
 submitForm();
 check( 'a login the server accepts loads the page again, wherever it was', reloads === 1 && replaced.length === 0 );
 check( '...and the hash is still the one it came with', sandbox.location.hash === '#elements/team' );
+check( '...and the form stays closed to a second login while the page is loaded anew', submit.disabled === true );
+// The reload is a new page with a new form: here the same form is given back for the attempts below
+submit.disabled = false;
 check( '...while a refused one reloads nothing', ( attempt( 401 ), reloads === 1 ) );
 
 // The language picker: another language is another load of the same page
@@ -199,13 +202,23 @@ check( 'the field that was filled in carries no mark and no sentence of an attem
 
 // Both filled in again: a submit that reaches the server leaves nothing marked, and says that the request is pending
 input('input-pw').value = 'correct horse battery staple';
+const sent = [];
+sandbox.Nino.http.sendRequest = function( uri, method, callback ) { sent.push( callback ) };
 submitForm();
 check( 'a submit that gets past the checks clears every sentence and mark', errors().length === 0 && input('input-pw').getAttribute('aria-invalid') === null && input('input-pw').getAttribute('aria-describedby') === null );
 check( '...and the line says the request is pending, in the words of the text file, and nothing else', line.textContent === en['/_admin/login/msg/pending'] );
 
+// Enter in a field submits the form before the answer is in: that is no second login, and it leaves what the form says as it is
+submitForm();
+submitForm();
+check( 'a submit while the login is on its way sends no second request and leaves the pending line as it is', sent.length === 1 && submit.disabled === true && line.textContent === en['/_admin/login/msg/pending'] );
+
 // ...and once the answer is in, the request is over with it
-attempt( 401 );
+sent[0]( { status : 401, getResponseHeader : function() { return null } } );
 check( 'the answer takes the pending sentence away rather than leaving it beside the refusal', line.textContent === '' && errors().length === 1 );
+check( '...and gives the form back: the next submit sends a request', submit.disabled === false && ( submitForm(), sent.length === 2 ) );
+sent[1]( { status : 403, getResponseHeader : function() { return null } } );
+check( '...as it does after any other answer, a 403 or a failure of the network', submit.disabled === false && ( submitForm(), sent.length === 3 ) );
 
 // The words are written as text, never as markup
 check( '...and nothing a person typed or the server said is written as markup: no element of the page was given anything but nothing as its innerHTML, in the whole run', markupWrites.length === 0 );

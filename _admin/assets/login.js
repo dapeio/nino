@@ -83,6 +83,12 @@
 			form.addEventListener( 'submit', function(e){
 				e.preventDefault();
 
+				// One login at a time: Enter in a field submits the form for as long as the form is on screen, and a second
+				// request would rotate the session the first one is still signing in (measured in Chromium: two Enter
+				// presses before the answer sent two requests). The button is disabled until the answer is in
+				if( submit.disabled === true )
+					return;
+
 				// Every attempt starts from a clean slate: what the last one said stays until now
 				Nino.adminUi.clearFieldErrors( form );
 				line.idle('');
@@ -98,10 +104,13 @@
 
 				// Login
 				line.idle( text('/_admin/login/msg/pending') );
+				submit.disabled = true;
 				Nino.auth.login( el.inputUser.value, el.inputPw.value, null, function( xhr ){
 
-					// The request is over, so the pending line goes with it
+					// The request is over, so the pending line goes with it and the form can send. An accepted login
+					// reloads the page and never gets here
 					line.idle('');
+					submit.disabled = false;
 
 					/*	401 is the only answer that means the pair was read and
 							refused - that is the one this form may call a wrong

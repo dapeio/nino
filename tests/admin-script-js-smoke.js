@@ -1098,7 +1098,7 @@ check( 'a change of the select opens that panel as a person\'s own move: one ent
 	// The form that is the whole screen of its panel has no back link: the fields are put back, and that is all there is
 	links = [ inHidden, inTab ];
 	click( railLinks.users );
-	input.value = 'typed again';
+	input.value = 'typed after';
 	click( railLinks.dashboard );
 	asked[3].onChoose('discard');
 	check( 'a pane with no back link on screen is left with its fields put back, to what the last save stored', presses.length === 0 && input.value === 'typed' && registry.isDirty( [ 'users' ] ) === false && current() === 'dashboard' );
@@ -1520,8 +1520,19 @@ check( 'a held Enter, one that confirms a composition, one with Ctrl, Cmd or Alt
 fire( inside( el => el.tagName === 'FORM' )[0], 'keydown', { key : 'Enter', target : field('admin-session-pw') } );
 check( 'Enter in a field asks for the login as the main answer does', requested.length === beforeEnter + 1 );
 
+// A second Enter before the answer is in: the button is disabled, and Enter does not go through it
+fire( inside( el => el.tagName === 'FORM' )[0], 'keydown', { key : 'Enter', target : field('admin-session-pw') } );
+fire( inside( el => el.tagName === 'FORM' )[0], 'keydown', { key : 'Enter', target : field('admin-session-user') } );
+check( 'a second Enter while the login is on its way sends no second request, and the dialog stays', requested.length === beforeEnter + 1 && answer('log in').disabled === true && sessionDialog().open === true );
+lastRequest().callback( { status : 401 } );
+fire( inside( el => el.tagName === 'FORM' )[0], 'keydown', { key : 'Enter', target : field('admin-session-pw') } );
+check( '...and once the answer is in, Enter asks for the login', requested.length === beforeEnter + 2 && answer('log in').disabled === true );
+
 lastRequest().callback( { status : 200 } );
 check( 'a successful login does not leave the page - it has the api ask whose session this is', checkedWith !== null && field('admin-session-pw').value === '' && sessionDialog().open === true );
+field('admin-session-pw').value = 'typed after';
+fire( inside( el => el.tagName === 'FORM' )[0], 'keydown', { key : 'Enter', target : field('admin-session-pw') } );
+check( '...and an Enter while that check runs sends no login either', requested.length === beforeEnter + 2 && answer('log in').disabled === true && fieldErrors().length === 0 );
 checkedWith( 'resumed', 200 );
 check( '...and closes the dialog once the waiting requests were sent again', sessionDialog().open === false );
 
@@ -1978,7 +1989,7 @@ check( '...and discarding a form that holds nothing new changes and tells nothin
 
 	// Without a bar of its own a watched form keeps the first bar in it
 	delete dirty._entries.twobars.bar;
-	inputs.text.value = 'typed again';
+	inputs.text.value = 'typed after';
 	dirty.refresh();
 	check( 'a watched form that names no bar gets the first one in it, as before', markerOf( stray ) !== undefined && markerOf( stray ).hidden === false );
 	delete dirty._entries.twobars;
