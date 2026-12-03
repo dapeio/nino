@@ -46,6 +46,45 @@ check( 'a key that is removed leaves every language file, global.php and meta.ph
 	&& array_key_exists( '[[/template/page-x/hero/old]]', $read( 'text/de_DE.php' ) ) === false && array_key_exists( '[[/template/page-x/hero/old]]', $read( 'text/en_US.php' ) ) === false
 	&& $read( 'text/global.php' ) === [] && array_keys( $read( 'text/meta.php' ) ) === [ '/template/page-y/a/b' ] && $read( 'text/de_DE.php' )['[[/template/page-y/a/b]]'] === 'Y' );
 
+// Where a key a file does not hold is put: by the order the caller gives, else at the end
+$ordered = static fn( string $file ): array => array_values( array_filter( array_keys( $read( $file ) ), static fn( string $name ): bool => str_contains( $name, '/page-o/' ) ) );
+$line = static fn( string ...$names ): array => array_map( static fn( string $name ): string => '[[/template/page-o/a/'. $name. ']]', $names );
+$order = [ '/template/page-o/a/one', '/template/page-o/a/two', '/template/page-o/a/three', '/template/page-o/a/four' ];
+$gone = [];
+
+\Nino\Filesystem::mutate( $appData, '/text/de_DE.php', static fn( array $content ): array => $content + [ '[[/template/page-o/a/one]]' => '1', '[[/template/page-o/a/four]]' => '4' ] );
+\Nino\Text::put( $appData, [ '/template/page-o/a/three' => [ 'de_DE' => '3' ], '/template/page-o/a/two' => [ 'de_DE' => '2' ] ], [], [], $gone, $order );
+check( 'a key a file does not hold is put behind the nearest key before it in the order that the file holds', $ordered( 'text/de_DE.php' ) === $line( 'one', 'two', 'three', 'four' ) );
+
+\Nino\Text::put( $appData, [], [ '/template/page-o/a/one', '/template/page-o/a/three', '/template/page-o/a/four' ] );
+\Nino\Text::put( $appData, [ '/template/page-o/a/one' => [ 'de_DE' => '1' ] ], [], [], $gone, $order );
+check( 'a key with no key before it in the order that the file holds is put in front of the nearest one after it', $ordered( 'text/de_DE.php' ) === $line( 'one', 'two' ) );
+
+\Nino\Text::put( $appData, [ '/template/page-o/a/five' => [ 'de_DE' => '5' ] ], [], [], $gone, $order );
+check( 'a key the order does not name, or with no key of the order in the file, is put at the end', $ordered( 'text/de_DE.php' ) === $line( 'one', 'two', 'five' ) );
+
+$bytes = (string) file_get_contents( $sandbox. '/private/text/de_DE.php' );
+\Nino\Text::put( $appData, [ '/template/page-o/a/six' => [ 'de_DE' => '6' ] ] );
+$plain = (string) file_get_contents( $sandbox. '/private/text/de_DE.php' );
+file_put_contents( $sandbox. '/private/text/de_DE.php', $bytes );
+\Nino\Text::put( $appData, [ '/template/page-o/a/six' => [ 'de_DE' => '6' ] ], [], [], $gone, [] );
+check( 'with no order a call writes the bytes it writes without the parameter: a new key at the end of the file', $plain === (string) file_get_contents( $sandbox. '/private/text/de_DE.php' ) && $ordered( 'text/de_DE.php' ) === $line( 'one', 'two', 'five', 'six' ) );
+
+$bytes = (string) file_get_contents( $sandbox. '/private/text/de_DE.php' );
+\Nino\Text::put( $appData, [ '/template/page-o/a/two' => [ 'de_DE' => '22' ] ] );
+$plainSet = (string) file_get_contents( $sandbox. '/private/text/de_DE.php' );
+file_put_contents( $sandbox. '/private/text/de_DE.php', $bytes );
+\Nino\Text::put( $appData, [ '/template/page-o/a/two' => [ 'de_DE' => '22' ] ], [], [], $gone, [ '/template/page-o/a/six', '/template/page-o/a/two' ] );
+check( 'a key a file holds keeps its place when its text changes, with an order and with none, and the file is the one with only that text replaced',
+	$ordered( 'text/de_DE.php' ) === $line( 'one', 'two', 'five', 'six' ) && $plainSet === (string) file_get_contents( $sandbox. '/private/text/de_DE.php' ) && $read( 'text/de_DE.php' )['[[/template/page-o/a/two]]'] === '22'
+	&& $ordered( 'text/de_DE.php' ) === array_keys( array_intersect_key( $read( 'text/de_DE.php' ), array_flip( $line( 'one', 'two', 'five', 'six' ) ) ) ) );
+
+\Nino\Text::put( $appData, [], [ '/template/page-o/a/one', '/template/page-o/a/two', '/template/page-o/a/five', '/template/page-o/a/six' ] );
+\Nino\Filesystem::mutate( $appData, '/text/de_DE.php', static fn( array $content ): array => $content + [ '[[/template/page-o/a/one]]' => '1', '[[/template/page-q/a/x]]' => 'x', '[[/template/page-o/a/four]]' => '4' ] );
+\Nino\Text::put( $appData, [ '/template/page-o/a/two' => [ 'de_DE' => '2' ] ], [], [], $gone, $order );
+check( 'a key goes behind the nearest key before it that the file holds, even where a key the order does not name stands between it and the one after it', array_values( array_filter( array_keys( $read( 'text/de_DE.php' ) ), static fn( string $name ): bool => str_contains( $name, '/page-o/' ) || str_contains( $name, '/page-q/' ) ) ) === [ ...$line( 'one', 'two' ), '[[/template/page-q/a/x]]', ...$line( 'four' ) ] );
+\Nino\Text::put( $appData, [], [ '/template/page-o/a/one', '/template/page-o/a/two', '/template/page-o/a/four', '/template/page-q/a/x' ] );
+
 // What a value is as the Text panel stores it: the format of the key, the brackets of a call an entity
 $evil = '<script>alert(1)</script><b onclick="x()">fett</b> [template /templates/x] [[/a/b/c/d]] "q"';
 \Nino\Text::put( $appData, [ '/template/page-x/hero/plain' => [ 'de_DE' => $evil ] ], [], [ '/template/page-x/hero/plain' => 'plain' ] );

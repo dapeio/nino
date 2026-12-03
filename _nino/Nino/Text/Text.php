@@ -853,15 +853,19 @@ namespace Nino {
 		 *	that cannot have them is null and writes nothing. A new key that another request has made meanwhile keeps its texts: of the
 		 *	languages no text names, the empty one is written only where the key is not in the file
 		 *
+		 *	A key a file does not hold is put at the end of the file, or where $order has it: right behind the nearest key before it in $order that the file holds, else right in
+		 *	front of the nearest one after it. A key a file holds keeps its place, and with no $order every file is written as it is written with none
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array			$set					[ '/template/page-x/hero/title' => [ 'de_DE' => 'Titel', 'en_US' => 'Title' ] ]
 		 *	@param		array			$drop					[ '/template/page-x/hero/old' ]
 		 *	@param		array			$formats			[ key => plain, inline, lines or blocks ] - what the component that reads a key says of it
 		 *	@param		array			&$gone				(reference) The keys of $set that were there when put() read the texts and are not any more when a file is written - renamed, deleted or made one text for all languages by another request meanwhile: [] where none is. A key that is there is set in the languages named; one that is gone is not brought back, in any language, and is listed here
+		 *	@param		array			$order				Keys in the order they are to stand in, without brackets: [ '/template/page-x/hero/title', '/template/page-x/hero/text' ] - [] puts a new key of a file at its end
 		 *
 		 *	@return 	array|null								What stood there before, key => language => text - null where there was none, '*' for a global key that was removed - for every key set or removed; of a key that is gone only the languages that were written before it was found gone, and [] where every key of the call is gone or none was to be written; null where nothing was done or a file could not be written: what the call wrote before it is given back, and a file that cannot be given back is named in the log
 		 */
-		public static function put( array &$appData, array $set, array $drop = [], array $formats = [], array &$gone = [] ): ?array {
+		public static function put( array &$appData, array $set, array $drop = [], array $formats = [], array &$gone = [], array $order = [] ): ?array {
 
 			$gone = [];
 
@@ -954,7 +958,7 @@ namespace Nino {
 					$removed = $removals[$file] ?? [];
 					$filler = $fillers[$file] ?? [];
 
-					$written = \Nino\Journal::edit( $appData, $journal, $file, static function( array $content ) use ( &$appData, $put, $removed, $locale, $file, $held, $filler, &$before, &$lost ): ?array {
+					$written = \Nino\Journal::edit( $appData, $journal, $file, static function( array $content ) use ( &$appData, $put, $removed, $locale, $file, $held, $filler, &$before, &$lost, $order ): ?array {
 
 						$changed = false;
 
@@ -994,7 +998,7 @@ namespace Nino {
 
 						foreach( $put as $bracket => $text )
 							if( ( $content[$bracket] ?? null ) !== $text ) {
-								$content[$bracket] = $text;
+								$content = array_key_exists( $bracket, $content ) === true ? array_replace( $content, [ $bracket => $text ] ) : self::_placed( $content, $bracket, $text, $order );
 								$changed = true;
 							}
 
@@ -1033,6 +1037,39 @@ namespace Nino {
 			}
 
 			return $before;
+		}
+
+		/**
+		 *	A file with a key it does not hold put in where an order of keys has it: right behind the nearest key before it in the order that the file holds, else right in front of the
+		 *	nearest one after it, else at the end
+		 *
+		 *	@param		array			$content			The file, '[[key]]' => text
+		 *	@param		string		$bracket			The key in its brackets
+		 *	@param		string		$text
+		 *	@param		array			$order				Keys without brackets
+		 *
+		 *	@return 	array
+		 */
+		private static function _placed( array $content, string $bracket, string $text, array $order ): array {
+
+			$at = array_search( substr( $bracket, 2, -2 ), $order, true );
+
+			if( $at !== false ) {
+
+				foreach( [ [ array_reverse( array_slice( $order, 0, (int) $at ) ), 1 ], [ array_slice( $order, (int) $at + 1 ), 0 ] ] as [ $near, $shift ] )
+					foreach( $near as $key ) {
+
+						// Whether the file holds the key is a lookup in the file, its place is looked for once, for the key that is held
+						if( array_key_exists( '[['. $key. ']]', $content ) === true ) {
+
+							$index = (int) array_search( '[['. $key. ']]', array_keys( $content ), true );
+
+							return array_slice( $content, 0, $index + $shift, true ) + [ $bracket => $text ] + array_slice( $content, $index + $shift, null, true );
+						}
+					}
+			}
+
+			return $content + [ $bracket => $text ];
 		}
 
 		/**
