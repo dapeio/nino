@@ -1427,12 +1427,16 @@
 				if( ev.isComposing === true || ev.keyCode === 229 )
 					return;
 
-				// The key that closed or applied the bar is still down
+				// The key that closed or applied the bar is still down: its repeats are taken. A press that is not a repeat is a new one, also when the
+				// release of the first was not seen: it ends the fence (measured in Chromium with that keyup kept from the page: it was taken once)
 				if( armed !== null && ev.key === armed ) {
-					ev.preventDefault();
-					if( armed === 'Escape' )
-						ev.stopPropagation();
-					return;
+					if( ev.repeat === true ) {
+						ev.preventDefault();
+						if( armed === 'Escape' )
+							ev.stopPropagation();
+						return;
+					}
+					armed = null;
 				}
 
 				const shortcut = shortcutTag( ev );

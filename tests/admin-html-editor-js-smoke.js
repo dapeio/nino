@@ -132,7 +132,7 @@ check( '...and the lists, rules and links the browser can insert on its own', [ 
 check( 'insertParagraph and insertLineBreak are handled there too - a mobile or IME keyboard reports Enter there and not in keydown', source.includes( "type === 'insertParagraph' || type === 'insertLineBreak'" ) === true );
 check( 'a drop is taken as plain text, in the profile\'s own way', source.includes( "type === 'insertFromDrop'" ) === true && /insertFromDrop[\s\S]{0,400}getData\('text\/plain'\)[\s\S]{0,400}insertPlainText\( text \)/.test( source ) === true );
 check( 'paste goes through the same function', /addEventListener\( 'paste'[\s\S]{0,300}insertPlainText\( \( ev\.clipboardData/.test( source ) === true );
-check( 'Enter is the editor\'s in keydown, and an IME composition is left alone', /ev\.isComposing === true \|\| ev\.keyCode === 229[\s\S]{0,500}ev\.key === 'Enter'[\s\S]{0,100}ev\.preventDefault\(\);\s*enter\( ev\.shiftKey === true \)/.test( source ) === true );
+check( 'Enter is the editor\'s in keydown, and an IME composition is left alone', /ev\.isComposing === true \|\| ev\.keyCode === 229[\s\S]{0,800}ev\.key === 'Enter'[\s\S]{0,100}ev\.preventDefault\(\);\s*enter\( ev\.shiftKey === true \)/.test( source ) === true );
 check( 'in the inline format Enter makes nothing: enter() returns before anything is built', /function enter\( lineBreak \) \{\s*if\( profile\.breaks === false \)\s*return;/.test( source ) === true );
 check( 'in blocks Backspace and Delete are only the editor\'s at the edge of a block', /profile\.blocks === true && \( ev\.key === 'Backspace' \|\| ev\.key === 'Delete' \) && mergeAtBoundary\( ev\.key \) === true/.test( source ) === true );
 check( 'the editor makes no <b>, <i> or <u>, and no style', /createElement\(\s*'(b|i|u)'\s*\)/.test( source ) === false && /\.style\.(?!setProperty)/.test( source ) === false );
@@ -461,6 +461,59 @@ function barEditor() {
 	e.content.dispatchEvent( { type : 'blur', bubbles : false } );
 	e.press( e.content, { key : 'Escape' } );
 	check( '...so is one after the editor lost the focus', e.reached.length === 2 );
+}
+
+{
+	// The release of the key that closed the bar was not seen (the keyup went elsewhere): a press that is new, not a repeat, is the editor's all the same
+	const e = barEditor().open();
+	e.press( e.ok );
+	e.deselect();
+	const held = e.asked;
+	const repeat = e.press( e.content, { repeat : true } );
+	check( 'after OK by Enter whose keyup was not seen, a repeat of the Enter is still taken and does not act', repeat === true && e.asked === held );
+	e.press( e.content, { repeat : false } );
+	check( '...and a new Enter in the editor acts', e.asked === held + 1 );
+	e.deselect();
+	e.press( e.content );
+	check( '...as does the next one: the fence is over', e.asked === held + 2 );
+}
+
+{
+	const e = barEditor().open();
+	e.press( e.cancel );
+	e.deselect();
+	const before = e.asked;
+	e.press( e.content, { repeat : true } );
+	e.press( e.content );
+	check( 'after Cancel by Enter whose keyup was not seen, a new Enter in the editor acts and a repeat before it did not', e.asked === before + 1 );
+}
+
+{
+	const e = barEditor().open();
+	e.press( e.address, { key : 'Escape' } );
+	const held = e.press( e.content, { key : 'Escape', repeat : true } );
+	check( 'after Escape in the bar whose keyup was not seen, a repeat of it is taken', held === true && e.reached.length === 0 );
+	const fresh = e.press( e.content, { key : 'Escape' } );
+	check( '...and a new Escape in the editor reaches the record', fresh === false && e.reached.join() === 'Escape' );
+}
+
+{
+	// The new press ends the fence: the repeats of the key held from then on are the editor's, as without a bar
+	const e = barEditor().open();
+	e.press( e.ok );
+	e.deselect();
+	e.press( e.content );
+	const held = e.asked;
+	e.press( e.content, { repeat : true } );
+	e.press( e.content, { repeat : true } );
+	check( 'after a new Enter that followed an unseen release, the repeats of that Enter act in the editor', e.asked === held + 2 );
+
+	const f = barEditor().open();
+	f.press( f.address, { key : 'Escape' } );
+	f.press( f.content, { key : 'Escape' } );
+	f.reached.length = 0;
+	f.press( f.content, { key : 'Escape', repeat : true } );
+	check( '...and so do the repeats of a new Escape: they reach the record', f.reached.join() === 'Escape' );
 }
 
 {
