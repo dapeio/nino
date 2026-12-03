@@ -1446,7 +1446,7 @@ check( 'an archive carries the templates of the project, each as templates/<name
 check( '...and every file below assets/, nested ones at their relative path', ( $entries['assets/probe.css'] ?? null ) === '.probe { color: #123456; }' && ( $entries['assets/nested/deep.css'] ?? null ) === '.deep { color: #654321; }' );
 check( '...but not a directory that is called x.tpl, a file that is no .tpl or a link'. ( $linked === true ? '' : ' (no link could be made here)' ),
 	isset( $entries['templates/folder.tpl'] ) === false && isset( $entries['templates/notes.txt'] ) === false && isset( $entries['templates/link.tpl'] ) === false );
-check( 'the archive names the state it comes from: nino.php holds the version that runs, the features that are on, by their key, and the trees the archive holds whole - the folders that were there', $stamped === [ 'nino' => \Nino\VERSION, 'features' => [ 'stamped' => '2.3.4' ], 'copies' => [], 'raw' => [], 'links' => [], 'whole' => [ 'elements', 'templates', 'assets', 'images' ] ] );
+check( 'the archive names the state it comes from: nino.php holds the version that runs, the features that are on, by their key, and the trees the archive holds whole - the folders that were there and the ones that were not', $stamped === [ 'nino' => \Nino\VERSION, 'features' => [ 'stamped' => '2.3.4' ], 'copies' => [], 'raw' => [], 'links' => [], 'whole' => [ 'text', 'elements', 'templates', 'assets', 'images', 'blocks', 'fonts' ] ] );
 check( '...and no file of the manifest is called that, since the note is no file of the project', in_array( 'nino.php', \Nino\Backup::manifest( $appData ), true ) === false && is_string( $pagesId ) === true );
 
 // Changed after the archive, and one more written after it: the archive's own

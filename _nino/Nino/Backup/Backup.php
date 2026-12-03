@@ -1423,10 +1423,11 @@ namespace Nino {
 
 		/**
 		 *	The trees an archive holds whole when it is made, which its stamp says (see stamp()): the trees of TREES, and the folders below data/ that the manifest
-		 *	of a feature names. A tree or folder is named only where it is there and every folder in it can be read (see _looked()): one that is missing, or that
-		 *	the run could not look into (manifest() passes over a folder it cannot open), has files the archive does not hold, and a restore that took it for whole
-		 *	would remove them. A restore removes the files of the project that were made after the archive in the trees named, and in no other place: an
-		 *	archive without the note, one of an older version and one of another project say nothing about what the project may lose
+		 *	of a feature names. A tree or folder is named where it is there and every folder in it can be read (see _looked()), and where it is certainly not there
+		 *	(see _missing()): the archive holds it empty, and a file made in it after the archive is one the archive never had. One that the run could not look into
+		 *	(manifest() passes over a folder it cannot open), that is a link or a file, or that may be there for all the run can tell, has files the archive does not
+		 *	hold, and a restore that took it for whole would remove them. A restore removes the files of the project that were made after the archive in the trees
+		 *	named, and in no other place: an archive without the note, one of an older version and one of another project say nothing about what the project may lose
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -1446,7 +1447,7 @@ namespace Nino {
 			$whole = [];
 
 			foreach( $roots as $tree => $root )
-				if( self::_looked( $root ) === true )
+				if( self::_looked( $root ) === true || self::_missing( $root ) === true )
 					$whole[] = $tree;
 
 			foreach( \Nino\Features::all( $appData ) as $feature )
@@ -1455,11 +1456,58 @@ namespace Nino {
 					$name = trim( (string) $owned, '/' );
 					$path = \Nino\Filesystem::path( $appData, '/'. $name );
 
-					if( str_starts_with( $name, 'data/' ) === true && self::_transient( substr( $name, 5 ) ) === false && is_link( $path ) === false && self::_looked( $path ) === true )
+					if( str_starts_with( $name, 'data/' ) === true && self::_transient( substr( $name, 5 ) ) === false && is_link( $path ) === false && ( self::_looked( $path ) === true || self::_missing( $path ) === true ) )
 						$whole[] = $name;
 				}
 
 			return array_values( array_unique( $whole ) );
+		}
+
+		/**
+		 *	Whether a tree is certainly not there: no link and no file of its name, and the nearest folder above it that is there lists its names without the one that
+		 *	leads to it. Where that cannot be told - the run may not look into a folder above it (the names of a folder that is not listed are not known, and a path
+		 *	that open_basedir shuts out answers as a path that is not there), a name above it is a file or a link that leads nowhere, or the listing has the name in
+		 *	another case - it is not said to be missing: it may be there, with files in it that a backup does not carry. Measured with a tree that is not there, one
+		 *	below a folder that may be entered and not listed, one below a folder that may be listed and not entered (its names are there, and the one that leads to the
+		 *	tree is none of them only where the tree is not there), one below a folder that open_basedir shuts out and one whose name a link takes
+		 *
+		 *	@param		string		$root					Absolute path
+		 *
+		 *	@return 	bool
+		 */
+		private static function _missing( string $root ): bool {
+
+			clearstatcache();
+
+			// A shortcut: where the tree can be asked for, it is there. The listing below would say the same, and decides the cases this does not
+			if( @lstat( $root ) !== false )
+				return false;
+
+			$child = $root;
+
+			while( true ) {
+
+				$parent = dirname( $child );
+
+				if( $parent === $child )
+					return false;
+
+				if( @lstat( $parent ) === false ) {
+					$child = $parent;
+					continue;
+				}
+
+				$listed = is_dir( $parent ) === true ? @scandir( $parent ) : false;
+
+				if( $listed === false )
+					return false;
+
+				foreach( $listed as $entry )
+					if( strcasecmp( $entry, basename( $child ) ) === 0 )
+						return false;
+
+				return true;
+			}
 		}
 
 		/**

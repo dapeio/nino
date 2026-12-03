@@ -552,7 +552,7 @@ $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 
 check( '...and the restore that follows, when the lock is let go, removes it', $result === true && array_filter( sweepThere( $appData, SWEEP_GONE ) ) === [] && ( $notice['removed'] ?? 0 ) === 1 );
 
-// A project whose blocks folder was missing when the archive was made: the archive does not say that it holds the blocks whole, so a block made since stays
+// A project whose blocks folder was missing when the archive was made: the archive holds the blocks, none, whole, so a block made since is removed
 $appData	= sweepProject( 'backup-sweep-blocks' );
 $sandbox	= ninoSandboxDir( $appData );
 
@@ -566,8 +566,8 @@ sweepSnapshotsGone( $appData );
 $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 
-check( 'a tree whose folder was missing when the archive was made is not named whole, and a file made in it since stays - the others are removed', $result === true && in_array( 'blocks', (array) $stamp['whole'], true ) === false
-	&& in_array( 'assets', (array) $stamp['whole'], true ) === true && is_file( $sandbox. '/private/blocks/later/block.json' ) === true && is_file( $sandbox. '/private/assets/later.css' ) === false && ( $notice['removed'] ?? 0 ) === 1 );
+check( 'a tree whose folder was missing when the archive was made is named whole, and a file made in it since is removed with the others', $result === true && in_array( 'blocks', (array) $stamp['whole'], true ) === true
+	&& in_array( 'assets', (array) $stamp['whole'], true ) === true && is_file( $sandbox. '/private/blocks/later/block.json' ) === false && is_file( $sandbox. '/private/assets/later.css' ) === false && ( $notice['removed'] ?? 0 ) === 2 );
 
 // A blocks folder that was there and empty: the blocks made since go - under the lock of the features, which the restore takes for itself here and lets go of
 \Nino\Filesystem::removeDir( $sandbox. '/private/blocks' );
@@ -585,6 +585,184 @@ $freed		= \Nino\Filesystem::lockFile( $holder, \Nino\Features::LOCK_PATH, false 
 
 check( 'the blocks that were made after an archive that had an empty blocks folder are removed, with the folder, and the lock of the features that the restore took for them is let go', $result === true && ( $notice['removed'] ?? 0 ) === 2
 	&& is_dir( $sandbox. '/private/blocks/later' ) === false && $freed === true );
+
+// --- A tree or a folder that the archive did not find ---------------------------------------------------------------------------------------------
+
+echo "\nA tree or a folder that the archive did not find\n";
+
+// The assets are not there when the archive is made; a file made in them after it is a file the archive never had, and the safety snapshot holds it
+$appData	= sweepProject( 'backup-sweep-notree' );
+$sandbox	= ninoSandboxDir( $appData );
+
+\Nino\Filesystem::removeDir( $sandbox. '/private/assets' );
+
+$id				= sweepArchive( $appData );
+$stamp		= sweepStamp( sweepRead( $appData, $id ) );
+
+sweepLater( $appData, [ 'private/assets/brand.css' => 'made after the archive', 'private/templates/page-later.tpl' => 'later' ] );
+sweepSnapshotsGone( $appData );
+$notice		= null;
+$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+$snapshot	= sweepRead( $appData, sweepSnapshot( $appData ) );
+
+check( 'a tree that was not there when the archive was made is in the note, and a restore removes the file made in it since, which the safety snapshot holds', $result === true && in_array( 'assets', (array) $stamp['whole'], true ) === true
+	&& is_file( $sandbox. '/private/assets/brand.css' ) === false && is_file( $sandbox. '/private/templates/page-later.tpl' ) === false && ( $notice['removed'] ?? 0 ) === 2
+	&& ( $snapshot['assets/brand.css'] ?? null ) === 'made after the archive' );
+check( '...and the tree it leaves is an empty folder', is_dir( $sandbox. '/private/assets' ) === true && ( scandir( $sandbox. '/private/assets' ) ?: [] ) === [ '.', '..' ] );
+
+// The same archive restored a second time, with a file made after the first restore: the tree is still the archive's, and the file goes
+sweepLater( $appData, [ 'private/assets/second.css' => 'made after the restore' ] );
+sweepSnapshotsGone( $appData );
+$notice		= null;
+$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+
+check( '...and a second restore of it does the same', $result === true && is_file( $sandbox. '/private/assets/second.css' ) === false && ( $notice['removed'] ?? 0 ) === 1 );
+
+// A folder below data/ that a feature names and that is not there: the feature has no callback, so what is made in it since goes; of a feature that owns its files, nothing does
+$appData	= sweepProject( 'backup-sweep-nofolder' );
+$sandbox	= ninoSandboxDir( $appData );
+
+\Nino\Filesystem::removeDir( $sandbox. '/private/data/sweep' );
+\Nino\Filesystem::removeDir( $sandbox. '/private/data/hooked' );
+
+$id				= sweepArchive( $appData );
+$stamp		= sweepStamp( sweepRead( $appData, $id ) );
+
+sweepLater( $appData, [ 'private/data/sweep/later.txt' => 'later, in a folder that was not there', 'private/data/hooked/later.txt' => 'later, of a feature that hands its data over' ] );
+sweepSnapshotsGone( $appData );
+$notice		= null;
+$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+
+check( 'a folder of a feature below data/ that was not there when the archive was made is in the note: the file made in it since is removed, and the folder of a feature that hands its data over is left as it is', $result === true
+	&& in_array( 'data/sweep', (array) $stamp['whole'], true ) === true && is_file( $sandbox. '/private/data/sweep/later.txt' ) === false
+	&& is_file( $sandbox. '/private/data/hooked/later.txt' ) === true && ( $notice['removed'] ?? 0 ) === 1 );
+
+// A tree that is a link to nothing, or a link to a folder: not missing. What lies behind a link is no file of the project, and nothing of it is removed
+$appData	= sweepProject( 'backup-sweep-linktree' );
+$sandbox	= ninoSandboxDir( $appData );
+
+\Nino\Filesystem::removeDir( $sandbox. '/private/assets' );
+\Nino\Filesystem::removeDir( $sandbox. '/private/blocks' );
+mkdir( $sandbox. '/outside', 0755 );
+symlink( $sandbox. '/nowhere', $sandbox. '/private/assets' );
+symlink( $sandbox. '/outside', $sandbox. '/private/blocks' );
+
+$id				= sweepArchive( $appData );
+$stamp		= sweepStamp( sweepRead( $appData, $id ) );
+
+sweepLater( $appData, [ 'outside/later.json' => 'later, behind a link', 'private/templates/page-later.tpl' => 'later' ] );
+sweepSnapshotsGone( $appData );
+$notice		= null;
+$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+
+check( 'a tree that is a link to nothing is not said to be missing: it is not in the note', in_array( 'assets', (array) $stamp['whole'], true ) === false );
+check( '...a tree that is a link to a folder keeps what lies behind the link, and the other trees are swept', $result === true && is_file( $sandbox. '/outside/later.json' ) === true && is_link( $sandbox. '/private/blocks' ) === true
+	&& is_file( $sandbox. '/private/templates/page-later.tpl' ) === false );
+
+// A tree in the place of which there is a file is no folder that is not there
+$appData	= sweepProject( 'backup-sweep-filetree' );
+$sandbox	= ninoSandboxDir( $appData );
+
+\Nino\Filesystem::removeDir( $sandbox. '/private/assets' );
+file_put_contents( $sandbox. '/private/assets', 'a file where the tree belongs' );
+
+$stamp		= sweepStamp( sweepRead( $appData, sweepArchive( $appData ) ) );
+
+check( 'a file where a tree belongs is not said to be a tree that is missing', in_array( 'assets', (array) $stamp['whole'], true ) === false && in_array( 'templates', (array) $stamp['whole'], true ) === true );
+
+// A tree below a folder that the run may not list is not said to be missing: it may be there, with files in it that a backup does not carry. Measured as the user nobody:
+// a folder nobody may enter makes a path below it answer as one that is not there, and one that nobody may list does not say which names it has
+echo "\nA tree below a folder that the run could not look into\n";
+
+if( function_exists( 'posix_seteuid' ) === true && posix_geteuid() === 0 && is_array( posix_getpwnam( 'nobody' ) ) === true && ( fileperms( sys_get_temp_dir() ) & 0002 ) !== 0 ) {
+
+	foreach( [ 0700 => 'could not be entered', 0711 => 'could be entered and not listed', 0744 => 'could be listed and not entered' ] as $mode => $what ) {
+
+		$appData	= sweepProject( 'backup-sweep-shut-'. decoct( $mode ) );
+		$sandbox	= ninoSandboxDir( $appData );
+		$nobody		= posix_getpwnam( 'nobody' );
+
+		// Where the folder can be listed, the names in it are known: the pictures are not among them, the fonts are, and the fonts cannot be asked for
+		\Nino\Filesystem::removeDir( $sandbox. '/public/images' );
+
+		if( $mode !== 0744 )
+			\Nino\Filesystem::removeDir( $sandbox. '/public/fonts' );
+
+		foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $sandbox, FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::SELF_FIRST ) as $one )
+			if( $one->isLink() === false )
+				chmod( $one->getPathname(), $one->isDir() === true ? 0777 : 0666 );
+
+		chmod( $sandbox. '/public', $mode );
+
+		$became = false;
+
+		try {
+			$became	= posix_seteuid( (int) $nobody['uid'] );
+			$id			= $became === true ? sweepArchive( $appData ) : '';
+		}
+		finally {
+			if( $became === true )
+				posix_seteuid( 0 );
+		}
+
+		$stamp		= sweepStamp( sweepRead( $appData, $id ) );
+
+		chmod( $sandbox. '/public', 0755 );
+		sweepLater( $appData, [ 'public/images/later.png' => 'png, later', 'public/fonts/later/font.json' => '{ "family": "Later" }', 'private/assets/later.css' => 'later' ] );
+		sweepSnapshotsGone( $appData );
+		$notice		= null;
+		$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+
+		if( $mode === 0744 ) {
+
+			check( 'an archive that was made where the folder above the pictures and the fonts '. $what. ' names the pictures, which are not there, and not the fonts, which are', $id !== '' && in_array( 'images', (array) $stamp['whole'], true ) === true
+				&& in_array( 'fonts', (array) $stamp['whole'], true ) === false && in_array( 'assets', (array) $stamp['whole'], true ) === true );
+			check( '...so a restore of it ('. $what. ') removes the picture made after it and leaves the fonts, the one that was there and the one made after it', $result === true && is_file( $sandbox. '/public/images/later.png' ) === false
+				&& is_file( $sandbox. '/public/fonts/later/font.json' ) === true && is_file( $sandbox. '/public/fonts/inter/font.json' ) === true && ( $notice['removed'] ?? 0 ) === 2 );
+
+			continue;
+		}
+
+		check( 'an archive that was made where the folder above the pictures and the fonts '. $what. ' names neither whole, and the assets it does', $id !== '' && in_array( 'images', (array) $stamp['whole'], true ) === false
+			&& in_array( 'fonts', (array) $stamp['whole'], true ) === false && in_array( 'assets', (array) $stamp['whole'], true ) === true );
+		check( '...so a restore of it ('. $what. ') removes the file made after it from the assets and leaves the picture and the font', $result === true && is_file( $sandbox. '/public/images/later.png' ) === true
+			&& is_file( $sandbox. '/public/fonts/later/font.json' ) === true && is_file( $sandbox. '/private/assets/later.css' ) === false && ( $notice['removed'] ?? 0 ) === 1 );
+	}
+}
+else
+	echo "  skip - the run as the user nobody needs root and a temporary directory that every user may write to\n";
+
+// Under open_basedir a path outside the folders it allows answers as one that is not there: no tree that lies outside them is said to be missing
+$appData	= sweepProject( 'backup-sweep-shut-basedir' );
+$sandbox	= ninoSandboxDir( $appData );
+$child		= $sandbox. '/basedir-note-child.php';
+
+\Nino\Filesystem::removeDir( $sandbox. '/private/assets' );
+file_put_contents( $child, <<<'PHP'
+<?php
+declare(strict_types=1);
+define( 'NINO_FEATURES_DIR', $argv[2] );
+require $argv[1]. '/tests/harness.php';
+$appData = ninoSandbox( 'sweep-open-basedir-note' );
+$sandbox = ninoSandboxDir( $appData );
+echo "\nSANDBOX ". $sandbox. "\n";
+mkdir( $sandbox. '/private/templates', 0755, true );
+mkdir( $sandbox. '/public', 0755, true );
+// Only the templates and the code are in the folders that are allowed from here on
+ini_set( 'open_basedir', $argv[1]. ':'. $sandbox. '/private/templates' );
+echo "\nRESULT ". json_encode( \Nino\Backup::whole( $appData ) ). "\n";
+PHP );
+
+$out		= [];
+exec( escapeshellarg( PHP_BINARY ). ' '. escapeshellarg( $child ). ' '. escapeshellarg( dirname( __DIR__ ) ). ' '. escapeshellarg( NINO_FEATURES_DIR ). ' 2>&1', $out );
+$said = implode( "\n", $out );
+preg_match( '/^RESULT (.*)$/m', $said, $found );
+preg_match( '/^SANDBOX (.*)$/m', $said, $made );
+
+if( isset( $made[1] ) === true && str_starts_with( $made[1], sys_get_temp_dir(). '/' ) === true )
+	\Nino\Filesystem::removeDir( $made[1] );
+
+check( 'under open_basedir the trees that lie outside the allowed folders are not in the note, and the templates that lie inside are', isset( $found[1] ) === true && json_decode( $found[1], true ) === [ 'templates' ] );
 
 // --- A database that this request holds is no file of the snapshot, and so none to remove ----------------------------------------------------
 
@@ -1019,8 +1197,8 @@ $mock = static fn( string $key, array $data, string $module ): array => [ 'key' 
 $appData['./nino/features/all'] = [ 'guards' => $mock( 'guards', [ '/data/real', '/data/linkdir', '/data/cache', '/data/missing' ], '' ) ];
 $named		= \Nino\Backup::whole( $appData );
 
-check( 'a folder below data/ that a feature names is in the note where it is there, and not where it is a link, where it is one of the names a backup leaves out, or where it is not there', in_array( 'data/real', $named, true ) === true
-	&& in_array( 'data/linkdir', $named, true ) === false && in_array( 'data/cache', $named, true ) === false && in_array( 'data/missing', $named, true ) === false );
+check( 'a folder below data/ that a feature names is in the note where it is there and where it is not there, and not where it is a link or where it is one of the names a backup leaves out', in_array( 'data/real', $named, true ) === true
+	&& in_array( 'data/linkdir', $named, true ) === false && in_array( 'data/cache', $named, true ) === false && in_array( 'data/missing', $named, true ) === true );
 
 $entry = static fn( string $file ): array => [ $file, 1, 1, 1, 1, PHP_INT_MAX ];
 $none	 = \Nino\Backup::stale( $appData, [ 'data/../templates', 'data/real/' ], [ 'data/../templates/a.tpl' => $entry( '/x' ), 'data/real//b.txt' => $entry( '/y' ) ], [], [] );
