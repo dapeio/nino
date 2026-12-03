@@ -1917,6 +1917,31 @@ check( 'activating a valid key answers the refreshed entry, localized like the l
 check( '...and names what it switched on: itself, as the requirement was on already', $body['switchedOn'] === [ [ 'key' => 'sample', 'name' => 'Beispiel-Feature' ] ] && isset( $body['found'] ) === false );
 check( '...and the tile follows', \Nino\Modules\Features\Admin::summary( $appData )['value'] === 2 );
 check( 'activating one that is on already switches nothing on', callFeatures( $appData, 'apiActivate', [ 'key' => 'sample' ] )[1]['switchedOn'] === [] );
+// A type file that does not parse, or returns no array, is a type that is not there for the report of the shortcodes that still stand:
+// the switch is already written, so the request answers, never a ParseError. The broken type sorts before `found`, the one that holds [sample],
+// so a scan that stops at it is seen
+foreach( [ 'a syntax error' => "<?php return [ 'model' => [], '*' => [ 'a' => [ 'body' => '[sample]' ] ] ;\n", 'no array' => "<?php return 5;\n" ] as $form => $code ) {
+	file_put_contents( \Nino\Filesystem::path( $appData, '/elements/brokenfound.php' ), $code );
+	unset( $appData['./nino/filesystem/cache'], $appData['./nino/elements/cache'] );
+	$notices = [];
+	set_error_handler( static function( int $level, string $message ) use ( &$notices ): bool {
+		$notices[] = $message;
+		return true;
+	} );
+	try {
+		[ $status, $body ] = callFeatures( $appData, 'apiDeactivate', [ 'key' => 'sample' ] );
+	} catch( \Throwable $e ) {
+		[ $status, $body ] = [ get_class( $e ), [] ];
+	}
+	restore_error_handler();
+	check( 'deactivating with a type file with '. $form. ' in the project: 200, the places of the other files, none of the broken one, and the switch is written', $status === 200
+		&& ( $body['found'][0]['total'] ?? null ) === 4 && in_array( 'brokenfound', array_map( static fn( array $place ): string => explode( '/', $place['where'] )[0], array_filter( $body['found'][0]['places'] ?? [], static fn( array $place ): bool => $place['kind'] === 'element' ) ), true ) === false
+		&& in_array( '\\Nino\\Modules\\Sample', \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/modules'], true ) === false );
+	check( '...and the notice of a type that is not there is in the log', in_array( "Invalid element php file '/elements/brokenfound.php'", $notices, true ) );
+	unlink( \Nino\Filesystem::path( $appData, '/elements/brokenfound.php' ) );
+	unset( $appData['./nino/filesystem/cache'], $appData['./nino/elements/cache'] );
+	\Nino\Features::activate( $appData, 'sample' );
+}
 callFeatures( $appData, 'apiDeactivate', [ 'key' => 'sample' ] );
 callFeatures( $appData, 'apiDeactivate', [ 'key' => 'helper' ] );
 check( 'with the requirement off too, both are named: the one asked for first, the requirement after it', callFeatures( $appData, 'apiActivate', [ 'key' => 'sample' ] )[1]['switchedOn'] === [ [ 'key' => 'sample', 'name' => 'Beispiel-Feature' ], [ 'key' => 'helper', 'name' => 'Helper' ] ] );

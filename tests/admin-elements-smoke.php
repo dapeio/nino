@@ -1427,6 +1427,57 @@ unset( $appData['./nino/filesystem/cache'], $appData['./nino/locales/text'], $ap
 [ $status ] = callDev( $appData, \Nino\Modules\Language\Translations::class, 'apiImport', [ 'targetLocale' => 'it_IT', 'translation' => $offTranslation ] );
 check( '...and once its file is gone it is no target again', $status === 400 );
 
+// A type file that does not parse, or returns no array, is a type that is not there for the translations too: info and export answer
+// without it and with every other type whole, and an import that names it skips its fields. Never a ParseError out of the request
+$translationOf = static function( array &$appData, string $action, array $data = [] ): array {
+	try {
+		return ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], $data, $action );
+	} catch( \Throwable $e ) {
+		return [ get_class( $e ), null ];
+	}
+};
+[ , $healthyInfo ] = $translationOf( $appData, 'translations/info' );
+[ , $healthyExport ] = $translationOf( $appData, 'translations/export' );
+$brokenForms = [
+	'a syntax error' => "<?php return [ 'title' => 'Broken', 'model' => [ 'title' => [ 'type' => 'string', 'locale' => true ] ], '*' => [ 'a' => [] ], 'de_DE' => [ 'a' => [ 'title' => 'Alt' ] ] ;\n",
+	'no array' => "<?php return 5;\n",
+];
+foreach( $brokenForms as $form => $code ) {
+	$brokenFile = \Nino\Filesystem::path( $appData, '/elements/translationbroken.php' );
+	file_put_contents( $brokenFile, $code );
+	unset( $appData['./nino/filesystem/cache'], $appData['./nino/elements/cache'] );
+
+	$notices = [];
+	set_error_handler( static function( int $level, string $message ) use ( &$notices ): bool {
+		$notices[] = $message;
+		return true;
+	} );
+	[ $infoStatus, $info ] = $translationOf( $appData, 'translations/info' );
+	[ $exportStatus, $export ] = $translationOf( $appData, 'translations/export' );
+	$document = $healthyExport;
+	$document['text'] = [];
+	$document['elements'] = [ 'translationbroken' => [ 'a' => [ 'title' => 'Neu' ] ], 'translationtype' => [ 'item' => [ 'title' => 'Project X' ] ] ];
+	[ $importStatus, $import ] = $translationOf( $appData, 'translations/import', [ 'targetLocale' => 'en_US', 'translation' => $document ] );
+	restore_error_handler();
+
+	check( 'a type file with '. $form. ': translations/info answers with the counts of the other types', $infoStatus === 200 && $info === $healthyInfo );
+	check( '...translations/export answers with every other type whole and none of the broken one', $exportStatus === 200 && $export === $healthyExport && isset( $export['elements']['translationbroken'] ) === false );
+	check( '...translations/import skips the fields of the broken type, counts them, and imports the healthy type beside it', $importStatus === 200 && $import['elements'] === [ 'imported' => 1, 'skipped' => 1 ]
+		&& \Nino\Filesystem::getFileContent( $appData, '/elements/translationtype.php', [] )['en_US']['item']['title'] === 'Project X' );
+	check( '...each read leaves the notice of a type that is not there, and the file is as it was', count( array_filter( $notices, static fn( string $message ): bool => str_contains( $message, 'Invalid element php file' ) && str_contains( $message, 'translationbroken' ) ) ) >= 3
+		&& file_get_contents( $brokenFile ) === $code );
+
+	unlink( $brokenFile );
+	unset( $appData['./nino/filesystem/cache'], $appData['./nino/elements/cache'] );
+	\Nino\Filesystem::mutate( $appData, '/elements/translationtype.php', function( array $fresh ): array {
+		unset( $fresh['en_US']['item']['title'] );
+		return $fresh;
+	} );
+}
+unset( $appData['./nino/filesystem/cache'], $appData['./nino/elements/cache'] );
+[ , $afterExport ] = $translationOf( $appData, 'translations/export' );
+check( 'a type file that is not there is the same: the export of the others is the one it was', $afterExport === $healthyExport );
+
 \Nino\Auth::logoutUser( $appData );
 [ $status ] = callDev( $appData, \Nino\Modules\Language\Translations::class, 'apiExport' );
 check( 'Translations actions require an authed _admin session', $status === 401 );

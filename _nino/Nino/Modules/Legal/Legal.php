@@ -476,8 +476,9 @@ namespace Nino\Modules {
 			foreach( self::_unitElements( $appData, true ) as $unitElements ) {
 
 				// Only what the project has, and only the language that is new
-				$stored		= \Nino\Filesystem::getFileContent( $appData, '/elements/'. $unitElements['type']. '.php', [] );
-				$present	= self::_sectionIds( is_array( $stored ) === true ? $stored : [] );
+				// A type file that does not parse, or returns no array, is a type that is not there: it has no section to add a version to.
+				// Measured with a type file that ends in '] ;' (a ParseError out of the request that adds the language) and one that returns 5
+				$present	= self::_sectionIds( \Nino\Elements::typeData( $appData, $unitElements['type'] ) );
 
 				$data = [ '*' => array_intersect_key( (array) ( $unitElements['data']['*'] ?? [] ), $present ), $locale => array_intersect_key( (array) ( $unitElements['data'][$locale] ?? [] ), $present ) ];
 

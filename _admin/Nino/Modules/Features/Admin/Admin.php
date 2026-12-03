@@ -1684,9 +1684,13 @@ namespace Nino\Modules\Features {
 			foreach( glob( \Nino\Filesystem::path( $appData, '/elements' ). '/*.php' ) ?: [] as $file ) {
 
 				$type = basename( $file, '.php' );
-				$data = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $type. '.php', [] );
 
-				foreach( is_array( $data ) === true ? $data : [] as $bucket => $elements ) {
+				// The switch is already written when this runs: a type file that does not parse, or returns no array, is a type
+				// that is not there and is left out of the report, as the request must not answer a 500. Measured with a type file
+				// that ends in '] ;' (a ParseError out of the request) and one that returns 5
+				$data = \Nino\Elements::typeData( $appData, $type );
+
+				foreach( $data as $bucket => $elements ) {
 
 					if( in_array( $bucket, [ 'title', 'model', 'autoincrement' ], true ) === true || is_array( $elements ) === false )
 						continue;

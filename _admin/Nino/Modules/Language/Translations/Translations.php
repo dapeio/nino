@@ -192,7 +192,10 @@ namespace Nino\Modules\Language {
 					continue;
 				}
 
-				$typeData = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $type. '.php', [] );
+				// Not reached for a type file that does not parse: the reference above leaves such a type out, so the check before
+				// this line skips it. The read only guards against a file that breaks between the two. Measured with a type file
+				// that ends in '] ;' (the reference answers without it) and one that returns 5
+				$typeData = \Nino\Elements::typeData( $appData, $type );
 				$model 		= is_array( $typeData['model'] ?? null ) ? $typeData['model'] : [];
 				$changes 	= [];
 
@@ -288,7 +291,9 @@ namespace Nino\Modules\Language {
 			foreach( glob( \Nino\Filesystem::path( $appData, '/elements' ). '/*.php' ) ?: [] as $file ) {
 
 				$type 		= basename( $file, '.php' );
-				$typeData = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $type. '.php', [] );
+				// A type file that does not parse, or returns no array, is a type that is not there: it carries no text to hand off.
+				// Measured with a type file that ends in '] ;' (a ParseError out of info and export) and one that returns 5
+				$typeData = \Nino\Elements::typeData( $appData, $type );
 				$model 		= is_array( $typeData['model'] ?? null ) ? $typeData['model'] : [];
 				$nativeData = is_array( $typeData[$native] ?? null ) ? $typeData[$native] : [];
 

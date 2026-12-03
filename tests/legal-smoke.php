@@ -530,6 +530,34 @@ $lone['/nino/modules'] = \Nino\Filesystem::getFileContent( $lone, '/config.php',
 $germanBefore = legalType( $lone, 'privacy' )['de_DE'];
 $lone['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
 \Nino\Filesystem::putFileContent( $lone, '/text/en_US.php', [] );
+// A type file that does not parse, or returns no array, is a type that is not there: the language still gets the sections of the other
+// type, whichever of the two is the broken one (the unit names 'legal' first), the broken file is not touched, and nothing is thrown out
+// of the request that adds the language
+$loneFiles = [ 'privacy' => $loneDir. '/private/elements/privacy.php', 'legal' => $loneDir. '/private/elements/legal.php', 'text' => $loneDir. '/private/text/en_US.php' ];
+$loneBytes = array_map( 'file_get_contents', $loneFiles );
+foreach( [ 'privacy' => 'legal', 'legal' => 'privacy' ] as $brokenType => $otherType )
+	foreach( [ 'a syntax error' => "<?php return [ 'model' => [], '*' => [ 'hosting' => [] ] ;\n", 'no array' => "<?php return 5;\n" ] as $form => $code ) {
+		file_put_contents( $loneFiles[$brokenType], $code );
+		unset( $lone['./nino/filesystem/cache'], $lone['./nino/elements/cache'] );
+		$notices = [];
+		set_error_handler( static function( int $level, string $message ) use ( &$notices ): bool {
+			$notices[] = $message;
+			return true;
+		} );
+		try {
+			$added = \Nino\Modules\Legal::addLocale( $lone, 'en_US' );
+		} catch( \Throwable $e ) {
+			$added = get_class( $e );
+		}
+		restore_error_handler();
+		check( 'a '. $brokenType. ' type file with '. $form. ': a language is added with the sections of the '. $otherType. ' type, and the broken file is as it was', $added === true
+			&& isset( legalType( $lone, $otherType )['en_US'] ) === true && file_get_contents( $loneFiles[$brokenType] ) === $code );
+		check( '...and the notice of a type that is not there is the one in the log', in_array( "Invalid element php file '/elements/". $brokenType. ".php'", $notices, true ) );
+		foreach( $loneFiles as $name => $file )
+			file_put_contents( $file, $loneBytes[$name] );
+		unset( $lone['./nino/filesystem/cache'], $lone['./nino/elements/cache'] );
+	}
+
 check( 'a language the unit has texts for gets the page details, the field labels and the hints from the unit', \Nino\Modules\Legal::addLocale( $lone, 'en_US' ) === true
 	&& ( \Nino\Filesystem::getFileContent( $lone, '/text/en_US.php', [] )['[[/_nino/webpage/legal/privacy/name]]'] ?? null ) === 'Privacy'
 	&& str_contains( (string) ( \Nino\Filesystem::getFileContent( $lone, '/text/en_US.php', [] )['[[/_admin/elements/type/privacy/hint]]'] ?? '' ), 'not legal advice' ) );
