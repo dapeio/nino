@@ -103,7 +103,7 @@ function lockWaits( array &$appData, string $virtual ): bool {
 }
 
 // The second process of a race: php admin-elements-smoke.php peer <mode> <sandbox> <json> - 'save', a save() of another request on the same
-// project; 'upload', the panel's upload of a picture; 'writeafter', a write of the type file the moment its lock is let go; 'hold', the lock of a type file held until the file that says go is there, and the
+// project; 'upload', the panel's upload of a picture; 'removeimage', the panel's removal of one; 'writeafter', a write of the type file the moment its lock is let go; 'hold', the lock of a type file held until the file that says go is there, and the
 // element deleted under it
 if( ( $argv[1] ?? '' ) === 'peer' ) {
 
@@ -117,6 +117,17 @@ if( ( $argv[1] ?? '' ) === 'peer' ) {
 		\Nino\Auth::loginUser( $peer, 'api-admin@example.com', 'correct horse battery staple' );
 
 		[ $status, $body ] = uploadPicture( $peer, $args['data'], ( $args['alpha'] ?? false ) === true, (int) ( $args['variant'] ?? 0 ) );
+		echo json_encode( [ 'status' => $status, 'body' => $body ] );
+		exit( 0 );
+	}
+
+	// 'removeimage': the panel's removal of a picture
+	if( $argv[2] === 'removeimage' ) {
+
+		ninoBoot( $peer );
+		\Nino\Auth::loginUser( $peer, 'api-admin@example.com', 'correct horse battery staple' );
+
+		[ $status, $body ] = ninoCall( $peer, [ \Nino\Modules\Elements\Admin::class, 'apiRemoveImage' ], $args['data'] );
 		echo json_encode( [ 'status' => $status, 'body' => $body ] );
 		exit( 0 );
 	}
@@ -2476,6 +2487,32 @@ else {
 	check( 'a second process deletes the element while the upload waits for the lock', $removed === [ 'ok' => true ] && \Nino\Elements::getElement( $upWindow(), '/apiup/gone', '*' ) === false );
 	check( '...the upload is 404 elements_unknown, the code the panel sends for an element that is none, and not elements_save_failed', ( $answer['status'] ?? 0 ) === 404 && ( $answer['body']['code'] ?? '' ) === 'elements_unknown' );
 	check( '...and no picture of the deleted element is left on the disk', $upFiles( 'gone' ) === [] );
+}
+
+// The same for the removal of a picture: an element deleted while the removal waits for the lock is a missing element, 404, and not a field that holds no picture
+if( is_readable( '/proc/locks' ) === false )
+	echo "  skip - a removal of a picture that waits for the lock of the type file and finds its element deleted is 404 elements_unknown and writes nothing: /proc/locks is not there, and it is what tells that the removal waits\n";
+else {
+	\Nino\Elements::insertElement( $appData, '/apiup/gone-rm', [ 'title' => 'T' ], 'de_DE' );
+	[ $status, $body ] = uploadPicture( $upWindow(), $upTarget( 'gone-rm' ) );
+	$pictureName = $body['filename'] ?? '';
+	// A second element names the same picture, so that the deletion of the first leaves the file where it is
+	\Nino\Elements::insertElement( $appData, '/apiup/keeper', [ 'title' => 'K', 'photo' => $pictureName ], 'de_DE' );
+	check( 'a picture is uploaded to an element and a second element names the same file', $status === 200 && $pictureName !== '' && $upBytes( $pictureName ) !== '' );
+	$typeBefore = (string) file_get_contents( $sandbox. '/private/elements/apiup.php' );
+	@unlink( $signal( 'locked' ) );
+	@unlink( $signal( 'go' ) );
+	$holder = $peerStart( 'hold', [ 'type' => 'apiup', 'uri' => 'gone-rm', 'locked' => $signal( 'locked' ), 'go' => $signal( 'go' ) ] );
+	$waitFor( static fn(): bool => is_file( $signal( 'locked' ) ), [ $holder ] );
+	$remover = $peerStart( 'removeimage', [ 'data' => $upTarget( 'gone-rm' ) ] );
+	$waitFor( static function() use ( &$appData ): bool { return lockWaits( $appData, '/elements/apiup.php' ); }, [ $remover ] );
+	file_put_contents( $signal( 'go' ), 'go' );
+	$removed = json_decode( $peerEnd( $holder ), true );
+	$typeAfterDelete = (string) file_get_contents( $sandbox. '/private/elements/apiup.php' );
+	$answer = json_decode( $peerEnd( $remover ), true );
+	check( 'a second process deletes the element while the removal of its picture waits for the lock', $removed === [ 'ok' => true ] && \Nino\Elements::getElement( $upWindow(), '/apiup/gone-rm', '*' ) === false && $typeAfterDelete !== $typeBefore );
+	check( '...the removal is 404 elements_unknown, as the upload of the same case is, and not 200 with no filename', ( $answer['status'] ?? 0 ) === 404 && ( $answer['body']['code'] ?? '' ) === 'elements_unknown' );
+	check( '...nothing is written and the file that the other element names is still on the disk', (string) file_get_contents( $sandbox. '/private/elements/apiup.php' ) === $typeAfterDelete && $upName( 'keeper' ) === $pictureName && $upBytes( $pictureName ) !== '' );
 }
 
 // A save that carries the stamp of an image field: a picture another request uploaded since is the conflict, whatever the cache of this one holds

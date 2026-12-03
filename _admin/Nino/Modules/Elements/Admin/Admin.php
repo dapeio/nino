@@ -832,7 +832,8 @@ namespace Nino\Modules\Elements {
 		 *	element's own upload wrote (the name apiUploadImage() builds for this
 		 *	field and language, or the one an earlier upload built, see _earlierImageBase()) and no other image field or
 		 *	language of the element still names it. Answering [ 'filename' => null ] for a field
-		 *	that holds none makes the call safe to repeat. A request may carry a 'stamp' as the upload does: a
+		 *	that holds none makes the call safe to repeat; an element that is not there - also one that another
+		 *	request deleted while this one waited for the lock - is 404 elements_unknown and nothing is written. A request may carry a 'stamp' as the upload does: a
 		 *	field that holds another picture than the one it was taken of is 409 elements_image_changed and
 		 *	keeps it
 		 *
@@ -888,6 +889,14 @@ namespace Nino\Modules\Elements {
 			try {
 
 				unset( $appData['./nino/elements/cache'] );
+
+				// The element was there before the lock and is not when it is taken: a delete that held the lock first. That is
+				// a missing element, as it is for the upload, and not a field that holds no picture. Nothing is written and no
+				// file is let go
+				if( \Nino\Elements::getElement( $appData, $elementUri, '*' ) === false ) {
+					\Nino\Http::fail( $request, 404, 'element not found', 'elements_unknown' );
+					return;
+				}
 
 				$element 	= \Nino\Elements::getElement( $appData, $elementUri, $isLocaleField ? $locale : '*' );
 				$old 			= is_array( $element ) ? ( $element[$key] ?? null ) : null;
