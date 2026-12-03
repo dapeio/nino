@@ -103,6 +103,9 @@ namespace Nino\Modules {
 		// How many findings the dashboard shows before it says there are more
 		private const int NOTICES = 8;
 
+		// Where config.php remembers the languages a type missed because its file did not read: type => [ language, ... ]
+		private const string MISSED = '/nino/legal/missed';
+
 		// One section of a page - declared once, the way Navigation's markup is.
 		// [[text]] is what the section's callback left of the text
 		public static $html = [
@@ -365,7 +368,9 @@ namespace Nino\Modules {
 		 *	back with the next update of that feature. An element that is created
 		 *	again by hand is taken out of the list. Everything else - another type,
 		 *	one language only, a section of a feature that is off, one of the
-		 *	project's own - is none of this listener's business, and cheap to say so
+		 *	project's own - is none of this listener's business, and cheap to say so.
+		 *	A change of the two types is also the moment a language that a type file
+		 *	missed while it did not read is brought to it, see _catchUp()
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$change			(reference) The change, see \Nino\Elements
@@ -379,6 +384,8 @@ namespace Nino\Modules {
 
 			if( in_array( $type, array_column( self::PAGES, 'type' ), true ) === false || $uri === '' )
 				return;
+
+			self::_catchUp( $appData );
 
 			$operation = (string) ( $change['operation'] ?? '' );
 
@@ -445,6 +452,11 @@ namespace Nino\Modules {
 		 *	and a language it lacks, nothing else, so a section somebody deleted
 		 *	does not come back and no section is new.
 		 *
+		 *	A type file that does not read takes no part, and the language is
+		 *	remembered for it in MISSED: the sections of the language come to that
+		 *	type once the file is mended, with the next language that is added and
+		 *	with the next section of the two types that is saved - see _catchUp().
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$locale				The new language, its text file already there - it need not be switched on yet, which is the form's Save
 		 *
@@ -473,7 +485,60 @@ namespace Nino\Modules {
 			if( $words !== [] && \Nino\Features::mergeText( $appData, $path, $words, true ) === false )
 				return 'could not write '. $path;
 
+			$missed = [];
+			$added	= self::_addSections( $appData, $locale, '', $missed );
+
+			if( $added !== true )
+				return $added;
+
+			// A type file that did not read took no part: the language is remembered for it, to be brought once the file is mended
+			foreach( $missed as $type )
+				self::_remember( $appData, $type, $locale, true );
+
+			// Whatever an earlier language missed the same way, where the files allow it
+			self::_catchUp( $appData );
+
+			return true;
+		}
+
+		/**
+		 *	What a language that is there already missed: the sections of that
+		 *	language for a type whose file did not read when the language was added
+		 *	- and nothing else. It is what a second "add language" on an existing
+		 *	language asks for. Unlike addLocale() it writes nothing where nothing is
+		 *	remembered: no text, no page name, no section a type lacks in that
+		 *	language for any other reason
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$locale				The language
+		 *
+		 *	@return 	void
+		 */
+		public static function catchUpLocale( array &$appData, string $locale ): void {
+
+			if( preg_match( '/^[a-z]{2}_[A-Z]{2}$/', $locale ) === 1 )
+				self::_catchUp( $appData, $locale );
+		}
+
+		/**
+		 *	The versions of one language that the unit - and the units of the
+		 *	active features - bring for the sections a type has. Only the language
+		 *	that is asked for, only an id the type has, and only a bucket the type
+		 *	lacks: what somebody wrote or deleted stays as it is
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$locale
+		 *	@param		string		$only					The one type to see to, '' for both
+		 *	@param		array 		&$missed			(reference) Gets the type of every unit that has text for $locale where the type file does not read
+		 *
+		 *	@return 	true|string							true, or why a file could not be written
+		 */
+		private static function _addSections( array &$appData, string $locale, string $only, array &$missed ): true|string {
+
 			foreach( self::_unitElements( $appData, true ) as $unitElements ) {
+
+				if( $only !== '' && $unitElements['type'] !== $only )
+					continue;
 
 				// Only what the project has, and only the language that is new
 				// A type file that does not parse, or returns no array, is a type that is not there: it has no section to add a version to.
@@ -482,8 +547,15 @@ namespace Nino\Modules {
 
 				$data = [ '*' => array_intersect_key( (array) ( $unitElements['data']['*'] ?? [] ), $present ), $locale => array_intersect_key( (array) ( $unitElements['data'][$locale] ?? [] ), $present ) ];
 
-				if( $data[$locale] === [] )
+				if( $data[$locale] === [] ) {
+
+					// A file that is there and does not read is a type that missed this language: remembered, since nothing else tells it after the mending.
+					// Measured with a type file that ends in '] ;' and one that returns 5: neither has a section, and a second add of the language answered created:false
+					if( ( $unitElements['data'][$locale] ?? [] ) !== [] && \Nino\Filesystem::fileExists( $appData, '/elements/'. $unitElements['type']. '.php' ) === true && self::_readable( $appData, $unitElements['type'] ) === false )
+						$missed[] = $unitElements['type'];
+
 					continue;
+				}
 
 				$seeded = \Nino\Elements::seed( $appData, $unitElements['type'], $data, [ $locale ] );
 
@@ -492,6 +564,127 @@ namespace Nino\Modules {
 			}
 
 			return true;
+		}
+
+		/**
+		 *	Whether the type file reads as an array with something in it. A file
+		 *	with a syntax error throws where it is included: that is answered
+		 *	here, without the notice the readers of \Nino\Elements give
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The bare name of the type
+		 *
+		 *	@return 	bool
+		 */
+		private static function _readable( array &$appData, string $type ): bool {
+
+			try {
+				$content = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $type. '.php', false );
+			}
+			catch( \ParseError ) {
+				return false;
+			}
+
+			return is_array( $content ) === true && $content !== [];
+		}
+
+		/**
+		 *	Write down that a type missed a language, or that it has it: the
+		 *	list MISSED in config.php, type => [ language, ... ]. Nothing but the
+		 *	type and the language is kept - what the type then lacks is read from
+		 *	the unit and the type when the file is mended
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The bare name of the type
+		 *	@param		string		$locale
+		 *	@param		bool			$add					True to write it down, false to take it out
+		 *
+		 *	@return 	void
+		 */
+		private static function _remember( array &$appData, string $type, string $locale, bool $add ): void {
+
+			if( \Nino\Filesystem::lockFile( $appData, '/config.php' ) === false )
+				return;
+
+			try {
+
+				$missed = \Nino\AppData::stored( $appData, self::MISSED, [] );
+				$missed = is_array( $missed ) === true ? $missed : [];
+				$list		= array_values( array_map( 'strval', (array) ( $missed[$type] ?? [] ) ) );
+				$listed	= in_array( $locale, $list, true );
+
+				if( $add === $listed )
+					return;
+
+				$list = $add === true ? array_merge( $list, [ $locale ] ) : array_values( array_diff( $list, [ $locale ] ) );
+
+				if( $list === [] )
+					unset( $missed[$type] );
+				else
+					$missed[$type] = $list;
+
+				if( $missed === [] )
+					unset( $appData[ self::MISSED ] );
+				else
+					$appData[ self::MISSED ] = $missed;
+
+				\Nino\AppData::writeContentData( $appData, [ self::MISSED ] );
+			} finally {
+				\Nino\Filesystem::unlockFile( $appData, '/config.php' );
+			}
+		}
+
+		/**
+		 *	The languages a type missed because its file did not read, brought
+		 *	to it once the file does. Run where something is written anyway -
+		 *	a language that is added, a section of the two types that is saved -
+		 *	never by a page request: with nothing remembered it is one read of
+		 *	config.php. A language whose text file is gone and that the site does
+		 *	not serve is forgotten, not brought. A type that still does not read
+		 *	stays remembered. What the project deleted or wrote is as _addSections()
+		 *	leaves it: a section the type lacks does not come back
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$only					The one language to see to, '' for every one remembered
+		 *
+		 *	@return 	void
+		 */
+		private static function _catchUp( array &$appData, string $only = '' ): void {
+
+			$missed = \Nino\AppData::stored( $appData, self::MISSED, [] );
+
+			if( is_array( $missed ) === false || $missed === [] || self::_active( $appData ) === false )
+				return;
+
+			$available	= \Nino\Locales::getAvailableLocales( $appData );
+			$types			= array_column( self::PAGES, 'type' );
+
+			foreach( $missed as $type => $locales )
+				foreach( (array) $locales as $locale ) {
+
+					$type		= (string) $type;
+					$locale	= (string) $locale;
+
+					if( $only !== '' && $locale !== $only )
+						continue;
+
+					// A language that is gone, a type that is gone: nothing to bring
+					if( in_array( $type, $types, true ) === false || preg_match( '/^[a-z]{2}_[A-Z]{2}$/', $locale ) !== 1
+						|| ( in_array( $locale, $available, true ) === false && \Nino\Filesystem::fileExists( $appData, '/text/'. $locale. '.php' ) === false )
+						|| \Nino\Filesystem::fileExists( $appData, '/elements/'. $type. '.php' ) === false ) {
+						self::_remember( $appData, $type, $locale, false );
+						continue;
+					}
+
+					if( self::_readable( $appData, $type ) === false )
+						continue;
+
+					// Seeding commits the sections it adds, which asks for this once more: by then the type has them, and nothing is left to add
+					$still = [];
+
+					if( self::_addSections( $appData, $locale, $type, $still ) === true && $still === [] )
+						self::_remember( $appData, $type, $locale, false );
+				}
 		}
 
 		/**

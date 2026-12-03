@@ -307,6 +307,11 @@ namespace Nino\Modules\Language {
 					return;
 				}
 
+				// What a type file missed while it did not read, when this language was added: brought when adding it a second time, which is what
+				// a person does after the repair. Only what was remembered - the file of the translation is not touched
+				if( class_exists( '\\Nino\\Modules\\Legal' ) === true )
+					\Nino\Modules\Legal::catchUpLocale( $appData, $locale );
+
 				$existing = \Nino\Filesystem::getFileContent( $appData, $textDir. '/'. $locale. '.php', [] );
 				\Nino\Http::ok( $request, [
 					'locale' 	=> $locale,

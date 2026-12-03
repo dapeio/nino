@@ -575,6 +575,169 @@ check( 'a malformed code, or a module that is off, changes nothing and says true
 	return \Nino\Modules\Legal::addLocale( $off, 'fr_FR' ) === true && is_file( ninoSandboxDir( $off ). '/private/text/fr_FR.php' ) === false;
 } )() );
 \Nino\Filesystem::removeDir( $loneDir );
+
+// A language a broken type file missed comes to the type once the file is mended: remembered in config.php by the language that is added,
+// brought by the next language that is added or the next section of the two types that is saved - and only what the type has, only the
+// language it missed. Measured on the base: the type has no version of the language after the mending, and nothing remembers it
+echo "A language a broken type file missed\n";
+
+$mendBuild = static function( string $name ): array {
+	$sandbox = ninoSandbox( $name );
+	$dir = ninoSandboxDir( $sandbox );
+	$sandbox['/nino/dir'] = '';
+	foreach( [ 'private/templates', 'private/text', 'private/assets', 'public/images' ] as $directory )
+		mkdir( $dir. '/'. $directory, 0777, true );
+	\Nino\Filesystem::putFileContent( $sandbox, '/config.php', [ '/nino/locales/native' => 'de_DE', '/nino/locales/available' => [ 'de_DE' ], '/nino/modules' => [], '/nino/html/assets' => [], '/nino/http/routes' => [] ] );
+	ninoCall( $sandbox, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'de_DE' ], 'modules' => [] ] );
+	$sandbox['/nino/modules'] = \Nino\Filesystem::getFileContent( $sandbox, '/config.php', [] )['/nino/modules'];
+	\Nino\Html::init( $sandbox );
+	\Nino\Modules\Legal::init( $sandbox );
+	return $sandbox;
+};
+$mendQuiet = static function( callable $do ): mixed {
+	set_error_handler( static fn( int $level, string $message ): bool => true );
+	try {
+		return $do();
+	} finally {
+		restore_error_handler();
+	}
+};
+$mendDrop = static function( array &$sandbox ): void {
+	unset( $sandbox['./nino/filesystem/cache'], $sandbox['./nino/elements/cache'] );
+};
+$mendMissed = static fn( array &$sandbox ): mixed => \Nino\Filesystem::getFileContent( $sandbox, '/config.php', [] )['/nino/legal/missed'] ?? [];
+$mendBroken = "<?php return [ 'model' => [], '*' => [ 'hosting' => [] ] ;\n";
+
+$mend		= $mendBuild( 'legal-mend' );
+$mendDir	= ninoSandboxDir( $mend );
+$mendFile	= $mendDir. '/private/elements/privacy.php';
+\Nino\Elements::updateElement( $mend, '/privacy/hosting', [ 'title' => 'Mein Hosting' ], 'de_DE' );
+\Nino\Elements::deleteElement( $mend, '/privacy/rights', '*' );
+$mendGood	= file_get_contents( $mendFile );
+$mendGerman	= legalType( $mend, 'privacy' )['de_DE'];
+
+file_put_contents( $mendFile, $mendBroken );
+$mendDrop( $mend );
+$mend['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
+\Nino\Filesystem::putFileContent( $mend, '/text/en_US.php', [] );
+check( 'a language is added while the privacy file does not read: the imprint gets it, and the language is remembered for the privacy type alone', $mendQuiet( static fn(): bool => \Nino\Modules\Legal::addLocale( $mend, 'en_US' ) === true )
+	&& isset( legalType( $mend, 'legal' )['en_US'] ) === true && $mendMissed( $mend ) === [ 'privacy' => [ 'en_US' ] ] );
+
+// Still broken: a section of the imprint is saved, and nothing is lost
+$mendDrop( $mend );
+check( 'a section saved while the file is still broken leaves the memory as it is', $mendQuiet( static function() use ( &$mend ): bool {
+	\Nino\Elements::updateElement( $mend, '/legal/provider', [ 'title' => 'Impressum!' ], 'de_DE' );
+	return true;
+} ) && $mendMissed( $mend ) === [ 'privacy' => [ 'en_US' ] ] );
+
+file_put_contents( $mendFile, $mendGood );
+$mendDrop( $mend );
+check( 'the file is mended: the type still has no version of the language - nothing runs by itself', isset( legalType( $mend, 'privacy' )['en_US'] ) === false && $mendMissed( $mend ) === [ 'privacy' => [ 'en_US' ] ] );
+
+\Nino\Elements::updateElement( $mend, '/legal/provider', [ 'title' => 'Impressum' ], 'de_DE' );
+$mendPrivacy = legalType( $mend, 'privacy' );
+check( 'the next section saved brings the language to the type: every section it has, in the unit\'s words', isset( $mendPrivacy['en_US']['hosting']['title'] ) === true && count( $mendPrivacy['en_US'] ) === count( $mendGerman ) );
+check( '...not a section somebody deleted, and not a word of the German versions', isset( $mendPrivacy['en_US']['rights'] ) === false && isset( $mendPrivacy['*']['rights'] ) === false && $mendPrivacy['de_DE'] === $mendGerman );
+check( '...and it is forgotten, so a second save brings nothing', $mendMissed( $mend ) === [] && ( function() use ( &$mend, $mendPrivacy ) {
+	\Nino\Elements::updateElement( $mend, '/legal/provider', [ 'title' => 'Impressum' ], 'de_DE' );
+	return legalType( $mend, 'privacy' ) === $mendPrivacy;
+} )() );
+\Nino\Filesystem::removeDir( $mendDir );
+
+// A version somebody wrote after the mending stays
+$mend		= $mendBuild( 'legal-mend-written' );
+$mendDir	= ninoSandboxDir( $mend );
+$mendFile	= $mendDir. '/private/elements/privacy.php';
+$mendGood	= file_get_contents( $mendFile );
+file_put_contents( $mendFile, "<?php return 5;\n" );
+$mendDrop( $mend );
+$mend['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
+\Nino\Filesystem::putFileContent( $mend, '/text/en_US.php', [] );
+$mendQuiet( static fn(): bool => \Nino\Modules\Legal::addLocale( $mend, 'en_US' ) );
+check( 'a type file that returns no array is remembered the same way', $mendMissed( $mend ) === [ 'privacy' => [ 'en_US' ] ] );
+file_put_contents( $mendFile, $mendGood );
+$mendDrop( $mend );
+\Nino\Elements::insertElement( $mend, '/privacy/hosting', [ 'title' => 'My hosting' ], 'en_US' );
+\Nino\Elements::updateElement( $mend, '/privacy/hosting', [ 'title' => 'My hosting' ], 'en_US' );
+$mendPrivacy = legalType( $mend, 'privacy' );
+check( 'a version written by hand after the mending is not replaced by the unit\'s, and the others of that language come', ( $mendPrivacy['en_US']['hosting']['title'] ?? null ) === 'My hosting'
+	&& count( $mendPrivacy['en_US'] ) === count( $mendPrivacy['de_DE'] ) && $mendMissed( $mend ) === [] );
+\Nino\Filesystem::removeDir( $mendDir );
+
+// A language that is gone is not brought
+$mend		= $mendBuild( 'legal-mend-gone' );
+$mendDir	= ninoSandboxDir( $mend );
+$mendFile	= $mendDir. '/private/elements/privacy.php';
+$mendGood	= file_get_contents( $mendFile );
+file_put_contents( $mendFile, $mendBroken );
+$mendDrop( $mend );
+$mend['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
+\Nino\Filesystem::putFileContent( $mend, '/text/en_US.php', [] );
+$mendQuiet( static fn(): bool => \Nino\Modules\Legal::addLocale( $mend, 'en_US' ) );
+$mend['/nino/locales/available'] = [ 'de_DE' ];
+unlink( $mendDir. '/private/text/en_US.php' );
+file_put_contents( $mendFile, $mendGood );
+$mendDrop( $mend );
+\Nino\Elements::updateElement( $mend, '/legal/provider', [ 'title' => 'Impressum' ], 'de_DE' );
+check( 'a language whose text file is gone and that is not served any more is forgotten, and not brought', isset( legalType( $mend, 'privacy' )['en_US'] ) === false && $mendMissed( $mend ) === [] );
+\Nino\Filesystem::removeDir( $mendDir );
+
+// A language added after the mending brings the first one too
+$mend		= $mendBuild( 'legal-mend-next' );
+$mendDir	= ninoSandboxDir( $mend );
+$mendFile	= $mendDir. '/private/elements/privacy.php';
+$mendGood	= file_get_contents( $mendFile );
+file_put_contents( $mendFile, $mendBroken );
+$mendDrop( $mend );
+$mend['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
+\Nino\Filesystem::putFileContent( $mend, '/text/en_US.php', [] );
+$mendQuiet( static fn(): bool => \Nino\Modules\Legal::addLocale( $mend, 'en_US' ) );
+file_put_contents( $mendFile, $mendGood );
+$mendDrop( $mend );
+\Nino\Filesystem::putFileContent( $mend, '/text/fr_FR.php', [] );
+check( 'a language added after the mending brings what an earlier one missed', $mendQuiet( static fn(): bool => \Nino\Modules\Legal::addLocale( $mend, 'fr_FR' ) === true )
+	&& isset( legalType( $mend, 'privacy' )['en_US']['hosting']['title'] ) === true && isset( legalType( $mend, 'privacy' )['fr_FR'] ) === false && $mendMissed( $mend ) === [] );
+
+// Nothing is remembered where nothing was missed: a language the unit has no text for, a type that is not there
+file_put_contents( $mendFile, $mendBroken );
+$mendDrop( $mend );
+\Nino\Filesystem::putFileContent( $mend, '/text/it_IT.php', [] );
+$mendQuiet( static fn(): bool => \Nino\Modules\Legal::addLocale( $mend, 'it_IT' ) );
+check( 'a broken type file is no reason to remember a language the unit has no text for', $mendMissed( $mend ) === [] );
+unlink( $mendFile );
+$mendDrop( $mend );
+\Nino\Filesystem::putFileContent( $mend, '/text/es_ES.php', [] );
+$mendQuiet( static fn(): bool => \Nino\Modules\Legal::addLocale( $mend, 'es_ES' ) );
+check( 'a type file that is not there is no type that missed a language', $mendMissed( $mend ) === [] );
+\Nino\Filesystem::removeDir( $mendDir );
+
+// The Language panel: adding a language that is there brings what a type file missed, and writes nothing else
+$mend		= $mendBuild( 'legal-mend-panel' );
+$mendDir	= ninoSandboxDir( $mend );
+$mendFile	= $mendDir. '/private/elements/privacy.php';
+$mendGood	= file_get_contents( $mendFile );
+ninoUser( $mend, 'dev@example.com' );
+file_put_contents( $mendFile, $mendBroken );
+$mendDrop( $mend );
+[ $status, $body ] = $mendQuiet( static function() use ( &$mend ): array {
+	return ninoCall( $mend, [ \Nino\Modules\Language\Admin::class, 'apiAddLocale' ], [ 'locale' => 'en_US' ] );
+} );
+check( 'the panel adds a language while a type file does not read: it is created, and the type is remembered', $status === 200 && ( $body['created'] ?? null ) === true && $mendMissed( $mend ) === [ 'privacy' => [ 'en_US' ] ] );
+file_put_contents( $mendFile, $mendGood );
+$mendDrop( $mend );
+[ $status, $body ] = ninoCall( $mend, [ \Nino\Modules\Language\Admin::class, 'apiAddLocale' ], [ 'locale' => 'en_US' ] );
+$mendPrivacy = legalType( $mend, 'privacy' );
+check( 'adding the same language once the file is mended answers "exists" as it does, and the type has the sections of the language', $status === 200 && ( $body['created'] ?? null ) === false
+	&& isset( $mendPrivacy['en_US']['hosting']['title'] ) === true && count( $mendPrivacy['en_US'] ) === count( $mendPrivacy['de_DE'] ) && $mendMissed( $mend ) === [] );
+
+// Nothing remembered, nothing written: a version somebody deleted from the type is not asked for
+\Nino\Elements::deleteElement( $mend, '/privacy/hosting', 'en_US' );
+$mendBytes = [ file_get_contents( $mendFile ), file_get_contents( $mendDir. '/private/elements/legal.php' ), file_get_contents( $mendDir. '/private/text/en_US.php' ) ];
+$mendDrop( $mend );
+[ $status, $body ] = ninoCall( $mend, [ \Nino\Modules\Language\Admin::class, 'apiAddLocale' ], [ 'locale' => 'en_US' ] );
+check( 'adding it a third time, with nothing remembered, writes neither type file nor text file', $status === 200 && ( $body['created'] ?? null ) === false
+	&& $mendBytes === [ file_get_contents( $mendFile ), file_get_contents( $mendDir. '/private/elements/legal.php' ), file_get_contents( $mendDir. '/private/text/en_US.php' ) ] );
+\Nino\Filesystem::removeDir( $mendDir );
 $_POST['data'] = json_encode( [] );
 
 echo "\n";
