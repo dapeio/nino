@@ -2785,6 +2785,33 @@ foreach( [ 'staging', '', 'Development', [ 'development' ], true, null ] as $ref
 [ $status, $body ] = callDev( $appData, \Nino\Modules\Config\Admin::class, 'apiSave', [ 'fields' => [ '/nino/mode' => 'production' ] ] );
 check( 'a hand-edited mode reads as production: saving production over it is not a switch, and the answer says production', $status === 200 && ( $body['mode'] ?? '' ) === 'production' && $modeStored()['/nino/mode'] === 'production' && $modeStored()['/nino/error/display'] === true );
 
+/*	The line a save leaves in the activity log, read back from the log after a real request through the shell. The form is
+	sent as apiList() shows it, so nothing changes in config.php */
+$configLine = static function( array $fields ) use ( &$appData ): string {
+	$before = count( \Nino\Modules\Logs\Admin::recentLines( $appData, 500 ) );
+	[ $status ] = ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'fields' => $fields ], 'config/save' );
+	$lines = \Nino\Modules\Logs\Admin::recentLines( $appData, 500 );
+	return $status === 200 && count( $lines ) === $before + 1 ? (string) preg_replace( '/^.*?  .*?  /', '', $lines[0] ) : 'no line, status '. $status;
+};
+$logsWere = $modeStored()['/nino/admin/logs'] ?? true;
+callDev( $appData, \Nino\Modules\Config\Admin::class, 'apiSave', [ 'fields' => [ '/nino/admin/logs' => true ] ] );
+[ , $body ] = callDev( $appData, \Nino\Modules\Config\Admin::class, 'apiList' );
+$wholeForm = array_column( $body['fields'], 'value', 'key' );
+
+check( 'a save names the settings it was sent, in the form\'s order', $configLine( array_slice( $wholeForm, 3, 2, true ) ) === 'Edit Config /nino/session/force-secure-cookie, /nino/http/proxies' );
+check( '...and a key that is no setting of the form is left out of the line', $configLine( [ '/nino/cache/ttl' => $wholeForm['/nino/cache/ttl'], '/nino/not/a/field' => 'x', 'fields' => 1 ] ) === 'Edit Config /nino/cache/ttl' );
+$wholeLine = $configLine( array_reverse( $wholeForm, true ) );
+check( 'a save of the whole form names every setting, ends with a whole key and holds the log\'s length', $wholeLine === 'Edit Config '. implode( ', ', array_keys( $wholeForm ) ) && mb_strlen( $wholeLine ) <= \Nino\Activity::MESSAGE_LENGTH );
+
+$saveLine = new ReflectionMethod( \Nino\Modules\Config\Admin::class, '_saveLine' );
+$sentAll = array_keys( $wholeForm );
+// A line that does not fit names the keys that do, whole, and counts the rest
+$short = $saveLine->invoke( null, $sentAll, 80 );
+check( 'a line that does not fit names whole keys and counts the others', $short === 'Edit Config /nino/mode, /nino/error/log, /nino/error/display +10' && mb_strlen( $short ) <= 80 );
+check( '...the count is part of what has to fit', mb_strlen( $saveLine->invoke( null, $sentAll, 63 ) ) <= 63 && $saveLine->invoke( null, $sentAll, 63 ) === 'Edit Config /nino/mode, /nino/error/log +11' );
+check( '...and a line with no room for one name is the count alone', $saveLine->invoke( null, $sentAll, 16 ) === 'Edit Config +13' && $saveLine->invoke( null, [], 300 ) === 'Edit Config' && $saveLine->invoke( null, [ '/nope' ], 300 ) === 'Edit Config' );
+callDev( $appData, \Nino\Modules\Config\Admin::class, 'apiSave', [ 'fields' => [ '/nino/admin/logs' => $logsWere ] ] );
+
 // The login throttle: two ints on a tab of the Users panel, validated the
 // way Config validates - a maxtries of 0 would lock every account out, a
 // cooldown of 0 removes the throttle

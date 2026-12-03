@@ -265,9 +265,42 @@ namespace Nino\Modules\Config {
 
 		public static function log( string $action, array $data ): string {
 			return match( $action ) {
-				'config/save' => 'Edit Config '. implode( ', ', array_keys( is_array( $data['fields'] ?? null ) ? $data['fields'] : [] ) ),
+				'config/save' => self::_saveLine( is_array( $data['fields'] ?? null ) ? array_keys( $data['fields'] ) : [], \Nino\Activity::MESSAGE_LENGTH ),
 				default 			=> '',
 			};
+		}
+
+		/**
+		 *	The line a save leaves in the activity log: the settings of FIELDS
+		 *	the request sent, in the form's order. Only those: a save writes
+		 *	nothing for a key that is no field (apiSave() skips it), so the line
+		 *	must not name one. It is logged once the save has answered 200, so
+		 *	every key named here was validated and written.
+		 *
+		 *	Whole names only. \Nino\Activity cuts a message at its length, which
+		 *	would end the line inside the last key; when the names do not fit, as
+		 *	many as do are kept and the rest is counted ("... +3"). The count is
+		 *	part of what has to fit.
+		 *
+		 *	@param		array 		$sent					The keys of the posted fields
+		 *	@param		int				$most					The most characters the line may have
+		 *
+		 *	@return 	string
+		 */
+		private static function _saveLine( array $sent, int $most ): string {
+
+			$keys = array_keys( array_intersect_key( self::FIELDS, array_flip( array_map( 'strval', $sent ) ) ) );
+
+			// The most names that fit with the count of the others behind them; none is a line of its own
+			for( $n = count( $keys ); $n >= 0; $n-- ) {
+
+				$line = 'Edit Config'. ( $n > 0 ? ' '. implode( ', ', array_slice( $keys, 0, $n ) ) : '' ). ( $n < count( $keys ) ? ' +'. ( count( $keys ) - $n ) : '' );
+
+				if( mb_strlen( $line ) <= $most )
+					return $line;
+			}
+
+			return 'Edit Config';
 		}
 
 		/**
