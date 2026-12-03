@@ -4,7 +4,7 @@
 	<div class="wrap">
 		<h1>[[/template/page-404/hero/title]]</h1>
 		<p class="lead">[[/template/page-404/hero/subtitle]]</p>
-		[link class="button"][[/template/page-404/hero/button]][/link]
+		[link class="start-button"][[/template/page-404/hero/button]][/link]
 	</div>
 </section>
 [template /templates/html-footer]

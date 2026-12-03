@@ -5,7 +5,7 @@
 	<div class="wrap">
 		<h1>[[/template/page-home/hero/title]]</h1>
 		<p class="lead">[[/template/page-home/hero/subtitle]]</p>
-		[link /_nino/webpage/contact/uri class="button"][[/_nino/webpage/contact/name]][/link]
+		[link /_nino/webpage/contact/uri class="start-button"][[/_nino/webpage/contact/name]][/link]
 	</div>
 </section>
 <section class="section section--alt" id="start">

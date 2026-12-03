@@ -10,6 +10,6 @@
 				</ul>
 			</details>
 		</nav>
-		[link /_nino/webpage/contact/uri class="button"][[/template/frame-header/header/button]][/link]
+		[link /_nino/webpage/contact/uri class="start-button"][[/template/frame-header/header/button]][/link]
 	</div>
 </header>

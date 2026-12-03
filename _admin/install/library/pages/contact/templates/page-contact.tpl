@@ -13,7 +13,7 @@
 			<p class="lead">[[/project/company/general/description]]</p>
 			<address>[[/project/company/contact/address]]</address>
 			<p>[[/project/company/contact/phone]]</p>
-			<p><a class="button button--quiet" href="mailto:[[/project/company/contact/email]]">[[/project/company/contact/email]]</a></p>
+			<p><a class="start-button start-button--quiet" href="mailto:[[/project/company/contact/email]]">[[/project/company/contact/email]]</a></p>
 		</div>
 		<form class="nino-form" action="[[/nino/dir]]/.form" method="post">
 			[csrf]

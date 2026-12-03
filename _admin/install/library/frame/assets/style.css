@@ -2,17 +2,17 @@
 	stylesheets of the features. The bundle wraps the file in its layer: write rules, not the layer. It reads only the tokens --brand-... and
 	--page-... of Nino.css - turn them here, as in  :root { --brand-color-1: #0a7d5a; }  - and the classes are the site's own	*/
 .wrap { width: min(100% - 2 * var(--page-gutter), var(--page-width)); margin-inline: auto; }
-.button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: var(--page-space-2) var(--page-space-4); border-radius: var(--page-radius); background: var(--brand-accent); color: var(--brand-on-accent); font: 600 1rem/1.2 var(--brand-font-button); text-decoration: none; }
-.button:hover { filter: brightness(.9); }
+.start-button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: var(--page-space-2) var(--page-space-4); border-radius: var(--page-radius); background: var(--brand-accent); color: var(--brand-on-accent); font: 600 1rem/1.2 var(--brand-font-button); text-decoration: none; }
+.start-button:hover { filter: brightness(.9); }
 /* a word that is longer than its box breaks where the box ends: the name of a company in a title, a card, the foot or a button */
-h1, h2, h3, .card, .split, .site-footer, .button, .site-nav a { overflow-wrap: anywhere; }
-.button--quiet { background: color-mix(in srgb, var(--brand-ink) 10%, var(--brand-ground)); color: var(--brand-ink); }
+h1, h2, h3, .card, .split, .site-footer, .start-button, .site-nav a { overflow-wrap: anywhere; }
+.start-button--quiet { background: color-mix(in srgb, var(--brand-ink) 10%, var(--brand-ground)); color: var(--brand-ink); }
 
 /* header and menu: <details> when narrow, the list in the line when wide */
 .site-header { position: sticky; top: 0; z-index: 10; background: var(--brand-ground); border-bottom: var(--page-line) solid var(--brand-line); }
 .site-header .wrap { display: flex; align-items: center; gap: var(--page-space-4); min-height: 4.5rem; }
 .site-header a { color: inherit; text-decoration: none; }
-.site-header .button { display: none; min-height: 2.5rem; padding-block: var(--page-space-1); color: var(--brand-on-accent); font-size: var(--page-text-1); }
+.site-header .start-button { display: none; min-height: 2.5rem; padding-block: var(--page-space-1); color: var(--brand-on-accent); font-size: var(--page-text-1); }
 .brand { display: grid; align-items: center; margin-inline-end: auto; padding-block: var(--page-space-2); font: var(--page-weight-title) var(--page-text-3)/1.2 var(--brand-font-title); overflow-wrap: anywhere; }
 .brand img { grid-area: 1 / 1; width: auto; height: 2.25rem; }
 .brand:has( > span:empty ) { visibility: hidden; }
@@ -26,7 +26,7 @@ h1, h2, h3, .card, .split, .site-footer, .button, .site-nav a { overflow-wrap: a
 .site-nav li a { display: block; padding-block: var(--page-space-3); font-size: var(--page-text-3); }
 .site-nav a:hover, .site-nav a[aria-current] { text-decoration: underline; }
 @media (min-width: 48rem) {
-	.site-header .button { display: inline-flex; }
+	.site-header .start-button { display: inline-flex; }
 	@supports selector(::details-content) {
 		.site-nav summary { display: none; }
 		.site-nav details::details-content { display: block; content-visibility: visible; }
@@ -44,7 +44,7 @@ h1, h2, h3, .card, .split, .site-footer, .button, .site-nav a { overflow-wrap: a
 .hero:has(> img)::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgb(0 0 0 / .8); }
 .hero h1 { font-size: var(--page-text-6); line-height: 1.1; }
 .hero .lead { margin-top: var(--page-space-3); color: var(--brand-ink-quiet-base); font-size: var(--page-text-3); }
-.hero .button { margin-top: var(--page-space-4); }
+.hero .start-button { margin-top: var(--page-space-4); }
 .section { padding-block: var(--page-space-6); }
 .section--alt { background: var(--brand-ground-alt); }
 .section h2 { font-size: var(--page-text-5); }
@@ -81,7 +81,7 @@ article li + li { margin-top: var(--page-space-1); }
 
 @media print {
 	.site-header { position: static; }
-	.site-nav, .hero .button, .site-header .button, .site-footer nav, .hero > img, .hero::before { display: none; }
+	.site-nav, .hero .start-button, .site-header .start-button, .site-footer nav, .hero > img, .hero::before { display: none; }
 	.hero, .site-footer { min-height: 0; color-scheme: light; background: none; color: #000; }
 	.hero .lead { color: #000; }
 }

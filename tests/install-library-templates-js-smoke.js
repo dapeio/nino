@@ -273,9 +273,9 @@ const printBlock = ( bare.match( /@media print\s*\{([\s\S]*)\}\s*$/ ) || [ '', '
 const hiddenInPrint = ( printBlock.match( /([^{}]+)\{[^{}]*display:\s*none[^{}]*\}/ ) || [ '', '' ] )[1].split(',').map( selector => selector.trim() );
 
 check( 'the stylesheet breaks a long word in titles, cards, the foot, the buttons and the menu',
-	[ 'h1', 'h2', 'h3', '.card', '.site-footer', '.button', '.site-nav a', '.brand' ].every( selector => breaking.split(/[,{}]/).map( part => part.trim() ).includes( selector ) ) );
-check( 'the print view hides the menu and the buttons of the header and of the title area, and no bare .button: the e-mail address of the contact page is one and is printed',
-	[ '.site-nav', '.site-header .button', '.hero .button' ].every( selector => hiddenInPrint.includes( selector ) ) && hiddenInPrint.includes('.button') === false );
+	[ 'h1', 'h2', 'h3', '.card', '.site-footer', '.start-button', '.site-nav a', '.brand' ].every( selector => breaking.split(/[,{}]/).map( part => part.trim() ).includes( selector ) ) );
+check( 'the print view hides the menu and the buttons of the header and of the title area, and no bare .start-button: the e-mail address of the contact page is one and is printed',
+	[ '.site-nav', '.site-header .start-button', '.hero .start-button' ].every( selector => hiddenInPrint.includes( selector ) ) && hiddenInPrint.includes('.start-button') === false );
 
 /* A brand with no picture and no name - the company has none yet - draws an empty link: it stays in the line, so that the menu keeps its place, and is taken out of the order of the
  * focus, so that the key never stops on a link nobody sees. The start page is in the menu. */

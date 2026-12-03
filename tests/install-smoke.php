@@ -1754,7 +1754,7 @@ check( '...the page for an address that is not there is made all the same, with 
 	&& isset( \Nino\Filesystem::getFileContent( $own, '/text/de_DE.php', [] )['[[/_nino/webpage/404/name]]'], \Nino\Filesystem::getFileContent( $own, '/text/en_US.php', [] )['[[/_nino/webpage/404/name]]'] ) );
 $ownTemplate = (string) \Nino\Filesystem::getFileContent( $own, '/templates/page-404.tpl', '' );
 check( '...and the 404 page links to the start page with a link that names no address, which is the address of the site wherever the start page comes from, so that nothing is written for it and no link of it leads nowhere',
-	str_contains( $ownTemplate, '[link class="button"]' ) === true && str_contains( $ownTemplate, '/_nino/webpage/home' ) === false
+	str_contains( $ownTemplate, '[link class="start-button"]' ) === true && str_contains( $ownTemplate, '/_nino/webpage/home' ) === false
 	&& isset( \Nino\Filesystem::getFileContent( $own, '/text/global.php', [] )['[[/_nino/webpage/home/uri]]'] ) === false );
 // Drawn: where an application brings the start page there is no page /home, and the button of the 404 page is a link to the start page all the same
 $own['/nino/modules'] = \Nino\Filesystem::getFileContent( $own, '/config.php', [] )['/nino/modules'];
@@ -1763,7 +1763,7 @@ $own['/nino/dir'] = '';
 \Nino\Features::registerComponents( $own );
 \Nino\Modules\Template::init( $own );
 $own404 = \Nino\Html::renderHtml( $own, '[template /templates/page-404]' );
-check( '...and its button is a link to the address of the site, drawn so, and no span', preg_match( '#<a href="/"[^>]* class="button">#', $own404 ) === 1 && str_contains( $own404, '<span' ) === false );
+check( '...and its button is a link to the address of the site, drawn so, and no span', preg_match( '#<a href="/"[^>]* class="start-button">#', $own404 ) === 1 && str_contains( $own404, '<span' ) === false );
 check( '...and the empty page is in the project, with no route of its own', \Nino\Filesystem::fileExists( $own, '/templates/page-blank.tpl' ) === true );
 ninoWarnings();
 $ownDrawn = \Nino\Html::renderHtml( $own, '[template /templates/page-404]' );
