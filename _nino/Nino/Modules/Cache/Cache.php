@@ -499,13 +499,45 @@ namespace Nino\Modules {
 			// The lock side-car every write creates belongs to the entry (see
 			// Filesystem::lockFile), and nothing else ever removes one - so
 			// /data/.locks kept an empty file per page ever cached, for good.
-			// Unlinking a file another request holds the lock on is safe: that
-			// request keeps its handle, and a write it had already begun is one
-			// this invalidation could not have caught either way
+			// Only one that nobody holds goes: it is locked without waiting and
+			// removed under that lock. A lock file removed under a holder leaves
+			// the holder with a lock on a file that is not there, and a writer that
+			// comes after the removal locks the new one and is in beside it (measured
+			// with three processes, 25 rounds: in together in every one). A process
+			// that waits for the file while it is removed is let go with its lock on
+			// a removed file, which lockFile() finds out and takes the new one.
+			// The lock file that was opened is the one removed, and only if it
+			// is still the file at the path once it is locked: between the
+			// opening and the lock another invalidation can have removed it and
+			// a writer made and locked a new one, which is not this one to remove.
+			// A lock file that is held stays, and is looked at only when its page
+			// has been stored anew and the cache is dropped once more
 			$locks = \Nino\Filesystem::path( $appData, '/data' ). '/.locks';
 
-			foreach( glob( $dir. '/*.php' ) ?: [] as $entry )
-				@unlink( $locks. '/'. sha1( self::DIR. '/'. basename( $entry ) ). '.lock' );
+			foreach( glob( $dir. '/*.php' ) ?: [] as $entry ) {
+
+				$lock		= $locks. '/'. sha1( self::DIR. '/'. basename( $entry ) ). '.lock';
+				// 'r' makes no file: one that is not there is one less to remove
+				$handle	= @fopen( $lock, 'r' );
+
+				if( $handle === false )
+					continue;
+
+				if( flock( $handle, LOCK_EX | LOCK_NB ) === true ) {
+
+					clearstatcache( true, $lock );
+
+					$held = fstat( $handle );
+					$path = @stat( $lock );
+
+					if( is_array( $held ) === true && is_array( $path ) === true && $held['ino'] === $path['ino'] && $held['dev'] === $path['dev'] )
+						@unlink( $lock );
+
+					flock( $handle, LOCK_UN );
+				}
+
+				fclose( $handle );
+			}
 
 			\Nino\Filesystem::removeDir( $dir );
 
