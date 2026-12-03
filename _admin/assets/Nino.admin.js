@@ -8666,9 +8666,26 @@
 				return true;
 			};
 
-			// The first field of the form has the focus - a record that is only read, its name
+			// The first field of the form has the focus: the first input in the order of the page that is shown and not locked, the editable part of a rich text field included - a record that
+			// is only read, its name. A field that is not shown cannot take the focus and leaves it on <body>: the link bar of a rich text field holds an input that is hidden (measured in Chromium
+			// with an element type whose first field is rich text), so a hidden one is passed over, by its own `hidden`, by one of the groups it lies in or by a closed <details>
 			const firstField = function() {
-				return readOnly === true || form === null ? undefined : Array.from( form.querySelectorAll('input, textarea, select') ).find( function( one ) { return one.type !== 'hidden' && one.type !== 'file' && one.disabled !== true } );
+
+				if( readOnly === true || form === null )
+					return undefined;
+
+				const shown = function( one ) {
+
+					for( let node = one; node !== null && node !== form; node = node.parentNode ) {
+
+						if( node.hidden === true || ( node.tagName === 'DETAILS' && node.open !== true ) || ( typeof wn.getComputedStyle === 'function' && wn.getComputedStyle( node ).display === 'none' ) )
+							return false;
+					}
+
+					return true;
+				};
+
+				return Array.from( form.querySelectorAll('input, textarea, select, [contenteditable="true"]') ).find( function( one ) { return one.type !== 'hidden' && one.type !== 'file' && one.disabled !== true && shown( one ) } );
 			};
 
 			// While the save of a form that makes an entry runs, its fields take no input: what is typed then would be gone with the form that is drawn anew for the entry
@@ -8685,12 +8702,14 @@
 					locked = [];
 			};
 
-			// The form of an entry that is being made, in the dialog that is open
-			const showBlank = function() {
+			// The form of an entry that is being made, in the dialog that is open. `focus` is false where the person put the focus elsewhere in the meantime and it stays there
+			const showBlank = function( focus ) {
 
 				current = { key : null, row : options.create.blank(), making : true };
 				draw();
-				( firstField() ?? title ).focus();
+
+				if( focus !== false )
+					( firstField() ?? title ).focus();
 			};
 
 			// The record is the record of the entry that the row says, whose key is its own: an entry that has just been made, or one whose save changed what names it. The address is
@@ -8899,7 +8918,14 @@
 
 							// draw() leaves the line as the running save set it: without this the blank form reads "Saving ..." (measured)
 							bar.line.idle();
-							showBlank();
+
+							// The focus stood on the field that the lock took it from, on the button that asked for the save or in the form that is drawn anew; on anything else the person put it there
+							// during the save - measured in Chromium with a click on the head of the dialog, which took it to the first field of the blank form - and it stays. A click on an empty
+							// place of the form gives the focus to the <dialog> itself (measured in Chromium): that is no place the person chose, it counts as the page
+							const at = dc.activeElement ?? null;
+							const moved = at !== null && at !== dc.body && at !== dialog.el && at !== held && content.contains( at ) === false;
+
+							showBlank( ! moved );
 							Nino.adminUi.say( labels.created ?? word( 'saved', '/_admin/common/msg/saved' ) );
 
 							return;

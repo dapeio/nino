@@ -2430,4 +2430,186 @@ function press( target, event ) {
 	check( 'Enter in the search box of a list of references is taken by the box and the record does not save', box !== undefined && taken === true && s.calls.save.length === 0 );
 }
 
+// --- Where the focus goes when a form of an entry that is made is drawn: the first field that is shown and not locked, a rich text one too; and a focus the person moved stays ---------
+
+/**
+ *	A rich text field as the editor builds it: a toolbar button, the editable box, and a link bar that is hidden and holds an input
+ */
+function richField( locked ) {
+
+	const wrap = element('div');
+	const toolbar = element('div');
+	const content = element('div');
+	const linkbar = element('div');
+
+	toolbar.appendChild( element('button') );
+	content.setAttribute( 'contenteditable', locked === true ? 'false' : 'true' );
+	linkbar.hidden = true;
+	linkbar.appendChild( element('input') );
+	wrap.appendChild( toolbar );
+	wrap.appendChild( content );
+	wrap.appendChild( linkbar );
+	wrap.content = content;
+
+	return wrap;
+}
+
+/**
+ *	A record that makes entries, whose body is what `parts( s )` answers: each entry of the list is an element that the body holds, in the order of the list. A save makes
+ *	an entry, as for the forms above
+ */
+function shaped( parts, extra ) {
+
+	let made = 0;
+	const s = maker( Object.assign( {
+		prefix : [],
+		createAnother : true,
+		labels : ANOTHER_LABELS,
+		body : function() {
+			const wrap = element('div');
+			s.parts = parts( s );
+			s.parts.forEach( part => wrap.appendChild( part ) );
+			return wrap;
+		},
+	}, extra ?? {} ) );
+
+	s.calls.answer = function( finished ) {
+		const row = { key : 'm'+ ( ++made ), name : 'Made', group : 'a', thumb : '' };
+		s.rows().push( row );
+		s.directory.setRows( s.rows() );
+		finished( true, { row : row } );
+	};
+
+	return s;
+}
+
+const field = () => element('input');
+const hiddenGroup = () => { const group = element('div'); group.hidden = true; group.appendChild( element('input') ); return group };
+
+{
+	// A rich text field as the first field: its editable box has the focus, not the input of its link bar, which is hidden and cannot take it
+	const s = shaped( () => [ richField(), field() ] );
+
+	s.record.create( { opener : s.opener } );
+	const box = s.parts[0].content;
+
+	check( 'a form whose first field is rich text gives the focus to the editable box when it opens', box.focused === true && s.h.doc.activeElement === box );
+	check( '...and not to the title, nor to the input of the link bar, nor to the field behind it', byClass( s.dialog(), 'nino-admin-dialog-title' )[0].focused !== true && tag( s.parts[0], 'input' )[0].focused !== true && s.parts[1].focused !== true );
+
+	box.focus();
+	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
+	check( '...and when the entry is made while the box had the focus, the box of the entry has it', s.record.creating() === false && s.parts[0].content.focused === true );
+
+	const t = shaped( () => [ richField(), field() ] );
+
+	t.record.create( { opener : t.opener } );
+	fire( buttonOf( t.dialog(), 'Create and add another' ), 'click' );
+	check( '...and so does the box of the blank form that takes the place of the one that was made', t.record.creating() === true && t.parts[0].content.focused === true );
+}
+
+{
+	// A first field that is not shown does not take the focus: the next one that is shown does
+	const attribute = shaped( () => [ hiddenGroup(), field() ] );
+
+	attribute.record.create( { opener : attribute.opener } );
+	check( 'a first field in a group with the hidden attribute is passed over: the next field has the focus', attribute.parts[1].focused === true && attribute.parts[0].children[0].focused !== true );
+
+	const own = shaped( () => { const first = field(); first.hidden = true; return [ first, field() ] } );
+
+	own.record.create( { opener : own.opener } );
+	check( '...so is a field with the attribute itself', own.parts[1].focused === true );
+
+	const styled = shaped( () => { const group = hiddenGroup(); group.hidden = false; group.style.display = 'none'; return [ group, field() ] } );
+
+	styled.h.box.getComputedStyle = node => ( { display : node.style.display ?? 'block' } );
+	styled.record.create( { opener : styled.opener } );
+	check( '...so is one in a group that the style hides', styled.parts[1].focused === true && styled.parts[0].children[0].focused !== true );
+
+	const folded = shaped( () => { const details = element('details'); details.appendChild( element('textarea') ); return [ details, field() ] } );
+
+	folded.record.create( { opener : folded.opener } );
+	check( '...so is one in a <details> that is closed', folded.parts[1].focused === true && folded.parts[0].children[0].focused !== true );
+
+	const opened = shaped( () => { const details = element('details'); details.open = true; details.appendChild( element('textarea') ); return [ details, field() ] } );
+
+	opened.record.create( { opener : opened.opener } );
+	check( '...and one in a <details> that is open has it', opened.parts[0].children[0].focused === true );
+}
+
+{
+	// A field that is locked does not take it: a rich text box that is not editable, a disabled input, a hidden or a file one
+	const s = shaped( () => {
+		const off = field();
+		const file = field();
+		const kept = element('input');
+
+		off.disabled = true;
+		file.type = 'file';
+		kept.type = 'hidden';
+
+		return [ richField( true ), off, file, kept, field() ];
+	} );
+
+	s.record.create( { opener : s.opener } );
+	check( 'a rich text box that is not editable, a disabled input, one of a file and one that is hidden are passed over: the first field that is left has the focus', s.parts[4].focused === true );
+
+	// Nothing to take it: the title, as an entry that has no field
+	const none = shaped( () => [ hiddenGroup() ] );
+
+	none.record.create( { opener : none.opener } );
+	check( 'a form without a field that can take the focus gives it to the title, never to the page', byClass( none.dialog(), 'nino-admin-dialog-title' )[0].focused === true && none.h.doc.activeElement !== none.h.body );
+}
+
+{
+	// The save of "Create and add another" runs and the person puts the focus on something else: it stays there. An element that is gone from the page, the field that the lock took
+	// it from and the button that asked for the save are not such a move
+	const moves = [
+		[ 'the cross of the record', s => { buttonOf( s.dialog(), 'Close' ).focus(); return true } ],
+		[ 'the head of the record', s => { byClass( s.dialog(), 'nino-admin-dialog-title' )[0].focus(); return true } ],
+		[ 'an element that is gone from the page by then', s => { const gone = element('button'); s.h.page.appendChild( gone ); gone.focus(); s.h.page.removeChild( gone ); return false } ],
+		[ 'the page, which a field that the lock disabled gave it to', s => { s.h.body.focus(); return false } ],
+		[ 'an empty place of the form, which gives it to the dialog itself', s => { s.dialog().focus(); return false } ],
+		[ 'another field of the form, which is drawn anew', s => { s.parts[1].focus(); return false } ],
+	];
+
+	moves.forEach( ( [ what, move ] ) => {
+
+		const s = shaped( () => [ field(), field() ] );
+		let stays = null;
+
+		s.record.create( { opener : s.opener } );
+		const answer = s.calls.answer;
+
+		s.calls.answer = function( finished, row, ctx ) { stays = move( s ); answer( finished, row, ctx ) };
+		s.parts[0].focus();
+		fire( buttonOf( s.dialog(), 'Create and add another' ), 'click' );
+
+		const at = s.h.doc.activeElement;
+
+		if( stays === true )
+			check( 'Create and add another: the focus that the person put on '+ what+ ' during the save stays there, and the blank form is drawn', s.record.creating() === true && s.rows().length === 61 && at !== null && at !== s.parts[0] && s.parts[0].focused !== true && s.parts[1].focused !== true );
+		else
+			check( 'Create and add another: with the focus on '+ what+ ' when the save is answered, the first field of the blank form has it', s.record.creating() === true && s.parts[0].focused === true );
+	} );
+
+	// A record that is only read has fields too, a rich text one among them: the focus is on its head
+	const only = setup( false, { body : function() {
+		const wrap = element('div');
+		wrap.appendChild( richField() );
+		wrap.appendChild( element('input') );
+		return wrap;
+	} } );
+
+	only.record.open( 'r03', {} );
+	check( 'a record that is only read gives the focus to its head, though its body holds a rich text field and an input', byClass( only.dialog(), 'nino-admin-dialog-title' )[0].focused === true && findAll( only.dialog(), el => el.focused === true ).length === 1 );
+
+	// With the focus on the button that asked for the save, it goes to the first field of the blank form
+	const t = shaped( () => [ field(), field() ] );
+
+	t.record.create( { opener : t.opener } );
+	buttonOf( t.dialog(), 'Create and add another' ).focus();
+	fire( buttonOf( t.dialog(), 'Create and add another' ), 'click' );
+	check( 'Create and add another with the focus on its own button: the first field of the blank form has it', t.record.creating() === true && t.parts[0].focused === true );
+}
+
 done();
