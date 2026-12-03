@@ -416,7 +416,7 @@ check( 'an empty uri of an update: elements_uri_invalid', \Nino\Elements::save( 
 check( 'an empty uri of an insert into a type that names its elements: elements_uri_invalid', \Nino\Elements::save( $app, 'news', '', 'de_DE', [ 'title' => 'X' ], [ 'new' => true ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
 check( 'a uri with a slash: elements_uri_invalid', \Nino\Elements::save( $app, 'news', 'a/b', 'de_DE', [ 'title' => 'X' ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
 check( 'a new uri that is no slug: elements_uri_invalid', \Nino\Elements::save( $app, 'news', 'Bad uri!', 'de_DE', [ 'title' => 'X' ], [ 'new' => true ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
-check( 'a uri that is no slug is no refusal of an update: reading and updating never re-validate a name written by hand', \Nino\Elements::save( $app, 'news', 'Bad uri!', 'de_DE', [ 'title' => 'X' ] ) === refusal( 400, 'Element \'/news/Bad uri!\' does not exist.', 'elements_unknown' ) );
+check( 'a uri that is no slug is no refusal of an update: reading and updating never re-validate a name written by hand', \Nino\Elements::save( $app, 'news', 'Bad uri!', 'de_DE', [ 'title' => 'X' ] ) === refusal( 404, 'Element \'/news/Bad uri!\' does not exist.', 'elements_unknown' ) );
 check( 'a locale the site does not serve: elements_locale_invalid', \Nino\Elements::save( $app, 'news', 'first', 'fr_FR', [ 'title' => 'X' ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_locale_invalid' ) );
 check( 'no locale: elements_locale_invalid', \Nino\Elements::save( $app, 'news', 'first', '', [ 'title' => 'X' ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_locale_invalid' ) );
 check( 'a request with three mistakes is refused for the type: type, then uri, then locale', \Nino\Elements::save( $app, 'nope', '', 'fr_FR', [] ) === refusal( 400, 'invalid type, uri or locale', 'elements_type_unknown' ) );
@@ -431,8 +431,8 @@ check( 'a reference into another type: elements_reference', \Nino\Elements::save
 check( 'a list that names one element twice: elements_reference', \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'refs' => [ '/news/first', '/news/first' ] ] ) === refusal( 400, 'Element reference \'refs\' in \'/news/first\' lists \'/news/first\' twice.', 'elements_reference', [ 'refs' ], 'refs' ) );
 check( 'a list of more entries than the field takes: elements_reference', \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'refs' => [ '/news/a', '/news/b', '/news/c' ] ] ) === refusal( 400, 'Element reference \'refs\' in \'/news/first\' holds 3 entries, at most 2 allowed.', 'elements_reference', [ 'refs' ], 'refs' ) );
 check( 'an element made twice: elements_exists', \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'title' => 'X' ], [ 'new' => true ] ) === refusal( 400, 'Element \'/news/first\' already exists.', 'elements_exists' ) );
-check( 'an element that is none updated: elements_unknown', \Nino\Elements::save( $app, 'news', 'ghost', 'de_DE', [ 'title' => 'X' ] ) === refusal( 400, 'Element \'/news/ghost\' does not exist.', 'elements_unknown' ) );
-check( 'whether the element exists is decided before its values: an update of an element that is none with a value of the wrong type is elements_unknown', \Nino\Elements::save( $app, 'news', 'ghost', 'de_DE', [ 'count' => 'abc' ] ) === refusal( 400, 'Element \'/news/ghost\' does not exist.', 'elements_unknown' ) );
+check( 'an element that is none updated: elements_unknown', \Nino\Elements::save( $app, 'news', 'ghost', 'de_DE', [ 'title' => 'X' ] ) === refusal( 404, 'Element \'/news/ghost\' does not exist.', 'elements_unknown' ) );
+check( 'whether the element exists is decided before its values: an update of an element that is none with a value of the wrong type is elements_unknown', \Nino\Elements::save( $app, 'news', 'ghost', 'de_DE', [ 'count' => 'abc' ] ) === refusal( 404, 'Element \'/news/ghost\' does not exist.', 'elements_unknown' ) );
 check( '...an insert of an element that exists with a required key missing is elements_exists', \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'count' => 2 ], [ 'new' => true ] ) === refusal( 400, 'Element \'/news/first\' already exists.', 'elements_exists' ) );
 check( 'the values are judged field by field in the order of the model: title (required, missing) is before count (wrong type)', \Nino\Elements::save( $app, 'news', 'orderly', 'de_DE', [ 'count' => 'abc' ], [ 'new' => true ] ) === refusal( 400, 'Missing required element key \'title\' in \'/news/orderly\'.', 'elements_missing_key', [ 'title' ], 'title' ) );
 check( '...and a wrong type of title is before a value off the whitelist of kind', \Nino\Elements::save( $app, 'news', 'orderly', 'de_DE', [ 'title' => 5, 'kind' => 'z' ], [ 'new' => true ] ) === refusal( 400, 'Wrong var type \'title\' in \'/news/orderly\'. \'string\' required, \'integer\' given.', 'elements_wrong_type', [ 'title' ], 'title' ) );
@@ -769,7 +769,7 @@ check( 'a new uri that begins with a hyphen: elements_uri_invalid', \Nino\Elemen
 check( '...one that begins with an underscore: elements_uri_invalid', \Nino\Elements::save( $app, 'news', '_third', 'de_DE', [ 'title' => 'X' ], [ 'new' => true ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
 check( '...one with a letter that is no a-z: elements_uri_invalid', \Nino\Elements::save( $app, 'news', 'dr' . "\xc3\xbc", 'de_DE', [ 'title' => 'X' ], [ 'new' => true ] ) === refusal( 400, 'invalid type, uri or locale', 'elements_uri_invalid' ) );
 foreach( [ 'the string \'true\'' => 'true', 'the number 1' => 1, 'a list' => [ true ] ] as $what => $flag )
-	check( 'the option new as '. $what. ' is no insert: an update of an element that is none, 400 elements_unknown, and nothing is made', \Nino\Elements::save( $app, 'news', 'strict-flag', 'de_DE', [ 'title' => 'X' ], [ 'new' => $flag ] ) === refusal( 400, 'Element \'/news/strict-flag\' does not exist.', 'elements_unknown' ) && \Nino\Elements::getElement( $app, '/news/strict-flag', 'de_DE' ) === false );
+	check( 'the option new as '. $what. ' is no insert: an update of an element that is none, 404 elements_unknown, and nothing is made', \Nino\Elements::save( $app, 'news', 'strict-flag', 'de_DE', [ 'title' => 'X' ], [ 'new' => $flag ] ) === refusal( 404, 'Element \'/news/strict-flag\' does not exist.', 'elements_unknown' ) && \Nino\Elements::getElement( $app, '/news/strict-flag', 'de_DE' ) === false );
 
 // php's own warning under an @ is no sentence of the write: the answer is what it is without it
 \Nino\Callbacks::registerCallback( $app, '/nino/elements/news/update', 'silenced' );
@@ -783,7 +783,7 @@ unset( $app['./nino/callbacks']['/nino/elements/delete/news'] );
 \Nino\Callbacks::registerCallback( $app, '/probe/guard', 'refuseGuard' );
 check( 'a callback of a field that says no comes before the value of another field: elements_vetoed, not elements_wrong_type', \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'guarded' => 'x', 'count' => 'abc' ] ) === refusal( 400, 'Callback \'/probe/guard\' returns an error.', 'elements_vetoed' ) );
 check( '...and before a required key that is emptied', \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'guarded' => 'x', 'title' => '' ] ) === refusal( 400, 'Callback \'/probe/guard\' returns an error.', 'elements_vetoed' ) );
-check( '...an element that is none is judged before the callbacks: elements_unknown', \Nino\Elements::save( $app, 'news', 'ghost', 'de_DE', [ 'guarded' => 'x' ] ) === refusal( 400, 'Element \'/news/ghost\' does not exist.', 'elements_unknown' ) );
+check( '...an element that is none is judged before the callbacks: elements_unknown', \Nino\Elements::save( $app, 'news', 'ghost', 'de_DE', [ 'guarded' => 'x' ] ) === refusal( 404, 'Element \'/news/ghost\' does not exist.', 'elements_unknown' ) );
 unset( $app['./nino/callbacks']['/probe/guard'] );
 
 $known = glob( $sandbox. '/private/data/.locks/*.lock' ) ?: [];
@@ -796,7 +796,7 @@ foreach( $lockFiles as $lockFile ) {
 	mkdir( $lockFile );
 }
 check( 'a type file that cannot be locked comes before the value of a field: elements_save_failed, not elements_wrong_type', $lockFiles !== [] && \Nino\Elements::save( $app, 'lockorder', 'one', 'de_DE', [ 'count' => 'abc' ] ) === refusal( 400, 'Element type \'/lockorder\' could not be locked for writing.', 'elements_save_failed' ) );
-check( '...an element that is none is judged before the lock: elements_unknown', \Nino\Elements::save( $app, 'lockorder', 'ghost', 'de_DE', [ 'count' => 1 ] ) === refusal( 400, 'Element \'/lockorder/ghost\' does not exist.', 'elements_unknown' ) );
+check( '...an element that is none is judged before the lock: elements_unknown', \Nino\Elements::save( $app, 'lockorder', 'ghost', 'de_DE', [ 'count' => 1 ] ) === refusal( 404, 'Element \'/lockorder/ghost\' does not exist.', 'elements_unknown' ) );
 foreach( $lockFiles as $lockFile )
 	rmdir( $lockFile );
 
@@ -1044,7 +1044,7 @@ check( 'force with no stamp: written', $bare['ok'] === true && $bare['element'][
 check( 'force leaves out the comparison and no other check: a value of the wrong type is refused', $stampSave( stampWindow( $app ), 'e5', [ 'count' => 'abc' ], [ 'was' => [ 'count' => 99 ], 'force' => true ] ) === refusal( 400, 'Wrong var type \'count\' in \'/stamp/e5\'. \'integer\' required, \'string\' given.', 'elements_wrong_type', [ 'count' ], 'count' ) );
 signIn( $app, 'stamper' );
 check( '...and so is a field the account may not write', $stampSave( stampWindow( $app ), 'e5', [ 'count' => 3 ], [ 'was' => [ 'count' => 99 ], 'force' => true ] ) === refusal( 403, 'not allowed to change the field(s) count', 'elements_fields_not_allowed', [ 'count' ], 'count' ) );
-check( '...and an element that is none', $stampSave( stampWindow( $app ), 'nobody', [ 'title' => 'X' ], [ 'force' => true ] ) === refusal( 400, 'Element \'/stamp/nobody\' does not exist.', 'elements_unknown' ) );
+check( '...and an element that is none', $stampSave( stampWindow( $app ), 'nobody', [ 'title' => 'X' ], [ 'force' => true ] ) === refusal( 404, 'Element \'/stamp/nobody\' does not exist.', 'elements_unknown' ) );
 
 // an account described for one field: the stamp of that field works, a field it may not write is refused as it was, and shows nothing
 $a = stampWindow( $app );
@@ -1066,8 +1066,8 @@ $b = stampWindow( $app );
 \Nino\Elements::remove( $b, 'stamp', 'gone2' );
 $goneBytes = $typeBytes();
 $GLOBALS['stampCommitted'] = 0;
-check( 'the element was deleted by another window, this one has read it: a save with a stamp is elements_unknown', $stampSave( $a, 'gone1', [ 'count' => 3 ], [ 'was' => [ 'count' => 1 ] ] ) === refusal( 400, 'Element \'/stamp/gone1\' does not exist.', 'elements_unknown' ) );
-check( '...and one with no stamp', $stampSave( $a, 'gone2', [ 'count' => 3 ], [] ) === refusal( 400, 'Element \'/stamp/gone2\' does not exist.', 'elements_unknown' ) );
+check( 'the element was deleted by another window, this one has read it: a save with a stamp is elements_unknown', $stampSave( $a, 'gone1', [ 'count' => 3 ], [ 'was' => [ 'count' => 1 ] ] ) === refusal( 404, 'Element \'/stamp/gone1\' does not exist.', 'elements_unknown' ) );
+check( '...and one with no stamp', $stampSave( $a, 'gone2', [ 'count' => 3 ], [] ) === refusal( 404, 'Element \'/stamp/gone2\' does not exist.', 'elements_unknown' ) );
 check( '...nothing is made of what is left: the type file is as it was, byte for byte, no element is there and committed did not fire', $typeBytes() === $goneBytes && $stampGet( 'gone1', 'de_DE' ) === false && $stampGet( 'gone2', 'de_DE' ) === false && $GLOBALS['stampCommitted'] === 0 );
 
 // the element was moved by a field callback of the other window's save
@@ -1077,7 +1077,7 @@ $b = stampWindow( $app );
 $moved = $stampSave( $a, 'e6', [ 'mv' => 'move' ], [ 'was' => [ 'mv' => null ] ] );
 $movedBytes = $typeBytes();
 check( 'a field callback of one save moves the element', $moved['ok'] === true && $moved['element']['.uri'] === '/stamp/e6-moved' );
-check( '...the other window, which has read it, is told it does not exist - with a stamp and with none - and nothing is written', $stampSave( $b, 'e6', [ 'title' => 'X' ], [ 'was' => [ 'title' => 'T e6' ] ] ) === refusal( 400, 'Element \'/stamp/e6\' does not exist.', 'elements_unknown' ) && $stampSave( $b, 'e6', [ 'title' => 'X' ], [] ) === refusal( 400, 'Element \'/stamp/e6\' does not exist.', 'elements_unknown' ) && $typeBytes() === $movedBytes );
+check( '...the other window, which has read it, is told it does not exist - with a stamp and with none - and nothing is written', $stampSave( $b, 'e6', [ 'title' => 'X' ], [ 'was' => [ 'title' => 'T e6' ] ] ) === refusal( 404, 'Element \'/stamp/e6\' does not exist.', 'elements_unknown' ) && $stampSave( $b, 'e6', [ 'title' => 'X' ], [] ) === refusal( 404, 'Element \'/stamp/e6\' does not exist.', 'elements_unknown' ) && $typeBytes() === $movedBytes );
 
 // no false conflict: each with the stamp read() gave and nothing changed in between
 $hand = \Nino\Filesystem::getFileContent( $app, '/elements/stamp.php', [] );
@@ -1244,7 +1244,7 @@ $window = stampWindow( $app );
 \Nino\Elements::read( $window, 'stamp', 'cached' );
 $remover = stampWindow( $app );
 \Nino\Elements::remove( $remover, 'stamp', 'cached' );
-check( 'after elements_unknown found under the lock a read() of the same request says the element is not there', \Nino\Elements::save( $window, 'stamp', 'cached', 'de_DE', [ 'str' => 'Late' ], [] ) === refusal( 400, 'Element \'/stamp/cached\' does not exist.', 'elements_unknown' ) && \Nino\Elements::read( $window, 'stamp', 'cached' )['code'] === 'elements_unknown' );
+check( 'after elements_unknown found under the lock a read() of the same request says the element is not there', \Nino\Elements::save( $window, 'stamp', 'cached', 'de_DE', [ 'str' => 'Late' ], [] ) === refusal( 404, 'Element \'/stamp/cached\' does not exist.', 'elements_unknown' ) && \Nino\Elements::read( $window, 'stamp', 'cached' )['code'] === 'elements_unknown' );
 
 // whether the element is there: one rule before the lock and under it, the one the plain writers always had
 @mkdir( $sandbox. '/private/text', 0777, true );
@@ -1265,7 +1265,7 @@ $window = stampWindow( $app );
 $remover = stampWindow( $app );
 \Nino\Elements::deleteElement( $remover, '/stamp/m2', 'de_DE' );
 $m2Bytes = $typeBytes();
-check( 'a language of an element is deleted and another is left that the site does not serve: the window that read it saves, and is told the element is not there - the rule of the older writers answers the same for a fresh request - and nothing is made of it', $stampSave( $window, 'm2', [ 'title' => 'Late' ], [] ) === refusal( 400, 'Element \'/stamp/m2\' does not exist.', 'elements_unknown' ) && $typeBytes() === $m2Bytes );
+check( 'a language of an element is deleted and another is left that the site does not serve: the window that read it saves, and is told the element is not there - the rule of the older writers answers the same for a fresh request - and nothing is made of it', $stampSave( $window, 'm2', [ 'title' => 'Late' ], [] ) === refusal( 404, 'Element \'/stamp/m2\' does not exist.', 'elements_unknown' ) && $typeBytes() === $m2Bytes );
 
 // a stamp of a key the model lacks, the value a global field is read with, and a stamp of another shape than the field
 check( 'a stamp for a key the model does not have is no comparison: ok', $stampSave( stampWindow( $app ), 'e1', [ 'nosuch' => 'x' ], [ 'was' => [ 'nosuch' => 'a' ] ] )['ok'] === true );

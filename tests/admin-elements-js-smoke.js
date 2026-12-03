@@ -749,7 +749,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	check( 'a failure that names no field is said in the line of the bar alone', w.sentences( d ).length === 0 && w.lineOf( d ).dataset.state === 'error' && w.lineOf( d ).textContent.indexOf('500') !== -1 );
 	w.forget();
 	w.save( d );
-	w.answer( 400, { error : 'Element \'/hammers/hammer\' does not exist.', code : 'elements_unknown' } );
+	w.answer( 404, { error : 'Element \'/hammers/hammer\' does not exist.', code : 'elements_unknown' } );
 	check( 'a refusal that carries a code of the kernel for no field is said in the line of the bar in the words of the workbench for that code, not in the English sentence', w.sentences( d ).length === 0 && w.lineOf( d ).dataset.state === 'error'
 		&& w.lineOf( d ).textContent.indexOf( text('/_admin/error/elements_unknown') ) !== -1 && w.lineOf( d ).textContent.indexOf('/hammers/hammer') === -1 );
 	check( '...and the record holds what was typed, unsaved, open', w.field( d, 'stock' ).value === '5' && w.h.dirty.isDirty( [ 'elements' ] ) === true && w.dialog() === d );

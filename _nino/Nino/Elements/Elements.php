@@ -1440,9 +1440,9 @@ namespace Nino {
 		 *	     the type file as the lock of the write finds it		400 'an image is set by uploading it: ...'	elements_image_upload
 		 *	  8. the html of a field with 'html' is sanitised, which refuses nothing
 		 *	  9. the write of insertElement() or updateElement(), whose notices are caught and are the answer,
-		 *	     in this order: whether the element exists (elements_unknown for an update of one that does not,
-		 *	     elements_exists for an insert of one that does), the lock of the type file (elements_save_failed),
-		 *	     for an update that the element is in the file as locked (elements_unknown), the stamp (409
+		 *	     in this order: whether the element exists (404 elements_unknown for an update of one that does not,
+		 *	     400 elements_exists for an insert of one that does), the lock of the type file (elements_save_failed),
+		 *	     for an update that the element is in the file as locked (404 elements_unknown), the stamp (409
 		 *	     elements_changed, see below) and the image rule of 7 (elements_image_upload), the callbacks of the model's fields, whose false is
 		 *	     elements_vetoed with "Callback '...' returns an error." before any value is judged - a
 		 *	     required key that is emptied included -, then the
@@ -1985,12 +1985,14 @@ namespace Nino {
 				if( preg_match( $pattern, $message, $found ) === 1 )
 					return self::_refusal( 400, $message, $code, [ $found[1] ], $found[1] );
 
-			foreach( [
-				'/^Element \'.*\' does not exist\.$/s'		=> 'elements_unknown',
-				'/^Element \'.*\' already exists\.$/s'		=> 'elements_exists',
-			] as $pattern => $code )
-				if( preg_match( $pattern, $message ) === 1 )
-					return self::_refusal( 400, $message, $code );
+			// An element that is not there is 404 as it is for read() and for every action of the panel on one; the uri
+			// that is taken stays 400. Measured with save() of an update of an element another request deleted: the
+			// refusal was 400 where the upload, the removal of a picture and the reading of the same element say 404
+			if( preg_match( '/^Element \'.*\' does not exist\.$/s', $message ) === 1 )
+				return self::_refusal( 404, $message, 'elements_unknown' );
+
+			if( preg_match( '/^Element \'.*\' already exists\.$/s', $message ) === 1 )
+				return self::_refusal( 400, $message, 'elements_exists' );
 
 			return self::_refusal( 400, $message, 'elements_vetoed' );
 		}

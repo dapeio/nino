@@ -1151,7 +1151,7 @@ check( '...the list in that language shows the element\'s own text and names not
 [ , $listed ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiList', [ 'type' => 'ghosttype', 'locale' => 'de_DE' ] );
 check( '...and the other language is as it was', ( $listed['elements'][0]['label'] ?? null ) === 'Geist' );
 [ $status ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiSave', [ 'type' => 'ghosttype', 'uri' => 'nobody', 'locale' => 'en_US', 'isNew' => false, 'fields' => [ 'title' => 'Nobody' ] ] );
-check( 'an element no language has is refused all the same', $status === 400 );
+check( 'an element no language has is refused all the same', $status === 404 );
 
 // A text in a language the site does not serve - a bucket with no text file, or one switched off - is read by
 // the fallback, so it is named as well
@@ -1178,12 +1178,12 @@ $gone = fn(): array => \Nino\Filesystem::getFileContent( $appData, '/elements/go
 [ $status ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiSave', [ 'type' => 'gonetype', 'uri' => 'alive', 'locale' => 'en_US', 'isNew' => false, 'fields' => [ 'title' => 'Alive' ] ] );
 check( 'an element that exists in a language of the site is translated, though a language the site does not serve holds a text of it too', $status === 200 && ( $gone()['en_US']['alive']['title'] ?? null ) === 'Alive' );
 [ $status ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiSave', [ 'type' => 'gonetype', 'uri' => 'old', 'locale' => 'en_US', 'isNew' => false, 'fields' => [ 'title' => 'Back' ] ] );
-check( 'what only a language the site does not serve still holds is no element: a save does not write it again', $status === 400 && isset( $gone()['en_US']['old'] ) === false );
+check( 'what only a language the site does not serve still holds is no element: a save does not write it again', $status === 404 && isset( $gone()['en_US']['old'] ) === false );
 [ $status ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiDelete', [ 'type' => 'gonetype', 'uri' => 'alive' ] );
 $left = array_filter( $gone(), fn( $bucket, $name ) => is_array( $bucket ) === true && $name !== 'model' && isset( $bucket['alive'] ), ARRAY_FILTER_USE_BOTH );
 check( 'deleting an element takes it out of every bucket, the one of a language the site does not serve among them', $status === 200 && $left === [] );
 [ $status ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiSave', [ 'type' => 'gonetype', 'uri' => 'alive', 'locale' => 'en_US', 'isNew' => false, 'fields' => [ 'title' => 'Again' ] ] );
-check( '...and a save from a tab that was open before it does not bring it back', $status === 400 && array_filter( $gone(), fn( $bucket, $name ) => is_array( $bucket ) === true && $name !== 'model' && isset( $bucket['alive'] ), ARRAY_FILTER_USE_BOTH ) === [] );
+check( '...and a save from a tab that was open before it does not bring it back', $status === 404 && array_filter( $gone(), fn( $bucket, $name ) => is_array( $bucket ) === true && $name !== 'model' && isset( $bucket['alive'] ), ARRAY_FILTER_USE_BOTH ) === [] );
 
 // A type none of whose fields fits a cell is listed as a plain list of labels: the label's origin is
 // answered all the same, though the title is no column
@@ -1913,7 +1913,7 @@ $refusals = [
 	[ 'save, a value that is not on the whitelist', 'elements/save', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'fields' => [ 'kind' => 'z' ] ], 400, [ 'error' => 'Element value \'kind\' is not whitelisted.', 'code' => 'elements_value_refused', 'params' => [ 'kind' ], 'field' => 'kind' ] ],
 	[ 'save, a reference into another type', 'elements/save', [ 'type' => 'apitype', 'uri' => 'first', 'locale' => 'de_DE', 'fields' => [ 'ref' => '/other/x' ] ], 400, [ 'error' => 'Element reference \'ref\' in \'/apitype/first\' must point into \'apitype\', got \'/other/x\'.', 'code' => 'elements_reference', 'params' => [ 'ref' ], 'field' => 'ref' ] ],
 	[ 'save, an element made twice', 'elements/save', [ 'type' => 'apitype', 'uri' => 'first', 'isNew' => true, 'locale' => 'de_DE', 'fields' => [ 'title' => 'X' ] ], 400, [ 'error' => 'Element \'/apitype/first\' already exists.', 'code' => 'elements_exists' ] ],
-	[ 'save, an element that is none', 'elements/save', [ 'type' => 'apitype', 'uri' => 'ghost', 'locale' => 'de_DE', 'fields' => [ 'title' => 'X' ] ], 400, [ 'error' => 'Element \'/apitype/ghost\' does not exist.', 'code' => 'elements_unknown' ] ],
+	[ 'save, an element that is none', 'elements/save', [ 'type' => 'apitype', 'uri' => 'ghost', 'locale' => 'de_DE', 'fields' => [ 'title' => 'X' ] ], 404, [ 'error' => 'Element \'/apitype/ghost\' does not exist.', 'code' => 'elements_unknown' ] ],
 	[ 'delete, a type that is none', 'elements/delete', [ 'type' => 'nope', 'uri' => 'first' ], 400, [ 'error' => 'invalid type or uri', 'code' => 'elements_type_unknown' ] ],
 	[ 'delete, a was that is a text', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'first', 'was' => 'First' ], 400, [ 'error' => 'the option was is the element as read() answered it', 'code' => 'elements_stamp_invalid' ] ],
 	[ 'delete, a was that is null', 'elements/delete', [ 'type' => 'apitype', 'uri' => 'first', 'was' => null ], 400, [ 'error' => 'the option was is the element as read() answered it', 'code' => 'elements_stamp_invalid' ] ],
@@ -2024,8 +2024,8 @@ foreach( $brokenCalls as $action => $data ) {
 		$brokenAnswers[$action] = get_class( $e );
 	}
 }
-check( 'a type file with a syntax error: every action of the panel answers, none lets a ParseError out - the types and the list answer, a type that is not there is a 404, a type that exists a 409, the rest a refusal',
-	$brokenAnswers === [ 'elements/types' => 200, 'elements/list' => 200, 'elements/get' => 404, 'elements/fills' => 403, 'elements/save' => 400, 'elements/delete' => 409, 'elements/uploadimage' => 400, 'elements/removeimage' => 400, 'types/list' => 200, 'types/get' => 404, 'types/save' => 404, 'types/create' => 409 ] );
+check( 'a type file with a syntax error: every action of the panel answers, none lets a ParseError out - the types and the list answer, a type that is not there and an element of it are a 404, a type that exists a 409, the rest a refusal',
+	$brokenAnswers === [ 'elements/types' => 200, 'elements/list' => 200, 'elements/get' => 404, 'elements/fills' => 403, 'elements/save' => 404, 'elements/delete' => 409, 'elements/uploadimage' => 400, 'elements/removeimage' => 400, 'types/list' => 200, 'types/get' => 404, 'types/save' => 404, 'types/create' => 409 ] );
 check( '...and the file is as it was', $typeBytesOf( 'apibroken' ) === $brokenBytes );
 unlink( $sandbox. '/private/elements/apibroken.php' );
 
@@ -2252,7 +2252,7 @@ ninoUser( $appData, 'api-admin@example.com', [ '/*' ] );
 foreach( [ 'the string "true"' => 'true', 'the number 1' => 1, 'a missing key' => null ] as $what => $isNew ) {
 	$post = [ 'type' => 'apitype', 'locale' => 'de_DE', 'fields' => [ 'title' => 'Flag' ] ] + ( $isNew === null ? [] : [ 'isNew' => $isNew ] );
 	[ $status, $bytes ] = liveBytes( $appData, 'elements/save', $post + [ 'uri' => 'isnew-flag' ] );
-	check( 'POST save with isNew as '. $what. ' of an element that is none: an update, so 400 \'does not exist\' and nothing is made', $status === 400 && $bytes === bytesOf( [ 'error' => 'Element \'/apitype/isnew-flag\' does not exist.', 'code' => 'elements_unknown' ] ) && \Nino\Elements::getElement( $appData, '/apitype/isnew-flag', 'de_DE' ) === false );
+	check( 'POST save with isNew as '. $what. ' of an element that is none: an update, so 404 \'does not exist\' and nothing is made', $status === 404 && $bytes === bytesOf( [ 'error' => 'Element \'/apitype/isnew-flag\' does not exist.', 'code' => 'elements_unknown' ] ) && \Nino\Elements::getElement( $appData, '/apitype/isnew-flag', 'de_DE' ) === false );
 	[ $status, $bytes ] = liveBytes( $appData, 'elements/save', $post + [ 'uri' => 'first' ] );
 	check( '...of one that is there: an update, 200', $status === 200 && ( json_decode( $bytes, true )['element']['title'] ?? null ) === 'Flag' );
 }
@@ -2303,7 +2303,7 @@ $other = $appData;
 $goneBytes = $typeFileBytes();
 foreach( [ 'a stamp' => [ 'was' => [ 'count' => 1 ] ], 'no stamp' => [] ] as $what => $extra ) {
 	[ $status, $bytes ] = liveBytes( $appData, 'elements/save', [ 'type' => 'apitype', 'uri' => 'win2', 'locale' => 'de_DE', 'fields' => [ 'count' => 5 ] ] + $extra );
-	check( 'POST save of an element another request deleted, with '. $what. ': 400 elements_unknown, nothing is made, the file is as it was', $status === 400 && $bytes === bytesOf( [ 'error' => 'Element \'/apitype/win2\' does not exist.', 'code' => 'elements_unknown' ] ) && $typeFileBytes() === $goneBytes && \Nino\Elements::getElement( $other, '/apitype/win2', 'de_DE' ) === false );
+	check( 'POST save of an element another request deleted, with '. $what. ': 404 elements_unknown, nothing is made, the file is as it was', $status === 404 && $bytes === bytesOf( [ 'error' => 'Element \'/apitype/win2\' does not exist.', 'code' => 'elements_unknown' ] ) && $typeFileBytes() === $goneBytes && \Nino\Elements::getElement( $other, '/apitype/win2', 'de_DE' ) === false );
 }
 
 // An account described for one field: the stamp of that field works, and a field it may not write is 403 with no word of what it holds
