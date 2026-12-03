@@ -244,7 +244,7 @@ namespace Nino {
 		 *	the catalogue is the model. Whether to widen for a request at all is the
 		 *	caller's to say: a feature that widens the policy of the pages of the
 		 *	site leaves /_admin alone, and one that widens the policy of the
-		 *	workbench (the Design feature does, for its fonts) does it on purpose.
+		 *	workbench does it on purpose.
 		 *
 		 *	@param		array 		&$request			(reference) Current server request
 		 *	@param		string		$directive		The directive to widen, eg. 'frame-src'

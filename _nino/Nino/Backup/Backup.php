@@ -311,8 +311,7 @@ namespace Nino {
 		// Absolute path -> archive name, for every file the admin panel
 		// writes to at runtime: config.php, the text files, every element
 		// type/image, the pages and the look - the templates the Builder
-		// writes (page-*.tpl) and Design writes (frame-header.tpl and
-		// frame-footer.tpl), the assets/ Design writes its theme.css into -
+		// writes (page-*.tpl), the assets/ Design writes its brand.css into -
 		// and the /data/ content a project actually accumulates (newsletter
 		// subscribers, form submissions, the php error log logs.<month>.php,
 		// and what an installed feature's manifest declares it owns below
@@ -382,7 +381,7 @@ namespace Nino {
 			// follow symlinks out of the public image directory or the
 			// private asset and template ones. Of templates/ only the
 			// templates are taken, at any depth (see template()): the pages of
-			// the Builder and the frames of Design among them, and which of the
+			// the Builder among them, and which of the
 			// others a person wrote is not something a file says. The blocks the
 			// project wrote itself (private/blocks/) and the fonts that are
 			// installed (public/fonts/) are carried the same way, each file by the

@@ -4367,8 +4367,8 @@
 				caller does not have to remember to report.
 
 				One observer per port, not one per call. A caller re-fits the same
-				box whenever the thing inside it changes - Design rebuilds the
-				scaler on every width change and every preview it loads - and each
+				box whenever the thing inside it changes - a preview rebuilds its
+				scaler on every width change and every page it loads - and each
 				of those used to leave the previous observer attached and firing.
 				After n calls one drag of the window edge ran fit() n times, and
 				nothing ever took one away. The port carries its observer, so a

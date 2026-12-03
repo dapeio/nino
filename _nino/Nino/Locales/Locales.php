@@ -299,8 +299,8 @@ namespace Nino {
 		 *
 		 *	Not getCurrentLocale(), which in a workbench request is the interface
 		 *	language the workbench speaks (see \Nino\Admin\Admin::sessionLocale()).
-		 *	What draws the site for somebody who is working on it - the Design
-		 *	preview - asks this instead.
+		 *	What draws the site for somebody who is working on it - a preview of
+		 *	the site in the workbench - asks this instead.
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
