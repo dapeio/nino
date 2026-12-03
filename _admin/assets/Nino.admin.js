@@ -933,8 +933,8 @@
 		 *	Enter, Space and the Down arrow open it on the first item, the Up arrow on the last; Down and Up walk the items and wrap,
 		 *	Home and End go to the ends, a letter goes to the next item that begins with it, Escape closes it and gives the focus back to the trigger, so does a choice; Tab, a press beside
 		 *	the menu, a scroll and a resize close it. What takes something away is red and last, whatever the order it was given in.
-		 *	An item made of a button of a row (the actions of a table) presses that button, which is not in the page: a handler that asks where the
-		 *	button stands (closest('tr')) or reads a state it was given later finds none of it - the action says what it needs through the row it was made for
+		 *	An item made of a button of a row presses that button: the menu of a row of a table puts the button in the row, hidden, for as long as its dialog is open (see _rowActionsMenu()); where a button is
+		 *	not in the page, a handler that asks where it stands (closest('tr')) or reads a state it was given later finds none of it - the action says what it needs through the row it was made for
 		 *	The list stands fixed at the trigger's right edge and flips above it where there is no room below, so that the frame of a
 		 *	table does not cut it. Owns no strings: the name of the trigger is the caller's
 		 *
@@ -1109,7 +1109,7 @@
 		/**
 		 *	The buttons at the end of a row of a table: up to `inline` of them stand as they are (see rowActions()); with more, the first two
 		 *	stand and the rest are in a menu behind one icon button, "More actions" - the one that takes something away last. An item of the menu
-		 *	is named by the name of its button (aria-label, title or text) and presses it
+		 *	is named by the name of its button (aria-label, title or text) and presses it; the button is in the row, hidden, while a dialog of its handler is open, and gives the focus to the menu button
 		 *
 		 *	@param		{Array}			buttons				Elements made by button() or iconButton()
 		 *	@param		{number}		[inline]			How many may stand before the menu takes the rest, 2 or 3 (3 by default)
@@ -1131,13 +1131,48 @@
 
 			ordered.slice( 0, 2 ).forEach( function( button ) { actions.appendChild( button ) } );
 
-			actions.appendChild( Nino.adminUi.menuButton( {
+			const rest = ordered.slice( 2 );
+			const held = Nino.adminUi.el( 'span', 'nino-admin-row-held' );
+			// The button leaves the row and gives back its own focus()
+			const release = function( button ) {
+
+				delete button.focus;
+
+				if( button.parentNode === held )
+					held.removeChild( button );
+			};
+
+			const menu = Nino.adminUi.menuButton( {
 				label : Nino.adminUi.text('/_admin/common/table/more'),
 				small : true,
-				items : ordered.slice( 2 ).map( function( button ) {
-					return { label : named( button ), danger : dangerous( button ), disabled : button.disabled === true, onClick : function() { button.click() } };
+				items : rest.map( function( button ) {
+					return { label : named( button ), danger : dangerous( button ), disabled : button.disabled === true, onClick : function() {
+
+						// A dialog that the handler opens keeps the button as the opener (event.currentTarget) and gives it the focus when it closes, and a button that is not in the
+						// page takes none - the focus fell to <body> (measured in Chromium with the folders of Files). So the button is in the row, hidden, while the dialog is open: the
+						// handler finds the row it asks for (closest('tr')), the dialog finds the button in the page, and the focus() of the button hands the focus to the menu button of the
+						// row and takes the button out of the row. A row that is drawn anew takes it along: the focus goes where it goes after a button of the row that is gone.
+						// Where the handler opened no dialog the button is out of the row at once
+						const open = Nino.adminUi._choiceStack.length;
+
+						button.focus = function( focusOptions ) {
+							release( button );
+							menu.button.focus( focusOptions );
+						};
+
+						held.appendChild( button );
+						button.click();
+
+						if( Nino.adminUi._choiceStack.length <= open )
+							release( button );
+					} };
 				} ),
-			} ).el );
+			} );
+
+			held.hidden = true;
+
+			actions.appendChild( menu.el );
+			actions.appendChild( held );
 
 			return actions;
 		},

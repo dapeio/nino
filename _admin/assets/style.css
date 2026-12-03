@@ -2937,6 +2937,11 @@ a {
 	gap: var(--nino-admin-space-2);
 }
 
+/* A button of the menu of a row stands here while the dialog it opened is open (rowActions()): never seen, and no gap of the row for it */
+:where(.nino-admin) .nino-admin-row-held[hidden] {
+	display: none;
+}
+
 /* The menu of Nino.adminUi.menuButton(): the trigger is an icon button, the list stands fixed at it - the frame of a table, which scrolls, does not cut it - over everything
    that is in the page; a cell that holds an open one is raised over the sticky cells of the rows under it. An item is a row of 32 px, what takes something away is red */
 :where(.nino-admin) .nino-admin-menu {
