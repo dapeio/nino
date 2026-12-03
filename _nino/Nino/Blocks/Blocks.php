@@ -1079,7 +1079,8 @@ namespace Nino {
 		}
 
 		/**
-		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures, the label of the form block.tpl has and the variants
+		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures, the label of the form block.tpl has, the variants
+		 *	and, where the block was taken from a theme, its source
 		 *
 		 *	@param		array			$meta					What the file holds
 		 *	@param		array			$locales			The languages of the texts
@@ -1090,8 +1091,12 @@ namespace Nino {
 		private static function _meta( array $meta, array $locales, mixed $objects = null ): array|string {
 
 			foreach( array_keys( $meta ) as $key )
-				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants' ], true ) === false )
-					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants';
+				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants', 'source' ], true ) === false )
+					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants, source';
+
+			// Where a block was taken from, when it was taken from a theme: it says so and nothing reads it here
+			if( array_key_exists( 'source', $meta ) === true && \Nino\Packages::sourceValid( $meta['source'] ) === false )
+				return 'block.json: "source" is { theme: the key of a theme, name: its name, version: its version }, and nothing else';
 
 			$block = [];
 

@@ -88,7 +88,7 @@ namespace Nino {
 		// How large the archive of a package may be, packed: what is read in memory is a good deal more, and \Nino\Packages::LIMITS says how much
 		public const array ARCHIVE_BYTES = [
 			\Nino\Packages::FEATURE	=> 8 * 1024 * 1024,
-			\Nino\Packages::THEME		=> 2 * 1024 * 1024,
+			\Nino\Packages::THEME		=> 16 * 1024 * 1024,
 		];
 
 		// What the sentence of a refusal of an archive says, by the code of \Nino\Archive: the archive is refused, and here is what is wrong with it
@@ -1056,7 +1056,7 @@ namespace Nino {
 			// The folder it holds is the one that lands below features/ for a feature, and the one of the key for the others. No file is larger than all
 			// of a feature may be; of a theme the largest file is a picture of a block
 			$folder = $kind === \Nino\Packages::FEATURE ? $entry['directory'] : $entry['key'];
-			$files = \Nino\Archive::read( $archive['body'], $folder, $limits['files'], $kind === \Nino\Packages::FEATURE ? $limits['bytes'] : \Nino\Blocks::MAX_PICTURE, $limits['bytes'] );
+			$files = \Nino\Archive::read( $archive['body'], $folder, \Nino\Packages::entries( $kind ), $kind === \Nino\Packages::FEATURE ? $limits['bytes'] : \Nino\Blocks::MAX_PICTURE, $limits['bytes'] );
 
 			if( is_string( $files ) === true )
 				return 'the archive is refused: '. ( self::ARCHIVE_WHY[$files] ?? $files );

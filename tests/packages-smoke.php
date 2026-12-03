@@ -85,12 +85,13 @@ function packagesTheme( string $version, array $block, string $preview ): array 
 
 	$words = static fn( string $de, string $en ): array => [ 'de_DE' => $de, 'en_US' => $en ];
 	$files = [
-		'theme.json'								=> json_encode( [ 'key' => 'craft-probe', 'version' => $version, 'name' => $words( 'Craft', 'Craft' ), 'description' => $words( 'Weich', 'Soft' ), 'brand' => [] ] ),
+		'theme.json'								=> json_encode( [ 'key' => 'craft-probe', 'version' => $version, 'name' => $words( 'Craft', 'Craft' ), 'description' => $words( 'Weich', 'Soft' ), 'license' => 'MIT', 'brand' => [] ] ),
 		'parts/page/part.json'			=> json_encode( [ 'contract' => 'kernel@^2.0', 'tokens' => [ 'radius' => '150%' ] ] ),
 		'parts/lever/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'tokens' => [ 'lever.radius' => '999px' ] ] ),
 		'parts/lever/part.css'			=> "/*	levers - a soft shadow	*/\n.lever:not( .lever--tone-quiet ) { box-shadow: 0 2px 6px rgb( 0 0 0 / .15 ); }\n",
-		'parts/crown/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => $words( 'Gestapelt', 'Stacked' ) ] ], 'standard' => [ 'crown-wrap' => 'stacked' ] ] ),
+		'parts/crown/part.json'		=> json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Gestapelt', 'Stacked' ) ] ] ], 'standard' => [ 'crown-wrap' => 'stacked' ] ] ),
 		'parts/crown/part.css'			=> "@media (min-width: 768px) {\n\t.crown-wrap--look-stacked .crown-wrap-inner { flex-direction: column; }\n}\n",
+		'parts/crown/looks/crown-wrap.stacked.css'	=> ".crown-wrap--look-stacked { gap: 0; }\n",
 		'preview.webp'							=> $preview,
 		'LICENSE.txt'								=> "Probe licence\n",
 		'README.md'									=> "# Craft\n",
@@ -262,15 +263,27 @@ check( 'a theme without tokens beside the ones it has and without theme.css is a
 $badTokens = [];
 
 foreach( [
-	'a token the group has not'				=> [ 'lever.nope' => '120%' ],
-	'a token of another group'				=> [ 'crown-wrap.space' => '120%' ],
-	'a value of a kind that is another'	=> [ 'lever.radius' => '1s' ],
+	'a value that ends the rule'			=> [ 'lever.radius' => '1px; } body { display: none' ],
+	'a value with a closing brace'		=> [ 'lever.radius' => '1px }' ],
+	'a value with an opening brace'		=> [ 'lever.radius' => '{ 1px' ],
+	'a value with a tag'							=> [ 'lever.radius' => '1px</style>' ],
+	'a value with a closing angle'		=> [ 'lever.radius' => '1px>' ],
+	'a value with a line break'				=> [ 'lever.radius' => "1px\n2px" ],
+	'a value with a null byte'				=> [ 'lever.radius' => "1px\0" ],
+	'a value that is empty'						=> [ 'lever.radius' => '' ],
+	'a value that is a very long number'	=> [ 'lever.radius' => str_repeat( '1', \Nino\Components::NAME_LENGTH + 1 ) ],
+	'a value that opens a comment'		=> [ 'lever.radius' => '1px/*' ],
+	'a value that ends in a backslash'	=> [ 'lever.radius' => '1px\\' ],
+	'a value with a quote'						=> [ 'lever.radius' => '"1px"' ],
+	'a value with a quote of the other kind'	=> [ 'lever.radius' => "'1px'" ],
+	'a url()'													=> [ 'lever.radius' => 'url(https://x/y)' ],
+	'an @import'											=> [ 'lever.radius' => '@import' ],
+	'a var()'													=> [ 'lever.radius' => 'var(--page-radius)' ],
+	'a calc()'												=> [ 'lever.radius' => 'calc( 1px + 2px )' ],
+	'an !important'										=> [ 'lever.radius' => '1px !important' ],
+	'a word with a capital'						=> [ 'lever.radius' => 'Upper' ],
 	'a share below 1%'								=> [ 'lever.radius' => '0%' ],
 	'a share above 1000%'							=> [ 'lever.radius' => '1001%' ],
-	'a length without a unit'					=> [ 'lever.radius' => '5' ],
-	'a calc()'												=> [ 'lever.radius' => 'calc( 1px + 2px )' ],
-	'a var()'													=> [ 'lever.radius' => 'var(--page-radius)' ],
-	'a value that ends the rule'			=> [ 'lever.radius' => '1px; } body { display: none' ],
 	'a value that is a number'				=> [ 'lever.radius' => 5 ],
 	'a value that is a list'					=> [ 'lever.radius' => [ '1px' ] ],
 	'a value that is null'						=> [ 'lever.radius' => null ],
@@ -279,20 +292,39 @@ foreach( [
 	'a name that climbs'							=> [ '../lever.radius' => '1px' ],
 	'a name with a control character'	=> [ "lever.radius\n" => '1px' ],
 	'a name of digits'								=> [ '5' => '1px' ],
+	'a name with no component'				=> [ 'radius' => '1px' ],
+	'a name with a capital'						=> [ 'Lever.radius' => '1px' ],
+	'a name with a part longer than a name'	=> [ 'lever.'. str_repeat( 'x', \Nino\Components::NAME_LENGTH + 1 ) => '1px' ],
 	'a list in place of a map'				=> [ '1px', '2px' ],
-	'a thousand entries'							=> array_combine( array_map( static fn( int $at ): string => 'lever.k'. $at, range( 1, 1000 ) ), array_fill( 0, 1000, '1px' ) ),
 ] as $label => $tokens )
 	if( ( \Nino\Packages::check( $app, 'theme', $withButton( $tokens ) )['code'] ?? '' ) !== 'part-token' )
 		$badTokens[] = $label;
+
+// The form is all the checker asks of a token. That the group has it and that its kind takes the value is for the one who writes the value to a stylesheet, which skips and
+// names what it does not take: a feature that is updated does not make a theme that was good one that is refused
+$looseTokens = [];
+
+foreach( [
+	'a token the group has not'				=> [ 'lever.nope' => '120%' ],
+	'a token of another group'				=> [ 'crown-wrap.space' => '120%' ],
+	'a token of no component'					=> [ 'nobody.space' => '120%' ],
+	'a value of a kind that is another'	=> [ 'lever.radius' => '1s' ],
+	'a length without a unit'					=> [ 'lever.radius' => '5' ],
+	'a word'													=> [ 'lever.radius' => 'uppercase' ],
+	'a thousand entries'							=> array_combine( array_map( static fn( int $at ): string => 'lever.k'. $at, range( 1, 1000 ) ), array_fill( 0, 1000, '1px' ) ),
+] as $label => $tokens )
+	if( \Nino\Packages::check( $app, 'theme', $withButton( $tokens ) ) !== null )
+		$looseTokens[] = $label;
 
 foreach( [ 'a number' => 3, 'a string' => 'lever.radius', 'null' => null ] as $label => $tokens )
 	if( ( \Nino\Packages::check( $app, 'theme', $withButton( $tokens ) )['code'] ?? '' ) !== 'file-map' )
 		$badTokens[] = $label;
 
-check( 'tokens that name a token the group has not, a value that is not one of its kind, a name that is no name, a list or a thousand of them are refused as part-token, and tokens that are no map as file-map'. ( $badTokens === [] ? '' : ' - taken: '. implode( ', ', $badTokens ) ), $badTokens === [] );
+check( 'a token that is no <component>.<name>, a value that is none of the forms of a value (a share, a length, a number, a time, a word), a list in place of a map are refused as part-token, and tokens that are no map as file-map'. ( $badTokens === [] ? '' : ' - taken: '. implode( ', ', $badTokens ) ), $badTokens === [] );
+check( '...and a token the group has not, one of another group, a value of another kind or of no kind the group takes is no business of the check: the form is the rule'. ( $looseTokens === [] ? '' : ' - refused: '. implode( ', ', $looseTokens ) ), $looseTokens === [] );
 check( '...a key that is none is no key of a part, and the sentence says which there are',
 	( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good )['code'] ?? '' ) === 'part-key'
-	&& str_contains( \Nino\Packages::why( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good ) ), 'there are contract, tokens, looks, standard' ) === true );
+	&& str_contains( \Nino\Packages::why( \Nino\Packages::check( $app, 'theme', [ 'parts/lever/part.json' => json_encode( json_decode( $good['parts/lever/part.json'], true ) + [ 'nope' => [] ] ) ] + $good ) ), 'there are contract, tokens, looks, standard, source' ) === true );
 
 $badPage = [];
 
@@ -321,7 +353,7 @@ if( ( \Nino\Packages::check( $app, 'theme', $withPage( 3 ) )['code'] ?? '' ) !==
 	$badPage[] = 'tokens that are a number';
 
 check( 'the part of the page takes the tokens of the list of the kernel with a value of their kind, and nothing else - no looks, no standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
-check( '...a group the project does not have is held to the form of its tokens, <component>.<name> with a text, and its part may carry them',
+check( '...a group the project does not have is held to the same form, <component>.<name> with a text, and its part may carry them',
 	\Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => '120%' ] ] ) ] + $good ) === null
 	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'glow' => '120%' ] ] ) ] + $good )['code'] ?? '' ) === 'part-token'
 	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => 120 ] ] ) ] + $good )['code'] ?? '' ) === 'part-token' );
@@ -329,7 +361,7 @@ check( '...a group the project does not have is held to the form of its tokens, 
 $strange = static fn( string $value ): ?array => \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => $value ] ] ) ] + $good );
 $badStrange = [];
 
-foreach( [ '1px; } body { display: none } </style><script>x</script>', 'url(https://x/y)', 'calc( 1px + 2px )', 'var(--page-radius)', '', 'Upper', '0%', '1001%' ] as $value )
+foreach( [ '1px; } body { display: none } </style><script>x</script>', '', "1px\n", 'url(https://x/y)', 'calc( 1px + 2px )', 'var(--page-radius)', 'Upper', '0%', '1001%', '1px/*', '1px\\' ] as $value )
 	if( ( $strange( $value )['code'] ?? '' ) !== 'part-token' )
 		$badStrange[] = $value;
 
@@ -337,7 +369,7 @@ foreach( [ '120%', '2rem', '0', '1.5', '200ms', '.15s', 'uppercase' ] as $value 
 	if( $strange( $value ) !== null )
 		$badStrange[] = $value;
 
-check( '...and a value for a group the project does not have is one of the forms of a value - a share, a length, a number, a time, a word - and nothing that could end a rule or load a file'. ( $badStrange === [] ? '' : ' - taken: '. implode( ' | ', $badStrange ) ), $badStrange === [] );
+check( '...and a value for it is one of the forms of a value - and nothing that could end a rule, open a comment or a tag, load a file or call'. ( $badStrange === [] ? '' : ' - wrong: '. implode( ' | ', $badStrange ) ), $badStrange === [] );
 
 $css = static fn( string $text ): array => [ 'theme.css' => $text ] + $good;
 $fine = ":root { --lever-radius: 2px; }\n/* a comment may say url( and @import and !important */\n.lever { border-radius: var(--lever-radius); }\n.crown-wrap--sticky .crown-logo { opacity: .9; }\n@media (min-width: 768px) { .lever--size-l { padding: 1rem; } }\n";
@@ -690,6 +722,370 @@ check( 'the folder of a kind is the folder of its key, and a key that is no name
 	\Nino\Packages::dir( $app, 'theme', 'craft' ) === $private. '/packages/themes/craft' && \Nino\Packages::dir( $app, 'blocks', 'x-y' ) === ''
 	&& \Nino\Packages::dir( $app, 'theme', '../x' ) === '' && \Nino\Packages::dir( $app, 'theme', 'Craft' ) === '' && \Nino\Packages::dir( $app, 'feature', 'Alpha' ) === \Nino\Features::dir(). '/Alpha' && \Nino\Packages::dir( $app, 'run', 'x' ) === '' );
 
+echo "\nPackages - the forms of a theme: the css of a look, a license and a source, a folder read as a theme\n";
+
+$app = packagesSite();
+$private = ninoSandboxDir( $app ). '/private';
+$ignored = ninoWarnings();
+$block = packagesBlock( $svg, $png );
+$good = packagesTheme( '1.0.0', $block, $webp );
+$words = static fn( string $de, string $en ): array => [ 'de_DE' => $de, 'en_US' => $en ];
+$source = [ 'theme' => 'nino', 'name' => $words( 'Nino', 'Nino' ), 'version' => '1.2.0' ];
+$withJson = static function( array $files, string $path, array $change ): array {
+
+	$json = json_decode( $files[$path], true );
+
+	return [ $path => json_encode( $change + $json ) ] + $files;
+};
+
+// Every form of a theme at once: the license and the source of the theme, of a part, of a look and of a block, a look with its css, a variant, a text, a picture, a preview
+$full = $withJson( $good, 'theme.json', [ 'license' => 'Apache-2.0', 'source' => $source ] );
+$full = $withJson( $full, 'parts/crown/part.json', [ 'source' => $source, 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Gestapelt', 'Stacked' ), 'source' => $source ], 'plain' => [ 'label' => 'Plain' ] ] ] ] );
+$full['parts/crown/looks/crown-wrap.plain.css'] = ".crown-wrap--look-plain { gap: 1rem; }\n";
+$full['theme.css'] = ".lever { opacity: .9; }\n";
+$full['blocks/probe/block.json'] = json_encode( [ 'source' => $source, 'label' => $words( 'Ganz', 'Whole' ), 'variants' => [ 'wide' => [ 'label' => $words( 'Weit', 'Wide' ) ] ] ] + json_decode( $good['blocks/probe/block.json'], true ) );
+$full['blocks/probe/variants/wide.tpl'] = str_replace( 'id="probe"', 'id="probe" height="100"', $block['block.tpl'] );
+
+check( 'a theme with every form there is - theme.css, preview.webp, LICENSE.txt, README.md, the parts and the css of their looks, blocks with a variant, a text and a picture, a license and a source in theme.json, a part, a look and a block - is taken',
+	\Nino\Packages::check( $app, 'theme', $full ) === null && \Nino\Packages::identity( 'theme', $full ) === [ 'key' => 'craft-probe', 'version' => '1.0.0' ] );
+
+$roles = [];
+
+foreach( array_keys( $full ) as $path )
+	$roles[$path] = \Nino\Packages::shape( 'theme', $path );
+
+ksort( $roles, SORT_STRING );
+
+check( 'shape() says the role of each of them by its path alone, and the css of a look is a look',
+	$roles === [ 'LICENSE.txt' => 'LICENSE.txt', 'README.md' => 'README.md', 'blocks/probe/block.json' => 'block-json', 'blocks/probe/block.tpl' => 'block-tpl', 'blocks/probe/images/1-photo.png' => 'block-image',
+		'blocks/probe/images/background.svg' => 'block-image', 'blocks/probe/text/de_DE.json' => 'block-text', 'blocks/probe/text/en_US.json' => 'block-text', 'blocks/probe/variants/wide.tpl' => 'block-variant',
+		'parts/crown/looks/crown-wrap.plain.css' => 'part-look', 'parts/crown/looks/crown-wrap.stacked.css' => 'part-look', 'parts/crown/part.css' => 'part-css', 'parts/crown/part.json' => 'part-json',
+		'parts/lever/part.css' => 'part-css', 'parts/lever/part.json' => 'part-json', 'parts/page/part.json' => 'part-json', 'preview.webp' => 'preview.webp', 'theme.css' => 'theme-css', 'theme.json' => 'theme.json' ] );
+
+$nowhere = [ 'notes.md', '.git/HEAD', '.gitignore', 'LICENSE', 'preview.png', 'theme.php', 'parts/crown/extra.css', 'parts/crown/looks/crown-wrap.css', 'parts/crown/looks/crown-wrap.stacked.scss',
+	'parts/crown/looks/crown-wrap.a.b.css', 'parts/crown/looks/Crown-wrap.stacked.css', 'parts/crown/looks/-wrap.stacked.css', 'parts/crown/looks/sub/crown-wrap.stacked.css', 'parts/crown/looks/.stacked.css',
+	'parts/looks/crown-wrap.stacked.css', 'looks/crown-wrap.stacked.css', 'blocks/probe/looks/crown-wrap.stacked.css', 'parts/'. str_repeat( 'a', 41 ). '/looks/a.b.css',
+	'parts/crown/looks/'. str_repeat( 'a', 41 ). '.b.css', 'parts/crown/looks/a.'. str_repeat( 'b', 41 ). '.css', '', 'a/../b', 'blocks/probe/variants/wide.tpl.bak' ];
+$answered = [];
+
+foreach( $nowhere as $path )
+	if( \Nino\Packages::shape( 'theme', $path ) !== null )
+		$answered[] = $path;
+
+check( 'a path that is none of the forms has no role - a file of a look with no component or no look, a third dot, a capital, a folder below looks/, a name longer than a name, another ending'. ( $answered === [] ? '' : ' - has one: '. implode( ', ', $answered ) ), $answered === [] );
+check( 'a feature has a role for every path of plain segments and none for any other, and a kind that is none has none',
+	\Nino\Packages::shape( 'feature', 'Cards/Cards.php' ) === 'file' && \Nino\Packages::shape( 'feature', '../x.php' ) === null && \Nino\Packages::shape( 'feature', '' ) === null && \Nino\Packages::shape( 'blocks', 'theme.json' ) === null );
+
+// A look: the css belongs to a look that part.json declares, and keeps the rule of a part
+$lookFaults = [
+	'a look file of a look that part.json does not declare'		=> [ [ 'parts/crown/looks/crown-wrap.nope.css' => ".crown-wrap--look-nope { gap: 0; }\n" ], 'look-file', 'parts/crown/looks/crown-wrap.nope.css' ],
+	'a look file of a component that part.json has no looks for'	=> [ [ 'parts/crown/looks/crown-hero.stacked.css' => ".crown-hero { gap: 0; }\n" ], 'look-file', 'parts/crown/looks/crown-hero.stacked.css' ],
+	'a look file in a part that has none declared'					=> [ [ 'parts/lever/looks/lever.soft.css' => ".lever--look-soft { gap: 0; }\n" ], 'look-file', 'parts/lever/looks/lever.soft.css' ],
+	'a look file without part.json of its group'						=> [ [ 'parts/cards/looks/card-wrap.soft.css' => ".card-wrap--look-soft { gap: 0; }\n" ], 'part-json', 'parts/cards' ],
+	'a look file with an @import'												=> [ [ 'parts/crown/looks/crown-wrap.stacked.css' => "@import 'x.css';\n.crown-wrap { color: red; }" ], 'css', 'parts/crown/looks/crown-wrap.stacked.css' ],
+	'a look file with a url()'													=> [ [ 'parts/crown/looks/crown-wrap.stacked.css' => '.crown-wrap { background: url(x.png); }' ], 'css', 'parts/crown/looks/crown-wrap.stacked.css' ],
+	'a look file with a class of another component'			=> [ [ 'parts/crown/looks/crown-wrap.stacked.css' => '.lever { color: red; }' ], 'css', 'parts/crown/looks/crown-wrap.stacked.css' ],
+	'a look file with a token of another group, read'		=> [ [ 'parts/crown/looks/crown-wrap.stacked.css' => '.crown-wrap { color: var(--lever-ink); }' ], 'css', 'parts/crown/looks/crown-wrap.stacked.css' ],
+	'a look file with an !important'										=> [ [ 'parts/crown/looks/crown-wrap.stacked.css' => '.crown-wrap { color: red !important; }' ], 'css', 'parts/crown/looks/crown-wrap.stacked.css' ],
+	'a look file with a null byte'											=> [ [ 'parts/crown/looks/crown-wrap.stacked.css' => ".crown-wrap { gap: 0; }\0" ], 'text', 'parts/crown/looks/crown-wrap.stacked.css' ],
+	'a look file longer than a part.css'								=> [ [ 'parts/crown/looks/crown-wrap.stacked.css' => str_repeat( ' ', \Nino\Packages::MAX_CSS + 1 ) ], 'long', 'parts/crown/looks/crown-wrap.stacked.css' ],
+	'the old form of a look, a label alone'							=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => $words( 'Gestapelt', 'Stacked' ) ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with a key that is no key of a look'				=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'css' => 'x' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with no label'															=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'source' => $source ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with a source that is none'									=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'source' => 'nino' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'nine looks of a component'													=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => array_combine( array_map( static fn( int $at ): string => 'look-'. $at, range( 1, 9 ) ), array_fill( 0, 9, [ 'label' => 'x' ] ) ) ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with a label that is marked'								=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Ge<b>stapelt', 'Stacked' ) ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+];
+$lookWrong = [];
+
+foreach( $lookFaults as $label => [ $change, $code, $path ] ) {
+
+	$problem = \Nino\Packages::check( $app, 'theme', array_merge( $good, $change ) );
+
+	if( $problem === null || $problem['code'] !== $code || $problem['path'] !== $path )
+		$lookWrong[] = $label. ' ('. json_encode( $problem ). ')';
+}
+
+check( 'a look file of a look that is not declared, of a component the part has no looks for, without its part.json, or a look file that breaks the rule of a part, and a look that is no { label, source } are refused with the code and the file'
+	. ( $lookWrong === [] ? '' : ' - wrong: '. implode( ' | ', $lookWrong ) ), $lookWrong === [] );
+
+// The part of the page has no looks: a file of one is refused, whatever it holds and whether or not part.json says a look
+$pageLook = [ 'parts/page/looks/crown-wrap.stacked.css' => ".crown-wrap--look-stacked { gap: 0; }\n" ] + $good;
+$pageLookDeclared = $withJson( $pageLook, 'parts/page/part.json', [ 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'S' ] ] ] ] );
+$pageLooks = [ 'a look file in the part of the page' => $pageLook, 'a look file and a part.json of the page that names the look' => $pageLookDeclared,
+	'a look file of the page with nothing in it' => [ 'parts/page/looks/crown-wrap.stacked.css' => '' ] + $good ];
+$pageWrong = [];
+
+foreach( $pageLooks as $label => $files ) {
+
+	$problem = \Nino\Packages::check( $app, 'theme', $files );
+	$ignored = ninoWarnings();
+
+	if( $problem === null || ( $problem['code'] !== 'look-file' && $problem['code'] !== 'page-keys' ) || ( $problem['code'] === 'look-file' && $problem['path'] !== 'parts/page/looks/crown-wrap.stacked.css' )
+		|| \Nino\Packages::place( $app, 'theme', 'craft-probe', $files ) === true )
+		$pageWrong[] = $label. ' ('. json_encode( $problem ). ')';
+}
+
+$ignored = ninoWarnings();
+check( 'the part of the page has no looks: a look file below parts/page/looks/ is refused as look-file with its path, with or without a look named in part.json, and place() writes nothing'. ( $pageWrong === [] ? '' : ' - wrong: '. implode( ' | ', $pageWrong ) ),
+	$pageWrong === [] && ( \Nino\Packages::check( $app, 'theme', $pageLook )['code'] ?? '' ) === 'look-file' && is_dir( $private. '/packages/themes/craft-probe' ) === false );
+
+// A look file may be as long as a part.css and not longer
+$fits = ".crown-wrap--look-stacked { gap: 0; }\n";
+$sized = static fn( int $size ): array => [ 'parts/crown/looks/crown-wrap.stacked.css' => $fits. str_repeat( ' ', $size - strlen( $fits ) ) ] + $good;
+check( 'the css of a look may be 64 KB, as a part.css may, and a byte more is refused as long', \Nino\Packages::MAX_CSS === 65536 && \Nino\Packages::check( $app, 'theme', $sized( 65536 ) ) === null
+	&& ( \Nino\Packages::check( $app, 'theme', $sized( 65537 ) )['code'] ?? '' ) === 'long' );
+
+$declaredOnly = $withJson( $good, 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'S' ], 'solo' => [ 'label' => 'Solo' ] ] ] ] );
+check( 'a look that part.json declares and that has no file is taken: a look is the css it brings and a name, and the class may be one the part.css styles', \Nino\Packages::check( $app, 'theme', $declaredOnly ) === null );
+
+// A part of a group the project has not: the looks are the part's own, and the file of a look is read against the components it names
+$strangeLook = [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'Soft' ] ] ] ] ),
+	'parts/strange/looks/strange-wrap.soft.css' => ".strange-wrap--look-soft { gap: 0; }\n" ] + $good;
+check( 'a part of a group the project does not have takes the css of its look, and refuses a class of a component it does not name',
+	\Nino\Packages::check( $app, 'theme', $strangeLook ) === null
+	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/looks/strange-wrap.soft.css' => ".lever { gap: 0; }\n" ] + $strangeLook )['code'] ?? '' ) === 'css' );
+
+// license and source
+$licenseWrong = [];
+
+foreach( [ 'MIT', 'Apache-2.0', 'GPL-3.0+', 'CC-BY-4.0', str_repeat( 'a', 32 ) ] as $license )
+	if( \Nino\Packages::check( $app, 'theme', $withJson( $good, 'theme.json', [ 'license' => $license ] ) ) !== null )
+		$licenseWrong[] = 'taken: '. $license;
+
+foreach( [ '', 'two words', 'MIT/X', str_repeat( 'a', 33 ), 'MIT<', 5, null, [ 'MIT' ], "MIT\n" ] as $license )
+	if( ( \Nino\Packages::check( $app, 'theme', $withJson( $good, 'theme.json', [ 'license' => $license ] ) )['code'] ?? '' ) !== 'file-license' )
+		$licenseWrong[] = 'refused: '. json_encode( $license );
+
+check( 'the license of theme.json is a short word of letters, digits and . + - and not a sentence, a path or a list'. ( $licenseWrong === [] ? '' : ' - wrong: '. implode( ' | ', $licenseWrong ) ), $licenseWrong === [] );
+check( 'a theme.json without a description is refused whatever else it says', ( \Nino\Packages::check( $app, 'theme', [ 'theme.json' => json_encode( [ 'key' => 'craft-probe', 'version' => '1.0.0', 'name' => 'Craft', 'license' => 'MIT' ] ) ] + $good )['code'] ?? '' ) === 'file-words' );
+
+$sources = [
+	'text as the name'								=> [ 'theme' => 'nino', 'name' => 'Nino', 'version' => '1.2.0' ],
+	'a name in two languages'					=> $source,
+	'a version with a suffix'					=> [ 'theme' => 'nino', 'name' => 'Nino', 'version' => '1.2.0-beta.1' ],
+];
+$sourceWrong = [];
+
+foreach( $sources as $label => $value )
+	foreach( [ 'theme.json' => $withJson( $good, 'theme.json', [ 'source' => $value ] ), 'part.json' => $withJson( $good, 'parts/crown/part.json', [ 'source' => $value ] ),
+		'look' => $withJson( $good, 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'source' => $value ] ] ] ] ),
+		'block.json' => [ 'blocks/probe/block.json' => json_encode( [ 'source' => $value ] + json_decode( $good['blocks/probe/block.json'], true ) ) ] + $good ] as $where => $files )
+		if( \Nino\Packages::check( $app, 'theme', $files ) !== null )
+			$sourceWrong[] = 'taken: '. $label. ' in '. $where;
+
+$badSources = [
+	'a text'													=> 'nino',
+	'a list'													=> [ 'nino', 'Nino', '1.0.0' ],
+	'an empty map'										=> [],
+	'no theme'												=> [ 'name' => 'Nino', 'version' => '1.0.0' ],
+	'no name'													=> [ 'theme' => 'nino', 'version' => '1.0.0' ],
+	'no version'											=> [ 'theme' => 'nino', 'name' => 'Nino' ],
+	'a fourth key'										=> [ 'theme' => 'nino', 'name' => 'Nino', 'version' => '1.0.0', 'url' => 'x' ],
+	'a theme that is no key'					=> [ 'theme' => 'Nino', 'name' => 'Nino', 'version' => '1.0.0' ],
+	'a theme longer than a key'				=> [ 'theme' => str_repeat( 'a', 41 ), 'name' => 'Nino', 'version' => '1.0.0' ],
+	'a version that is no version'		=> [ 'theme' => 'nino', 'name' => 'Nino', 'version' => '1.0' ],
+	'a version that is a number'			=> [ 'theme' => 'nino', 'name' => 'Nino', 'version' => 1 ],
+	'a name that is empty'						=> [ 'theme' => 'nino', 'name' => '', 'version' => '1.0.0' ],
+	'a name with a tag'								=> [ 'theme' => 'nino', 'name' => 'a <b>b</b>', 'version' => '1.0.0' ],
+	'a name with a call in one language'	=> [ 'theme' => 'nino', 'name' => $words( 'Gut', 'a [[/project/company/name]]' ), 'version' => '1.0.0' ],
+	'a name that is a number'					=> [ 'theme' => 'nino', 'name' => 5, 'version' => '1.0.0' ],
+];
+
+foreach( $badSources as $label => $value ) {
+
+	$expect = [ 'theme.json' => [ $withJson( $good, 'theme.json', [ 'source' => $value ] ), 'file-source', 'theme.json' ],
+		'part.json' => [ $withJson( $good, 'parts/crown/part.json', [ 'source' => $value ] ), 'file-source', 'parts/crown/part.json' ],
+		'look' => [ $withJson( $good, 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'source' => $value ] ] ] ] ), 'looks', 'parts/crown/part.json' ],
+		'block.json' => [ [ 'blocks/probe/block.json' => json_encode( [ 'source' => $value ] + json_decode( $good['blocks/probe/block.json'], true ) ) ] + $good, 'block', 'blocks/probe' ] ];
+
+	foreach( $expect as $where => [ $files, $code, $path ] ) {
+
+		$problem = \Nino\Packages::check( $app, 'theme', $files );
+
+		if( $problem === null || $problem['code'] !== $code || $problem['path'] !== $path )
+			$sourceWrong[] = 'refused: '. $label. ' in '. $where. ' ('. json_encode( $problem ). ')';
+	}
+}
+
+check( 'a source is { theme, name, version } - all three, the key of a theme, a name that is text with no markup, a version - and nothing else: taken in theme.json, a part, a look and a block, refused in each by its own code'
+	. ( $sourceWrong === [] ? '' : ' - wrong: '. implode( ' | ', $sourceWrong ) ), $sourceWrong === [] );
+
+$placed = \Nino\Packages::place( $app, 'theme', 'craft-probe', $full );
+$folder = $private. '/packages/themes/craft-probe';
+$onDisk = $placed === true ? array_map( static fn( string $path ): string => (string) file_get_contents( $folder. '/'. $path ), array_combine( array_keys( $full ), array_keys( $full ) ) ) : [];
+check( 'place() writes every file of the theme with every form: the same bytes for all but the svg', $placed === true && array_diff_key( $onDisk, [ 'blocks/probe/images/background.svg' => 1 ] ) === array_diff_key( $full, [ 'blocks/probe/images/background.svg' => 1 ] ) );
+
+// A block folder of a project that a tool keeps files beside (.git, .DS_Store) is read as the block it is, and a file that is not a dot is still no part of one
+$dots = $private. '/blocks/dots';
+mkdir( $dots, 0755, true );
+
+foreach( $block as $file => $bytes ) {
+
+	if( is_dir( dirname( $dots. '/'. $file ) ) === false )
+		mkdir( dirname( $dots. '/'. $file ), 0755, true );
+
+	file_put_contents( $dots. '/'. $file, $bytes );
+}
+
+foreach( [ '', 'text/', 'images/' ] as $inside ) {
+
+	file_put_contents( $dots. '/'. $inside. '.DS_Store', 'x' );
+	mkdir( $dots. '/'. $inside. '.git', 0755 );
+	file_put_contents( $dots. '/'. $inside. '.git/HEAD', 'x' );
+}
+
+mkdir( $dots. '/variants' );
+file_put_contents( $dots. '/variants/.DS_Store', 'x' );
+\Nino\Blocks::forget( $app );
+$ignored = ninoWarnings();
+check( 'a block folder with a .git and a .DS_Store in it, in its text/ and its images/ and a variants/, is the block it is: the files that begin with a dot are not read and are no reason to refuse it',
+	isset( \Nino\Blocks::all( $app )['dots'] ) === true && \Nino\Blocks::rejected( $app ) === [] );
+
+file_put_contents( $dots. '/notes.md', 'x' );
+\Nino\Blocks::forget( $app );
+$ignored = ninoWarnings();
+check( '...and a file that has no dot in front is still refused with the block', isset( \Nino\Blocks::all( $app )['dots'] ) === false );
+unlink( $dots. '/notes.md' );
+\Nino\Blocks::forget( $app );
+
+// The limits of a theme: what is over is refused with its sentence, never cut
+$tiny = [ 'blocks/b0/block.json' => '{}' ];
+$many = static function( int $count ) use ( $good ): array {
+
+	$files = $good;
+
+	for( $at = 0; $at < $count - count( $good ); $at++ )
+		$files['blocks/b'. $at. '/block.json'] = '{}';
+
+	return $files;
+};
+check( 'a theme may have 1000 files and 16 MiB: the 1001st is refused as files-many, 1000 are refused for what they are and not for their number',
+	\Nino\Packages::LIMITS['theme'] === [ 'files' => 1000, 'bytes' => 16777216 ] && count( $many( 1000 ) ) === 1000 && ( \Nino\Packages::check( $app, 'theme', $many( 1001 ) )['code'] ?? '' ) === 'files-many'
+	&& ( \Nino\Packages::check( $app, 'theme', $many( 1000 ) )['code'] ?? 'taken' ) === 'missing' && \Nino\Packages::why( \Nino\Packages::check( $app, 'theme', $many( 1001 ) ) ) === 'the package holds more than 1000 files' );
+
+$picture = str_repeat( 'x', \Nino\Blocks::MAX_PICTURE );
+$heavy = static function( int $count ) use ( $picture ): array {
+
+	$files = [];
+
+	for( $at = 0; $at < $count; $at++ )
+		$files['blocks/b'. $at. '/images/a.png'] = $picture;
+
+	return $files;
+};
+check( 'the bytes of a theme are counted together: 32 files of the size of a picture are 16 MiB and are refused for what they are, the 33rd for the bytes',
+	16777216 === 32 * \Nino\Blocks::MAX_PICTURE && ( \Nino\Packages::check( $app, 'theme', $heavy( 32 ) )['code'] ?? '' ) !== 'bytes-many' && ( \Nino\Packages::check( $app, 'theme', $heavy( 33 ) )['code'] ?? '' ) === 'bytes-many' );
+
+// read(): a folder on a disk, as a package, without placing it
+$write = static function( string $dir, array $files ): void {
+
+	foreach( $files as $path => $bytes ) {
+
+		if( is_dir( dirname( $dir. '/'. $path ) ) === false )
+			mkdir( dirname( $dir. '/'. $path ), 0755, true );
+
+		file_put_contents( $dir. '/'. $path, $bytes );
+	}
+};
+$read = ninoSandboxDir( $app ). '/read';
+mkdir( $read );
+$write( $read, $full );
+$write( $read, [ '.git/HEAD' => "ref: refs/heads/main\n", '.git/objects/aa/bb' => 'x', '.gitignore' => "x\n", 'notes.md' => "x\n", 'parts/x/extra.css' => ".x{}\n", 'parts/crown/.hidden' => 'x',
+	'parts/crown/looks/notes.txt' => 'x', 'blocks/probe/images/.DS_Store' => 'x', 'blocks/probe/notes.md' => 'x', 'node_modules/a/b.js' => 'x', 'parts/crown/sub/deep/file.css' => 'x', 'LICENSE' => 'x' ] );
+symlink( $read. '/README.md', $read. '/link.md' );
+symlink( $read. '/parts', $read. '/linked-parts' );
+symlink( $read. '/README.md', $read. '/parts/crown/looks/crown-wrap.linked.css' );
+symlink( $read. '/nowhere', $read. '/broken.json' );
+
+$answer = \Nino\Packages::read( 'theme', $read );
+ksort( $full, SORT_STRING );
+
+check( 'read() answers the files that have a form, byte for byte, sorted by path, and no problem', $answer['problem'] === null && $answer['files'] === $full && array_keys( $answer['files'] ) === array_keys( $full ) );
+check( '...and names what it left out, sorted: a dot at any depth by the path of the dot, a folder that no form is below with a / and not entered, a path that has no form, a link whatever it points at',
+	$answer['skipped'] === [ '.git', '.gitignore', 'LICENSE', 'blocks/probe/images/.DS_Store', 'blocks/probe/notes.md', 'broken.json', 'link.md', 'linked-parts', 'node_modules/', 'notes.md',
+		'parts/crown/.hidden', 'parts/crown/looks/crown-wrap.linked.css', 'parts/crown/looks/notes.txt', 'parts/crown/sub/', 'parts/x/extra.css' ] );
+check( '...and what it answers is what check() takes, and a package that was placed from it', \Nino\Packages::check( $app, 'theme', $answer['files'] ) === null );
+
+$placedAgain = \Nino\Packages::read( 'theme', $folder );
+$placedFiles = $placedAgain['files'];
+check( 'a folder that place() wrote is read as the files that were placed, with nothing left out', $placedAgain['problem'] === null && $placedAgain['skipped'] === [] && array_diff_key( $placedFiles, [ 'blocks/probe/images/background.svg' => 1 ] ) === array_diff_key( $full, [ 'blocks/probe/images/background.svg' => 1 ] )
+	&& \Nino\Packages::check( $app, 'theme', $placedFiles ) === null );
+
+// What reading finds wrong is a problem and no files: never a cut
+$limitDir = ninoSandboxDir( $app ). '/read-many';
+mkdir( $limitDir );
+$files = [ 'theme.json' => $full['theme.json'] ];
+
+for( $at = 0; $at < 999; $at++ )
+	$files['blocks/probe/images/f'. $at. '.png'] = 'x';
+
+$write( $limitDir, $files );
+$thousand = \Nino\Packages::read( 'theme', $limitDir );
+$write( $limitDir, [ 'blocks/probe/images/f999.png' => 'x' ] );
+$over = \Nino\Packages::read( 'theme', $limitDir );
+check( 'read() takes 1000 files, and the 1001st gives the problem files-many with the sentence of check() and no files at all - not the first 1000',
+	$thousand['problem'] === null && count( $thousand['files'] ) === 1000 && ( $over['problem']['code'] ?? '' ) === 'files-many' && $over['files'] === []
+	&& \Nino\Packages::why( (array) $over['problem'] ) === 'the package holds more than 1000 files' );
+
+// What is not read does not count: a thousand files of notes beside a theme are no reason to refuse it
+$notesDir = ninoSandboxDir( $app ). '/read-notes';
+mkdir( $notesDir );
+$notes = [ 'theme.json' => $full['theme.json'] ];
+
+for( $at = 0; $at < 1200; $at++ )
+	$notes['notes/n'. $at. '.md'] = 'x';
+
+$write( $notesDir, $notes );
+$write( $notesDir, array_combine( array_map( static fn( int $at ): string => '.cache/c'. $at, range( 0, 99 ) ), array_fill( 0, 100, 'x' ) ) );
+$noted = \Nino\Packages::read( 'theme', $notesDir );
+check( 'folders and files that have no form are not counted against the limits: 1200 notes and 100 files of a dot folder beside the theme.json are left out, named by their folder, and the theme.json is read',
+	$noted['problem'] === null && array_keys( $noted['files'] ) === [ 'theme.json' ] && $noted['skipped'] === [ '.cache', 'notes/' ] );
+
+// The order is the order of the paths as strings, not the order of the folders as they are walked: blocks/b-c/ stands before blocks/b/ there, and n-x.md before n/
+$orderDir = ninoSandboxDir( $app ). '/read-order';
+mkdir( $orderDir );
+$write( $orderDir, [ 'theme.json' => $full['theme.json'], 'blocks/b/block.json' => '{}', 'blocks/b-c/block.json' => '{}', 'n/x.md' => 'x', 'n-x.md' => 'x', 'a.md' => 'x', 'a/b.md' => 'x' ] );
+$ordered = \Nino\Packages::read( 'theme', $orderDir );
+check( 'the files and the paths that were left out are sorted as strings, whatever the order the folders are walked in', array_keys( $ordered['files'] ) === [ 'blocks/b-c/block.json', 'blocks/b/block.json', 'theme.json' ] && $ordered['skipped'] === [ 'a.md', 'a/', 'n-x.md', 'n/' ] );
+
+$heavyDir = ninoSandboxDir( $app ). '/read-heavy';
+mkdir( $heavyDir );
+$write( $heavyDir, $heavy( 33 ) );
+$bytes = \Nino\Packages::read( 'theme', $heavyDir );
+check( 'read() counts the bytes it reads: 33 pictures of the largest size are more than 16 MiB, the problem is bytes-many and there are no files',
+	( $bytes['problem']['code'] ?? '' ) === 'bytes-many' && $bytes['files'] === [] && \Nino\Packages::why( (array) $bytes['problem'] ) === 'the files of the package are more than 16777216 bytes together' );
+
+$longDir = ninoSandboxDir( $app ). '/read-long';
+mkdir( $longDir );
+$write( $longDir, [ 'theme.json' => $full['theme.json'], 'README.md' => str_repeat( 'x', \Nino\Packages::MAX_TEXT + 1 ) ] );
+$long = \Nino\Packages::read( 'theme', $longDir );
+check( 'a file that is longer than its form allows is the problem long with its path, and is not read into the answer', ( $long['problem']['code'] ?? '' ) === 'long' && ( $long['problem']['path'] ?? '' ) === 'README.md' && $long['files'] === [] );
+
+$missing = \Nino\Packages::read( 'theme', $read. '/nowhere' );
+$notDir = \Nino\Packages::read( 'theme', $read. '/README.md' );
+$kind = \Nino\Packages::read( 'blocks', $read );
+check( 'a folder that is none is the problem unreadable, a kind that is none is the problem kind, and both answer no files',
+	( $missing['problem']['code'] ?? '' ) === 'unreadable' && ( $notDir['problem']['code'] ?? '' ) === 'unreadable' && ( $kind['problem']['code'] ?? '' ) === 'kind' && $missing['files'] === [] && $kind['files'] === [] && $kind['skipped'] === [] );
+
+symlink( $read, $read. '-link' );
+check( 'a link to the folder is opened as the folder, and nothing is placed by read(): there is no package folder and no staging folder', \Nino\Packages::read( 'theme', $read. '-link' ) === $answer
+	&& packagesTree( $private. '/data/.packages' ) === [] && is_dir( $private. '/packages/themes/craft-probe' ) === true && \Nino\Packages::installed( $app, 'theme' ) === [ 'craft-probe' => '1.0.0' ]
+	&& \Nino\Packages::read( 'theme', $read ) === $answer );
+
+$featureDir = ninoSandboxDir( $app ). '/read-feature';
+mkdir( $featureDir );
+$write( $featureDir, [ 'Cards/Cards.php' => '<?php', 'Cards/feature.php' => '<?php', 'Cards/text/de_DE.json' => '{}', 'Cards/.hidden' => 'x', '.git/HEAD' => 'x', 'Cards/has space.txt' => 'x' ] );
+$feature = \Nino\Packages::read( 'feature', $featureDir );
+check( 'a feature folder is read the same way: every file of plain segments, what has a dot or a name no path has is left out and named',
+	$feature['problem'] === null && array_keys( $feature['files'] ) === [ 'Cards/Cards.php', 'Cards/feature.php', 'Cards/text/de_DE.json' ] && $feature['skipped'] === [ '.git', 'Cards/.hidden', 'Cards/has space.txt' ]
+	&& \Nino\Packages::check( $app, 'feature', $feature['files'] ) === null );
+
+foreach( $GLOBALS['packagesSandboxes'] as $sandbox )
+	\Nino\Filesystem::removeDir( $sandbox );
+
+$GLOBALS['packagesSandboxes'] = [];
+
 echo "\nPackages - the exchange, one change at a time, what a cut run left, removal\n";
 
 $app = packagesSite();
@@ -864,7 +1260,7 @@ check( '...and a closure that finds nothing wrong lets it through', $answer === 
 
 // A part of a group the project does not have says which components are its own: not one that the register holds, of whichever group
 $held = \Nino\Components::groups( $app )['crown']['components'][0] ?? 'crown-wrap';
-$borrow = static fn( string $name ): array => [ 'parts/cards/part.json' => json_encode( [ 'contract' => 'cards@^1.0', 'looks' => [ $name => [ 'soft' => 'Soft' ] ] ] ),
+$borrow = static fn( string $name ): array => [ 'parts/cards/part.json' => json_encode( [ 'contract' => 'cards@^1.0', 'looks' => [ $name => [ 'soft' => [ 'label' => 'Soft' ] ] ] ] ),
 	'parts/cards/part.css' => '.'. $name. ' { color: var(--'. $name. '-ink); }' ] + packagesTheme( '1.0.0', $block, $webp );
 $ignored = ninoWarnings();
 $answer = \Nino\Packages::check( $app, 'theme', $borrow( $held ) );

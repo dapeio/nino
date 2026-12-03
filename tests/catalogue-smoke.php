@@ -469,12 +469,12 @@ check( 'an entry that is no object, or has no kind, is left out with that, and t
 	&& array_column( $result['unreadable'], 'reason' ) === [ 'must be an object', '"kind" must be one of feature, theme' ] && array_column( $result['unreadable'], 'kind' ) === [ '', '' ] );
 
 // A theme: what it carries, and what is left out. An entry of a package of blocks is of a kind this reader does not know
-$theme = packageEntry( 'theme', 'craft', '1.1.0', 'bytes', [ 'blocks' => [ 'hero-soft' ], 'requires' => [ 'nino' => '^2.0', 'features' => [ 'themes' ], 'fonts' => [ 'lora', 'lora' ] ],
+$theme = packageEntry( 'theme', 'craft', '1.1.0', 'bytes', [ 'blocks' => [ 'hero-soft' ], 'requires' => [ 'nino' => '^2.0', 'features' => [ 'theme' ], 'fonts' => [ 'lora', 'lora' ] ],
 	'parts' => [ 'page' => [ 'contract' => 'kernel@^2.0' ], 'band' => [ 'feature' => 'kit', 'contract' => '^2.0' ] ] ] );
 $pack = packageEntry( 'blocks', 'gastro', '1.0.0', 'bytes', [ 'requires' => [ 'features' => [ 'kit', 'cards' ] ] ] );
 $parsed = \Nino\Catalogue::parse( document( [ $theme, $pack ] ) );
 check( 'a theme is read with its parts, blocks, fonts, features and picture, and an entry of a package of blocks is skipped: no entry, and not one that was left out', is_array( $parsed ) && $parsed['unreadable'] === [] && count( $parsed['packages'] ) === 1
-	&& $parsed['packages'][0]['kind'] === 'theme' && $parsed['packages'][0]['fonts'] === [ 'lora' ] && $parsed['packages'][0]['requires'] === [ 'themes' ]
+	&& $parsed['packages'][0]['kind'] === 'theme' && $parsed['packages'][0]['fonts'] === [ 'lora' ] && $parsed['packages'][0]['requires'] === [ 'theme' ]
 	&& $parsed['packages'][0]['parts'] === [ 'page' => [ 'feature' => '', 'contract' => 'kernel@^2.0' ], 'band' => [ 'feature' => 'kit', 'contract' => '^2.0' ] ]
 	&& $parsed['packages'][0]['blocks'] === [ [ 'key' => 'hero-soft', 'category' => '' ] ] && $parsed['packages'][0]['preview']['size'] === strlen( 'RIFF'. pack( 'V', 12 ). 'WEBPVP8 ' ) );
 
@@ -483,7 +483,7 @@ $wrongPackages = [
 	'a picture of another address'									=> [ $theme, [ 'preview' => [ 'url' => 'http://c.test/x.webp' ] + $theme['preview'] ] ],
 	'a picture that is too large'										=> [ $theme, [ 'preview' => [ 'size' => \Nino\Packages::MAX_PREVIEW + 1 ] + $theme['preview'] ] ],
 	'a picture with a key it should not have'				=> [ $theme, [ 'preview' => $theme['preview'] + [ 'more' => 1 ] ] ],
-	'an archive of more than 2 MB'									=> [ $theme, [ 'size' => 2 * 1024 * 1024 + 1 ] ],
+	'an archive of more than 16 MB'									=> [ $theme, [ 'size' => 16 * 1024 * 1024 + 1 ] ],
 	'a key of more than 40 characters'							=> [ $theme, [ 'key' => str_repeat( 'a', 41 ) ] ],
 	'a font that is no slug'												=> [ $theme, [ 'requires' => [ 'fonts' => [ 'Lora' ] ] ] ],
 	'a group that is no slug'												=> [ $theme, [ 'parts' => [ 'Section' => [ 'contract' => '^2.0' ] ] ] ],
@@ -501,6 +501,14 @@ foreach( $wrongPackages as $what => [ $base, $wrong ] ) {
 	}
 }
 check( 'an entry of a theme that is not what its kind says is left out alone', $allDropped === true );
+
+// What a theme may be packed: between 2 and 16 MiB is read, not refused for its size
+$sizes = [];
+foreach( [ 2 * 1024 * 1024 + 1, 5 * 1024 * 1024, 16 * 1024 * 1024 ] as $size ) {
+	$result = \Nino\Catalogue::parse( document( [ array_merge( $theme, [ 'size' => $size ] ) ] ) );
+	$sizes[] = is_array( $result ) === true && $result['unreadable'] === [] && count( $result['packages'] ) === 1 && $result['packages'][0]['size'] === $size;
+}
+check( 'an entry of a theme whose archive is larger than 2 MiB and at most 16 MiB is read with its size, as one of a feature that is up to 8 MiB is', $sizes === [ true, true, true ] );
 
 /*	The applications of the index: an optional key above the features. A catalogue
 	without it has none; an application of the wrong shape is dropped on its own and
@@ -1807,12 +1815,12 @@ publish( $site, $remote, $listed, null, $privateKey, [ packageEntry( 'theme', 'c
 check( 'an archive with a link in it is refused for what it is, and nothing is on the disk', \Nino\Catalogue::install( $site, 'theme', 'craft-probe', '1.0.0' ) === 'the archive is refused: '. \Nino\Catalogue::ARCHIVE_WHY[ \Nino\Archive::TYPE ] && packagesFound( $packages ) === $bare );
 
 $many = [];
-for( $i = 0; $i < 401; $i++ )
+for( $i = 0; $i < 1001; $i++ )
 	$many['blocks/probe/images/f'. $i. '.png'] = $png;
 $result = $tryTheme( $many );
 $big = $tryTheme( [ 'preview.webp' => str_repeat( 'x', \Nino\Blocks::MAX_PICTURE + 1 ) ] );
-check( 'an archive of more entries than a theme may have, and one with a file that is larger than a picture of a block may be, are refused by the archive and nothing is on the disk',
-	$result === 'the archive is refused: '. \Nino\Catalogue::ARCHIVE_WHY[ \Nino\Archive::COUNT ] && $big === 'the archive is refused: '. \Nino\Catalogue::ARCHIVE_WHY[ \Nino\Archive::FILE_SIZE ] && packagesFound( $packages ) === $bare && stagingClean( $siteStage ) === true );
+check( 'a theme of more files than a theme may have is refused for its files, and one with a file that is larger than a picture of a block may be is refused by the archive; nothing is on the disk',
+	$result === 'the package holds more than 1000 files' && $big === 'the archive is refused: '. \Nino\Catalogue::ARCHIVE_WHY[ \Nino\Archive::FILE_SIZE ] && packagesFound( $packages ) === $bare && stagingClean( $siteStage ) === true );
 
 check( 'after all of that there is no theme and no staging folder', \Nino\Packages::installed( $site, 'theme' ) === [] && packagesFound( $packages ) === $bare && stagingClean( $siteStage ) === true );
 
@@ -1821,7 +1829,7 @@ echo "\n";
 
 check( 'an archive is read by \Nino\Archive in memory: the catalogue names no phar, and the size of an archive of each kind is a constant of it',
 	str_contains( (string) file_get_contents( dirname( __DIR__ ). '/_nino/Nino/Catalogue/Catalogue.php' ), 'Phar' ) === false
-	&& \Nino\Catalogue::ARCHIVE_BYTES === [ 'feature' => 8388608, 'theme' => 2097152 ] );
+	&& \Nino\Catalogue::ARCHIVE_BYTES === [ 'feature' => 8388608, 'theme' => 16777216 ] );
 
 // A server without zlib is told so before anything is downloaded
 $childFile = $siteDir. '/nozlib.php';

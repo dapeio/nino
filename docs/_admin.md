@@ -228,7 +228,7 @@ A catalogue is an address, a key and a directory of packages; `bin/build.php` of
 | `blocks` | theme | the blocks of the package: a key, or `{ key, category }` |
 | `preview` | theme (required), feature (optional) | `{ url, sha256, size }` of a webp picture of at most 256 KB, https |
 | `archive` | all | the https url of the `.tar.gz` |
-| `sha256`, `size` | all | the digest and the byte length of exactly that file: at most 8 MB for a feature, 2 MB for a theme |
+| `sha256`, `size` | all | the digest and the byte length of exactly that file: at most 8 MB for a feature, 16 MB for a theme |
 
 An archive is a `.tar.gz` of exactly one folder: for a feature the directory that lands below `features/`, for a theme the folder of its key, and nothing beside it; a feature's `tests/` are not published. It holds no link, no path with a `..` or a name that is none, at most six levels below the folder, and no name twice in another spelling.
 

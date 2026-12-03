@@ -100,7 +100,7 @@ check( 'the codes of a refusal are the literals the callers will name, one for e
 	'UNSUPPORTED' => 'unsupported', 'GZIP' => 'gzip', 'BOMB' => 'bomb', 'TRAILING' => 'trailing', 'TRUNCATED' => 'truncated', 'HEADER' => 'header', 'TYPE' => 'type',
 	'PAX' => 'pax', 'PATH' => 'path', 'DEPTH' => 'depth', 'FOLDER' => 'folder', 'DUPLICATE' => 'duplicate', 'NAME' => 'name', 'COUNT' => 'count',
 	'FILE_SIZE' => 'file-size', 'TOTAL_SIZE' => 'total-size', 'LONG' => 'long',
-] && \Nino\Archive::DEPTH_MAX === 6 );
+] && \Nino\Archive::DEPTH_MAX === 8 );
 $codeOnly = implode( '', array_map( static fn( array|string $token ): string => is_array( $token ) === true && in_array( $token[0], [ T_COMMENT, T_DOC_COMMENT ], true ) === false ? $token[1] : ( is_string( $token ) === true ? $token : '' ),
 	token_get_all( (string) file_get_contents( __DIR__. '/../_nino/Nino/Archive/Archive.php' ) ) ) );
 check( 'the reader asks for the functions of zlib that inflate and for nothing the C library of a host has of its own', \Nino\Archive::supported() === true
@@ -117,7 +117,7 @@ check( 'the folder may be left to the archive, may lack its own entry, may be wr
 	$read( $good, null ) === $files && $read( array_slice( $good, 1 ) ) === $files
 	&& $read( array_map( static fn( string $entry ): string => archiveEntry( './'. rtrim( substr( $entry, 0, strcspn( $entry, "\0" ) ), '/' ), (string) substr( $entry, 512, (int) octdec( substr( $entry, 124, 11 ) ) ), $entry[156] ), $good ) ) === $files
 	&& $read( array_merge( array_slice( $good, 0, 2 ), [ archiveEntry( 'PaxHeaders/info.json', archivePax( [ 'mtime' => '1700000000.5', 'comment' => 'x' ] ), 'x' ) ], array_slice( $good, 2 ) ) ) === $files );
-check( 'a file may stand as deep as the depth allows, at six segments below the folder', is_array( $read( [ archiveEntry( 'pack/a/b/c/d/e/f.txt', 'x' ) ] ) ) === true );
+check( 'a file may stand as deep as the depth allows, at eight segments below the folder', is_array( $read( [ archiveEntry( 'pack/a/b/c/d/e/f/g/h.txt', 'x' ) ] ) ) === true );
 check( 'the prefix of a header is the field of the POSIX format and of no other: where the GNU format keeps the times of a file, nothing is read as a part of a name',
 	$read( [ archiveEntry( 'pack/a.txt', 'x', '0', '', 'zz', null, "ustar  \0" ) ] ) === [ 'a.txt' => 'x' ] && $read( [ archiveEntry( 'a.txt', 'x', '0', '', 'pack' ) ] ) === [ 'a.txt' => 'x' ] );
 check( 'a gzip stream the zlib of a host may end differently - a tar with no block of nothing at its end - is as complete as one that has it',
@@ -160,7 +160,7 @@ check( 'a second folder at the top, a file at the top and a folder that is not t
 	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'x.txt', 'x' ) ] ) ) ) === \Nino\Archive::FOLDER
 	&& $refusal( $read( $good, 'another' ) ) === \Nino\Archive::FOLDER
 	&& $refusal( $read( array_merge( $good, [ archiveEntry( 'PACK/x.txt', 'x' ) ] ), null ) ) === \Nino\Archive::FOLDER );
-check( 'a path of seven segments below the folder is too deep: depth', $refusal( $read( [ archiveEntry( 'pack/a/b/c/d/e/f/g.txt', 'x' ) ] ) ) === \Nino\Archive::DEPTH );
+check( 'a path of nine segments below the folder is too deep: depth', $refusal( $read( [ archiveEntry( 'pack/a/b/c/d/e/f/g/h/i.txt', 'x' ) ] ) ) === \Nino\Archive::DEPTH );
 check( 'a header whose checksum does not hold is no header: header',
 	$refusal( \Nino\Archive::read( (string) gzencode( substr_replace( archiveTar( $good ), '0000000', 148, 7 ) ), 'pack', 40, 4096, 65536 ) ) === \Nino\Archive::HEADER );
 check( 'the size of a folder is no size: header - a folder holds no data, and a reader that jumps over it finds no entry that another reader has',
@@ -296,7 +296,7 @@ check( 'a path that climbs, one from the root, one of ./, one with an empty segm
 	&& $refused( $write( [ '.htaccess' => 'x' ] ) ) === \Nino\Archive::PATH && $refused( $write( [ 'a/' => 'x' ] ) ) === \Nino\Archive::PATH && $refused( $write( [ '' => 'x' ] ) ) === \Nino\Archive::PATH
 	&& $refused( $write( [ 123 => 'x' ] ) ) === \Nino\Archive::PATH );
 check( 'a folder that is no plain name is no folder: folder', $refused( $write( $set, '../pack' ) ) === \Nino\Archive::FOLDER && $refused( $write( $set, 'a/b' ) ) === \Nino\Archive::FOLDER && $refused( $write( $set, '' ) ) === \Nino\Archive::FOLDER );
-check( 'a path of seven segments below the folder is too deep: depth', $refused( $write( [ 'a/b/c/d/e/f/g.txt' => 'x' ] ) ) === \Nino\Archive::DEPTH );
+check( 'a path of nine segments below the folder is too deep: depth', $refused( $write( [ 'a/b/c/d/e/f/g/h/i.txt' => 'x' ] ) ) === \Nino\Archive::DEPTH );
 check( 'a name twice in the case alone is refused, for a file, for a folder and for a file against a folder: duplicate',
 	$refused( $write( [ 'a.txt' => 'x', 'A.TXT' => 'y' ] ) ) === \Nino\Archive::DUPLICATE && $refused( $write( [ 'dir/a.txt' => 'x', 'Dir/b.txt' => 'y' ] ) ) === \Nino\Archive::DUPLICATE
 	&& $refused( $write( [ 'dir' => 'x', 'DIR/b.txt' => 'y' ] ) ) === \Nino\Archive::DUPLICATE && $refused( $write( [ 'dir/a.txt' => 'x', 'DIR' => 'y' ] ) ) === \Nino\Archive::DUPLICATE );
@@ -425,6 +425,39 @@ $read = is_string( $archive ) === true ? \Nino\Archive::read( $archive, $key, $l
 is_array( $read ) === true && ksort( $read, SORT_STRING );
 ksort( $withVariant, SORT_STRING );
 check( 'a theme package whose block has a variant - blocks/probe/variants/wide.tpl - is written and read back as the same files, and is taken by Packages::check()', $read === $withVariant && \Nino\Packages::check( $app, $kind, $read ) === null );
+
+// A theme with the css of a look, a license and a source: the file of a look is four segments below the folder, and the archive of the same files is the same bytes
+$withLook = $theme;
+$withLook['theme.json'] = json_encode( [ 'license' => 'MIT', 'source' => [ 'theme' => 'nino', 'name' => $words( 'Nino', 'Nino' ), 'version' => '1.0.0' ] ] + json_decode( $theme['theme.json'], true ) );
+$withLook['parts/crown/part.json'] = json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Gestapelt', 'Stacked' ) ] ] ] ] );
+$withLook['parts/crown/looks/crown-wrap.stacked.css'] = ".crown-wrap--look-stacked { gap: 0; }\n";
+$archive = \Nino\Archive::write( $key, $withLook, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'], 0 );
+$reordered = \Nino\Archive::write( $key, array_reverse( $withLook, true ), $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'], 0 );
+$read = is_string( $archive ) === true ? \Nino\Archive::read( $archive, $key, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] ) : 'not written';
+is_array( $read ) === true && ksort( $read, SORT_STRING );
+ksort( $withLook, SORT_STRING );
+check( 'a theme package with the css of a look is written and read back as the same files, byte for byte, is taken by Packages::check() and is the same bytes when it is written with a fixed time in another order of the files',
+	$read === $withLook && isset( $read['parts/crown/looks/crown-wrap.stacked.css'] ) === true && \Nino\Packages::check( $app, $kind, $read ) === null && $archive === $reordered );
+
+// The archive counts the folders as entries: a theme of the most files a theme may have, each block in folders of its own, is read and taken
+$bare = [ 'theme.json' => $theme['theme.json'], 'README.md' => "# Craft\n", 'LICENSE.txt' => "Probe licence\n", 'theme.css' => ".lever { opacity: .9; }\n" ];
+$bareBlock = [ 'block.json' => json_encode( [ 'name' => $words( 'Probe', 'Probe' ), 'description' => $words( 'Eine Probe', 'A probe' ), 'category' => 'content', 'rank' => 5 ] ),
+	'block.tpl' => "[band-wrap id=\"probe\"]\n\t[band-row]\n\t\t[band-col id=\"probe-1\"]\n\t\t\t[band-title ~title]\n\t\t[/band-col]\n\t[/band-row]\n[/band-wrap]",
+	'text/de_DE.json' => json_encode( [ '1-title' => 'Titel' ] ), 'text/en_US.json' => json_encode( [ '1-title' => 'Title' ] ) ];
+$nested = $bare;
+
+for( $at = 0; count( $nested ) + count( $bareBlock ) <= $limits['files']; $at++ )
+	foreach( $bareBlock as $file => $content )
+		$nested['blocks/probe-'. $at. '/'. $file] = $content;
+
+$entries = \Nino\Packages::entries( $kind );
+$archive = \Nino\Archive::write( $key, $nested, $entries, \Nino\Blocks::MAX_PICTURE, $limits['bytes'], 0 );
+$read = is_string( $archive ) === true ? \Nino\Archive::read( $archive, $key, $entries, \Nino\Blocks::MAX_PICTURE, $limits['bytes'] ) : 'not written';
+$bound = is_string( $archive ) === true ? \Nino\Archive::read( $archive, $key, $limits['files'], \Nino\Blocks::MAX_PICTURE, $limits['bytes'] ) : 'not written';
+is_array( $read ) === true && ksort( $read, SORT_STRING );
+ksort( $nested, SORT_STRING );
+check( 'a theme of '. count( $nested ). ' files in folders of their own is as many entries as the bound of its kind allows: it is read back byte for byte and taken by Packages::check(), where the bound of the files alone refuses it',
+	count( $nested ) === $limits['files'] && \Nino\Packages::entries( $kind ) === 2001 && \Nino\Packages::entries( 'blocks' ) === 0 && $read === $nested && \Nino\Packages::check( $app, $kind, $read ) === null && $bound === \Nino\Archive::COUNT );
 
 echo "\nWhat refuses, and where\n";
 

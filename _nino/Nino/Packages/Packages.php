@@ -18,18 +18,22 @@ namespace Nino {
 	 *
 	 *										kind		lives in															what it may hold
 	 *										feature	features/<Directory>/									code: the rules of the archive are all
-	 *										theme		private/packages/themes/<key>/				theme.json, theme.css, parts/<group>/part.json and part.css,
+	 *										theme		private/packages/themes/<key>/				theme.json, theme.css, parts/<group>/part.json and part.css, parts/<group>/looks/<component>.<look>.css,
 	 *																																blocks/<block>/ (block.json, block.tpl, variants/<name>.tpl, text/<xx_XX>.json, images/<slot>.<ext>), preview.webp,
 	 *																																LICENSE.txt, README.md
 	 *
 	 *										A theme is data and has no code, and what it holds is a list of paths of forms: a file that
 	 *										no form names is refused with its path, whatever it is called (a php file, an .htaccess, a script, a hidden file). Each
-	 *										of the files a form names is read by the rules of what reads it later: a part by \Nino\Components::validateGroup() and
-	 *										\Nino\Components::partProblems() (and the "tokens" of a part, the values it sets, by \Nino\Components::validValue()), theme.css by
+	 *										of the files a form names is read by the rules of what reads it later: a part and the css of a look by \Nino\Components::partProblems()
+	 *										(the "tokens" of a part, the values it sets, are held to their form only: what a token takes is judged by the one who writes them to a stylesheet, with
+	 *										\Nino\Components::validValue()), theme.css by
 	 *										\Nino\Components::themeProblems(), a block by \Nino\Blocks::validate(), a picture by \Nino\Images::size() and
 	 *										\Nino\Images::cleanSvg(). A package with one file that is refused is refused as a whole; nothing of it is written. A svg is
 	 *										written as the picture cleanSvg() rebuilds, never as it came. private/ is never served, and no reader includes a file
 	 *										of a package. The packages are not in a backup: they come from the catalogue again, and nothing of a site hangs on them.
+	 *
+	 *										shape() says what a path is in a package, check() what a set of files is, and read() reads a folder of files as a package without
+	 *										placing it: what has no form is left out of what it reads and named, and the files it answers are what check() takes.
 	 *
 	 *										What is refused is answered as [ 'code' => a key of WHY, 'path' => the file or folder, '' for the package, 'params' => the
 	 *										words that go into the sentence of the code ] - why() makes the English sentence for the log, and a tool says it in
@@ -55,10 +59,11 @@ namespace Nino {
 		// file system may know no lock, and a change that is younger than this may be at work
 		public const int WORK_AGE = 600;
 
-		// How much a package may be: files, and bytes of them together. A feature is the largest thing there is (1.7 MB unpacked of the largest one)
+		// How much a package may be: files, and bytes of them together. A feature is the largest thing there is (1.7 MB unpacked of the largest one); a theme
+		// carries its pictures and its blocks. Whatever passes a limit is refused, never cut
 		public const array LIMITS = [
 			self::FEATURE	=> [ 'files' => 2000, 'bytes' => 25165824 ],
-			self::THEME		=> [ 'files' => 400, 'bytes' => 4194304 ],
+			self::THEME		=> [ 'files' => 1000, 'bytes' => 16777216 ],
 		];
 
 		// How much a file may be: json and css of a part, a text of a licence or a manual, the picture of the tile of a package, and how deep a json is
@@ -102,8 +107,12 @@ namespace Nino {
 			'page-keys'				=> 'the part of the page has a contract and tokens',
 			'page-token'			=> 'the token "%s" of the page is one of the tokens of the page, named without --page- (radius, space-3), with a value of its kind',
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
-			'part-token'			=> 'the token "%s" is no token of the group, <component>.<name>, or its value is not one of its kind',
-			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks of a slug and a label',
+			'part-token'			=> 'the token "%s" is no token named <component>.<name> with a value that is a share, a length, a number, a time or a word',
+			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, and where it was taken from a theme, source }',
+			'look-file'				=> 'the file is the css of a look that the part.json of the part does not declare under "looks", or of a look of the part of the page, which has no looks',
+			'file-license'		=> '"license" is a short word of letters, digits and . + - , at most %s characters',
+			'file-source'			=> '"source" is { theme: the key of a theme, name: its name, version: its version }, and nothing else',
+			'unreadable'			=> 'the folder or the file cannot be read',
 			'standard'				=> 'standard of "%s": the component of the group and the name of a look',
 			'css'							=> 'the css of the part breaks the rules of a part: %s',
 			'theme-css'				=> 'the css of the theme breaks the rules of a theme\'s css: %s',
@@ -129,9 +138,13 @@ namespace Nino {
 		private const string VERSION = '/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?$/D';
 
 		// What a part.json may say: the values it sets the tokens of the group to, and the looks it names
-		private const array PART_KEYS = [ 'contract', 'tokens', 'looks', 'standard' ];
-		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'brand' ];
+		private const array PART_KEYS = [ 'contract', 'tokens', 'looks', 'standard', 'source' ];
+		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'license', 'brand', 'source' ];
 		private const int MAX_LOOKS = 8;
+
+		// What a license is, in the list of themes: a short word, and the form of a name of a token: <component>.<name>
+		private const string LICENSE = '/^[A-Za-z0-9.+-]{1,32}$/D';
+		private const string TOKEN = '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 
 		/**
 		 *	Why a package is refused or a change is not made, as the sentence of the log
@@ -283,7 +296,9 @@ namespace Nino {
 				if( $problem !== null )
 					return $problem;
 
-				if( isset( $shape['group'] ) === true )
+				if( $shape['role'] === 'part-look' )
+					$found['parts'][$shape['group']]['looks'][$shape['component']][$shape['look']] = $bytes;
+				else if( isset( $shape['group'] ) === true )
 					$found['parts'][$shape['group']][$shape['role']] = $bytes;
 				else if( isset( $shape['block'] ) === true ) {
 
@@ -346,6 +361,98 @@ namespace Nino {
 			}
 
 			return null;
+		}
+
+		/**
+		 *	How many entries an archive of a package of a kind may hold, as \Nino\Archive::read() and write() count them: the folder at the top, every folder below it and
+		 *	every file. A folder holds at least one file, so a package of the most files LIMITS allows has at most as many folders as files
+		 *
+		 *	@param		string		$kind					One of KINDS
+		 *
+		 *	@return 	int												0 for a kind that is none
+		 */
+		public static function entries( string $kind ): int {
+
+			return in_array( $kind, self::KINDS, true ) === true ? 2 * self::LIMITS[$kind]['files'] + 1 : 0;
+		}
+
+		/**
+		 *	What a path is in a package of a kind: the role of the file, by the path alone - nothing is read
+		 *
+		 *	A theme answers 'theme.json', 'theme-css', 'part-json', 'part-css', 'part-look' (parts/<group>/looks/<component>.<look>.css), 'block-json', 'block-tpl',
+		 *	'block-variant', 'block-text', 'block-image', 'preview.webp', 'LICENSE.txt' or 'README.md'. A feature has no list of forms: every path of plain segments is a 'file'.
+		 *	What the path is as a file - its size, its content, whether the part it belongs to is there - is for check() to say
+		 *
+		 *	@param		string		$kind					One of KINDS
+		 *	@param		string		$path					Below the folder of the package, with / between the segments
+		 *
+		 *	@return 	string|null								null where the kind is none or the path has no form: check() refuses it as not-allowed
+		 */
+		public static function shape( string $kind, string $path ): ?string {
+
+			if( $kind === self::FEATURE )
+				return self::_plain( $path ) === true ? 'file' : null;
+
+			return $kind === self::THEME ? ( self::_shape( $path )['role'] ?? null ) : null;
+		}
+
+		/**
+		 *	Read a folder on a disk as a package of a kind, without placing anything: the files that have a form, the paths that were left out and, where reading
+		 *	itself breaks a limit, what is wrong. The files are what check() takes - it is the one that says whether they are a package
+		 *
+		 *	A path with a segment that begins with a dot (.git, .gitignore), a path that has no form by shape(), a link and what is neither a file nor a folder are left out
+		 *	and named in 'skipped' - never an error, and never read; a folder that no form is below (node_modules, notes/) is named with a / at its end and not
+		 *	entered. The limits of LIMITS and the size a file of its form may have count what is read; a folder that breaks one gives a problem and no files - it is
+		 *	never cut. The folder itself is opened as it is given, a link to it as well
+		 *
+		 *	@param		string		$kind					One of KINDS
+		 *	@param		string		$dir					The folder, absolute
+		 *
+		 *	@return 	array											[ 'files' => path => bytes, sorted by path; 'skipped' => the paths left out, sorted; 'problem' => null, or what reading found as
+		 *																	check() answers a problem: kind, files-many, bytes-many, long for a file that is larger than its form allows, unreadable ]
+		 */
+		public static function read( string $kind, string $dir ): array {
+
+			// A folder is the project's own, and nothing in it is trusted more than anything else the project holds: a link that is put in place of a file between the
+			// check of it and the read is read (a window that is accepted, measured), a second name of a file (a hard link) is a file, and a .htaccess of a feature is a
+			// dot path and left out like any other
+			$answer = [ 'files' => [], 'skipped' => [], 'problem' => null ];
+
+			if( in_array( $kind, self::KINDS, true ) === false ) {
+
+				$answer['problem'] = self::_problem( 'kind', '', [ self::_shown( $kind ) ] );
+
+				return $answer;
+			}
+
+			$bytes = 0;
+			$problem = is_dir( $dir ) === true ? self::_walk( $kind, $dir, '', $answer['files'], $answer['skipped'], $bytes ) : self::_problem( 'unreadable' );
+
+			$answer['skipped'] = array_values( array_unique( $answer['skipped'] ) );
+			sort( $answer['skipped'], SORT_STRING );
+			ksort( $answer['files'], SORT_STRING );
+
+			if( $problem !== null )
+				return [ 'files' => [], 'skipped' => $answer['skipped'], 'problem' => $problem ];
+
+			return $answer;
+		}
+
+		/**
+		 *	Whether a value is the source of a look, a part, a block or a theme: where it was taken from
+		 *
+		 *	@param		mixed			$source				{ theme: the key of the theme, name: its name, version: its version }, all three and nothing else
+		 *
+		 *	@return 	bool
+		 */
+		public static function sourceValid( mixed $source ): bool {
+
+			if( is_array( $source ) === false || count( $source ) !== 3 || array_diff( array_keys( $source ), [ 'theme', 'name', 'version' ] ) !== [] )
+				return false;
+
+			return is_string( $source['theme'] ?? null ) === true && strlen( $source['theme'] ) <= \Nino\Components::NAME_LENGTH && preg_match( \Nino\Components::NAME, $source['theme'] ) === 1
+				&& \Nino\Features::localizedValid( $source['name'] ?? null ) === true && self::_marked( $source['name'] ) === false
+				&& is_string( $source['version'] ?? null ) === true && preg_match( self::VERSION, $source['version'] ) === 1;
 		}
 
 		/**
@@ -731,6 +838,136 @@ namespace Nino {
 		}
 
 		/**
+		 *	One folder of read(): the files with a form are read, the rest is named. A limit that is broken ends the walk
+		 *
+		 *	@param		string		$kind
+		 *	@param		string		$dir					The folder that is read, absolute
+		 *	@param		string		$below				The folder in it that is walked, '' for the folder itself
+		 *	@param		array			&$files				(reference) path => bytes
+		 *	@param		array			&$skipped			(reference) The paths left out
+		 *	@param		int				&$bytes				(reference) What is read so far
+		 *
+		 *	@return 	array|null								null, or what is wrong, as read() answers it
+		 */
+		private static function _walk( string $kind, string $dir, string $below, array &$files, array &$skipped, int &$bytes ): ?array {
+
+			$names = @scandir( $below === '' ? $dir : $dir. '/'. $below );
+
+			if( $names === false )
+				return self::_problem( 'unreadable', $below );
+
+			$limits = self::LIMITS[$kind];
+
+			foreach( $names as $name ) {
+
+				if( $name === '.' || $name === '..' || $name === '' )
+					continue;
+
+				$path = $below === '' ? $name : $below. '/'. $name;
+				$disk = $dir. '/'. $path;
+
+				// A dot names what a tool keeps beside the files (.git, .gitignore), a link points to what may be anywhere: neither is read, and none is followed
+				if( $name[0] === '.' || is_link( $disk ) === true ) {
+
+					$skipped[] = $path;
+
+					continue;
+				}
+
+				if( is_dir( $disk ) === true ) {
+
+					if( self::_branch( $kind, $path ) === false )
+						$skipped[] = $path. '/';
+					else {
+
+						$problem = self::_walk( $kind, $dir, $path, $files, $skipped, $bytes );
+
+						if( $problem !== null )
+							return $problem;
+					}
+
+					continue;
+				}
+
+				$role = is_file( $disk ) === true ? self::shape( $kind, $path ) : null;
+
+				if( $role === null ) {
+
+					$skipped[] = $path;
+
+					continue;
+				}
+
+				if( count( $files ) >= $limits['files'] )
+					return self::_problem( 'files-many', '', [ $limits['files'] ] );
+
+				$size = @filesize( $disk );
+				$limit = self::_limit( $kind, $role );
+
+				if( $size === false )
+					return self::_problem( 'unreadable', $path );
+
+				if( $size > $limit )
+					return self::_problem( 'long', $path, [ $limit ] );
+
+				if( $bytes + $size > $limits['bytes'] )
+					return self::_problem( 'bytes-many', '', [ $limits['bytes'] ] );
+
+				$content = @file_get_contents( $disk );
+
+				if( $content === false || strlen( $content ) !== $size )
+					return self::_problem( 'unreadable', $path );
+
+				$bytes += $size;
+				$files[$path] = $content;
+			}
+
+			return null;
+		}
+
+		/**
+		 *	Whether a folder of a package has a path of a form below it - read() enters no other, so that a folder of notes or of modules is named and not walked
+		 *
+		 *	@param		string		$kind
+		 *	@param		string		$path					The folder, below the folder of the package
+		 *
+		 *	@return 	bool
+		 */
+		private static function _branch( string $kind, string $path ): bool {
+
+			if( $kind === self::FEATURE )
+				return true;
+
+			$slug = self::SLUG;
+
+			return preg_match( '#^(?:parts|blocks|parts/'. $slug. '|parts/'. $slug. '/looks|blocks/'. $slug. '|blocks/'. $slug. '/(?:variants|text|images))$#D', $path ) === 1;
+		}
+
+		/**
+		 *	How large a file of a role may be
+		 *
+		 *	@param		string		$kind
+		 *	@param		string		$role					As shape() answers it
+		 *
+		 *	@return 	int
+		 */
+		private static function _limit( string $kind, string $role ): int {
+
+			if( $kind === self::FEATURE )
+				return self::LIMITS[$kind]['bytes'];
+
+			return match( $role ) {
+				'part-css', 'part-look', 'theme-css'	=> self::MAX_CSS,
+				'block-json', 'block-text'	=> \Nino\Blocks::MAX_JSON,
+				'block-tpl', 'block-variant'	=> \Nino\Blocks::MAX_TEMPLATE,
+				'block-image'							=> \Nino\Blocks::MAX_PICTURE,
+				'preview.webp'						=> self::MAX_PREVIEW,
+				'LICENSE.txt', 'README.md'	=> self::MAX_TEXT,
+				default									=> self::MAX_JSON,
+			};
+		}
+
+		/**
 		 *	The form of a path a package has: segments of plain characters, none of them empty or a dot or two, not deeper than the archive reader allows
 		 *
 		 *	@param		string		$path
@@ -752,7 +989,7 @@ namespace Nino {
 		 *
 		 *	@param		string		$path
 		 *
-		 *	@return 	array|null								[ 'role', and 'group' | 'block', 'locale', 'variant', 'name', 'type' ] where the path is one of the forms; null for any other
+		 *	@return 	array|null								[ 'role', and 'group' | 'block', 'component', 'look', 'locale', 'variant', 'name', 'type' ] where the path is one of the forms; null for any other
 		 */
 		private static function _shape( string $path ): ?array {
 
@@ -768,6 +1005,10 @@ namespace Nino {
 
 			if( preg_match( '#^parts/('. $slug. ')/part\.(json|css)$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'part-'. $found[2], 'group' => $found[1] ] : null;
+
+			if( preg_match( '#^parts/('. $slug. ')/looks/('. $slug. ')\.('. $slug. ')\.css$#D', $path, $found ) === 1 )
+				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH && strlen( $found[2] ) <= \Nino\Components::NAME_LENGTH && strlen( $found[3] ) <= \Nino\Components::NAME_LENGTH
+					? [ 'role' => 'part-look', 'group' => $found[1], 'component' => $found[2], 'look' => $found[3] ] : null;
 
 			if( preg_match( '#^blocks/('. $slug. ')/block\.(json|tpl)$#D', $path, $found ) === 1 )
 				return strlen( $found[1] ) <= \Nino\Components::NAME_LENGTH ? [ 'role' => 'block-'. $found[2], 'block' => $found[1] ] : null;
@@ -814,13 +1055,7 @@ namespace Nino {
 					? null : self::_problem( 'preview', $path, [ self::MAX_PREVIEW, \Nino\Blocks::MAX_SIDE ] );
 			}
 
-			$limit = match( $role ) {
-				'part-css', 'theme-css'	=> self::MAX_CSS,
-				'block-json', 'block-text'	=> \Nino\Blocks::MAX_JSON,
-				'block-tpl', 'block-variant'	=> \Nino\Blocks::MAX_TEMPLATE,
-				'LICENSE.txt', 'README.md'	=> self::MAX_TEXT,
-				default									=> self::MAX_JSON,
-			};
+			$limit = self::_limit( self::THEME, $role );
 
 			if( strlen( $bytes ) > $limit )
 				return self::_problem( 'long', $path, [ $limit ] );
@@ -886,11 +1121,15 @@ namespace Nino {
 				if( \Nino\Features::localizedValid( $json[$words] ?? null ) === false )
 					return self::_problem( 'file-words', $file, [ $words ] );
 
-				// The name is drawn in a list of the workbench and the catalogue: a tag or a call in it is a tag or a call there
-				foreach( is_array( $json[$words] ?? null ) === true ? $json[$words] : [ $json[$words] ?? '' ] as $text )
-					if( is_string( $text ) === true && preg_match( '/[<>]|\[\[/', $text ) === 1 )
-						return self::_problem( 'file-markup', $file, [ $words ] );
+				if( self::_marked( $json[$words] ?? '' ) === true )
+					return self::_problem( 'file-markup', $file, [ $words ] );
 			}
+
+			if( array_key_exists( 'license', $json ) === true && ( is_string( $json['license'] ) === false || preg_match( self::LICENSE, $json['license'] ) !== 1 ) )
+				return self::_problem( 'file-license', $file, [ 32 ] );
+
+			if( array_key_exists( 'source', $json ) === true && self::sourceValid( $json['source'] ) === false )
+				return self::_problem( 'file-source', $file );
 
 			if( isset( $json['brand'] ) === true && is_array( $json['brand'] ) === false )
 				return self::_problem( 'file-map', $file, [ 'brand' ] );
@@ -899,15 +1138,36 @@ namespace Nino {
 		}
 
 		/**
-		 *	One part of a theme, a group of it: part.json against the group of the register where the project has the group, and part.css against the
-		 *	rules of a part. Where the project has not the feature of the group, the components the part itself names stand for the ones of the group - the
-		 *	feature may come later, and a part the reader finds wrong when it does is one that rests
+		 *	Whether a name or a description holds markup. It is drawn in a list of the workbench and the catalogue: a tag or a call in it is a tag or a call there
+		 *
+		 *	@param		mixed			$words				A text, or a locale => text map
+		 *
+		 *	@return 	bool
+		 */
+		private static function _marked( mixed $words ): bool {
+
+			foreach( is_array( $words ) === true ? $words : [ $words ] as $text )
+				if( is_string( $text ) === true && preg_match( '/[<>]|\[\[/', $text ) === 1 )
+					return true;
+
+			return false;
+		}
+
+		/**
+		 *	One part of a theme, a group of it: part.json against the group of the register where the project has the group, and part.css and the css of each look
+		 *	against the rules of a part (\Nino\Components::partProblems(): a look's file is a stylesheet of the group like part.css). Where the project has not the
+		 *	feature of the group, the components the part itself names stand for the ones of the group - the feature may come later, and a part the reader finds wrong
+		 *	when it does is one that rests
+		 *
+		 *	The tokens are held to their form only, whatever the group: a name <component>.<name> and a short text. Whether the group has the token and its kind takes
+		 *	the value is judged where the value is written to a stylesheet, which skips and names what it does not take: a feature that is updated or switched off
+		 *	does not make a theme that was good a theme that is refused
 		 *
 		 *	The versions the contract names are not looked at: a part for a later version of a feature is installed, and the one who reads it says it is for a later one
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$group
-		 *	@param		array			$part					'part-json' => the text, 'part-css' => the text; either may be missing
+		 *	@param		array			$part					'part-json' => the text, 'part-css' => the text, 'looks' => component => look => the css; each may be missing
 		 *
 		 *	@return 	array|null
 		 */
@@ -929,8 +1189,18 @@ namespace Nino {
 			if( is_string( $json['contract'] ?? null ) === false || preg_match( self::CONTRACT, $json['contract'], $contract ) !== 1 || \Nino\Features::constraintValid( $contract[2] ) === false )
 				return self::_problem( 'part-contract', $path );
 
-			if( $group === 'page' )
+			if( $group === 'page' ) {
+
+				// The part of the page has no looks: a file of one is no file of it, whatever it holds
+				foreach( (array) ( $part['looks'] ?? [] ) as $component => $looks )
+					foreach( array_keys( (array) $looks ) as $look )
+						return self::_problem( 'look-file', $where. '/looks/'. $component. '.'. $look. '.css' );
+
 				return self::_page( $json, $contract, $css, $where );
+			}
+
+			if( array_key_exists( 'source', $json ) === true && self::sourceValid( $json['source'] ) === false )
+				return self::_problem( 'file-source', $path );
 
 			foreach( [ 'tokens', 'looks', 'standard' ] as $key )
 				if( is_array( $json[$key] ?? [] ) === false || ( $key === 'tokens' && array_key_exists( 'tokens', $json ) === true && is_array( $json['tokens'] ) === false ) )
@@ -961,11 +1231,11 @@ namespace Nino {
 					return self::_problem( 'part-claims', $path, [ self::_shown( $taken[0] ) ] );
 			}
 
-			// A token of the group is held to its kind. A group the project does not have has no kinds to hold a value to: it is a value of the form of one kind
-			// of a token named <component>.<name>, and the one who reads the theme where the feature is says the rest
+			// A token is held to its form: <component>.<name>, and a value that has the form of a value of some kind - a share, a length, a number, a time or a word
+			// (\Nino\Components::validForm(), which needs no register). The group and the kind of the token are not asked - the project may have a feature of another
+			// version than the one the theme was written for - and whether the token takes the value is the business of the one who writes it to a stylesheet
 			foreach( (array) ( $json['tokens'] ?? [] ) as $key => $value )
-				if( is_string( $key ) === false || ( $declared !== null ? isset( $declared['tokens'][$key] ) === false || \Nino\Components::validValue( $declared['tokens'][$key], $value ) === false
-					: preg_match( '/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D', $key ) !== 1 || \Nino\Components::validForm( $value ) === false ) )
+				if( self::_tokenForm( $key, $value ) === false )
 					return self::_problem( 'part-token', $path, [ self::_shown( (string) $key ) ] );
 
 			foreach( (array) ( $json['looks'] ?? [] ) as $component => $words ) {
@@ -973,8 +1243,8 @@ namespace Nino {
 				if( is_string( $component ) === false || ( $declared !== null && in_array( $component, $components, true ) === false ) || is_array( $words ) === false || count( $words ) > self::MAX_LOOKS )
 					return self::_problem( 'looks', $path, [ self::_shown( (string) $component ), self::MAX_LOOKS ] );
 
-				foreach( $words as $name => $label )
-					if( is_string( $name ) === false || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH || \Nino\Features::localizedValid( $label ) === false )
+				foreach( $words as $name => $look )
+					if( is_string( $name ) === false || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH || self::_lookValid( $look ) === false )
 						return self::_problem( 'looks', $path, [ self::_shown( $component ), self::MAX_LOOKS ] );
 			}
 
@@ -984,7 +1254,59 @@ namespace Nino {
 
 			$problems = \Nino\Components::partProblems( $css, $components );
 
-			return $problems === [] ? null : self::_problem( 'css', $where. '/part.css', [ implode( '; ', $problems ) ] );
+			if( $problems !== [] )
+				return self::_problem( 'css', $where. '/part.css', [ implode( '; ', $problems ) ] );
+
+			// The css of a look belongs to a look that part.json declares, and keeps the rule of a part
+			foreach( (array) ( $part['looks'] ?? [] ) as $component => $looks )
+				foreach( (array) $looks as $look => $bytes ) {
+
+					$file = $where. '/looks/'. $component. '.'. $look. '.css';
+
+					if( isset( $json['looks'][$component][$look] ) === false )
+						return self::_problem( 'look-file', $file );
+
+					$problems = \Nino\Components::partProblems( (string) $bytes, $components );
+
+					if( $problems !== [] )
+						return self::_problem( 'css', $file, [ implode( '; ', $problems ) ] );
+				}
+
+			return null;
+		}
+
+		/**
+		 *	Whether a token of a part has the form: a name <component>.<name> and a value of the form of a value of some kind, \Nino\Components::validForm() - a share,
+		 *	a length, a number, a time or a word, which no rule, comment, string or call is
+		 *
+		 *	@param		mixed			$key
+		 *	@param		mixed			$value
+		 *
+		 *	@return 	bool
+		 */
+		private static function _tokenForm( mixed $key, mixed $value ): bool {
+
+			if( is_string( $key ) === false || preg_match( self::TOKEN, $key ) !== 1 )
+				return false;
+
+			foreach( explode( '.', $key ) as $name )
+				if( strlen( $name ) > \Nino\Components::NAME_LENGTH )
+					return false;
+
+			return \Nino\Components::validForm( $value );
+		}
+
+		/**
+		 *	Whether the entry of a look in "looks" is one: { label, and where it was taken from a theme, source }
+		 *
+		 *	@param		mixed			$look
+		 *
+		 *	@return 	bool
+		 */
+		private static function _lookValid( mixed $look ): bool {
+
+			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
+				&& self::_marked( $look['label'] ) === false && ( array_key_exists( 'source', $look ) === false || self::sourceValid( $look['source'] ) === true );
 		}
 
 		/**

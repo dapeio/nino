@@ -59,8 +59,10 @@ namespace Nino {
 		public const string TOTAL_SIZE	= 'total-size';				// The files together larger than the caller allows
 		public const string LONG				= 'long';							// write() only: a path that does not fit the name and prefix fields of a ustar header
 
-		// The most segments a path below the folder may have: a file in a folder in a folder ... counts one for itself
-		public const int DEPTH_MAX = 6;
+		// The most segments a path below the folder may have: a file in a folder in a folder ... counts one for itself. Eight, because a feature may ship a
+		// whole theme in its install unit: install/data/theme/current/blocks/<block>/variants/<name>.tpl is eight below the folder of the feature (measured:
+		// such an archive was refused at six)
+		public const int DEPTH_MAX = 8;
 
 		private const int BLOCK = 512;
 
