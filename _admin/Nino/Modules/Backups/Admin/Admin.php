@@ -967,7 +967,8 @@ namespace Nino\Modules\Backups {
 		 *	answers 409 and touches nothing - two of them would interleave two
 		 *	copies of the files and two safety snapshots
 		 *
-		 *	What was made after the archive is removed, once everything of the archive is in place and where nothing was left out or failed: the files of the
+		 *	What was made after the archive is removed, once everything of the archive is in place and where nothing was left out or failed - bar the callback of a feature
+		 *	that failed, after which only the folders below data/ of the features without a callback are swept: the files of the
 		 *	trees that the note of the archive's stamp says it holds whole, which the safety snapshot holds - so each of them is in the way back (see
 		 *	\Nino\Backup::stale() for what is removed and what never is). The notice then carries the number as 'removed', and says the files that could not be removed
 		 *
@@ -1533,7 +1534,8 @@ namespace Nino\Modules\Backups {
 			$restoreArgs = [ 'dataDir' => \Nino\Filesystem::path( $appData, '/data' ), 'staging' => $staging ];
 			$listed			 = \Nino\Backup::handedOver( $appData, $staging, $copies );
 			$took				 = [];
-			$thrown 		 = \Nino\Backup::restoreCallbacks( $appData, $restoreArgs, array_keys( array_filter( $listed ) ), $took );
+			$strays			 = [];
+			$thrown 		 = \Nino\Backup::restoreCallbacks( $appData, $restoreArgs, array_keys( array_filter( $listed ) ), $took, $strays );
 
 			// The archive's own layout is flat - text/, elements/, templates/,
 			// assets/, images/, data/, blocks/, fonts/ - and they do not share
@@ -1685,17 +1687,27 @@ namespace Nino\Modules\Backups {
 			}
 
 			// What was made after the archive, in the trees it holds whole, goes last: everything of the archive is in place at this point, and a restore that stopped
-			// anywhere before removes nothing. Only where nothing was left out or failed - a restore that is done in part is repeated, and removes then. What the
+			// anywhere before removes nothing. Only where nothing was left out or failed (a callback of a feature that failed allows the folders below data/ of the features without a callback, see $clean) - a restore that is done in part is repeated, and removes then. What the
 			// safety snapshot does not hold is no file of the list (see \Nino\Backup::stale()), so each file that goes is in the snapshot
 			$removed	= 0;
 			$kept			= [];
 
-			// Clean is what the answer would be as well: none of the fields of a restore that left something out or failed is set (see $fields below)
-			$clean		= $unfinished === false && array_filter( [ $thrown, $heldHere, $inUse, $took, $writtenHere, $written, $cut, $held ] ) === [];
+			// Clean is what the answer would be as well: none of the fields of a restore that left something out or failed is set (see $fields below) - bar the callbacks
+			// of features that failed. Where one did, only the folders below data/ of the features that have no callback are swept, never a tree (images, assets and the
+			// rest): a feature with a callback may keep files in a tree that belong to the data it did not put back (the banner of an event that the database it kept
+			// names), and the sweep of the trees would remove them. The folder of a feature without a callback is what the failure leaves in doubt for nobody: the theme
+			// relies on the sweep, and a callback of another feature that fails - one that put nothing of its data in the staging out of the way - would otherwise leave
+			// a mix of the archive and of what was made after it there. The sweep after a failure is for the case where the callback handed nothing over: a callback that took
+			// a file out of the staging and then failed is in $took, which keeps the sweep off (the CRM does that before it fails on a database that is held, damaged, from
+			// another project or newer: such a restore sweeps nothing, measured with the catalogue features). A callback that no feature owns (a function, a closure, a class
+			// of the kernel or of app/) names no folder: where one of those failed - beside a callback of a feature that failed as well - nothing is known of what it left,
+			// and nothing is swept
+			$clean		= $unfinished === false && array_filter( [ $strays, $heldHere, $inUse, $took, $writtenHere, $written, $cut, $held ] ) === [];
+			$swept		= $thrown === [] ? $trees : array_values( array_filter( $trees, static fn( mixed $name ): bool => str_starts_with( (string) $name, 'data/' ) === true ) );
 
-			if( $trees !== [] && $clean === true ) {
+			if( $swept !== [] && $clean === true ) {
 
-				$stale = \Nino\Backup::stale( $appData, $trees, $snap, $archived, $except );
+				$stale = \Nino\Backup::stale( $appData, $swept, $snap, $archived, $except );
 
 				// The snapshot is marked before the first file goes (see _pruneSnapshots()): a restore that stops in the middle of its removals leaves the mark, and one that
 				// removed nothing takes it away

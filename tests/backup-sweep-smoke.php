@@ -8,8 +8,8 @@ declare(strict_types=1);
  *											feature names below data/) they are removed, each tree and each folder being a case of its own; in no other place
  *											(a file no backup carries, the folder of a feature that hands its data over or puts it back itself, a file below data/
  *											that a feature names itself, an archive without the note, an archive of another project). What is removed is in the safety
- *											snapshot, and a restore of the snapshot brings it back; a restore that stops halfway, whose callback fails or that finds a
- *											file changed meanwhile removes nothing of it; a link is no file to remove and what it points to is not touched; a name with a
+ *											snapshot, and a restore of the snapshot brings it back; a restore that stops halfway or that finds a file changed
+ *											meanwhile removes nothing of it, and one whose callback fails removes only below the folders of the features that have none; a link is no file to remove and what it points to is not touched; a name with a
  *											line break or a mark of direction is told as printable text; a folder that nobody may write to leaves the file where it is and
  *											says so; and under open_basedir the request is not ended by a warning. Runs against isolated sandbox directories, never
  *											touches the real project data.
@@ -81,6 +81,19 @@ const SWEEP_STAY = [
 	'private/assets/.git/config'				=> 'a hidden folder is none either',
 	'public/images/.DS_Store'						=> 'a hidden file of a tree of pictures',
 ];
+
+/** A class that is no feature's and has the key of one: its callback of the restore fails */
+class sweep {
+
+	public static function callbackRestore( array &$appData, array &$args ): void {
+		throw new \RuntimeException( 'a class that is named like a feature fails' );
+	}
+}
+
+/** A callback of the restore that is a plain function and fails */
+function sweepFailingRestore( array &$appData, array &$args ): void {
+	throw new \RuntimeException( 'a function fails' );
+}
 
 /** A project with the features of the fixture folder, the files of SWEEP_OLD, and an account that is signed in */
 function sweepProject( string $name ): array {
@@ -456,18 +469,26 @@ $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 check( '...and the restore that is done over it removes them, and puts the file back', $result === true && ( $notice['removed'] ?? 0 ) === count( SWEEP_GONE ) && array_filter( sweepThere( $appData, SWEEP_GONE ) ) === []
 	&& file_get_contents( $sandbox. '/private/assets/a.css' ) === SWEEP_OLD['private/assets/a.css'] );
 
-// A feature whose callback of the restore fails: the restore is done in part, and removes nothing
-sweepLater( $appData, SWEEP_GONE );
+// A feature whose callback of the restore fails: the restore is done in part and answers its failure, and what was made after the archive in the folders below data/ of the
+// features without a callback goes all the same (the theme has no callback and relies on it) - the folder of the feature that failed and the trees are what it does not sweep:
+// a feature with a callback may keep files in a tree (the banner of an event that the database it kept names). Measured with the catalogue features, the CRM failing on a
+// database that another process holds: the answer is a 500 'backups_restore_callback' that carries the number of the files removed, and the pictures of the workshops stayed
+$thrownGone	= [ 'private/data/sweep/later.txt', 'private/data/sweep/sub/deep.txt' ];
+$thrownLeft	= array_diff_key( SWEEP_GONE, array_flip( $thrownGone ) ) + [ 'public/images/called/banner.jpg' => 'a picture of the feature that failed, in a tree' ];
+
+sweepLater( $appData, SWEEP_GONE + SWEEP_STAY + $thrownLeft );
 $appData['./called/mode'] = 'throw';
 sweepSnapshotsGone( $appData );
 ninoWarnings();
-$notice		= null;
-$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+[ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $id ] );
 ninoWarnings();
 unset( $appData['./called/mode'] );
 
-check( 'a restore whose callback fails is done in part, and nothing that was made after the archive is removed', is_array( $result ) === true && ( $result[2] ?? '' ) === 'backups_restore_callback'
-	&& array_filter( sweepThere( $appData, SWEEP_GONE ) ) === sweepThere( $appData, SWEEP_GONE ) );
+check( 'a restore whose callback fails is done in part, names the feature, and removes what was made after the archive in the folders of the features without a callback', $status === 500
+	&& ( $body['code'] ?? '' ) === 'backups_restore_callback' && ( $body['notice']['removed'] ?? 0 ) === count( $thrownGone ) && ( $body['features'] ?? null ) === [ 'called' ]
+	&& array_filter( sweepThere( $appData, array_flip( $thrownGone ) ) ) === [] );
+check( '...no file of a tree is removed, the picture of the feature that failed in the tree of the pictures with them', array_filter( sweepThere( $appData, $thrownLeft ) ) === sweepThere( $appData, $thrownLeft ) );
+check( '...what was made after the archive in a place that is nobody\'s to remove stays, as does the folder of the feature that failed', array_filter( sweepThere( $appData, SWEEP_STAY ) ) === sweepThere( $appData, SWEEP_STAY ) );
 
 // Repeated: the same restore a third time finds nothing more to remove
 sweepSnapshotsGone( $appData );
@@ -636,6 +657,66 @@ $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 check( 'a folder of a feature below data/ that was not there when the archive was made is in the note: the file made in it since is removed, and the folder of a feature that hands its data over is left as it is', $result === true
 	&& in_array( 'data/sweep', (array) $stamp['whole'], true ) === true && is_file( $sandbox. '/private/data/sweep/later.txt' ) === false
 	&& is_file( $sandbox. '/private/data/hooked/later.txt' ) === true && ( $notice['removed'] ?? 0 ) === 1 );
+
+// A folder of a feature that is installed and switched off: its callbacks cannot be known without loading it, so what is made in its folder since the archive is not taken away,
+// where the folder of a feature without a callback is swept. Measured with the catalogue features, the one for documents of the CRM switched off: the file made in its folder
+// went with the restore
+$appData	= sweepProject( 'backup-sweep-idle' );
+$sandbox	= ninoSandboxDir( $appData );
+
+$id				= sweepArchive( $appData );
+$stamp		= sweepStamp( sweepRead( $appData, $id ) );
+
+sweepLater( $appData, [ 'private/data/idle/later.txt' => 'later, of a feature that is switched off', 'private/data/sweep/later.txt' => 'later, of a feature without a callback' ] );
+sweepSnapshotsGone( $appData );
+$notice		= null;
+$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+
+check( 'the folder of a feature that is switched off is in the note, and a restore leaves the file made in it since; the file in the folder of a feature without a callback goes', $result === true
+	&& in_array( 'data/idle', (array) $stamp['whole'], true ) === true && is_file( $sandbox. '/private/data/idle/later.txt' ) === true
+	&& is_file( $sandbox. '/private/data/sweep/later.txt' ) === false && ( $notice['removed'] ?? 0 ) === 1 );
+
+// A callback that no feature owns fails: what it left is not known, so nothing is swept. A closure is one, and so is a class of the kernel or of app/ - also one whose name is
+// the key of a feature
+foreach( [
+	'a closure'																		=> static function( array &$appData, array &$args ): void { throw new \RuntimeException( 'a callback of no feature fails' ); },
+	'a class that is named like the key of a feature'		=> [ 'sweep', 'callbackRestore' ],
+	'a function'																	=> 'sweepFailingRestore',
+] as $what => $callback ) {
+
+	$appData	= sweepProject( 'backup-sweep-stray' );
+	$sandbox	= ninoSandboxDir( $appData );
+	$id				= sweepArchive( $appData );
+
+	\Nino\Callbacks::registerCallback( $appData, '/nino/admin/restore', $callback );
+	sweepLater( $appData, SWEEP_GONE );
+	sweepSnapshotsGone( $appData );
+	ninoWarnings();
+	$notice		= null;
+	$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+	ninoWarnings();
+
+	check( 'a restore whose callback is '. $what. ', that no feature owns, fails: it is done in part, and removes nothing', is_array( $result ) === true && ( $result[2] ?? '' ) === 'backups_restore_callback'
+		&& array_filter( sweepThere( $appData, SWEEP_GONE ) ) === sweepThere( $appData, SWEEP_GONE ) && ( $notice['removed'] ?? 0 ) === 0 );
+}
+
+// A callback of a feature and a callback that no feature owns fail in the same restore: the second leaves nothing known, so nothing is swept, whatever the first allows
+$appData	= sweepProject( 'backup-sweep-both' );
+$sandbox	= ninoSandboxDir( $appData );
+$id				= sweepArchive( $appData );
+
+$appData['./called/mode'] = 'throw';
+\Nino\Callbacks::registerCallback( $appData, '/nino/admin/restore', static function( array &$appData, array &$args ): void { throw new \RuntimeException( 'a callback of no feature fails' ); } );
+sweepLater( $appData, SWEEP_GONE );
+sweepSnapshotsGone( $appData );
+ninoWarnings();
+$notice		= null;
+$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+ninoWarnings();
+unset( $appData['./called/mode'] );
+
+check( 'a restore whose callback of a feature and whose callback of no feature fail both is done in part, and removes nothing', is_array( $result ) === true && ( $result[2] ?? '' ) === 'backups_restore_callback' && count( (array) ( $result[4]['features'] ?? [] ) ) === 2
+	&& array_filter( sweepThere( $appData, SWEEP_GONE ) ) === sweepThere( $appData, SWEEP_GONE ) && ( $notice['removed'] ?? 0 ) === 0 );
 
 // A tree that is a link to nothing, or a link to a folder: not missing. What lies behind a link is no file of the project, and nothing of it is removed
 $appData	= sweepProject( 'backup-sweep-linktree' );

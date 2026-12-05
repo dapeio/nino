@@ -1164,14 +1164,16 @@ namespace Nino {
 		 *	@param		array 		&$args				(reference) What a callback is handed: [ 'dataDir' => ..., 'staging' => ... ]
 		 *	@param		array 		$watch				Archive names, eg. 'data/crm.sqlite', of the staged files that a failing callback is asked about: which of them it took out of the staging
 		 *	@param		array 		&$took				(reference) Set: the names of $watch that a callback that then threw took out of the staging
+		 *	@param		array 		&$strays			(reference) Set: the keys of the callbacks that threw and that no feature owns (a function, a closure, a class of the kernel or of app/)
 		 *
 		 *	@return 	array										The keys of the features whose callbacks threw, once each, in the order they failed
 		 */
-		public static function restoreCallbacks( array &$appData, array &$args, array $watch = [], array &$took = [] ): array {
+		public static function restoreCallbacks( array &$appData, array &$args, array $watch = [], array &$took = [], array &$strays = [] ): array {
 
 			$features = \Nino\Features::all( $appData );
 			$failed 	= [];
 			$took			= [];
+			$strays		= [];
 
 			foreach( \Nino\Callbacks::registered( $appData, self::RESTORE_HOOK ) as $callback ) {
 
@@ -1185,7 +1187,11 @@ namespace Nino {
 				}
 				catch( \Throwable $thrown ) {
 
-					$key = self::_featureOf( $features, $callback ) ?? \Nino\Callbacks::owner( $callback ) ?? 'unknown';
+					$owner = self::_featureOf( $features, $callback );
+					$key = $owner ?? \Nino\Callbacks::owner( $callback ) ?? 'unknown';
+
+					if( $owner === null )
+						$strays[$key] = $key;
 
 					// What the callback said is for the log, which is private: the answer of the restore names the feature and no path
 					trigger_error( 'Backup: the feature "'. $key. '" threw '. get_class( $thrown ). ' while it restored its data: '. str_replace( [ "\r", "\n" ], ' ', $thrown->getMessage() ), E_USER_WARNING );
@@ -1571,7 +1577,7 @@ namespace Nino {
 		 *	  snapshot was made of: no file that came to be while the restore went on, no link, no file that is no part of a backup);
 		 *	- the archive does not have it and does not say that it left it out ($archived, $except). Of a folder below data/ a restore takes nothing away that
 		 *	  belongs to a feature that puts its data back itself - one with a callback of '/nino/admin/restore' - or that hands a copy of it over for a backup
-		 *	  (one with a callback of '/nino/admin/backup'): such a feature owns what its files are;
+		 *	  (one with a callback of '/nino/admin/backup'), or that is installed and switched off, whose callbacks are not known: such a feature owns what its files are;
 		 *	- it is no temporary file of a writer (see TEMPORARY), and no file beside a database (see COMPANIONS), which an archive leaves out by design.
 		 *
 		 *	A name that is the archive's own with another spelling of the case is left: a file system that does not tell them apart has the archive's file there
@@ -1612,7 +1618,10 @@ namespace Nino {
 			foreach( $folders as $index => $folder )
 				foreach( $features as $key => $feature ) {
 
-					if( isset( $hooked[$key] ) === false && isset( $restores[$key] ) === false )
+					// A feature that is installed and switched off has registered nothing in this request, and what callbacks it has cannot be known without loading it: its folders below
+					// data/ are never swept, whatever the archive held. A file too many left there is harmless, one removed is lost. Measured with the catalogue features, with the one
+					// for documents of the CRM switched off and its folder below data/crm/ holding a file made after the archive: the restore removed it
+					if( $feature['active'] === true && isset( $hooked[$key] ) === false && isset( $restores[$key] ) === false )
 						continue;
 
 					foreach( (array) ( $feature['data'] ?? [] ) as $owned ) {
