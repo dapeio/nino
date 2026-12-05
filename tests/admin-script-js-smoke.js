@@ -855,6 +855,8 @@ check( 'a change of the select opens that panel as a person\'s own move: one ent
 	questions[1].proceed();
 	check( 'Back answered with Discard or Save goes on: no traversal, no entry written, the panel is on the earlier level', questions.length === 2 && browser.traversals.length === 0 && level === '' && browser.entries.join() === walked.join() && browser.at === formEntry - 1 );
 
+	check( '...the step that question held is let go with its answer', router._asked === null );
+
 	// Several entries at once - the browser's history menu
 	router.go( 'dashboard', [ 'second' ] );
 	level = 'second';
@@ -870,6 +872,36 @@ check( 'a change of the select opens that panel as a person\'s own move: one ent
 	check( 'a step of two entries is taken back by two', questions.length === 1 && browser.traversals.join() === '2' );
 	browser.arrive();
 	check( '...and lands where the screen is', browser.at === third && browser.entries.join() === manyEntries.join() && shell.location.hash === '#dashboard/dashboard/third' && questions.length === 1 );
+
+	// A form that failed to save is brought on screen while the question stands open: the panel follows the address that the step wrote, and the step is taken back once - the
+	// address of the form is not written over the entry the browser has stepped to
+	questions.length = 0;
+	browser.step( -1 );
+	check( 'a step back asks about the form', questions.length === 1 && browser.traversals.length === 0 );
+
+	const stepped = browser.entries.slice();
+
+	router._keep = true;
+	shell.Nino.admin.dashboard.showCurrent();
+	router._keep = false;
+	check( 'the form that failed to save is brought on screen over the open question: the step is taken back, and nothing is written over the entry the browser stepped to', browser.traversals.join() === '1' && browser.entries.join() === stepped.join() );
+	questions[0].cancel();
+	check( '...and the Cancel of the question does not take the step back a second time', browser.traversals.join() === '1' && router._asked === null );
+	browser.arrive();
+	check( '...the traversal lands on the form\'s entry', browser.at === third && shell.location.hash === '#dashboard/dashboard/third' );
+
+	// A move that is made while a question stands open and a form is brought on screen for it: the step of that move is the one taken back
+	questions.length = 0;
+	browser.step( -2 );
+	check( 'the first step asks', questions.length === 1 && router._asked !== null );
+	router._keep = true;
+	browser.step( 1 );
+	router._keep = false;
+	check( 'a form brought on screen by the step that came after takes that step back - one entry the other way - and not the two of the question', browser.traversals.join() === '-1' );
+	browser.arrive();
+	questions[0].cancel();
+	browser.arrive();
+	check( '...and the Cancel of the question brings the browser back to the form\'s entry', browser.at === third && shell.location.hash === '#dashboard/dashboard/third' );
 
 	// A save is running: the panel stays where it is and says so
 	saving = true;

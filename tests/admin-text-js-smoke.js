@@ -1471,6 +1471,18 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	e.save( e.d );
 	e.answerAsk('/_admin/common/label/cancel');
 	check( 'Cancel keeps the record as it is: what was typed stays, unsaved, nothing more was sent', e.dialog() === e.d && e.controlOf( e.d, 'de_DE' ).value === 'Mein Text' && e.h.dirty.isDirty() === true && e.writes().length === 1 );
+
+	// The question of the shell was asked for the address of the list, which was typed: Save meets the conflict and Reload answers it. The record stays with what is stored, its address
+	// is written, and the question of the shell is over - what is typed next is asked about when the record is left
+	const g = make();
+	g.step('#text');
+	g.answerAsk('/_admin/common/label/save');
+	g.answerAsk('/_admin/common/conflict/reload');
+	check( 'Reload of a conflict that the question of the shell asked for keeps the record, with what is stored', g.dialog() === g.d && g.controlOf( g.d, 'de_DE' ).value === 'Fremder Text' && g.h.dirty.isDirty() === false && g.panel._group === ROW );
+	check( '...the address is the text\'s and not the list\'s that was typed, and the question of the shell is not left open', g.hash() === addressOf( ROW, TITLE ) && g.h.dirty._asking === false );
+	g.type( g.d, 'de_DE', 'Danach getippt' );
+	g.step('#text');
+	check( '...an address typed after it is asked about as any other', g.asking() !== null && g.controlOf( g.d, 'de_DE' ).value === 'Danach getippt' );
 }
 
 {

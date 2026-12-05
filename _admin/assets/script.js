@@ -108,11 +108,20 @@
 			_index : null,
 			_settled : null,
 
+			// How many moves the browser made that the panels followed (see arrive()): a taken-back step is not one.
+			// A record reads it to know whether an address came after a question that was refused
+			_arrivals : 0,
+
 			// The step through the history being answered right now: { delta,
 			// from }, the entries it moved and the number of the entry it came
 			// from. Set for the length of the hashchange that carries it, and
 			// held by leave() while a question about unsaved input is open
 			_step : null,
+
+			// The step of the question about unsaved input that stands open (see leave()): a form that fails to
+			// save is brought on screen while that question is open, and the panel's own move over it must take
+			// this step back, not write its address over the entry the browser has stepped to
+			_asked : null,
 
 			// The address the one that was just written over, for the length of the
 			// hashchange that carries it: where the screen stood before an address
@@ -581,6 +590,7 @@
 
 					router._step = null;
 					router._settled = router._index;
+					router._arrivals++;
 
 					return true;
 				}
@@ -589,6 +599,7 @@
 
 				router._step = from !== null && to !== from ? { delta : to - from, from : from } : null;
 				router._index = router._settled = to;
+				router._arrivals++;
 
 				return true;
 			},
@@ -662,17 +673,25 @@
 				// A move that is not made - Cancel, a Save that failed, a form brought
 				// on screen as it stands - puts the history back where the screen is
 				const refuse = function() {
+					Nino.admin.router._asked = null;
 					Nino.admin.router._undo( step );
 					resync();
 				};
 
+				// A form brought on screen as it stands, while a question stands open: the step that question holds is taken back first (measured in Chromium: the
+				// address of the form was written over the entry the browser had stepped to, and the cross then took a step onto an entry that said the same)
 				if( Nino.admin.router._keep === true ) {
-					refuse();
+					Nino.admin.router._undo( step ?? Nino.admin.router._asked );
+					resync();
 					return;
 				}
 
 				if( leaving === true && typeof Nino.admin.dirty === 'object' ) {
-					Nino.admin.dirty.guard( names, proceed, refuse );
+					Nino.admin.router._asked = step;
+					Nino.admin.dirty.guard( names, function( answered ) {
+						Nino.admin.router._asked = null;
+						proceed( answered );
+					}, refuse );
 					return;
 				}
 
@@ -1162,6 +1181,18 @@
 			// from inside it is the save asking, any other while a Save runs
 			// (a back link, the logout, the language picker) is a stray click
 			_inSave : false,
+
+			// Whether the entry that is being saved is saved for the question about unsaved input (see guard()): the move that question was asked for is the shell's, and an entry that
+			// closes with the save leaves the address to it. A save by a shortcut is nobody's move
+			_forQuestion : false,
+
+			// How many times a question about unsaved input ended without the move it was asked for (Cancel, a Save that failed). A record that closes later asks whether one
+			// ended while it was open: only then did a move leave an entry of the history behind it
+			_refused : 0,
+
+			// The number of moves the browser had made (Nino.admin.router._arrivals) when the last of those questions ended: a move after it is the person's,
+			// and the entries it left are not taken off by a record that closes after it
+			_refusedAt : 0,
 			// A failed Save of a nested question has brought its form on screen;
 			// the Save around it need not bring its own over it
 			_failShown : false,
@@ -1263,6 +1294,9 @@
 				const nested = Nino.admin.dirty._asking === true;
 
 				const cancel = function() {
+					Nino.admin.dirty._refused++;
+					Nino.admin.dirty._refusedAt = typeof Nino.admin.router === 'object' ? Nino.admin.router._arrivals : 0;
+
 					if( typeof onCancel === 'function' )
 						onCancel();
 				};
@@ -1346,7 +1380,9 @@
 
 							const name = open[at++];
 							const was = Nino.admin.dirty._inSave;
+							const asked = Nino.admin.dirty._forQuestion;
 							Nino.admin.dirty._inSave = true;
+							Nino.admin.dirty._forQuestion = true;
 							try {
 								Nino.admin.dirty._entries[name].save( function( ok ) {
 									if( ok === true ) {
@@ -1374,6 +1410,7 @@
 							}
 							finally {
 								Nino.admin.dirty._inSave = was;
+								Nino.admin.dirty._forQuestion = asked;
 							}
 						};
 						next();

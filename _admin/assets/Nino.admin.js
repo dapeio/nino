@@ -8397,6 +8397,9 @@
 			let silent = false;       // closed with no address to write: the address already says where it is
 			let closedBy = null;      // how the last record was closed by leave(): 'own' where it wrote the address, 'silent' where it did not
 			let expectBack = false;   // the cross has asked the history to step back: the hashchange that comes is the record's own
+			let byShell = false;      // the save that runs is the one the shell's question about unsaved input asked for: the move that was asked for is the shell's
+			let firstAt = null;       // the number of the entry of the history that the record added for itself (see openByPerson()), null for a record an address opened and after a move that was made
+			let seen = 0;             // how many questions had ended without their move when firstAt was taken
 			let onHash = null;        // the listener for an address that leads away
 			let mainButton = null;    // the main button of the bar, whose words are the entry's or the form's
 			let continueButton = null; // "Save and continue", which an entry that is being made has none of
@@ -8424,6 +8427,17 @@
 
 			const dirty = function() {
 				return registry() !== null && registry().isDirty( [ dirtyName ] ) === true;
+			};
+
+			// Moves that were asked about and not made, as the shell counts them
+			const refusals = function() {
+				return registry() === null ? 0 : registry()._refused;
+			};
+
+			// Whether the browser made a move since the last question that was refused: then the entry it is on is that move's (an address typed after a Cancel, measured in Chromium:
+			// Routes closed its record for an address of a page and the history went back past it), and nothing behind it is taken off
+			const movedSince = function() {
+				return registry() !== null && typeof Nino.admin.router === 'object' && Nino.admin.router._arrivals !== registry()._refusedAt;
 			};
 
 			// What is asked before input is lost: nothing where there is none. While the question of the record's own move is open, a Discard is
@@ -8514,15 +8528,21 @@
 				return typeof options.addressOf === 'function' ? options.addressOf( row ) : options.keyOf( row );
 			};
 
+			// The parts of the address of the record that is on screen: the prefix, and what names the entry or the form of an entry that is being made
+			const ownParts = function() {
+
+				const named = current === null ? null : ( current.making === true ? router().word( options.create.word ?? 'new' ) : addressOf( current.row ) );
+
+				return prefixed().concat( named === null ? [] : [ named ] );
+			};
+
 			// The address of the record that is on screen, written over the one the browser is on
 			const address = function() {
 
 				if( router() === null )
 					return;
 
-				const named = current === null ? null : ( current.making === true ? router().word( options.create.word ?? 'new' ) : addressOf( current.row ) );
-
-				router().set( options.screen, prefixed().concat( named === null ? [] : [ named ] ) );
+				router().set( options.screen, ownParts() );
 			};
 
 			const refreshNav = function() {
@@ -8704,6 +8724,7 @@
 				const held = stops().indexOf( dc.activeElement );
 
 				current = { key : key, row : row };
+				madeMove();
 				draw();
 
 				if( held !== -1 ) {
@@ -8714,6 +8735,13 @@
 				}
 
 				return true;
+			};
+
+			// A move that was made - another entry is shown on an entry of the history that is not the one the record added - owes the history nothing: the entries before it stay
+			const madeMove = function() {
+
+				if( router() !== null && router().position() !== firstAt )
+					firstAt = null;
 			};
 
 			// The first field of the form has the focus: the first input in the order of the page that is shown and not locked, the editable part of a rich text field included - a record that
@@ -8756,6 +8784,7 @@
 			const showBlank = function( focus ) {
 
 				current = { key : null, row : options.create.blank(), making : true };
+				madeMove();
 				draw();
 
 				if( focus !== false )
@@ -8850,9 +8879,11 @@
 
 						// The address names the entry of this record whichever way the save was asked for (Ctrl+S, the question about unsaved input), so the record leaves as it does after a
 						// deletion: the entry of the history it made is taken back. A record that is not the one of the answer any more is not touched
+						// A save that the shell's question asked for leaves the address to the shell: the move it asked about - another panel, an entry, the directory - is the person's choice and
+						// is written by the shell (measured in Chromium: the close took the history back, and the panel that was chosen lost to the one the record stood in)
 						if( current === saving ) {
 							refocus = around;
-							leave( 'own' );
+							leave( byShell === true ? 'silent' : 'own' );
 						}
 
 						options.directory.notice( String( result.error ?? '' ) );
@@ -8912,11 +8943,16 @@
 							onReload : function() {
 								options.reload( current.key, function( row ) {
 
-									if( row === null )
-										return;
+									// A record that was closed while the entry was read has nothing to show it in
+									if( row !== null && current !== null ) {
+										current.row = row;
+										draw();
+									}
 
-									current.row = row;
-									draw();
+									// The question of the shell that asked for this save is answered: the record stays, and the move that was asked for is not made (without this
+									// the question stays open for good, and the address stays the one that was asked for - measured in Chromium)
+									if( typeof then === 'function' )
+										then( false );
 								} );
 							},
 							onCancel : function() { if( typeof then === 'function' ) then( false ) },
@@ -9056,10 +9092,18 @@
 			}
 
 			// The entry of the history that the browser is on is a record's of this panel: it is taken off the history by the history, and the step that comes of it is the record's own.
-			// Whether there was such an entry
+			// A move that was asked about and refused - an address that was typed, Cancel - leaves an entry after the record's own that says the record's address as well (the shell has no
+			// step to take back for a typed address, and the address is written over it): those are taken off with it, or Back would open the record, a form of an entry that is being
+			// made as a blank one (measured in Chromium). Whether there was such an entry
 			const retreat = function() {
 
-				if( router() === null || router().marked() !== options.screen || typeof wn.history !== 'object' || typeof wn.history.go !== 'function' )
+				if( router() === null || typeof wn.history !== 'object' || typeof wn.history.go !== 'function' )
+					return false;
+
+				const at = router().position();
+				const left = firstAt !== null && at !== null && at > firstAt && refusals() > seen && movedSince() === false && router().marked() === '' ? at - firstAt : 0;
+
+				if( left === 0 && router().marked() !== options.screen )
 					return false;
 
 				expectBack = true;
@@ -9068,7 +9112,7 @@
 				if( typeof wn.setTimeout === 'function' )
 					wn.setTimeout( function() { expectBack = false }, 1500 );
 
-				wn.history.go( -1 );
+				wn.history.go( - ( left + 1 ) );
 
 				return true;
 			};
@@ -9100,6 +9144,7 @@
 						router().set( options.screen, prefixed() );
 				}
 
+				firstAt = null;
 				silent = false;
 
 				const target = refocus ?? ( was === null ? null : was.key );
@@ -9291,6 +9336,7 @@
 
 				if( opened === false ) {
 					current = null;
+					firstAt = null;
 					return false;
 				}
 
@@ -9509,8 +9555,11 @@
 
 					here.go( options.screen, prefixed().concat( [ addressOf( row ) ] ) );
 
-					if( here.position() !== before )
+					if( here.position() !== before ) {
 						here.mark( options.screen );
+						firstAt = here.position();
+						seen = refusals();
+					}
 				}
 
 				if( open( key, how ) === false )
@@ -9552,8 +9601,11 @@
 
 					here.go( options.screen, prefixed().concat( [ here.word( options.create.word ?? 'new' ) ] ) );
 
-					if( here.position() !== before )
+					if( here.position() !== before ) {
 						here.mark( options.screen );
+						firstAt = here.position();
+						seen = refusals();
+					}
 				}
 
 				if( open( null, how, true ) === false )
@@ -9568,7 +9620,10 @@
 			if( registry() !== null && typeof registry().watchForm === 'function' ) {
 
 				registry().watchForm( dirtyName, function() { return dialog === null ? null : form }, function( finished ) {
+					byShell = asking === false && registry()._forQuestion === true;
 					primarySave( function( ok, outcome ) {
+
+						byShell = false;
 
 						// An entry that is gone is settled for the question: nothing of it is left unsaved, and the shell goes on with what it was asked to do
 						finished( ok === true || ( outcome !== undefined && outcome.gone === true ) );

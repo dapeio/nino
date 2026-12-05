@@ -861,6 +861,52 @@ console.log('Admin Users');
 }
 
 {
+	// The form of a new account holds input; an address typed asks, the Save is refused for the address that is none, and the form stays with its address. The entry of the history that the
+	// typed address made says the form's address as well: closing the form takes both off, or Back would open a blank form (measured in Chromium)
+	const w = world();
+	w.open();
+	fire( w.newButton(), 'click', { currentTarget : w.newButton() } );
+	const d = w.record();
+	w.type( w.field( d, 'mail' ), 'not an address' );
+	// An address that was typed has no number in its state: the shell has no step to take back for it
+	w.h.box.history.pushState( null, '', '#users' );
+	w.h.router.arrive();
+	w.panel.showCurrent();
+	w.h.hashchange();
+	check( 'an address of the directory typed over the form with input asks about it', w.record() === d && w.asking() !== null );
+	w.answerAsk('/_admin/common/label/save');
+	check( 'the Save is refused: the form stays with what was typed, and the address is the form\'s', w.record() === d && w.field( d, 'mail' ).value === 'not an address' && w.h.hash() === '#users/users/@new' && w.asking() === null );
+
+	const before = w.h.went.length;
+
+	fire( w.cross( d ), 'click' );
+	w.answerAsk('/_admin/common/label/discard');
+	check( 'closing the form takes the entry that it made and the one that was typed off the history in one step', w.record() === null && w.h.went.slice( before ).join() === '-2' );
+}
+
+{
+	// The record of an account that another person deleted holds input, on an entry that an address typed; Back goes to the entry of another account's record. The Save of the question says
+	// gone: the record of that other account is on screen with its own address, and the history is not taken back from the entry that Back chose (measured in Chromium: the shell stayed
+	// on #users with that record on screen)
+	const w = world();
+	w.open();
+	w.openRow('a@example.com');
+	w.typed('#users/users/b%40example.com');
+	const d = w.record();
+	check( 'an address typed shows the record of another account, on an entry of the history that is not the record\'s own', w.titleOf( d ) === 'b@example.com' && w.h.router.marked() === '' );
+	w.type( w.field( d, 'name' ), 'Changed' );
+	w.back();
+	check( 'Back to the entry of the first account asks about the input', w.asking() !== null && w.h.router.marked() === 'users' );
+
+	const before = w.h.went.length;
+
+	w.answerAsk('/_admin/common/label/save');
+	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
+	check( 'the Save answers gone: the record of the first account is on screen with its address, and the history was not taken back from the entry that Back chose', w.record() !== null && w.titleOf( w.record() ) === 'a@example.com' && w.h.hash() === '#users/users/a%40example.com' && w.h.went.length === before );
+	check( '...the account that is gone left the table, and the line of the record that is open says so, naming it', w.ids().indexOf('b@example.com') === -1 && w.lineOf( w.record() ).textContent === w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', text('/_admin/users/error/gone') ) );
+}
+
+{
 	// A gone answer that comes late: the record shows another account by then. It is left alone with what was typed, the table says the sentence and loses the row
 	const w = world();
 	w.open();
