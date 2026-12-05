@@ -2642,4 +2642,62 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	check( 'Create and add another with the focus on its own button: the first field of the blank form has it', t.record.creating() === true && t.parts[0].focused === true );
 }
 
+{
+	// onClose: once the record is gone, whichever way it went; a step, a save and an opening are no closing
+	const make = ( extra, edit ) => {
+		const seen = [];
+		const s = setup( edit ?? false, Object.assign( { onClose : () => seen.push( s.record.isOpen() === false && s.dialog() === null ? 'gone' : 'open' ) }, extra ?? {} ) );
+
+		return Object.assign( s, { seen } );
+	};
+
+	const a = make( {}, true );
+
+	a.record.open( 'r03', {} );
+	fire( buttonOf( a.dialog(), 'Next' ), 'click' );
+	typeInto( a.dialog(), 'Saved' );
+	fire( buttonOf( a.dialog(), 'Save' ), 'click' );
+	check( 'onClose is not called while the record is open: opening, a step to another entry and a save leave it be', a.seen.length === 0 && a.record.isOpen() === true );
+	fire( buttonOf( a.dialog(), 'Close' ), 'click' );
+	check( 'the cross calls onClose once, with the record gone', a.seen.join() === 'gone' );
+
+	const b = make();
+
+	b.record.open( 'r03', {} );
+	escape( b.dialog() );
+	check( 'Escape calls it once', b.seen.join() === 'gone' );
+
+	const c = make();
+
+	c.record.open( 'r03', {} );
+	c.h.back();
+	c.h.router.arrive();
+	c.record.follow();
+	check( 'Back calls it once', c.seen.join() === 'gone' );
+
+	const d = make();
+
+	d.record.open( 'r03', {} );
+	d.h.box.location.hash = '#logs';
+	d.h.hashchange();
+	check( 'an address that leads to another panel calls it once', d.seen.join() === 'gone' );
+
+	const e = make();
+
+	e.record.open( 'r03', {} );
+	fire( buttonOf( e.dialog(), 'Delete' ), 'click' );
+	check( 'a deletion calls it once', e.record.isOpen() === false && e.seen.join() === 'gone' );
+
+	const f = make( {}, true );
+
+	f.record.open( 'r03', {} );
+	typeInto( f.dialog(), 'Changed' );
+	fire( buttonOf( f.dialog(), 'Close' ), 'click' );
+	fire( tag( f.dialog(), 'button' )[1], 'click' );
+	check( 'a question about unsaved input that is answered with Cancel keeps the record, and onClose is not called', f.record.isOpen() === true && f.seen.length === 0 );
+	fire( buttonOf( f.dialog(), 'Close' ), 'click' );
+	fire( tag( f.dialog(), 'button' )[0], 'click' );
+	check( '...Discard closes it and calls it once', f.record.isOpen() === false && f.seen.join() === 'gone' );
+}
+
 done();

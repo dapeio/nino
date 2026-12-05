@@ -824,8 +824,26 @@ const SAVED = ( uri, extra ) => ( { element : Object.assign( { '.uri' : '/roundt
 
 {
 	// a type that numbers its elements shows the number, shut, and has no uri to ask for; one nobody may add to has no New element
-	const w = world().start( 'plain', [], [ 'name' ] );
-	check( 'an account that may not add elements has no New element button, and an empty type says so in a box with one sentence', w.bar() === undefined && byClass( w.list, 'nino-admin-empty' )[0].textContent === text('/_admin/elements/none') );
+	const blocked = world().start( 'plain', [], [ 'name' ] );
+	check( 'an account that may not add elements has no New element button, and an empty type says so in a box with one sentence', blocked.bar() === undefined && byClass( blocked.list, 'nino-admin-empty' )[0].textContent === text('/_admin/elements/none') );
+
+	// The address of a new element, for an account that may not add one: no form - the answer is the one for an element that does not exist
+	blocked.forget();
+	blocked.typed( '#elements/elements/plain/@new' );
+	check( 'the address of a new element opens no form for an account that may not add one: the sentence of an element that is not there stands over the list, the address is the type\'s and the focus is in the search', blocked.dialog() === null && blocked.requests.length === 0
+		&& byClass( blocked.list, 'nino-admin-notice' ).some( el => el.textContent === text('/_admin/elements/error/unknown') ) && blocked.h.hash() === '#elements/elements/plain' && blocked.focused() === blocked.search() );
+	check( '...nor does the panel think it is making an element: it holds no form and the address it writes is the type\'s', blocked.panel._isNew === false && blocked.panel._parts().join() === 'plain' );
+	blocked.back();
+	blocked.step( '#elements/elements/plain/@new' );
+	check( '...and so does a step to it through the history', blocked.dialog() === null && blocked.h.hash() === '#elements/elements/plain' );
+
+	// The same type for an account that may add
+	const w = world();
+	w.panel.init();
+	w.answer( 200, { types : TYPES.map( one => one.type === 'plain' ? Object.assign( {}, one, { rights : { insert : true, delete : false, update : {} } } ) : one ), locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
+	w.forget();
+	w.openType('plain');
+	w.load( [], [ 'name' ] );
 	w.typed( '#elements/elements/plain/@new' );
 	const d = w.dialog();
 	check( 'a type that numbers its elements shows the number the next one gets, shut, and sends no uri', d !== null && w.field( d, '.uri' ) === undefined && findAll( d, el => el.id === 'elements-form-uri' )[0].placeholder === '/plain/00007' && findAll( d, el => el.id === 'elements-form-uri' )[0].disabled === true );
@@ -972,6 +990,62 @@ const TWO = () => [ entry('hammer', { locales : { de_DE : fixture.stored.locales
 	w.save( d );
 	w.answer( 400, { error : 'refused', fields : [ { field : 'stock', error : 'Stock is below the minimum.', code : '' } ] } );
 	check( 'a field of the language on screen that the server refused is marked at it', w.sentences( d ).length === 1 && w.field( d, 'stock' ).attributes['aria-invalid'] === 'true' );
+}
+
+// --- a record that is gone leaves no rich text editor behind ---------------------------------------------------------
+
+{
+	// The editor of a rich text field listens on the document: every way out of the record takes it down, not the next record that is drawn
+	const live = w => w.editors.filter( editor => editor.destroyed === false ).length;
+	const ways = {
+		'the cross' : w => w.close( w.dialog() ),
+		'Back' : w => w.back(),
+		'an address of the type' : w => w.typed( '#elements/elements/roundtrip' ),
+		'an address of the types' : w => w.typed( '#elements/elements' ),
+		'an address of another panel' : w => { w.h.box.location.hash = '#logs'; w.h.hashchange() },
+		'a deletion' : w => { fire( w.button( w.dialog(), '/_admin/elements/label/delete' ), 'click' ); w.answerAsk('/_admin/elements/confirm/delete-title'); w.answer( 200, {} ); if( w.dialog() !== null ) w.back() },
+	};
+
+	Object.keys( ways ).forEach( name => {
+		const w = world().start( 'roundtrip', TWO() );
+		w.openRow('hammer');
+		const opened = live( w );
+
+		ways[name]( w );
+		check( 'the editor of a record is taken down when the record goes by '+ name, opened === 1 && w.dialog() === null && live( w ) === 0 );
+	} );
+
+	const w = world().start( 'roundtrip', TWO() );
+	const d = w.openRow('hammer');
+
+	fire( w.button( d, '/_admin/common/record/next' ), 'click' );
+	check( 'a step to the next element draws one editor and takes the one of the element before it down', live( w ) === 1 && w.editors.length === 2 && w.editors[0].destroyed === true );
+	w.close( d );
+	const reopened = w.openRow('saw');
+	check( 'a record opened after one that was closed has an editor of its own, which is live', live( w ) === 1 && w.editors.length === 3 && w.editors[2].destroyed === false && w.editors[2].mount !== w.editors[0].mount );
+	w.close( reopened );
+}
+
+// --- an element that an account may not add -----------------------------------------------------------------
+
+{
+	const LOCKED = { title : { type : 'string', locale : true }, price : { type : 'double' } };
+	const types = [ { type : 'locked', title : 'Locked', count : 1, model : LOCKED, rights : { insert : false, delete : false, update : {} }, fills : {}, autoincrement : false, nextUri : '' } ];
+	const w = world();
+	w.panel.init();
+	w.answer( 200, { types : types, locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
+	w.openType('locked');
+	w.reply( 200, { columns : [ 'title' ], elements : [ { uri : 'x', label : 'X', values : { title : 'X' }, from : {}, global : { price : 4 }, locales : { de_DE : { title : 'X' } }, raw : {}, images : { global : {}, locales : {} } } ] } );
+	const d = w.openRow('x');
+
+	w.forget();
+	w.typed( '#elements/elements/locked/@new' );
+	check( 'the address of a new element, with a record open, shows no form to an account that may not add: the record stays as it was, at its own address, and says nothing', w.dialog() === d && w.titleOf( d ) === 'X' && w.h.hash() === '#elements/elements/locked/x' && w.requests.length === 0 && w.panel._isNew === false
+		&& byClass( w.list, 'nino-admin-notice' ).length === 0 && w.within( d, w.focused() ) );
+	w.close( d );
+	w.typed( '#elements/elements/locked/nobody' );
+	w.reply( 200, { columns : [ 'title' ], elements : [] } );
+	check( '...it is the sentence that an element which does not exist gets, over the list', w.dialog() === null && byClass( w.list, 'nino-admin-notice' ).some( el => el.textContent === text('/_admin/elements/error/unknown') ) );
 }
 
 // --- delete ----------------------------------------------------------------------------------------------

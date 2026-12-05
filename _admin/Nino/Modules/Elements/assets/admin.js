@@ -1416,6 +1416,9 @@
 					deleted : Nino.content.getText('/_admin/elements/msg/deleted'),
 				},
 				body : elements._body,
+				// The editors of a rich text field listen on the document: a record that is gone takes them down, not the next one that is drawn (a panel
+				// switch, Escape, Back and a deletion leave none to draw). Measured in Chromium: 2 selectionchange listeners stayed after every way out
+				onClose : elements._release,
 				save : elements._save,
 				reload : elements._reload,
 				danger : { label : Nino.content.getText('/_admin/elements/label/delete'), hidden : function() { return elements._mayDelete() === false }, run : elements._remove },
@@ -1450,6 +1453,30 @@
 					elements._directory.notice( Nino.content.getText('/_admin/elements/error/unknown') );
 				},
 			} );
+
+			// The form of a new element is the record's own for any address that says so, and it does not ask what the account may do: an account that may not add
+			// one is answered as for an element that does not exist - the address is the one on screen, the sentence stands over the directory and the focus goes
+			// to its search. The right is the one the answer of the types gave when they were read: one given meanwhile counts after a reload, as the hidden
+			// New element button does, and the server decides the save. Every way the panel hands an address to the record (a hash, a list that arrives, a step) goes through follow()
+			const follow = record.follow;
+
+			record.follow = function() {
+
+				const at = Nino.admin.router.current();
+				const parts = at.panel === 'elements' ? at.parts : [];
+
+				if( elements._mayInsert() === true || parts.length !== 2 || parts[0] !== elements._currentType || Nino.admin.router.isWord( parts, 1, 'new' ) === false )
+					return follow();
+
+				Nino.admin.router.set( 'elements', elements._parts() );
+
+				if( record.isOpen() === false ) {
+					elements._directory.notice( Nino.content.getText('/_admin/elements/error/unknown') );
+					elements._directory.focusSearch();
+				}
+
+				return true;
+			};
 
 			// A Discard lets go of what the record kept as unsaved input beyond its fields: the languages of a copy that were refused
 			const entry = typeof Nino.admin.dirty === 'object' ? Nino.admin.dirty.entry('elements') : null;

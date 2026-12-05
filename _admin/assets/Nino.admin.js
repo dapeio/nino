@@ -8352,6 +8352,7 @@
 		 *																			row out of its directory by then), done( false, { error } ) where it failed, done( false, { gone : true, error } ) where the entry was gone already (it leaves as after a deletion, the error stands over the directory with directory.notice(), no toast), done( null ) where the answer was no
 		 *	@param		{Array}			[options.actions]		[ { label, kind, run( row, ctx ), icon, hidden( row ) } ] - run gets the button as ctx.opener, which a dialog it opens gives the focus back to (see choiceDialog()); further buttons at the right of the bar - none of the kind danger: that is the one `danger` at the left, and a record refuses a second; hidden( row ) true for an entry that the action does nothing for (no button without an effect). In a record that is only read the first with kind 'primary' is the main button
 		 *	@param		{Function}	options.missing			missing( key ) - the entry named by the address is not there
+		 *	@param		{Function}	[options.onClose]		onClose() once the record is gone - by the cross, Escape, Back, an address, a deletion - after its state is reset and before the focus goes back to the row: where a panel lets go of what it kept for the body (an editor that listens on the document)
 		 *	@param		{Object}		options.labels			{ close, prev, next, position, save, saveNext, closeButton, deleted, saved, createTitle, createSave, createAnother, created } - the words; the shared fills where left out. createTitle and createSave are required with `create`, createAnother with `createAnother`; created is the toast after an entry was made (saved where left out)
 		 *
 		 *	@return		{Object}										{ open( key, { opener } ), follow(), close(), isOpen(), key(), refresh(), create( { opener } ), creating() } - create() and creating() only with `create`: create() opens the form of an entry that is being made, creating() says whether it is the one that is open; key() answers null while an entry is being made. follow() reads the address of the router itself: an address of this panel that names an entry opens
@@ -9085,6 +9086,9 @@
 				current = null;
 				allow = false;
 				busy = false;
+
+				if( typeof options.onClose === 'function' )
+					options.onClose();
 
 				if( silent === false && router() !== null ) {
 
