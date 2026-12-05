@@ -132,6 +132,9 @@ namespace Nino\Modules {
 		// independently on an update.
 		private const string BACKUPS_DIR = \Nino\Filesystem::CONTENT_DIR. '/.backups';
 
+		/** The code of the exception for a copy of the archive key that is in doubt (the codes of \Nino\Backup are below this) */
+		public const int KEY_COPY = 101;
+
 		// The archive key's own copy, kept outside config.php on purpose: a
 		// restore rewrites config.php, so the key that decrypts the archive
 		// being restored cannot only live in it. Next to the /_admin
@@ -426,6 +429,9 @@ namespace Nino\Modules {
 				if( self::_code( $e ) === 'key' )
 					return [ 500, $e->getMessage(), 'backups_key_config' ];
 
+				if( self::_code( $e ) === 'copy' )
+					return [ 500, $e->getMessage(), 'backups_key_copy' ];
+
 				if( self::_code( $e ) === 'write' )
 					return [ 500, $e->getMessage(), 'backups_write' ];
 
@@ -660,6 +666,7 @@ namespace Nino\Modules {
 				$e->getCode() === \Nino\Backup::SOURCE_FAILED => 'source',
 				$e->getCode() === \Nino\Backup::FEATURE_REFUSED => 'feature',
 				$e->getCode() === \Nino\Backup::KEY_INVALID => 'key',
+				$e->getCode() === self::KEY_COPY => 'copy',
 				default => '',
 			};
 		}
@@ -706,10 +713,12 @@ namespace Nino\Modules {
 		}
 
 		/**
-		 *	The archive key as the person who installs the project is to keep it, made now where the project has
+		 *	The archive key as the person who installs the project is to keep it, made where the project has
 		 *	none yet: the setup wizard's last step shows it once (see \Nino\Install\Finish::apiComplete()). It is
 		 *	the key _bootstrap() makes on the first request of the workbench, and that one leaves a key
-		 *	that is there alone, so what is shown is what the archives are made with
+		 *	that is there alone, so what is shown is what the archives are made with. Where config.php has no
+		 *	key and the copy holds one, that is the key (a new key would not open the archives of the copy);
+		 *	where the copy is in doubt (see _copiedKey()) there is no key and the answer is false
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -757,8 +766,17 @@ namespace Nino\Modules {
 		 *	config.php that is none (not base64 of 32 bytes) is never copied:
 		 *	the copy keeps the key it holds, which opens the archives made
 		 *	before, and the run ends on the key in config.php (see _create()).
-		 *	Where the entry is missing or is no text, a new key is made, written
-		 *	to config.php and copied
+		 *	Where the entry is missing or is no text, the key of the copy is taken
+		 *	into config.php when the copy holds one (see _copiedKey(): the stub
+		 *	around base64 of 32 bytes, read leniently): the archives made before
+		 *	are opened with it, and the copy is put in its canonical form by the
+		 *	reconcile below. A new key is made, written to config.php and copied
+		 *	only where there is no copy - none that is proven (the file is not
+		 *	there, or is empty). A copy in doubt - a folder that cannot be searched,
+		 *	a file that cannot be read, content that is no key - ends the run
+		 *	without a key made: a new key over a copy that may hold the key of the
+		 *	archives would take them away. The decision is made under the lock of
+		 *	config.php, so that two requests that find the entry missing end on one key
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -768,6 +786,7 @@ namespace Nino\Modules {
 
 			$readConfig = false;
 			$changed 	= false;
+			$unreadable = false;
 			// Generated before mutate() takes config.php's lock: random_bytes()
 			// can throw, and Filesystem::mutate() deliberately expects a callback
 			// that returns normally in order to release its lock.
@@ -777,7 +796,7 @@ namespace Nino\Modules {
 			// directory now and need none (see dir())
 			$candidateKey = base64_encode( random_bytes( 32 ) );
 
-			$written = \Nino\Filesystem::mutate( $appData, '/config.php', function( mixed $content ) use ( &$appData, &$readConfig, &$changed, $candidateKey ): mixed {
+			$written = \Nino\Filesystem::mutate( $appData, '/config.php', function( mixed $content ) use ( &$appData, &$readConfig, &$changed, &$unreadable, $candidateKey ): mixed {
 
 				$readConfig = true;
 				if( is_array( $content ) === false )
@@ -788,7 +807,16 @@ namespace Nino\Modules {
 				// in-memory appData here would generate a different key and overwrite
 				// the first backup's only decryption key.
 				if( is_string( $content['/nino/backup/key'] ?? null ) === false ) {
-					$content['/nino/backup/key'] = $candidateKey;
+
+					$copied = self::_copiedKey( $appData );
+
+					// Nothing is made here: a copy that is there and cannot be read may hold the key of every archive, and the run ends below
+					if( $copied === false ) {
+						$unreadable = true;
+						return null;
+					}
+
+					$content['/nino/backup/key'] = $copied ?? $candidateKey;
 					$changed = true;
 				}
 
@@ -799,6 +827,8 @@ namespace Nino\Modules {
 
 			if( $readConfig === false )
 				throw new \RuntimeException( 'config.php could not be locked', \Nino\Backup::WRITE_FAILED );
+			if( $unreadable === true )
+				throw new \RuntimeException( 'the copy of the backup key could not be read', self::KEY_COPY );
 			if( isset( $appData['/nino/backup/key'] ) === false )
 				throw new \RuntimeException( 'config.php could not be read', \Nino\Backup::WRITE_FAILED );
 			if( $changed === true && $written === false )
@@ -820,6 +850,109 @@ namespace Nino\Modules {
 
 			if( @file_get_contents( $keyPath ) !== $keyContent )
 				self::_writeRawAtomic( $keyPath, $keyContent );
+		}
+
+		/**
+		 *	The key the copy of the archive key holds. "No copy" is only what is proven, and never by the text of an error (which is
+		 *	the language of the server): the folder of the copy can be listed and does not carry its name, or the folder is missing
+		 *	from a parent that can be listed, or the file is empty. A link to nothing is in doubt as well (the target may only be out of reach). A folder
+		 *	that cannot be searched or listed, a path outside open_basedir, a path through a file, a file that is refused, a directory,
+		 *	a pipe or any other file that is not a regular one (never opened: a pipe holds the request, and with it the lock of
+		 *	config.php), a read that is shorter than the file, and any content that is no key all leave the copy in doubt, and a copy
+		 *	in doubt is never put over - it may hold the key of every archive, and what hides it (permissions after an SFTP restore)
+		 *	can be gone at the next request. The errors of the calls are taken by a handler of its own, as the harness and the kernel's
+		 *	handler differ in what they do with them
+		 *
+		 *	The content is read as leniently as a person can have left it: the stub around the value, whitespace
+		 *	around and inside the value, a line ending of any kind, a missing or an extra final newline, a value
+		 *	that is base64 of 32 bytes in any spelling the strict decoder takes. The key that is returned is the
+		 *	canonical base64 of those bytes
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	string|false|null					The key; null where there is no copy; false where the copy is in doubt
+		 */
+		private static function _copiedKey( array &$appData ): string|false|null {
+
+			$path = self::keyPath( $appData );
+
+			set_error_handler( static fn(): bool => true );
+
+			try {
+				$raw = self::_readCopy( $path );
+			}
+			finally {
+				restore_error_handler();
+			}
+
+			if( $raw === false || $raw === null )
+				return $raw;
+
+			if( $raw === '' )
+				return null;
+
+			$suffix = rtrim( self::STUB_SUFFIX );
+
+			if( str_starts_with( $raw, self::STUB_PREFIX ) === false )
+				return false;
+
+			$rest = rtrim( substr( $raw, strlen( self::STUB_PREFIX ) ) );
+
+			if( str_ends_with( $rest, $suffix ) === false )
+				return false;
+
+			$bytes = base64_decode( (string) preg_replace( '/\s+/', '', substr( $rest, 0, -strlen( $suffix ) ) ), true );
+
+			return is_string( $bytes ) === true && strlen( $bytes ) === 32 ? base64_encode( $bytes ) : false;
+		}
+
+		/**
+		 *	The bytes of the copy of the archive key (see _copiedKey(), which holds the handler of the errors of these calls)
+		 *
+		 *	@param		string		$path					Absolute path of the copy
+		 *
+		 *	@return 	string|false|null					The bytes; null where there is no copy; false where it is in doubt
+		 */
+		private static function _readCopy( string $path ): string|false|null {
+
+			$stat = lstat( $path );
+
+			if( $stat === false ) {
+
+				// The folder lists and has no such name, or it is not there and its parent lists without it
+				$folder = dirname( $path );
+				$names 	= scandir( $folder );
+
+				if( $names === false ) {
+					$names 	= scandir( dirname( $folder ) );
+					return $names !== false && in_array( basename( $folder ), $names, true ) === false ? null : false;
+				}
+
+				return in_array( basename( $path ), $names, true ) === false ? null : false;
+			}
+
+			// A link is followed to what it points to
+			if( ( $stat['mode'] & 0170000 ) === 0120000 ) {
+
+				$stat = stat( $path );
+
+				if( $stat === false )
+					return false;
+			}
+
+			if( ( $stat['mode'] & 0170000 ) !== 0100000 )
+				return false;
+
+			$handle = fopen( $path, 'rb' );
+
+			if( $handle === false )
+				return false;
+
+			$opened = fstat( $handle );
+			$raw 		= is_array( $opened ) === true && ( $opened['mode'] & 0170000 ) === 0100000 ? stream_get_contents( $handle ) : false;
+			fclose( $handle );
+
+			return is_string( $raw ) === true && strlen( $raw ) === $opened['size'] ? $raw : false;
 		}
 
 		/**
