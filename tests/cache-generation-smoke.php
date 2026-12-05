@@ -421,8 +421,20 @@ touch( $signals. '/dropped' );
 [ $status, $out, $errors ] = $finish( [ $reader, $readerPipes ] );
 if( $out === 'skip' )
 	echo "  SKIP  - OPcache is not loaded or not enabled for the cli here: the compiled copy of a page is not tested\n";
-else
-check( 'a reader that has the page compiled answers a hit before a drop by another process and a miss after it, and after its own drop reads the page that is there ('. $out. ')', $read === true && $out === 'hit miss <p>other</p>' && $status === 0 && $errors === '' );
+else {
+
+	// Where php is run with a JIT configured next to an extension that overrides zend_execute_ex() (xdebug), a process that starts OPcache says
+	// so on its error output, once, before it runs a line (seen in the CI of php 8.4, where the reader above is the one process that turns OPcache
+	// on by -d: "JIT is incompatible with third party extensions that override zend_execute_ex(). JIT disabled."). It is the engine and no code
+	// of ours: exactly that line is taken from the error output, any other line stays and fails the check
+	$startup	= 'PHP Warning:  JIT is incompatible with third party extensions that override zend_execute_ex(). JIT disabled. in Unknown on line 0';
+	$errors		= trim( implode( "\n", array_filter( explode( "\n", $errors ), static fn( string $line ): bool => trim( $line ) !== $startup ) ) );
+	$passed		= $read === true && $out === 'hit miss <p>other</p>' && $status === 0 && $errors === '';
+	check( 'a reader that has the page compiled answers a hit before a drop by another process and a miss after it, and after its own drop reads the page that is there ('. $out. ')', $passed );
+
+	if( $passed === false )
+		echo '        the reader signalled its hit: '. var_export( $read, true ). ', ended with status '. var_export( $status, true ). ', error output: '. var_export( implode( ' | ', array_slice( explode( "\n", $errors ), 0, 5 ) ), true ). "\n";
+}
 
 echo "\nA mark that cannot be written\n";
 
