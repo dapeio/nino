@@ -77,6 +77,29 @@ const CLASS_NAME = /^nino-[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*)
 const STYLESHEET = fs.readFileSync( path.join( LIBRARY, 'frame/assets/style.css' ), 'utf8' );
 const siteClasses = new Set( Array.from( STYLESHEET.matchAll( /\.([A-Za-z_][\w-]*)/g ), function( match ) { return match[1]; } ) );
 
+/* A module or a feature brings the stylesheets of its templates in its own assets/ beside its class: a class of a template of its install unit may be one
+ * of those as well. */
+function moduleOf( file ) {
+	const index = file.lastIndexOf( path.sep+ 'install'+ path.sep );
+	return index === -1 ? null : file.slice( 0, index );
+}
+const moduleClasses = new Map();
+function ownClasses( file ) {
+	const module = moduleOf( file );
+	if( module === null || MODULE_ROOTS.includes( path.dirname( module ) ) === false )
+		return new Set();
+	if( moduleClasses.has( module ) === false ) {
+		const assets = path.join( module, 'assets' );
+		const sheets = fs.existsSync( assets ) === false ? [] : fs.readdirSync( assets, { withFileTypes : true } )
+			.filter( function( entry ) { return entry.isFile() === true && entry.name.endsWith('.css'); } )
+			.map( function( entry ) { return fs.readFileSync( path.join( assets, entry.name ), 'utf8' ); } );
+		moduleClasses.set( module, new Set( sheets.flatMap( function( sheet ) {
+			return Array.from( sheet.matchAll( /\.([A-Za-z_][\w-]*)/g ), function( match ) { return match[1]; } );
+		} ) ) );
+	}
+	return moduleClasses.get( module );
+}
+
 function tokenize( source ) {
 	const tokens = [];
 	const expression = /<!--[\s\S]*?-->|<![^>]*>|<\/?[A-Za-z][^>]*>/g;
@@ -101,6 +124,7 @@ function tokenize( source ) {
 }
 
 function inspect( file, source ) {
+	const own = ownClasses( file );
 	const stack = [];
 	const mismatches = [];
 	const gridProblems = [];
@@ -128,10 +152,15 @@ function inspect( file, source ) {
 		if( parentIsRow && hasWidth === false )
 			gridProblems.push( 'line '+ token.line+ ': direct row child without grid width' );
 
-		token.classes.forEach( function( name ) {
+		token.classes.forEach( function( written ) {
+			/* A fragment that a class fills by str_replace() writes a placeholder into a class name: what stands before the first placeholder is the
+			 * name the stylesheet knows, and a placeholder alone is no name. */
+			const name = written.includes('[[') ? written.slice( 0, written.indexOf('[[') ).replace( /[-_]+$/, '' ) : written;
+			if( name === '' )
+				return;
 			if( name.startsWith('nino-') === false ) {
-				if( siteClasses.has( name ) === false )
-					classProblems.push( 'line '+ token.line+ ': '+ name+ ' is neither a class of the kernel nor defined in the stylesheet of the library' );
+				if( siteClasses.has( name ) === false && own.has( name ) === false )
+					classProblems.push( 'line '+ token.line+ ': '+ name+ ' is neither a class of the kernel nor defined in the stylesheet of the library or of its module' );
 			}
 			else if( CLASS_NAME.test( name ) === false )
 				classProblems.push( 'line '+ token.line+ ': '+ name );
@@ -153,11 +182,16 @@ function inspect( file, source ) {
 }
 
 /* html-header/html-footer deliberately split one document. Test that pair as
- * a pair and keep the individual fragment check for complete units only. */
-const splitDocument = new Set( [
-	'_admin/install/library/base/templates/html-header.tpl',
-	'_admin/install/library/base/templates/html-footer.tpl',
-] );
+ * a pair and keep the individual fragment check for complete units only. The
+ * install unit of a module or a feature may split its own document the same
+ * way: <name>-header.tpl and <name>-footer.tpl side by side are such a pair. */
+const documentPairs = [ [
+	path.join( LIBRARY, 'base/templates/html-header.tpl' ),
+	path.join( LIBRARY, 'base/templates/html-footer.tpl' ),
+] ].concat( moduleUnitFiles.filter( function( file ) {
+	return file.endsWith('-header.tpl') && publicTemplates.includes( file.slice( 0, -'-header.tpl'.length )+ '-footer.tpl' );
+} ).map( function( file ) { return [ file, file.slice( 0, -'-header.tpl'.length )+ '-footer.tpl' ]; } ) );
+const splitDocument = new Set( documentPairs.flat().map( relative ) );
 const structureProblems = [];
 const gridProblems = [];
 const classProblems = [];
@@ -171,16 +205,16 @@ publicTemplates.forEach( function( file ) {
 	result.classProblems.forEach( function( issue ) { classProblems.push( relative( file )+ ': '+ issue ); } );
 } );
 
-const documentPair = fs.readFileSync( path.join( LIBRARY, 'base/templates/html-header.tpl' ), 'utf8' )
-	+ '\n'
-	+ fs.readFileSync( path.join( LIBRARY, 'base/templates/html-footer.tpl' ), 'utf8' );
-inspect( 'base document', documentPair ).mismatches.forEach( function( issue ) {
-	structureProblems.push( 'base header/footer: '+ issue );
+documentPairs.forEach( function( pair ) {
+	const document = pair.map( function( file ) { return fs.readFileSync( file, 'utf8' ); } ).join('\n');
+	inspect( pair[0], document ).mismatches.forEach( function( issue ) {
+		structureProblems.push( relative( pair[0] )+ ' with '+ path.basename( pair[1] )+ ': '+ issue );
+	} );
 } );
 
 check( 'finished HTML fragments are balanced'+ ( structureProblems.length === 0 ? '' : ' - '+ structureProblems.join('; ') ), structureProblems.length === 0 );
 check( 'grid rows contain direct grid columns only'+ ( gridProblems.length === 0 ? '' : ' - '+ gridProblems.join('; ') ), gridProblems.length === 0 );
-check( 'every class of a library template is defined in the stylesheet of the library or belongs to the kernel (nino-*), and the classes of the kernel keep its vocabulary'+ ( classProblems.length === 0 ? '' : ' - '+ classProblems.join('; ') ), classProblems.length === 0 );
+check( 'every class of a library template is defined in the stylesheet of the library or of its module, or belongs to the kernel (nino-*), and the classes of the kernel keep its vocabulary'+ ( classProblems.length === 0 ? '' : ' - '+ classProblems.join('; ') ), classProblems.length === 0 );
 
 const definitionFiles = filesBelow( path.join( ROOT, '_nino' ) )
 	.concat( filesBelow( LIBRARY ) )
