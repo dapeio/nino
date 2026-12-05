@@ -105,7 +105,7 @@ namespace Nino {
 			'page-contract'		=> 'the contract of the page is kernel@<constraint>',
 			'page-css'				=> 'the page has no stylesheet: its part is part.json alone',
 			'page-keys'				=> 'the part of the page has a contract and tokens',
-			'page-token'			=> 'the token "%s" of the page is one of the tokens of the page, named without --page- (radius, space-3), with a value of its kind',
+			'page-token'			=> 'the token "%s" of the page is a name of lower case words joined by hyphens, without --page-, with a value that is a share, a length, a number, a time or a word',
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
 			'part-token'			=> 'the token "%s" is no token named <component>.<name> with a value that is a share, a length, a number, a time or a word',
 			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, and where it was taken from a theme, source }',
@@ -1310,8 +1310,9 @@ namespace Nino {
 		}
 
 		/**
-		 *	The part of the page: a contract with the kernel and values of the tokens of the page - no stylesheet. A token is one of the list the kernel keeps,
-		 *	\Nino\Components::PAGE, named without --page-, with a value of its kind
+		 *	The part of the page: a contract with the kernel and values of the tokens of the page - no stylesheet. A token is held to its form only, like a token of a
+		 *	group: a name of lower case words joined by hyphens, without --page-, and a value of the form of a value of some kind, \Nino\Components::validForm(). Whether the
+		 *	page has the token and whether its kind takes the value is for the one who writes the values to a stylesheet, which skips and names what it does not take
 		 *
 		 *	@param		array			$json
 		 *	@param		array			$contract			The parts of the match of the contract
@@ -1339,7 +1340,7 @@ namespace Nino {
 				return self::_problem( 'page-keys', $path );
 
 			foreach( $tokens as $name => $value )
-				if( is_string( $name ) === false || isset( \Nino\Components::PAGE['--page-'. $name] ) === false || \Nino\Components::validValue( \Nino\Components::PAGE['--page-'. $name], $value ) === false )
+				if( is_string( $name ) === false || strlen( $name ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $name ) !== 1 || \Nino\Components::validForm( $value ) === false )
 					return self::_problem( 'page-token', $path, [ self::_shown( (string) $name ) ] );
 
 			return null;

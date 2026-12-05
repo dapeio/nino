@@ -329,18 +329,32 @@ check( '...a key that is none is no key of a part, and the sentence says which t
 $badPage = [];
 
 foreach( [
-	'a token that is no token of the page'	=> [ 'nope' => '1' ],
 	'a token of a component'								=> [ 'lever.radius' => '1px' ],
 	'a name with the prefix of the page'		=> [ '--page-radius' => '150%' ],
-	'a value of another kind'								=> [ 'radius' => '1s' ],
-	'a number outside the range'						=> [ 'weight-title' => '1000' ],
-	'a number off its step'									=> [ 'weight-title' => '650' ],
-	'a time with no unit'										=> [ 'motion' => '2' ],
+	'a name with a capital'									=> [ 'Radius' => '150%' ],
+	'a name longer than a name'							=> [ str_repeat( 'x', \Nino\Components::NAME_LENGTH + 1 ) => '1px' ],
 	'a calc()'															=> [ 'radius' => 'calc( 1px + 2px )' ],
+	'a var()'																=> [ 'radius' => 'var(--page-size)' ],
+	'a value that is a rule'								=> [ 'radius' => '1px; } body { display: none } ' ],
 	'a number that is a JSON number'				=> [ 'leading' => 1.5 ],
 ] as $label => $tokens )
 	if( ( \Nino\Packages::check( $app, 'theme', $withPage( $tokens ) )['code'] ?? '' ) !== 'page-token' || ( \Nino\Packages::check( $app, 'theme', $withPage( $tokens ) )['path'] ?? '' ) !== 'parts/page/part.json' )
 		$badPage[] = $label;
+
+// The form is all the checker asks of a token of the page, as of a token of a group: the one who writes the values to a stylesheet skips and names what the page does not have
+// or does not take, and the theme stays a theme
+$loosePage = [];
+
+foreach( [
+	'a token that is no token of the page'	=> [ 'nope' => '1' ],
+	'a value of another kind'								=> [ 'radius' => '1s' ],
+	'a number outside the range'						=> [ 'weight-title' => '1000' ],
+	'a number off its step'									=> [ 'weight-title' => '650' ],
+	'a time with no unit'										=> [ 'motion' => '2' ],
+	'a good token beside an unknown one'		=> [ 'radius' => '150%', 'nope' => '1rem' ],
+] as $label => $tokens )
+	if( \Nino\Packages::check( $app, 'theme', $withPage( $tokens ) ) !== null )
+		$loosePage[] = $label;
 
 $pageJson = json_decode( $good['parts/page/part.json'], true );
 $pageWith = static fn( array $more ): array => [ 'parts/page/part.json' => json_encode( $pageJson + $more ) ] + $good;
@@ -352,7 +366,8 @@ foreach( [ 'nope' => 'part-key', 'looks' => 'page-keys', 'standard' => 'page-key
 if( ( \Nino\Packages::check( $app, 'theme', $withPage( 3 ) )['code'] ?? '' ) !== 'page-keys' )
 	$badPage[] = 'tokens that are a number';
 
-check( 'the part of the page takes the tokens of the list of the kernel with a value of their kind, and nothing else - no looks, no standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
+check( 'the part of the page is refused a name that is no slug of a token, a value that has no form of a value of some kind, and anything else than tokens - no looks, no standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
+check( '...a token that the page has not or a value that its token does not take is no business of the check: the folder is a theme'. ( $loosePage === [] ? '' : ' - refused: '. implode( ', ', $loosePage ) ), $loosePage === [] );
 check( '...a group the project does not have is held to the same form, <component>.<name> with a text, and its part may carry them',
 	\Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => '120%' ] ] ) ] + $good ) === null
 	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'glow' => '120%' ] ] ) ] + $good )['code'] ?? '' ) === 'part-token'
