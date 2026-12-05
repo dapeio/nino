@@ -496,7 +496,9 @@ foreach( $times as $file => $time ) {
 }
 
 $results = \Nino\Text::saveBatch( $reader, [ [ 'key' => KW_NAME, 'locale' => 'de_DE', 'value' => 'Import' ] ], true );
-check( 'a save that read the keys before a rename of the same size in the same second is told the text changed, and the old key is in no file', $status === 200 && ( $results[KW_NAME]['error'] ?? '' ) === 'changed' && raceHolders( $app, KW_NAME ) === [] );
+// The read tells the files by their inode and ctime as well, which a rename and a touch change: the save reads the entries the rename left and does not
+// find the key. A save that read them before the change and meets it under the locks is told the text changed (the shape change above, two processes)
+check( 'a save in a process that read the keys before a rename of the same size in the same second reads the files anew: the key is unknown, and the old key is in no file', $status === 200 && ( $results[KW_NAME]['error'] ?? '' ) === 'unknown key' && raceHolders( $app, KW_NAME ) === [] );
 
 echo "\nA language that the site does not serve and that has a file holds a key as another does\n";
 
