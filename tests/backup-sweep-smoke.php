@@ -1001,6 +1001,69 @@ if( function_exists( 'posix_seteuid' ) === true && posix_geteuid() === 0 && is_a
 else
 	echo "  skip - the run as the user nobody needs root and a temporary directory that every user may write to\n";
 
+// --- A tree whose folder above is not there ---------------------------------------------------------------------------------------------------
+
+echo "\nA tree whose folder above is not there\n";
+
+// Where the folder that holds the pictures and the fonts is not there, the nearest folder that is there lists no name of it: both trees are certainly not there, and are in the note
+$appData	= sweepProject( 'backup-sweep-nopublic' );
+$sandbox	= ninoSandboxDir( $appData );
+
+\Nino\Filesystem::removeDir( $sandbox. '/public' );
+
+$named		= \Nino\Backup::whole( $appData );
+
+check( 'a tree whose folder above is not there either is in the note: the pictures and the fonts of a project without public/, and the templates that are there', in_array( 'images', $named, true ) === true
+	&& in_array( 'fonts', $named, true ) === true && in_array( 'templates', $named, true ) === true );
+
+// The same for a folder of a feature below data/ whose parent folder is not there
+$appData	= sweepProject( 'backup-sweep-nonest' );
+$sandbox	= ninoSandboxDir( $appData );
+
+$mock = static fn( string $key, array $data, string $module ): array => [ 'key' => $key, 'dir' => '', 'data' => $data, 'active' => true, 'problems' => [], 'version' => '1.0.0', 'installed' => '1.0.0', 'module' => $module ];
+
+$appData['./nino/features/all'] = [ 'nest' => $mock( 'nest', [ '/data/nest/deep' ], '' ) ];
+$named		= \Nino\Backup::whole( $appData );
+
+check( 'a folder of a feature below data/ whose parent folder is not there either is in the note', in_array( 'data/nest/deep', $named, true ) === true );
+
+// The listing that is asked is the one of the nearest folder that is there, for the name of the folder below it that leads to the tree. Measured as the user nobody: a folder nobody may enter
+// makes data/nest and data/nest/deep answer as paths that are not there, and the listing of data names nest. The tree is not in the note: it is there, with a file in it that a backup does not carry
+if( function_exists( 'posix_seteuid' ) === true && posix_geteuid() === 0 && is_array( posix_getpwnam( 'nobody' ) ) === true && ( fileperms( sys_get_temp_dir() ) & 0002 ) !== 0 ) {
+
+	$appData	= sweepProject( 'backup-sweep-deep' );
+	$sandbox	= ninoSandboxDir( $appData );
+	$nobody		= posix_getpwnam( 'nobody' );
+
+	sweepPut( $sandbox. '/private/data/nest/deep/x.txt', 'in a folder below one that nobody may enter' );
+
+	foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $sandbox, FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::SELF_FIRST ) as $one )
+		if( $one->isLink() === false )
+			chmod( $one->getPathname(), $one->isDir() === true ? 0777 : 0666 );
+
+	chmod( $sandbox. '/private/data', 0744 );
+
+	$appData['./nino/features/all'] = [ 'nest' => $mock( 'nest', [ '/data/nest/deep' ], '' ) ];
+	$named		= [];
+	$became		= false;
+
+	try {
+		$became	= posix_seteuid( (int) $nobody['uid'] );
+		$named	= $became === true ? \Nino\Backup::whole( $appData ) : [];
+	}
+	finally {
+		if( $became === true )
+			posix_seteuid( 0 );
+	}
+
+	chmod( $sandbox. '/private/data', 0755 );
+
+	check( 'a folder of a feature below a folder that could be listed and not entered is not in the note, though the name of the folder in between is the one the listing has', $became === true && in_array( 'data/nest/deep', $named, true ) === false
+		&& in_array( 'templates', $named, true ) === true );
+}
+else
+	echo "  skip - the run as the user nobody needs root and a temporary directory that every user may write to\n";
+
 // --- The snapshot that holds what a restore removed is kept ----------------------------------------------------------------------------------
 
 echo "\nThe snapshot of a restore that removed files is kept\n";
