@@ -46,6 +46,7 @@ return [
 	'[[/_admin/error/backups_restore_removed_one]]'	=> 'The restore removed %s file that was made after the backup. The archive under "Before a restore" in the list holds it: restore it to bring it back. The archives before the latest restores that removed files stay in the list, at least three and as many as daily archives are kept.',
 	'[[/_admin/error/backups_restore_stale]]'	=> 'Files that were made after the backup were left where they are, because they are in use, were written meanwhile, are too new to be told from a file the safety copy holds, lie below a link or cannot be removed: %s. Remove them by hand if they are not wanted, or restore once more in a moment. The archive %s in the list holds the state before.',
 	'[[/_admin/error/backups_unfit]]'	=> 'The archive cannot carry the name of these files and leaves them out: %s. Rename the files; a restore does not touch them.',
+	'[[/_admin/error/backups_restore_switched]]'	=> 'These folders of features that the backup switches on hold files that were made after the backup; the restore left them where they are: %s. Remove them by hand if they are not wanted.',
 	'[[/_admin/error/backups_restored_other_version]]'	=> 'The backup comes from Nino %s; this is %s.',
 	'[[/_admin/error/backups_busy]]'	=> 'A backup or a restore is running. Try again in a moment.',
 	'[[/_admin/error/backups_restore_busy]]'	=> 'Another request is writing to %s, which the restore has to put back. Nothing was changed. Try once more in a moment.',

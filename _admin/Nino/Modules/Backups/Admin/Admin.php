@@ -836,6 +836,7 @@ namespace Nino\Modules\Backups {
 				\Nino\Admin\Admin::record( $appData, $actor['mail'], match( $notice['code'] ) {
 					'backups_restore_stale' 		=> 'Files made after the archive were not removed: '. $notice['params'][0]. ' ('. $notice['code']. ')',
 					'backups_unfit' 						=> 'The archive cannot carry the name of '. $notice['params'][0]. ', which it leaves out ('. $notice['code']. ')',
+					'backups_restore_switched' 	=> 'Files made after the archive were not removed from the folders of features the archive switches on: '. $notice['params'][0]. ' ('. $notice['code']. ')',
 					'backups_snapshot_held' 		=> 'The safety snapshot lacks the state of '. $notice['params'][0]. ', which this request held open ('. $notice['code']. ')',
 					'backups_snapshot_raw' 			=> 'The safety snapshot of '. $notice['params'][0]. ' is the state as it was, with all its files ('. $notice['code']. ')',
 					'backups_companions_left' 	=> 'The files an open database keeps beside itself stand beside '. $notice['params'][0]. ' files of the project, as they were ('. $notice['code']. ')',
@@ -844,6 +845,9 @@ namespace Nino\Modules\Backups {
 			// The files that were left and the names the archive cannot carry, where another notice is the one that is said: a line each
 			if( $notice !== null && $actor !== false && $notice['code'] !== 'backups_restore_stale' && is_string( $notice['kept'] ?? null ) === true )
 				\Nino\Admin\Admin::record( $appData, $actor['mail'], 'Files made after the archive were not removed: '. $notice['kept']. ' (backups_restore_stale)' );
+
+			if( $notice !== null && $actor !== false && $notice['code'] !== 'backups_restore_switched' && is_string( $notice['switched'] ?? null ) === true )
+				\Nino\Admin\Admin::record( $appData, $actor['mail'], 'Files made after the archive were not removed from the folders of features the archive switches on: '. $notice['switched']. ' (backups_restore_switched)' );
 
 			if( $notice !== null && $actor !== false && $notice['code'] !== 'backups_unfit' && is_string( $notice['unfit'] ?? null ) === true )
 				\Nino\Admin\Admin::record( $appData, $actor['mail'], 'The archive cannot carry the name of '. $notice['unfit']. ', which it leaves out (backups_unfit)' );
@@ -1697,6 +1701,7 @@ namespace Nino\Modules\Backups {
 			// safety snapshot does not hold is no file of the list (see \Nino\Backup::stale()), so each file that goes is in the snapshot
 			$removed	= 0;
 			$kept			= [];
+			$switched	= [];
 
 			// Clean is what the answer would be as well: none of the fields of a restore that left something out or failed is set (see $fields below) - bar the callbacks
 			// of features that failed. Where one did, only the folders below data/ of the features that have no callback are swept, never a tree (images, assets and the
@@ -1710,6 +1715,12 @@ namespace Nino\Modules\Backups {
 			// and nothing is swept
 			$clean		= $unfinished === false && array_filter( [ $strays, $heldHere, $inUse, $took, $writtenHere, $written, $cut, $held ] ) === [];
 			$swept		= $thrown === [] ? $trees : array_values( array_filter( $trees, static fn( mixed $name ): bool => str_starts_with( (string) $name, 'data/' ) === true ) );
+
+			// The folders of the features that the archive switches on and whose callbacks are not known are named whether the restore was clean or not: naming only reads, and
+			// removes nothing. Without a list of the files the safety snapshot holds, or without the note of the archive (where no $swept is), there is nothing to name. An answer
+			// of a restore done in part (backups_restore_partial and the others of $fields) carries no notice to the panel or the recovery page, this one among them
+			if( $swept !== [] )
+				$switched = \Nino\Backup::switched( $appData, $swept, $snap, $archived, $except );
 
 			if( $swept !== [] && $clean === true ) {
 
@@ -1739,7 +1750,8 @@ namespace Nino\Modules\Backups {
 
 			// What the restore tells of the files: the notice that is there stays where it is stronger (the snapshot that lacks files, the files beside a database that stand,
 			// another version, the snapshot of the state as it was) and the rest is said beside it as sentences of their own, from the keys 'removed' (how many), 'kept' (the names
-			// of the files that were left, with 'snapshot') and 'unfit' (the names the archive cannot carry). Where there is no notice, the first of them is the notice. The params
+			// of the files that were left, with 'snapshot'), 'unfit' (the names the archive cannot carry) and 'switched' (the folders of features the archive switches on that hold
+			// files it does not have). Where there is no notice, the first of them is the notice. The params
 			// of each are one or two: the recovery page words a notice of two params as the one of another version of Nino
 			$unfitNames = $unfit === [] ? '' : \Nino\Backup::nameList( $unfit );
 
@@ -1753,6 +1765,8 @@ namespace Nino\Modules\Backups {
 					$notice = [ 'code' => 'backups_restore_removed', 'params' => [ (string) $removed, $snapshot ] ];
 				elseif( $unfit !== [] )
 					$notice = [ 'code' => 'backups_unfit', 'params' => [ $unfitNames ] ];
+				elseif( $switched !== [] )
+					$notice = [ 'code' => 'backups_restore_switched', 'params' => [ \Nino\Backup::nameList( $switched ) ] ];
 			}
 
 			if( $notice !== null ) {
@@ -1765,6 +1779,9 @@ namespace Nino\Modules\Backups {
 
 				if( $unfit !== [] )
 					$notice['unfit'] = $unfitNames;
+
+				if( $switched !== [] )
+					$notice['switched'] = \Nino\Backup::nameList( $switched );
 
 				if( $removed > 0 || $kept !== [] )
 					$notice['snapshot'] = $snapshot;

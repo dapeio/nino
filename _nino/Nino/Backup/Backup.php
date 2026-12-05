@@ -1730,6 +1730,87 @@ namespace Nino {
 		}
 
 		/**
+		 *	The folders below data/ that a restore does not sweep and in which the archive does not have files: those of the features that are switched off in this request,
+		 *	that the config.php of the archive switches on, and that the archive holds whole. Their callbacks are not known (the request registered none), so what lies in them
+		 *	that the archive does not have stays, and the one who restores is told where. It only reads: it is asked whether the restore was clean or not, and removes nothing.
+		 *	A file counts by the rules of stale(): not a hidden file, not the copy a writer is making, not a file beside a database, not a name the archive holds or says it left
+		 *	out, not a name that is the archive's own in another case
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$whole				The trees the archive holds whole, see whole()
+		 *	@param		array 		$snapped			Archive name -> [ absolute path, size, mtime, inode, ctime, the second the list was made in ] of the files the safety snapshot holds
+		 *	@param		array 		$archived			The names the archive holds, as keys
+		 *	@param		array 		$except				The names the stamp of the archive says it left out, as keys
+		 *
+		 *	@return 	array										The folders, sorted: 'data/theme'
+		 */
+		public static function switched( array &$appData, array $whole, array $snapped, array $archived, array $except ): array {
+
+			$wholes = array_flip( array_filter( array_map( 'strval', $whole ), static fn( string $name ): bool => str_starts_with( $name, 'data/' ) === true && str_contains( $name, '..' ) === false && str_ends_with( $name, '/' ) === false ) );
+			$modules = self::_modulesOf( $appData );
+			$named = [];
+
+			if( $wholes === [] || $snapped === [] )
+				return [];
+
+			// The request booted with the config.php of before the restore, so the file is what says what is on after it
+			foreach( \Nino\Features::all( $appData ) as $feature )
+				if( $feature['active'] === false && in_array( '\\'. ltrim( (string) $feature['module'], '\\' ), $modules, true ) === true )
+					foreach( (array) ( $feature['data'] ?? [] ) as $owned )
+						if( isset( $wholes[trim( (string) $owned, '/' )] ) === true )
+							$named[trim( (string) $owned, '/' )] = true;
+
+			$folded = [];
+
+			foreach( array_keys( $archived ) as $name )
+				$folded[strtolower( (string) $name )] = true;
+
+			$switched = [];
+
+			foreach( $snapped as $name => $file )
+				foreach( array_keys( $named ) as $folder )
+					if( str_starts_with( (string) $name, $folder. '/' ) === true && isset( $archived[$name] ) === false && isset( $except[$name] ) === false && isset( $folded[strtolower( (string) $name )] ) === false
+						&& preg_match( '#(?:^|/)\.#', substr( (string) $name, strlen( $folder ) + 1 ) ) !== 1 && preg_match( self::TEMPORARY, basename( (string) $name ) ) !== 1 && self::_companion( (string) $name ) === null )
+						$switched[$folder] = $folder;
+
+			sort( $switched );
+
+			return $switched;
+		}
+
+		/**
+		 *	The modules that the config.php of the project lists once a restore has put its own back: the features the archive switches on. Read from the file, not from the
+		 *	request - the request booted with the config.php of before the restore, and its '/nino/modules' says what was on then. The file is renamed over the old one, so the
+		 *	opcode cache is asked to drop what it holds of it before it is included
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										The classes with a leading backslash, [] where the file is not there, cannot be read or is no list
+		 */
+		private static function _modulesOf( array &$appData ): array {
+
+			$file = \Nino\Filesystem::getConfigPath( $appData ). '/config.php';
+
+			if( @is_file( $file ) === false )
+				return [];
+
+			try {
+
+				if( function_exists( 'opcache_invalidate' ) === true )
+					@opcache_invalidate( $file, true );
+
+				$config = ( static fn(): mixed => @include $file )();
+			}
+			catch( \Throwable ) {
+				return [];
+			}
+
+			$modules = is_array( $config ) === true && is_array( $config['/nino/modules'] ?? null ) === true ? $config['/nino/modules'] : [];
+
+			return array_values( array_map( static fn( mixed $class ): string => '\\'. ltrim( (string) $class, '\\' ), array_filter( $modules, 'is_string' ) ) );
+		}
+
+		/**
 		 *	Remove the files stale() names. Each one only where it is the file the safety snapshot holds - a regular file with the size, the time of change
 		 *	and the inode it had when the manifest of the snapshot was made, which a file that was written meanwhile, or that the restore put there under a name
 		 *	that a file system takes for the same, is not -, where the folders above it lead to it without a link, and where the lock of its writers is had (see
