@@ -882,6 +882,9 @@
 				saveNext : true,
 				labels : { prev : Nino.content.getText('/_admin/text/record/prev'), next : Nino.content.getText('/_admin/text/record/next') },
 				body : text._body,
+				// The editors of a rich text field listen on the document: a record that is gone takes them down, not the next one that is drawn (a panel
+				// switch, Escape and the cross leave none to draw). Measured in Chromium: 2 selectionchange listeners stayed after each of those ways out
+				onClose : text._release,
 				save : text._save,
 				reload : text._reload,
 				// An address that names a text the row does not hold, or one this account may not change: said over the table
@@ -1001,7 +1004,7 @@
 
 		/**
 		 *	Take the input from the fields of the record while a save runs, and give it back: a line and several lines are disabled, the editable box of a rich text
-		 *	is not editable
+		 *	is not editable and the buttons of its toolbar are disabled
 		 *
 		 *	@param		{Object}		view					What the body of the record keeps
 		 *	@param		{boolean}		on
@@ -1017,9 +1020,14 @@
 
 				const box = field.handle.control.querySelector !== undefined ? field.handle.control.querySelector('[contenteditable]') : null;
 
-				if( box !== null && box !== undefined )
+				if( box !== null && box !== undefined ) {
+
 					box.setAttribute( 'contenteditable', on === true ? 'false' : 'true' );
-				else
+
+					// The buttons of the toolbar and the link bar act on the selection even where the box is not editable: a click while the save
+					// runs changed the text (measured in Chromium: the whole text wrapped in <strong>)
+					field.handle.control.querySelectorAll('button, input').forEach( function( control ) { control.disabled = on === true } );
+				} else
 					field.handle.control.disabled = on === true;
 			} );
 		},

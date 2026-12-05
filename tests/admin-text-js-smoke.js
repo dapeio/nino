@@ -574,10 +574,14 @@ function textPage( response, options ) {
 		const box = element('div');
 		box.setAttribute( 'contenteditable', 'true' );
 		mount.appendChild( box );
+		// The toolbar and the link bar of the real editor: buttons and a field that act on the box
+		const tool = element('button'), link = element('input');
+		mount.appendChild( tool );
+		mount.appendChild( link );
 		let kept = String( value ?? '' );
 		const marks = {};
-		const editor = { maxlength : maxlength, format : format, given : String( value ?? '' ), marks : marks, destroyed : false, mount : mount, box : box,
-			getValue : () => kept, setValue : v => { kept = v }, limit : ( to, counted ) => { editor.maxlength = to; editor.counted = counted }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true },
+		const editor = { maxlength : maxlength, format : format, given : String( value ?? '' ), marks : marks, destroyed : false, destroys : 0, mount : mount, box : box, tool : tool, link : link,
+			getValue : () => kept, setValue : v => { kept = v }, limit : ( to, counted ) => { editor.maxlength = to; editor.counted = counted }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true; editor.destroys++ },
 			// What is typed into the editor: it keeps no more than it takes, cutting the end of the text, and then the field hears the input
 			edit : v => { kept = v.length > editor.maxlength ? v.slice( 0, editor.maxlength ) : v; fire( mount, 'input' ) } };
 		editors.push( editor );
@@ -924,6 +928,37 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const one = w.openRow( BADGE );
 	check( 'a text that is the same in every language is ONE field, named for that - and no field of a language', w.fields( one ).length === 1 && w.fields( one )[0].dataset.locale === '*' && nameOf( w.fields( one )[0] ) === W('/_admin/text/label/all-languages') && w.controlOf( one, '*' ).value === 'Neu' );
 	w.close( one );
+}
+
+{
+	// The editors of a rich text listen on the document: the record that is gone takes them down, whichever way it went. The records here are opened by their address,
+	// so that no step of the history leads the panel to show its table after the cross or Escape (measured in Chromium: 2 selectionchange listeners stayed)
+	const open = () => { const w = textPage( fullResponse(), { hash : addressOf( ROW, RICH ) } ).open(); return [ w, w.dialog() ] };
+	const taken = w => w.editors.length === 2 && w.editors.every( e => e.destroys === 1 );
+
+	let [ w, d ] = open();
+	check( 'a record of a rich text opened by its address has an editor in each language, none taken down', d !== null && w.editors.length === 2 && w.editors.every( e => e.destroyed === false ) );
+	w.close( d );
+	check( 'the cross takes the editors down once the record is gone', w.dialog() === null && taken( w ) );
+	w.panel._release();
+	w.panel._release();
+	check( '...and letting go of them once more, as the table does, is harmless: each editor was taken down once', taken( w ) && w.panel._view === null );
+
+	[ w, d ] = open();
+	fire( d, 'keydown', { key : 'Escape' } );
+	check( 'Escape takes the editors down once the record is gone', w.dialog() === null && taken( w ) );
+
+	[ w, d ] = open();
+	// The link field of the editor is a field of the form: what is typed into it is unsaved input of the record
+	w.type( d, 'de_DE', 'https://example.com' );
+	w.close( d );
+	const ask = w.asking();
+	check( 'a record that holds input asks first, and its editors stay while it is asked', ask !== null && w.editors.every( e => e.destroyed === false ) );
+	w.answerAsk('/_admin/common/label/cancel');
+	check( 'Cancel keeps the record with its editors', w.dialog() === d && w.editors.length === 2 && w.editors.every( e => e.destroyed === false ) );
+	w.close( d );
+	w.answerAsk('/_admin/common/label/discard');
+	check( 'Discard closes the record and takes the editors down', w.dialog() === null && taken( w ) );
 }
 
 {
@@ -1412,6 +1447,11 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	w.editors[1].setValue( 'We advise' );
 	w.save( d );
 	check( 'while a save runs the editable box of a rich text is not editable - and is again when it is over', w.editors[0].box.attributes['contenteditable'] === 'false' && w.editors[1].box.attributes['contenteditable'] === 'false' && ( w.held.shift()(), w.editors[0].box.attributes['contenteditable'] === 'true' && w.editors[1].box.attributes['contenteditable'] === 'true' ) );
+	// the buttons of the toolbar and the field of the link bar act on the selection of a box that takes no input: they are held as well
+	w.handle.hold = true;
+	w.editors[1].setValue( 'We advise more' );
+	w.save( d );
+	check( 'while a save runs the buttons and the field next to the editable box are disabled - and are free when it is over', w.editors.every( e => e.tool.disabled === true && e.link.disabled === true ) && ( w.held.shift()(), w.editors.every( e => e.tool.disabled === false && e.link.disabled === false ) ) );
 	w.handle.hold = false;
 }
 
@@ -1702,10 +1742,14 @@ function keysPage( response, options ) {
 		const box = element('div');
 		box.setAttribute( 'contenteditable', 'true' );
 		mount.appendChild( box );
+		// The toolbar and the link bar of the real editor: buttons and a field that act on the box
+		const tool = element('button'), link = element('input');
+		mount.appendChild( tool );
+		mount.appendChild( link );
 		let kept = String( value ?? '' );
 		const marks = {};
-		const editor = { maxlength : maxlength, format : format, given : String( value ?? '' ), marks : marks, destroyed : false, mount : mount, box : box,
-			getValue : () => kept, setValue : v => { kept = v }, limit : ( to, counted ) => { editor.maxlength = to; editor.counted = counted }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true },
+		const editor = { maxlength : maxlength, format : format, given : String( value ?? '' ), marks : marks, destroyed : false, destroys : 0, mount : mount, box : box, tool : tool, link : link,
+			getValue : () => kept, setValue : v => { kept = v }, limit : ( to, counted ) => { editor.maxlength = to; editor.counted = counted }, focus(){}, mark : state => Object.assign( marks, state ), destroy : () => { editor.destroyed = true; editor.destroys++ },
 			// What is typed into the editor: it keeps no more than it takes, cutting the end of the text, and then the field hears the input
 			edit : v => { kept = v.length > editor.maxlength ? v.slice( 0, editor.maxlength ) : v; fire( mount, 'input' ) } };
 		editors.push( editor );
@@ -2357,6 +2401,69 @@ const saidAt = ( d, control ) => findAll( d, el => has( el, 'nino-admin-field-er
 	tick( k.hidden( k.record() ) );
 	k.save( k.record() );
 	check( '...and a save of a switch posts that limit', k.writes().filter( c => c.endpoint === 'save' ).length === 1 && k.writes()[0].payload.maxlength === 10 && k.writes()[0].payload.blacklisted === true );
+}
+
+{
+	// The editors of a rich text listen on the document: the record that is gone takes them down, whichever way it went. Measured in Chromium, 2 selectionchange
+	// listeners stayed after the cross, Escape, Back, an address and a deletion
+	const open = () => keysRecord( PAGE, K5 );
+	const remove = () => W('/_admin/keys/confirm/delete-title');
+	const taken = k => k.editors.length === 2 && k.editors.every( e => e.destroys === 1 );
+
+	let k = open();
+	check( 'the record of a key with a rich text has an editor in each language, none taken down', k.record() !== null && k.editors.length === 2 && k.editors.every( e => e.destroyed === false ) );
+	k.close( k.record() );
+	check( 'the cross takes the editors down once the record is gone', k.record() === null && taken( k ) );
+	k.panel._release();
+	k.panel._release();
+	check( '...and letting go of them once more is harmless: each editor was taken down once', taken( k ) && k.panel._view === null );
+
+	k = open();
+	fire( k.record(), 'keydown', { key : 'Escape' } );
+	k.back();
+	check( 'Escape takes the editors down once the record is gone', k.record() === null && taken( k ) );
+
+	k = open();
+	k.back();
+	check( 'Back takes the editors down once the record is gone', k.record() === null && taken( k ) );
+
+	k = open();
+	k.typed( keyAddress( PAGE ) );
+	check( 'an address that leads to the row takes the editors down once the record is gone', k.record() === null && taken( k ) );
+
+	k = open();
+	fire( k.button( k.record(), remove() ), 'click' );
+	k.answerAsk( W('/_admin/common/label/cancel') );
+	check( 'Cancel of the question of a deletion leaves the record with its editors', k.record() !== null && k.editors.length === 2 && k.editors.every( e => e.destroyed === false ) );
+	fire( k.button( k.record(), remove() ), 'click' );
+	k.answerAsk( remove() );
+	check( 'a deletion takes the editors down once the record is gone', k.record() === null && k.entry( K5 ) === undefined && taken( k ) );
+
+	k = open();
+	typeKey( k.limit( k.record() ), '200' );
+	k.h.dirty.refresh();
+	k.close( k.record() );
+	check( 'a record that holds input asks first, and its editors stay while it is asked', k.dialog() !== k.record() && k.editors.every( e => e.destroyed === false ) );
+	k.answerAsk( W('/_admin/common/label/cancel') );
+	check( 'Cancel keeps the record with its editors', k.record() !== null && k.editors.every( e => e.destroyed === false ) );
+	k.close( k.record() );
+	k.answerAsk( W('/_admin/common/label/discard') );
+	check( 'Discard closes the record and takes the editors down', k.record() === null && taken( k ) );
+}
+
+{
+	// The buttons of the toolbar and the field of the link bar act on the selection of a box that takes no input: while a save runs they are held with it.
+	// Measured in Chromium: a click on "Bold" during the save wrapped the whole text in <strong>
+	const k = keysRecord( PAGE, K5 );
+	const d = k.record();
+	const first = k.editors.slice();
+
+	typeKey( k.limit( d ), '200' );
+	k.handle.hold = true;
+	k.save( d );
+	check( 'while a save runs the buttons and the field next to the editable box are disabled', k.writes().length === 1 && first.every( e => e.box.attributes['contenteditable'] === 'false' && e.tool.disabled === true && e.link.disabled === true ) );
+	k.handle.held.shift()();
+	check( '...and are free when it is over', first.every( e => e.tool.disabled === false && e.link.disabled === false ) && k.editors.slice( first.length ).every( e => e.tool.disabled !== true && e.link.disabled !== true ) );
 }
 
 {

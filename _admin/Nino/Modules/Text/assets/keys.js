@@ -1173,6 +1173,9 @@
 					createTitle : word('/_admin/keys/label/new'), createSave : word('/_admin/keys/label/create'), created : word('/_admin/keys/msg/created'),
 				},
 				body : keys._body,
+				// The editors of a rich text field listen on the document: a record that is gone takes them down, not the next one that is drawn (a panel
+				// switch, Escape, Back, an address, a deletion and the cross leave none to draw). Measured in Chromium: 2 selectionchange listeners stayed after every way out
+				onClose : keys._release,
 				save : keys._save,
 				reload : keys._reload,
 				danger : { label : word('/_admin/keys/confirm/delete-title'), run : keys._remove, hidden : function( row ) { return keys._isSystem( row.key ) === true } },
@@ -1409,9 +1412,14 @@
 
 					const box = field.handle.control.querySelector !== undefined ? field.handle.control.querySelector('[contenteditable]') : null;
 
-					if( box !== null && box !== undefined )
+					if( box !== null && box !== undefined ) {
+
 						box.setAttribute( 'contenteditable', on === true ? 'false' : 'true' );
-					else
+
+						// The buttons of the toolbar and the link bar act on the selection even where the box is not editable: a click while the save
+						// runs changed the text (measured in Chromium: the whole text wrapped in <strong>)
+						field.handle.control.querySelectorAll('button, input').forEach( function( control ) { control.disabled = on === true } );
+					} else
 						field.handle.control.disabled = on === true;
 				} );
 
