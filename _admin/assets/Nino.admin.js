@@ -8395,6 +8395,7 @@
 			let touched = false;      // something was chosen that no field holds - a file - and is not saved
 			let allow = false;        // a way out the guard lets through
 			let silent = false;       // closed with no address to write: the address already says where it is
+			let closedBy = null;      // how the last record was closed by leave(): 'own' where it wrote the address, 'silent' where it did not
 			let expectBack = false;   // the cross has asked the history to step back: the hashchange that comes is the record's own
 			let onHash = null;        // the listener for an address that leads away
 			let mainButton = null;    // the main button of the bar, whose words are the entry's or the form's
@@ -9043,6 +9044,7 @@
 					return;
 
 				silent = how === 'silent';
+				closedBy = how;
 				allow = true;
 
 				if( dialog !== null )
@@ -9436,15 +9438,34 @@
 
 				if( found === null || addressOf( found ) === null ) {
 
-					if( dialog !== null )
-						leave( 'silent' );
+					const held = dialog !== null;
 
-					options.missing( named );
+					closedBy = null;
 
-					// The entry of the history that named the entry that is gone - Forward after it was taken away - is a record's and is taken off the history, as the cross takes it:
-					// written over it would stand as a second entry of the directory in a row, and Back would do nothing. An address that was typed is written over
-					if( retreat() === false )
-						here.set( options.screen, prefixed() );
+					const gone = function() {
+
+						// A Save of the question that answered that its own entry is gone has closed the record already, as the cross does - the history is taken back and the directory's
+						// address written by that close. Taking the step a second time would leave the workbench (measured in Chromium: the history is read asynchronously, so the entry
+						// is still marked here); the panel is told, and nothing else is done
+						if( held === true && dialog === null && closedBy === 'own' ) {
+							options.missing( named );
+							return;
+						}
+
+						if( dialog !== null )
+							leave( 'silent' );
+
+						options.missing( named );
+
+						// The entry of the history that named the entry that is gone - Forward after it was taken away - is a record's and is taken off the history, as the cross takes it:
+						// written over it would stand as a second entry of the directory in a row, and Back would do nothing. An address that was typed is written over
+						if( retreat() === false )
+							here.set( options.screen, prefixed() );
+					};
+
+					// An open record that holds input is not closed by an address that names nothing: the shell asks as it does for every other way out, and Cancel keeps the record and
+					// writes its own address back. Where nothing is open or nothing was typed the guard goes straight on, and the panel is told only once the question is answered
+					here.leave( [ dirtyName ], held, gone, resync );
 
 					return true;
 				}

@@ -440,6 +440,70 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	check( 'where the shell asks and the answer is Discard - another panel is on its way - the record is gone with what it held', u.record.isOpen() === false && u.first() === null );
 }
 
+{
+	// An address that names an entry that is not there asks before it closes a record that holds input
+	const typed = function( key ) {
+		const s = setup( true );
+		s.record.open( 'r03', {} );
+		typeInto( s.dialog(), 'Changed' );
+		s.h.box.history.pushState( { nino : s.h.index() + 1 }, '', '#submissions/submissions/'+ key );
+		s.h.router.arrive();
+		return s;
+	};
+
+	const s = typed( 'nosuch' );
+	check( 'an address that names an entry that is gone asks first: the record stays under the question, and the panel is not told yet', s.record.follow() === true && s.h.dialogs.filter( d => d.open ).length === 2 && s.first().open === true && s.calls.missing.length === 0 );
+	fire( tag( s.dialog(), 'button' )[1], 'click' );
+	check( '...Cancel keeps the record with what was typed, tells the panel nothing and takes the step through the history back', s.record.isOpen() === true && s.dialog() === s.first() && tag( s.first(), 'input' )[0].value === 'Changed' && s.calls.missing.length === 0 && s.h.went.join() === '-1' && s.h.dirty.isDirty( [ 'submissions' ] ) === true );
+
+	const t = typed( 'nosuch' );
+	t.record.follow();
+	fire( tag( t.dialog(), 'button' )[0], 'click' );
+	check( '...Discard closes the record, tells the panel which entry is gone and writes the address of the directory', t.record.isOpen() === false && t.dialog() === null && t.calls.missing.join() === 'nosuch' && t.h.hash() === '#submissions' && t.h.dirty.isDirty( [ 'submissions' ] ) === false );
+
+	const u = typed( 'nosuch' );
+	u.calls.answer = ( finished ) => finished( false, { error : 'The name is taken.' } );
+	u.record.follow();
+	fire( tag( u.dialog(), 'button' )[2], 'click' );
+	check( '...a Save that is refused leaves the record open with what was typed, and the panel is not told', u.record.isOpen() === true && u.first().open === true && tag( u.first(), 'input' )[0].value === 'Changed' && u.calls.save.length === 1 && u.calls.missing.length === 0 );
+
+	const v = typed( 'nosuch' );
+	v.record.follow();
+	fire( tag( v.dialog(), 'button' )[2], 'click' );
+	check( '...a Save that works closes the record and tells the panel', v.calls.save.length === 1 && v.record.isOpen() === false && v.calls.missing.join() === 'nosuch' );
+
+	// Cancel of an address that was really typed (no number in its state): the record writes its own address back
+	const x = setup( true );
+	x.record.open( 'r03', {} );
+	typeInto( x.dialog(), 'Changed' );
+	x.h.box.history.pushState( null, '', '#submissions/submissions/nosuch' );
+	x.h.router.arrive();
+	x.record.follow();
+	fire( tag( x.dialog(), 'button' )[1], 'click' );
+	check( 'Cancel of a typed address keeps the record with its input, and the address is the record\'s', x.record.isOpen() === true && tag( x.first(), 'input' )[0].value === 'Changed' && x.calls.missing.length === 0 && x.h.hash() === '#submissions/submissions/r03' );
+
+	// A Save of the question that answers gone closes the record by itself: the history is taken back once, the panel is told once
+	const y = setup( true );
+	y.record.open( 'r03', {} );
+	typeInto( y.dialog(), 'Changed' );
+	y.calls.answer = ( finished, row ) => {
+		y.directory.setRows( y.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
+		finished( false, { gone : true, error : 'It is gone.' } );
+	};
+	y.h.box.history.pushState( { nino : y.h.index() + 1, mark : 'submissions' }, '', '#submissions/submissions/nosuch' );
+	y.h.router.arrive();
+	y.record.follow();
+	fire( tag( y.dialog(), 'button' )[2], 'click' );
+	check( 'a Save of the question that answers gone, on an entry of the history that the record marked, takes one step back at most and tells the panel once', y.record.isOpen() === false && y.h.went.filter( d => d === -1 ).length === 1 && y.calls.missing.join() === 'nosuch' );
+
+	// Nothing typed: no question
+	const w = setup( true );
+	w.record.open( 'r03', {} );
+	w.h.box.history.pushState( { nino : w.h.index() + 1 }, '', '#submissions/submissions/nosuch' );
+	w.h.router.arrive();
+	check( 'a record with nothing typed is closed by such an address without a question, and the panel is told', w.record.follow() === true && w.record.isOpen() === false && w.h.dialogs.filter( d => d.open ).length === 0 && w.calls.missing.join() === 'nosuch' && w.h.hash() === '#submissions' );
+}
+
 
 // --- saving ----------------------------------------------------------------------------
 
