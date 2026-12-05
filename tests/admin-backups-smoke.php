@@ -78,6 +78,41 @@ if( ( $argv[1] ?? '' ) === 'doubt' ) {
 	exit;
 }
 
+// The child of the copy of the key that this user cannot read - the file has no permissions at all, or the folder of it cannot be searched, as after files were put back by SFTP -:
+// every request that reads the copy, under the handler of errors the kernel runs with, where a warning ends the request
+if( ( $argv[1] ?? '' ) === 'unreadable' ) {
+
+	$own 		= backupsProject( 'backups-unreadable' );
+	$base 	= ninoSandboxDir( $own );
+	$path 	= \Nino\Modules\Backups::keyPath( $own );
+	$bytes 	= (string) file_get_contents( $path );
+	$raw 		= (string) base64_decode( (string) $own['/nino/backup/key'], true );
+	$dates 	= \Nino\Modules\Backups\Admin::dates( $own );
+	$archive = (string) file_get_contents( \Nino\Modules\Backups::dir( $own ). '/'. $dates[0]. '.php' );
+	$config = (string) file_get_contents( $base. '/private/config.php' );
+
+	error_reporting( E_ALL );
+	set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+	( new \ReflectionProperty( \Nino\Runtime::class, '_currentInstance' ) )->setValue( null, [ '/nino/error/display' => false, '/nino/error/log' => false ] + $own );
+
+	$hide 	= $argv[2] === 'folder' ? dirname( $path ) : $path;
+	$was 		= fileperms( $hide ) & 0777;
+	chmod( $hide, $argv[2] === 'folder' ? 0600 : 0 );
+
+	backupsFile( $own, '2025-03-05-050607-manual.php', $archive );
+	[ $uploadStatus, $uploadBody ] = ninoCall( $own, [ \Nino\Modules\Backups\Admin::class, 'apiUpload' ] );
+	@unlink( $_FILES['file']['tmp_name'] );
+	[ $restoreStatus, $restoreBody ] = ninoCall( $own, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $dates[0] ] );
+	$left = [ is_file( \Nino\Modules\Backups::dir( $own ). '/2025-03-05-050607-manual.php' ), glob( \Nino\Modules\Backups::dir( $own ). '/pre-restore-*' ) !== [] ];
+
+	$typed = \Nino\Modules\Backups\Admin::restore( $own, $dates[0], $notice, $raw );
+	chmod( $hide, $was );
+
+	echo json_encode( [ 'upload' => [ $uploadStatus, $uploadBody ], 'restore' => [ $restoreStatus, $restoreBody ], 'left' => $left, 'copy' => (string) file_get_contents( $path ) === $bytes, 'config' => (string) file_get_contents( $base. '/private/config.php' ) === $config, 'typed' => $typed ] );
+	\Nino\Filesystem::removeDir( $base );
+	exit;
+}
+
 if( ( $argv[1] ?? '' ) === 'fifo' ) {
 
 	$own 		= backupsProject( 'backups-fifo' );
@@ -702,7 +737,23 @@ $refused( 'a restore where the copy of the key is gone is 404 with the code of a
 file_put_contents( $keyCopy, \Nino\Admin\Recovery::STUB_PREFIX. base64_encode( 'not a key' ). \Nino\Admin\Recovery::STUB_SUFFIX );
 $ownArchive( '2002-03-03', [ 'text/de_DE.php' => '<?php return [];' ] );
 $refused( '...and so is one where the copy holds no key of 32 bytes, with the status and the sentence the archive of another project has', ninoCall( $appData, $restore, [ 'date' => '2002-03-03' ] ), 422, 'the archive cannot be opened with this project\'s key', 'backups_upload_nokey' );
+
+// What the copy holds is read as strictly as it is written: a character that is no base64 inside the value makes it no key, which a lenient decoder would pass over and open the archive with. A
+// copy that a person left in another spelling - a line ending of another kind, an extra final newline, the value over two lines - is the key all the same
+$rawB64 = (string) $appData['/nino/backup/key'];
+$ownArchive( '2002-03-04', [ 'evil/x.txt' => 'x' ] );
+file_put_contents( $keyCopy, \Nino\Admin\Recovery::STUB_PREFIX. substr( $rawB64, 0, 20 ). '!'. substr( $rawB64, 20 ). \Nino\Admin\Recovery::STUB_SUFFIX );
+$refused( '...and so is one where the value has a character that is no base64 in it, though without it the value is the key', ninoCall( $appData, $restore, [ 'date' => '2002-03-04' ] ), 422, 'the archive cannot be opened with this project\'s key', 'backups_upload_nokey' );
+
+foreach( [ 'a line ending of CRLF' => \Nino\Admin\Recovery::STUB_PREFIX. $rawB64. "';\r\n", 'an extra final newline' => \Nino\Admin\Recovery::STUB_PREFIX. $rawB64. \Nino\Admin\Recovery::STUB_SUFFIX. "\n",
+	'the value over two lines' => \Nino\Admin\Recovery::STUB_PREFIX. substr( $rawB64, 0, 20 ). "\n". substr( $rawB64, 20 ). \Nino\Admin\Recovery::STUB_SUFFIX ] as $spelling => $bytes ) {
+	file_put_contents( $keyCopy, $bytes );
+	$opened = \Nino\Modules\Backups\Admin::restore( $appData, '2002-03-04' );
+	check( 'a copy with '. $spelling. ' opens the archive of the project: the restore goes on to what the archive holds', ( $opened[2] ?? '' ) === 'backups_archive_entry' );
+}
+
 file_put_contents( $keyCopy, $keyBytes );
+unlink( $dir. '/2002-03-04.php' );
 unlink( $dir. '/2002-03-03.php' );
 unset( $appData['/nino/admin/backups'] );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
@@ -865,6 +916,23 @@ else {
 	check( 'a folder of the copy that cannot be searched makes no key: config.php is not written, the copy is as it was and the run says it could not read it',
 		$doubtStatus === 0 && is_array( $doubtAnswer ) === true && $doubtAnswer['config'] === true && $doubtAnswer['copy'] === true && $doubtAnswer['key'] === false && $doubtAnswer['warnings'] === [ 'Backup failed: the copy of the backup key could not be read' ] );
 }
+
+// A copy that this user may not read - the file has no permissions, or the folder of it cannot be searched - is a copy in doubt, whichever request reads it: an upload and a restore of the list answer with the
+// code of the copy (500), never a crash and never "no key"; a restore with the key somebody typed goes on, and nothing of the copy is changed. The child runs under the handler of errors of the kernel, where
+// a warning of the read ends the request, so an answer that is there is one the read did not warn for
+if( posix_geteuid() !== 0 || is_executable( '/usr/bin/setpriv' ) === false )
+	echo "SKIP  - a copy of the key that cannot be read (needs root and setpriv)\n";
+else
+	foreach( [ 'file' => 'a file without permissions', 'folder' => 'a folder that cannot be searched' ] as $where => $what ) {
+
+		$unreadableOut = [];
+		exec( implode( ' ', array_map( 'escapeshellarg', [ '/usr/bin/setpriv', '--reuid=65534', '--regid=65534', '--clear-groups', 'env', '-u', 'TMPDIR', PHP_BINARY, __FILE__, 'unreadable', $where ] ) ). ' 2>&1', $unreadableOut, $unreadableStatus );
+		$unreadable = json_decode( implode( "\n", $unreadableOut ), true );
+		$inDoubt 		= [ 500, [ 'error' => 'the copy of the backup key could not be read', 'code' => 'backups_key_copy' ] ];
+		check( 'with '. $what. ' as the copy of the key an upload answers 500 with the code of the copy and keeps nothing', $unreadableStatus === 0 && is_array( $unreadable ) === true && $unreadable['upload'] === $inDoubt && ( $unreadable['left'][0] ?? null ) === false );
+		check( '...and so does a restore of the list, which is not "no backup available": nothing is restored and no safety snapshot is made', is_array( $unreadable ) === true && $unreadable['restore'] === $inDoubt && ( $unreadable['left'][1] ?? null ) === false );
+		check( '...and a restore with a typed key goes on without the copy, and the copy and config.php are as they were', is_array( $unreadable ) === true && $unreadable['typed'] === true && $unreadable['copy'] === true && $unreadable['config'] === true );
+	}
 
 // A pipe at the place of the copy is never opened - the open of it would hold the request, and the lock of config.php with it: the child ends by itself, or the limit ends it
 exec( 'timeout 20 '. escapeshellarg( PHP_BINARY ). ' '. escapeshellarg( __FILE__ ). ' fifo 2>&1', $fifoOut, $fifoStatus );

@@ -137,18 +137,46 @@ namespace Nino\Modules\Backups {
 		/**
 		 *	Read the encryption key's independent copy under private/.auth/
 		 *
+		 *	"No copy" is only what a listing of the folder proves (or of its parent, where the folder is not there): a file that is there and cannot be read,
+		 *	a folder that cannot be searched, a directory or a pipe at the place are a copy in doubt, which may hold the key of every archive and is none that
+		 *	can be said to be missing. What the file holds is read as Backups reads it - the stub around base64, whitespace around and inside the value ignored
+		 *	- but strictly: a text that is no base64, or no stub, is no key and answers as a key of the wrong length does. The errors of the calls are
+		 *	silenced (the handler of the kernel ends the request on any of them) and judged by what the calls answer. Measured as a user that may not read
+		 *	the file: a warning of the open, then a TypeError out of substr() of the false it answered
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	string|false						Raw (not base64) key bytes
+		 *	@return 	string|false|null					Raw (not base64) key bytes, which are not always 32 - the caller says what a key of another length is; false where there is no copy; null where the copy is in doubt
 		 */
-		private static function _key( array &$appData ): string|false {
+		private static function _key( array &$appData ): string|false|null {
 
 			$path = \Nino\Filesystem::getContentPath( $appData ). '/.auth/backup-key.php';
-			if( is_file( $path ) === false )
-				return false;
+			$raw	= is_file( $path ) === true ? @file_get_contents( $path ) : false;
 
-			$raw = file_get_contents( $path );
-			return base64_decode( substr( $raw, strlen( \Nino\Admin\Recovery::STUB_PREFIX ), -strlen( \Nino\Admin\Recovery::STUB_SUFFIX ) ) );
+			if( $raw === false ) {
+
+				$folder = dirname( $path );
+				$names	= @scandir( $folder );
+
+				// The folder is not there: its parent lists without it
+				if( $names === false && file_exists( $folder ) === false ) {
+					$names = @scandir( dirname( $folder ) );
+					return $names !== false && in_array( basename( $folder ), $names, true ) === false ? false : null;
+				}
+
+				return $names !== false && in_array( basename( $path ), $names, true ) === false ? false : null;
+			}
+
+			$prefix = \Nino\Admin\Recovery::STUB_PREFIX;
+			$suffix = rtrim( \Nino\Admin\Recovery::STUB_SUFFIX );
+			$rest		= rtrim( substr( $raw, strlen( $prefix ) ) );
+
+			if( str_starts_with( $raw, $prefix ) === false || str_ends_with( $rest, $suffix ) === false )
+				return '';
+
+			$bytes = base64_decode( (string) preg_replace( '/\s+/', '', substr( $rest, 0, -strlen( $suffix ) ) ), true );
+
+			return is_string( $bytes ) === true ? $bytes : '';
 		}
 
 		/**
@@ -537,6 +565,12 @@ namespace Nino\Modules\Backups {
 
 			$id 	= $match[1];
 			$key 	= self::_key( $appData );
+
+			// A copy in doubt is not "no key yet": nothing is made of it, and the archive is not checked against a key that may be the one in it
+			if( $key === null ) {
+				\Nino\Http::fail( $request, 500, 'the copy of the backup key could not be read', 'backups_key_copy' );
+				return;
+			}
 
 			if( $key === false || strlen( $key ) !== 32 ) {
 				\Nino\Http::fail( $request, 409, 'this project has no backup key yet', 'backups_upload_nokey' );
@@ -1044,6 +1078,11 @@ namespace Nino\Modules\Backups {
 			if( $dir === false )
 				return [ 404, 'no backup available', 'backups_gone' ];
 
+			// A copy in doubt opens no archive of the list and is not "no copy": the answer is the one the run has for it, and nothing is written. A key that was typed
+			// needs no copy: the restore goes on with it, and the safety snapshot is made with it as it is for a project that has none (see below)
+			if( $key === null )
+				return [ 500, 'the copy of the backup key could not be read', 'backups_key_copy' ];
+
 			if( $key === false )
 				return [ 404, 'no backup available', 'backups_upload_nokey' ];
 
@@ -1229,7 +1268,7 @@ namespace Nino\Modules\Backups {
 				$unfit		= [];
 
 				try {
-					$snapshot = self::_safetySnapshot( $appData, $dir, $projectKey !== false && strlen( $projectKey ) === 32 ? $projectKey : $key, $name, $hook, $short, $raw, $held, $snap, $unfit );
+					$snapshot = self::_safetySnapshot( $appData, $dir, is_string( $projectKey ) === true && strlen( $projectKey ) === 32 ? $projectKey : $key, $name, $hook, $short, $raw, $held, $snap, $unfit );
 				}
 				catch( \RuntimeException $e ) {
 
