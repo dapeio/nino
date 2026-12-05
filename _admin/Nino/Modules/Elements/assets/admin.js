@@ -1434,6 +1434,11 @@
 						const asked = Nino.admin.router.current().parts;
 						const turn = elements._turn;
 
+						// The record that was closed for this address gave the focus to its row, and the list that is read draws its rows anew: the row is gone with the old drawing and the focus
+						// falls to <body> (measured in Chromium). It goes where a closed record sends it - its row, the search where the row is not there - unless the address opens a record or the
+						// person has put the focus somewhere else meanwhile (a button over the list), which is theirs
+						const held = dc.activeElement !== null && elements._directory !== null && elements._directory.el.contains( dc.activeElement ) === true && dc.activeElement.closest('tr') !== null ? dc.activeElement.closest('tr').dataset.row : null;
+
 						elements._loadRows( true, function() {
 
 							if( turn !== elements._turn )
@@ -1442,6 +1447,9 @@
 							elements._listFresh = true;
 							Nino.admin.router.set( 'elements', asked );
 							elements._record.follow();
+
+							if( held !== null && elements._record.isOpen() === false && ( ( dc.activeElement ?? null ) === null || dc.activeElement === dc.body ) && elements._directory.focusRow( held ) === false )
+								elements._directory.focusSearch();
 						}, function( status, response ) {
 
 							if( turn === elements._turn && elements._directory !== null )

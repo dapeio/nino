@@ -1607,7 +1607,7 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 	x.openRow('saw');
 	late.answered = true;
 	late.callback( { status : 200, responseJSON : { columns : COLUMNS, elements : ROWS() } } );
-	check( 'a slow re-read during which the person opens another element writes the missing address over nothing and closes nothing: the record of that element stays, at its address', x.dialog() !== null && x.titleOf( x.dialog() ) === 'Säge' && x.h.hash() === '#elements/elements/roundtrip/saw' && x.requests.length === 1 );
+	check( 'a slow re-read during which the person opens another element writes the missing address over nothing and closes nothing: the record of that element stays, at its address', x.dialog() !== null && x.titleOf( x.dialog() ) === 'Säge' && x.h.hash() === '#elements/elements/roundtrip/saw' && x.requests.length === 1 && x.within( x.dialog(), x.focused() ) );
 
 	// the re-read fails: said over the list, as the base did
 	const y = open();
@@ -1620,6 +1620,70 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 	z.typed( '#elements/elements/roundtrip/nosuch' );
 	z.answer( 0, null );
 	check( '...so does a request that never got an answer (no status)', byClass( z.list, 'nino-admin-notice' ).length === 1 && z.panel._listLoading === false );
+}
+
+{
+	// the record that an address of an element that is not there closes: the list is read once more and drawn anew, and the focus is where a closed record sends it
+	const reread = ( w ) => { const request = w.pending().find( r => r.action === 'elements/list' ); request.answered = true; request.callback( { status : 200, responseJSON : { columns : COLUMNS, elements : ROWS() } } ); w.settle() };
+
+	const w = world().start( 'roundtrip', ROWS() );
+	const d = w.openRow('saw');
+	w.type( w.field( d, 'title' ), 'Säge, neu' );
+	w.forget();
+	w.typed( '#elements/elements/roundtrip/nosuch' );
+	w.answerAsk('/_admin/common/label/discard');
+	check( 'discarding the input of a record for an address of an element that is not there closes it and reads the list once more', w.dialog() === null && w.requests.filter( r => r.action === 'elements/list' ).length === 1 );
+	reread( w );
+	check( '...and the list that is drawn anew has the focus on the row of the record that was closed, as after the cross', w.dialog() === null && w.h.hash() === '#elements/elements/roundtrip' && w.focused() === w.row('saw') && w.requests.filter( r => r.action === 'elements/list' ).length === 1 );
+
+	// Save in the question: the record is written and closed, the address names nothing
+	const v = world().start( 'roundtrip', ROWS() );
+	const e = v.openRow('saw');
+	v.type( v.field( e, 'title' ), 'Säge, neu' );
+	v.forget();
+	v.typed( '#elements/elements/roundtrip/nosuch' );
+	v.answerAsk('/_admin/common/label/save');
+	v.answer( 200, SAVED( 'saw', { title : 'Säge, neu' } ) );
+	// The row that was written is read for its cells, then the list for the address
+	v.reply( 200, { columns : COLUMNS, elements : [ entry('saw', { global : { price : 3 }, locales : { de_DE : { title : 'Säge, neu', summary : null, body : null } } }) ] } );
+	reread( v );
+	check( 'Save in that question closes the record and the list that is read after it has the focus on its row', v.dialog() === null && v.focused() === v.row('saw') );
+
+	// No record open and no input: the address alone
+	const x = world().start( 'roundtrip', ROWS() );
+	x.openRow('saw');
+	x.forget();
+	x.typed( '#elements/elements/roundtrip/nosuch' );
+	reread( x );
+	check( 'a record without input is closed by that address as well, and the focus is on its row once the list is drawn', x.dialog() === null && x.focused() === x.row('saw') );
+
+	// The row of the record is not in the list that comes: the search has the focus
+	const y = world().start( 'roundtrip', ROWS() );
+	y.openRow('saw');
+	y.forget();
+	y.typed( '#elements/elements/roundtrip/nosuch' );
+	const request = y.pending().find( r => r.action === 'elements/list' );
+	request.answered = true;
+	request.callback( { status : 200, responseJSON : { columns : COLUMNS, elements : ROWS().filter( row => row.uri !== 'saw' ) } } );
+	y.settle();
+	check( '...where that row is gone from the list the focus is in the search', y.dialog() === null && y.focused() === y.search() );
+
+	// The person puts the focus elsewhere while the list is on its way: it stays there
+	const u = world().start( 'roundtrip', ROWS() );
+	u.openRow('saw');
+	u.forget();
+	u.typed( '#elements/elements/roundtrip/nosuch' );
+	u.newButton().focus();
+	reread( u );
+	check( 'a focus that the person put on a button over the list while it was read stays there: it is not taken back to the row', u.dialog() === null && u.focused() === u.newButton() );
+
+	// The focus is on nothing and no record was closed: nothing is given the focus
+	const t = world().start( 'roundtrip', ROWS() );
+	t.forget();
+	t.focused().blur();
+	t.typed( '#elements/elements/roundtrip/nosuch' );
+	reread( t );
+	check( 'an address that closes no record leaves the focus where it is, on nothing: neither a row nor the search takes it', t.dialog() === null && t.focused() === null );
 }
 
 // --- a refusal of a right, said in the words of the workbench ------------------------------------------------------------
