@@ -1426,7 +1426,9 @@ namespace Nino {
 		 *	(see _missing()): the archive holds it empty, and a file made in it after the archive is one the archive never had. One that the run could not look into
 		 *	(manifest() passes over a folder it cannot open), that is a link or a file, or that may be there for all the run can tell, has files the archive does not
 		 *	hold, and a restore that took it for whole would remove them. A restore removes the files of the project that were made after the archive in the trees
-		 *	named, and in no other place: an archive without the note, one of an older version and one of another project say nothing about what the project may lose
+		 *	named, and in no other place: an archive without the note (one a kernel made before there was a note) and one of another project say nothing about what the
+		 *	project may lose. The note of an archive of another version of Nino counts as one of this version does: that archive is the way back after an update, and
+		 *	what the update made in the trees it names goes (pinned in backup-ask-smoke)
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
