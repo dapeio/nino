@@ -62,6 +62,8 @@
 		_fieldSeq				: 0,
 		// A move of the person's own: the level it leads to takes the focus
 		_moved					: false,
+		// The address of another row, or of the list, is being answered while a record is open: { parts } - what the record reads as the directory it follows, so that the address names none of its entries
+		_forced					: null,
 		_loading				: false,
 		_ready					: false,
 		// The stamps of the templates and of the texts (see Nino.admin.touch()) the
@@ -226,6 +228,13 @@
 			}
 
 			const want = text._addressGroup( at );
+
+			// The address of another row, or of the list, over an open record: the shell asks where there is input, and the record is closed before the level is drawn - drawing
+			// it first would take the editors down behind a dialog that is still open (measured in Chromium)
+			if( open === true && text._group !== null && want !== text._group ) {
+				text._leave();
+				return;
+			}
 
 			if( want !== text._group || ( want !== null && text._directory === null ) )
 				text._level( want );
@@ -873,7 +882,12 @@
 			return Nino.adminUi.record( {
 				screen : 'text',
 				// The texts are under a part of the screen: the row - #text/text/<row>/<key>
-				prefix : function() { return text._group === null ? [] : [ text._group ] },
+				prefix : function() {
+					if( text._forced !== null )
+						return text._forced.parts;
+
+					return text._group === null ? [] : [ text._group ];
+				},
 				directory : text._texts(),
 				keyOf : function( row ) { return row.key },
 				find : text._find,
@@ -884,7 +898,7 @@
 				body : text._body,
 				// The editors of a rich text field listen on the document: a record that is gone takes them down, not the next one that is drawn (a panel
 				// switch, Escape and the cross leave none to draw). Measured in Chromium: 2 selectionchange listeners stayed after each of those ways out
-				onClose : text._release,
+				onClose : text._closed,
 				save : text._save,
 				reload : text._reload,
 				// An address that names a text the row does not hold, or one this account may not change: said over the table
@@ -892,6 +906,53 @@
 					text._directory.notice( Nino.content.getText( text._entryOf( key ) === undefined ? '/_admin/text/record/missing' : '/_admin/text/error/denied' ) );
 				},
 			} );
+		},
+
+		/**
+		 *	The address names another row, or the list, over the record that is open. Where the record holds input the shell asks first: Cancel keeps the record and writes its
+		 *	address back, Discard and Save close it. Then the record that is open is closed - it reads the address as the one of its directory, so that it names none of its
+		 *	entries (the entry is not one of the row it still shows) - and the address is followed as any other: the row is drawn by _closed(), and the entry it names is opened
+		 *
+		 *	@return		void
+		 */
+		_leave : function() {
+
+			const text = Nino.admin.text;
+
+			Nino.admin.router.leave( [ 'text' ], true, function() {
+
+				if( text._record.isOpen() === true ) {
+					text._forced = { parts : Nino.admin.router.current().parts.slice() };
+
+					try {
+						text._record.follow();
+					}
+					finally {
+						text._forced = null;
+					}
+				}
+
+				text._record.follow();
+			}, text._address );
+		},
+
+		/**
+		 *	The record is gone: its editors are taken down. Where the address names another row or the list than the one on screen (the record was closed by such an address,
+		 *	not by its cross, which leaves the address of its row) that level is drawn
+		 *
+		 *	@return		void
+		 */
+		_closed : function() {
+
+			const text = Nino.admin.text;
+			const at = Nino.admin.router.current();
+
+			text._release();
+
+			if( at.panel !== 'text' || text._group === null || text._addressGroup( at ) === text._group )
+				return;
+
+			text._level( text._addressGroup( at ) );
 		},
 
 		/**

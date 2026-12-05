@@ -997,6 +997,130 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	check( '...and Forward is the table again', has( w.form, 'admin-hidden' ) === false && w.hash() === addressOf( ROW ) );
 }
 
+{
+	// The address of the list over an open record: the record follows it as it follows the address of a row. The editors stay while it is asked, and are taken down
+	// once, with the record (measured in Chromium: the dialog stayed open with its editors taken down behind it)
+	const taken = w => w.editors.length === 2 && w.editors.every( e => e.destroys === 1 );
+
+	[ '#text', '#text/text' ].forEach( address => {
+		const w = inRow( ROW );
+		w.openRow( RICH );
+		const levels = [];
+		const level = w.panel._level;
+		w.panel._level = function( group ) { levels.push( group ); return level.apply( this, arguments ) };
+		w.step( address );
+		check( address+ ': the address of the list closes the record that holds no input, with its editors taken down once', w.dialog() === null && taken( w ) );
+		check( '...and shows the list: the table of the row is hidden, the address is the list\'s, and the level was drawn once', has( w.list, 'admin-hidden' ) === false && has( w.form, 'admin-hidden' ) === true && w.panel._group === null && w.hash() === '#text' && levels.length === 1 );
+
+		const v = inRow( ROW );
+		const d = v.openRow( RICH );
+		v.type( d, 'de_DE', 'https://example.com' );
+		const was = v.hash();
+		v.step( address );
+		check( address+ ': a record that holds input is asked about first; its editors stay and the table of the row stays under it', v.asking() !== null && v.editors.every( e => e.destroyed === false ) && v.panel._view !== null && has( v.form, 'admin-hidden' ) === false );
+		v.answerAsk('/_admin/common/label/cancel');
+		check( '...Cancel keeps the record with its editors and the input, and the address is back at the record\'s', v.dialog() === d && v.editors.every( e => e.destroyed === false ) && v.panel._view !== null && v.controlOf( d, 'de_DE' ).value === 'https://example.com' && v.hash() === was && v.panel._group === ROW );
+		v.step( address );
+		v.answerAsk('/_admin/common/label/discard');
+		check( '...Discard closes it, takes the editors down once and shows the list', v.dialog() === null && taken( v ) && has( v.list, 'admin-hidden' ) === false && v.panel._group === null && v.hash() === '#text' );
+
+		const x = inRow( ROW );
+		const e = x.openRow( TITLE );
+		x.type( e, 'de_DE', 'Leistungen neu' );
+		x.step( address );
+		x.answerAsk('/_admin/common/label/save');
+		check( '...Save writes the text, closes the record and shows the list', x.writes().length === 1 && x.dialog() === null && has( x.list, 'admin-hidden' ) === false && x.panel._group === null && x.hash() === '#text' );
+	} );
+
+	// The address of another row over an open record goes through the question as the address of the list does; the editors are taken down once, with the record
+	const OTHER = 'project/company';
+	const c = inRow( ROW );
+	c.openRow( RICH );
+	c.step( addressOf( OTHER ) );
+	check( 'the address of another row closes a record that holds no input and draws that row', c.dialog() === null && taken( c ) && c.panel._group === OTHER && c.hash() === addressOf( OTHER ) && has( c.form, 'admin-hidden' ) === false );
+	const t = inRow( ROW );
+	const td = t.openRow( RICH );
+	t.type( td, 'de_DE', 'https://example.com' );
+	const at = t.hash();
+	t.step( addressOf( OTHER ) );
+	check( 'the address of another row over a record that holds input asks first: the editors, the input and the row stay', t.asking() !== null && t.editors.every( e => e.destroyed === false ) && t.panel._view !== null && t.panel._group === ROW );
+	t.answerAsk('/_admin/common/label/cancel');
+	check( '...Cancel keeps the record, its editors and its input, and the address is back at the record\'s', t.dialog() === td && t.editors.every( e => e.destroyed === false ) && t.controlOf( td, 'de_DE' ).value === 'https://example.com' && t.hash() === at && t.panel._group === ROW );
+	t.step( addressOf( OTHER ) );
+	t.answerAsk('/_admin/common/label/discard');
+	check( '...Discard closes it, takes the editors down once and draws the other row', t.dialog() === null && taken( t ) && t.panel._group === OTHER && t.hash() === addressOf( OTHER ) );
+	const q = inRow( ROW );
+	const qd = q.openRow( TITLE );
+	q.type( qd, 'de_DE', 'Leistungen neu' );
+	q.step( '#text' );
+	q.step( addressOf( OTHER ) );
+	check( 'an address typed while the question about another address stands leaves one question and the record with its input and its fields', q.asking() !== null && q.panel._view !== null && q.controlOf( qd, 'de_DE' ).value === 'Leistungen neu' && q.hash() === addressOf( ROW, TITLE ) );
+	q.answerAsk('/_admin/common/label/cancel');
+	check( '...one Cancel answers it: the record stays, and it can still be saved', q.asking() === null && q.dialog() === qd && ( q.save( qd ), q.writes().length === 1 ) );
+
+	// The address of a text of another row opens that text, the way the address of a text of the row on screen does
+	const NAMED = '/project/company/contact/country';
+	const note = w => byClass( w.form, 'nino-admin-notice' ).map( n => n.textContent ).join();
+	const n = inRow( ROW );
+	n.openRow( RICH );
+	n.step( addressOf( OTHER, NAMED ) );
+	check( 'the address of a text of another row, over a record that holds no input, opens that text over the table of its row', n.dialog() !== null && n.subtitleOf( n.dialog() ) === NAMED && n.panel._group === OTHER && n.hash() === addressOf( OTHER, NAMED ) && taken( n ) === true && note( n ) === '' );
+	const m = inRow( ROW );
+	const md = m.openRow( TITLE );
+	m.type( md, 'de_DE', 'Leistungen neu' );
+	m.step( addressOf( OTHER, NAMED ) );
+	m.answerAsk('/_admin/common/label/discard');
+	check( '...with input, a Discard opens it, with no sentence that the text may not be changed', m.dialog() !== null && m.subtitleOf( m.dialog() ) === NAMED && m.panel._group === OTHER && m.hash() === addressOf( OTHER, NAMED ) && note( m ) === '' && m.writes().length === 0 );
+	const v2 = inRow( ROW );
+	const vd = v2.openRow( TITLE );
+	v2.type( vd, 'de_DE', 'Leistungen neu' );
+	v2.step( addressOf( OTHER, NAMED ) );
+	v2.answerAsk('/_admin/common/label/save');
+	check( '...and so does a Save, after it has written the text', v2.writes().length === 1 && v2.dialog() !== null && v2.subtitleOf( v2.dialog() ) === NAMED && v2.panel._group === OTHER && v2.hash() === addressOf( OTHER, NAMED ) && note( v2 ) === '' );
+	const b = textPage( fullResponse(), { hash : addressOf( ROW, TITLE ) } ).open();
+	// An address that was typed is an entry of the history of its own
+	[ addressOf( ROW, TITLE ), addressOf( OTHER, NAMED ) ].forEach( address => {
+		b.h.box.history.pushState( null, '', address );
+		b.h.router.arrive();
+		b.panel.showCurrent();
+		b.h.hashchange();
+	} );
+	b.back();
+	check( 'Back from a text of another row is the text of the row it came from', b.dialog() !== null && b.subtitleOf( b.dialog() ) === TITLE && b.panel._group === ROW && b.hash() === addressOf( ROW, TITLE ) && note( b ) === '' );
+	b.h.forward();
+	b.h.router.arrive();
+	b.panel.showCurrent();
+	b.h.hashchange();
+	check( '...and Forward is the other text', b.dialog() !== null && b.subtitleOf( b.dialog() ) === NAMED && b.panel._group === OTHER && b.hash() === addressOf( OTHER, NAMED ) && note( b ) === '' );
+
+	// A question about a conflict that stands on the record is not answered by the address: the address written is the record's
+	const x = inRow( ROW );
+	const xd = x.openRow( TITLE );
+	x.external( TITLE, 'de_DE', 'Fremder Text' );
+	x.type( xd, 'de_DE', 'Mein Text' );
+	x.save( xd );
+	x.step( addressOf( OTHER, NAMED ) );
+	check( 'an address of a text of another row typed over the question of a conflict writes no address made of both', x.hash() === addressOf( ROW, TITLE ) && x.panel._group === ROW );
+
+	// A record that is closed by the address of another panel leaves that panel's address as it is
+	const p = inRow( ROW );
+	p.openRow( RICH );
+	// The shell shows the other panel: the Text panel is not asked, the record hears the address
+	p.h.box.location.hash = '#images/images/x';
+	p.h.router.arrive();
+	p.h.hashchange();
+	check( 'the address of another panel closes the record and writes no address of the Text panel over it', p.dialog() === null && p.hash() === '#images/images/x' && taken( p ) );
+
+	// The address of the row that is open is not the list: the record is closed and the table stays, no level is drawn
+	const row = inRow( ROW );
+	row.openRow( RICH );
+	let drawn = 0;
+	const level = row.panel._level;
+	row.panel._level = function( group ) { drawn++; return level.apply( this, arguments ) };
+	row.step( addressOf( ROW ) );
+	check( 'the address of the row that is open closes the record and draws no level', row.dialog() === null && drawn === 0 && has( row.form, 'admin-hidden' ) === false && row.hash() === addressOf( ROW ) );
+}
+
 // --- saving -------------------------------------------------------------------------------------------------------------------
 
 {
