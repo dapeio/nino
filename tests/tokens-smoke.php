@@ -77,9 +77,9 @@ check( '...a share of a default that is a bare number - 0, 1.5 - is no value, si
 	\Nino\Components::validValue( tokenOf( 'length', '0' ), '150%' ) === false && \Nino\Components::validValue( tokenOf( 'space', '1.5' ), '120%' ) === false && \Nino\Components::validValue( tokenOf( 'text', '.5' ), '120%' ) === false
 	&& tokenWritten( tokenOf( 'length', '0' ), '150%' ) === \InvalidArgumentException::class && \Nino\Components::validValue( tokenOf( 'length', '0' ), '2rem' ) === true
 	&& \Nino\Components::written( tokenOf( 'length', '0px' ), '150%' ) === 'calc( ( 0px ) * 1.5 )' );
-check( 'validForm() is the form of a value of some kind: a share, a length, a number, a time, a word - and nothing a stylesheet could be ended with',
-	array_filter( [ '120%', '2rem', '0', '1.5', '-1', '.15s', '200ms', 'uppercase', 'small-caps' ], static fn( string $value ): bool => \Nino\Components::validForm( $value ) !== true ) === []
-	&& array_filter( [ '1px; } body { display: none } </style><script>x</script>', 'url(https://x/y)', 'calc( 1px )', 'var(--a)', '', 'A', '1a', '0%', "1px\n", ' 1px' ], static fn( string $value ): bool => \Nino\Components::validForm( $value ) === true ) === []
+check( 'validForm() is the form of a value of some kind: a share, a length with or without a minus, a number, a time, a word - and nothing a stylesheet could be ended with',
+	array_filter( [ '120%', '2rem', '0', '1.5', '-1', '.15s', '200ms', 'uppercase', 'small-caps', '-0.02em', '-1px', '-.5rem', '-3vw', '-0.0001em', '-0.10em' ], static fn( string $value ): bool => \Nino\Components::validForm( $value ) !== true ) === []
+	&& array_filter( [ '1px; } body { display: none } </style><script>x</script>', 'url(https://x/y)', 'calc( 1px )', 'var(--a)', '', 'A', '1a', '0%', "1px\n", ' 1px', '-0px', '-0.0em', '-.0rem', '-5%', '-1pt', '-1px; } body { display: none }', '--1px', '-0.02em ', '-calc( 1px )' ], static fn( string $value ): bool => \Nino\Components::validForm( $value ) === true ) === []
 	&& \Nino\Components::validForm( 5 ) === false && \Nino\Components::validForm( null ) === false );
 
 $fixed = [
@@ -88,9 +88,9 @@ $fixed = [
 	'.5rem'		=> [ 'calc( .5rem * var(--brand-scale-space) )', 'calc( .5rem * var(--brand-scale-text) )', '.5rem' ],
 	'1.25rem'	=> [ 'calc( 1.25rem * var(--brand-scale-space) )', 'calc( 1.25rem * var(--brand-scale-text) )', '1.25rem' ],
 	'2em'			=> [ '2em', '2em', '2em' ],
-	'70ch'		=> [ '70ch', '70ch', '70ch' ],
-	'50vw'		=> [ '50vw', '50vw', '50vw' ],
-	'10vh'		=> [ '10vh', '10vh', '10vh' ],
+	'70ch'		=> [ 'calc( 70ch * var(--brand-scale-space) )', 'calc( 70ch * var(--brand-scale-text) )', '70ch' ],
+	'50vw'		=> [ 'calc( 50vw * var(--brand-scale-space) )', 'calc( 50vw * var(--brand-scale-text) )', '50vw' ],
+	'10vh'		=> [ 'calc( 10vh * var(--brand-scale-space) )', 'calc( 10vh * var(--brand-scale-text) )', '10vh' ],
 	'0'				=> [ '0px', '0px', '0px' ],
 ];
 $bad = [];
@@ -105,7 +105,7 @@ foreach( $fixed as $value => $written )
 			$bad[] = $token['kind']. ' '. $value;
 	}
 
-check( 'a length of its own - rem or px, em, ch, vw, vh, 0 - is written for a space and a text with the factor of the brand when it is rem or px, as written when it is another unit, and for a length as written; a 0 is written 0px, with its unit, since 0 is no length in a calc() or a min()'. ( $bad === [] ? '' : ' - taken: '. implode( ', ', $bad ) ), $bad === [] );
+check( 'a length of its own - rem or px, em, ch, vw, vh, 0 - is written for a space and a text with the factor of the brand when it is rem, px, ch, vw or vh, as written when it is em, which follows the size of the text already, and for a length as written; a 0 is written 0px, with its unit, since 0 is no length in a calc() or a min()'. ( $bad === [] ? '' : ' - taken: '. implode( ', ', $bad ) ), $bad === [] );
 
 $refused = [ '0%', '0.99%', '1001%', '1000.01%', '1.234%', '-5%', '5 %', ' 5%', '5% ', "5%\n", '%', '120', '1.2', 'rem', '3 rem', '-1rem', '1pt', '1e3px', '1.2.3rem', '10000rem', '', 'calc( 1px + 2px )', 'var(--page-space-1)', 'min( 1px, 2px )', 'calc( ( 1rem ) * 1.2 )', '1rem; color: red', '1rem }', "1rem\n", 'inherit', 'auto' ];
 $bad = [];
@@ -116,7 +116,33 @@ foreach( $refused as $value )
 			$bad[] = $token['kind']. ' "'. $value. '"';
 
 check( 'a share below 1% or above 1000% or with three decimals, a length with no unit or with a unit that is none, and a calc(), a var() or a min() are no value of a space, a text or a length'. ( $bad === [] ? '' : ' - taken: '. implode( ', ', $bad ) ), $bad === [] );
-check( '...a value that is no text is none: a number, null, a list, a bool, an object',
+$signed = tokenOf( 'length', '0em', [ 'signed' => true ] );
+
+check( 'a token of the kind length that says signed takes a fixed length with a minus, -0.02em or -1px, and writes it as it is given - no factor, no calc()',
+	array_filter( [ '-0.02em', '-1px', '-.5rem', '-2ch', '-1vw', '-0.05vh', '-0.0001em', '-0.10em' ], static fn( string $value ): bool => \Nino\Components::validValue( $signed, $value ) !== true || \Nino\Components::written( $signed, $value ) !== $value ) === []
+	&& array_filter( [ '-0.02em', '-1px' ], static fn( string $value ): bool => \Nino\Components::validValue( tokenOf( 'length', '0em' ), $value ) === true || tokenWritten( tokenOf( 'length', '0em' ), $value ) !== \InvalidArgumentException::class ) === [] );
+check( '...with signed it still takes what it takes without it: a share, a length with no minus, 0',
+	array_filter( [ '120%', '0.02em', '1px', '0' ], static fn( string $value ): bool => \Nino\Components::validValue( $signed, $value ) !== true ) === []
+	&& \Nino\Components::written( $signed, '150%' ) === 'calc( ( 0em ) * 1.5 )' && \Nino\Components::written( $signed, '0' ) === '0px' );
+check( '...and no minus on a 0 with no unit, a share, a number, a length with no unit or a unit that is none, a calc() or a var(), a second minus or a plus',
+	array_filter( [ '-0', '-0px', '-0em', '-0.0em', '-.0rem', '-00.00vw', '-5%', '-1000%', '-1', '-0.02', '-1pt', '--1px', '-', '- 1px', '-1 px', '+1px', '-1px ', "-1px\n", '-calc( 1px )', '-var(--a)', 'calc( -1px )', '-1e3px', '-10000px', '-1.2.3em' ], static fn( string $value ): bool => \Nino\Components::validValue( $signed, $value ) === true ) === [] );
+check( '...signed is a key of a token of the kind length and of no other kind: a space, a text, a number, a time, a choice, a colour and a font with signed take no minus and a group that says it is refused',
+	array_filter( [ 'space', 'text' ], static fn( string $kind ): bool => \Nino\Components::validValue( tokenOf( $kind, '1rem', [ 'signed' => true ] ), '-1px' ) === true ) === []
+	&& \Nino\Components::validValue( tokenOf( 'number', '1', [ 'min' => -5, 'max' => 5, 'step' => 1, 'signed' => true ] ), '-1px' ) === false
+	&& \Nino\Components::validValue( tokenOf( 'time', '1s', [ 'signed' => true ] ), '-1s' ) === false );
+
+$group = static fn( string $kind, array $more = [] ): array|string => \Nino\Components::validateGroup( 'tidy', [ 'label' => 'Tidy', 'tokens' => [ 'one.name' => array_replace( [ 'token' => '--one-name', 'label' => 'Name', 'kind' => $kind ], $more ) ] ], [ 'one' ] );
+$extra = [ 'number' => [ 'min' => 1, 'max' => 9, 'step' => 1 ], 'choice' => [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] ];
+$taken = array_filter( \Nino\Components::KINDS, static fn( string $kind ): bool => is_array( $group( $kind, ( $extra[$kind] ?? [] ) + [ 'signed' => true ] ) ) === true );
+$kept = $group( 'length', [ 'signed' => true ] );
+
+check( 'validateGroup() takes the key signed for a token of the kind length only, and keeps it'. ( $taken === [ 'length' ] ? '' : ' - taken for: '. implode( ', ', $taken ) ),
+	array_values( $taken ) === [ 'length' ] && is_array( $kept ) === true && $kept['tokens']['one.name']['signed'] === true && is_array( $group( 'length' ) ) === true && isset( $group( 'length' )['tokens']['one.name']['signed'] ) === false );
+check( '...and only as true: false, 1, "true" and null are refused with a sentence that names the key',
+	array_filter( [ false, 1, 'true', null, [] ], static fn( mixed $value ): bool => is_string( $group( 'length', [ 'signed' => $value ] ) ) === false || str_contains( $group( 'length', [ 'signed' => $value ] ), '"signed"' ) === false ) === []
+	&& str_contains( (string) $group( 'space', [ 'signed' => true ] ), '"signed" is no key of a token of the kind space' ) );
+
+check( 'a value that is no text is none: a number, null, a list, a bool, an object',
 	array_filter( [ 5, 1.5, null, [ '1rem' ], true, new \stdClass() ], static fn( mixed $value ): bool => \Nino\Components::validValue( $space, $value ) === true ) === [] );
 check( '...a share of a token that has no default is no value: there is nothing it is a share of; a length of its own is',
 	\Nino\Components::validValue( [ 'kind' => 'space' ], '120%' ) === false && \Nino\Components::validValue( [ 'kind' => 'space', 'default' => '' ], '120%' ) === false && \Nino\Components::validValue( [ 'kind' => 'space' ], '2rem' ) === true );
@@ -191,9 +217,11 @@ check( 'a share of a space or a text of the page has the factor of the brand onc
 	&& \Nino\Components::written( $page['--page-space-1'], '100%' ) === 'calc( ( .25rem ) * 1 * var(--brand-scale-space) )'
 	&& \Nino\Components::written( $page['--page-text-6'], '110%' ) === 'calc( ( clamp( 2rem, 1.3rem + 3.2vw, 3.5rem ) ) * 1.1 * var(--brand-scale-text) )'
 	&& \Nino\Components::written( $page['--page-text-1'], '12.5%' ) === 'calc( ( .875rem ) * 0.125 * var(--brand-scale-text) )' );
-check( '...a fixed rem or px of a space or a text of the page has it once as well, and em and vw have none, a 0 is 0px',
+check( '...a fixed rem, px, ch, vw or vh of a space or a text of the page has it once as well, and em has none, a 0 is 0px',
 	\Nino\Components::written( $page['--page-space-5'], '3rem' ) === 'calc( 3rem * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-text-2'], '999px' ) === 'calc( 999px * var(--brand-scale-text) )'
-	&& \Nino\Components::written( $page['--page-space-2'], '0' ) === '0px' && \Nino\Components::written( $page['--page-text-2'], '2em' ) === '2em' && \Nino\Components::written( $page['--page-space-2'], '4vw' ) === '4vw' );
+	&& \Nino\Components::written( $page['--page-space-2'], '0' ) === '0px' && \Nino\Components::written( $page['--page-text-2'], '2em' ) === '2em'
+	&& \Nino\Components::written( $page['--page-space-2'], '4vw' ) === 'calc( 4vw * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-text-2'], '70ch' ) === 'calc( 70ch * var(--brand-scale-text) )'
+	&& \Nino\Components::written( $page['--page-gutter'], '10vh' ) === 'calc( 10vh * var(--brand-scale-space) )' );
 check( '...the gutter and the scroll pad read --page-space-3, which has the factor in it: a share of them is a share of that, and a length of their own gets it once',
 	\Nino\Components::written( $page['--page-gutter'], '150%' ) === 'calc( ( var(--page-space-3) ) * 1.5 )' && \Nino\Components::written( $page['--page-scroll-pad'], '120%' ) === 'calc( ( calc( 3rem + 2 * var(--page-space-3) ) ) * 1.2 )'
 	&& \Nino\Components::written( $page['--page-gutter'], '2rem' ) === 'calc( 2rem * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-scroll-pad'], '6rem' ) === 'calc( 6rem * var(--brand-scale-space) )' );
@@ -202,7 +230,7 @@ $bad = [];
 
 foreach( $page as $name => $token )
 	if( in_array( $token['kind'], [ 'space', 'text' ], true ) === true )
-		foreach( [ '100%', '37.5%', '3rem', '12px' ] as $value ) {
+		foreach( [ '100%', '37.5%', '3rem', '12px', '4vw', '50vh', '60ch' ] as $value ) {
 
 			$written = \Nino\Components::written( $token, $value );
 

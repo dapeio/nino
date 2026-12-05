@@ -37,6 +37,9 @@ namespace Nino\Modules {
 		private const string NEEDED			= './nino/assets/needed';
 		private const string MARK				= './nino/assets/mark';
 
+		// The bundle the standard parts of the groups of the features go into, see \Nino\Features::registerParts()
+		private const string PARTS			= '/.cache/style.css';
+
 		// The tag that loads a bundle, by the kind of file: the plain one, which a callback of '/nino/shortcodes/assets/output/...' may
 		// answer another for a single link (see _link())
 		private const array LINKS = [
@@ -279,10 +282,11 @@ namespace Nino\Modules {
 		 *	@param		bool					$layered			Whether the bundle puts each file in a layer: the layer each file gets is part of the hash
 		 *	@param		int						$builtAt			The time the bundle was built at (see _builtAt()), 0 for a bundle that is not there
 		 *	@param		bool					&$settles			(reference) Set to true if a file was read only because its time is not older than $builtAt and that time has passed (see _current())
+		 *	@param		string				$grounded			The rule _grounded() gives the bundle, '' for none
 		 *
 		 *	@return 	string											Filehash
 		 */
-		private static function _getFileHashes( array &$appData, array $assetFiles, bool $layered, int $builtAt, bool &$settles ): string {
+		private static function _getFileHashes( array &$appData, array $assetFiles, bool $layered, int $builtAt, bool &$settles, string $grounded = '' ): string {
 
 				$hash 	= '';
 
@@ -297,7 +301,28 @@ namespace Nino\Modules {
 						$hash .= self::_fileStamp( $appData, $file, $filepath, $layered, $builtAt, $stat, null, $settles );
 				}
 
-				return sha1( $hash );
+				// The generated rule is no file: it is in the stamp where there is one, so that a bundle without it keeps the stamp it has
+				return sha1( $hash. ( $grounded !== '' ? '|'. $grounded : '' ) );
+		}
+
+		/**
+		 *	The rule the bundle of the parts has behind them (\Nino\Components::groundedRule()), in the layer of the components. The bundle is the one
+		 *	\Nino\Features::registerParts() adds the parts to, the site's style.css
+		 *
+		 *	@param		array 				&$appData			(reference) Array with current app data
+		 *	@param		string				$targetFile		The bundle as the shortcode names it
+		 *	@param		bool					$layered			Whether the bundle puts each file in a layer
+		 *
+		 *	@return 	string											'' for another bundle, and where no token of a group has the kind colour
+		 */
+		private static function _grounded( array &$appData, string $targetFile, bool $layered ): string {
+
+			if( $layered === false || $targetFile !== self::PARTS )
+				return '';
+
+			$rule = \Nino\Components::groundedRule( $appData );
+
+			return $rule === '' ? '' : '@layer nino.components {'. PHP_EOL. $rule. '}'. PHP_EOL;
 		}
 
 		/**
@@ -407,7 +432,7 @@ namespace Nino\Modules {
 			$builtAt	= self::_builtAt( $appData, $targetFile );
 			$settles	= false;
 
-			return self::_getFileHashes( $appData, $assetFiles, $layered, $builtAt, $settles ) === self::_readHashLine( $appData, $targetFile ) && $settles === false ? $builtAt : null;
+			return self::_getFileHashes( $appData, $assetFiles, $layered, $builtAt, $settles, self::_grounded( $appData, $targetFile, $layered ) ) === self::_readHashLine( $appData, $targetFile ) && $settles === false ? $builtAt : null;
 		}
 
 
@@ -553,6 +578,7 @@ namespace Nino\Modules {
 			$imports	= '';
 			$hash			= '';
 			$settles	= false;
+			$after		= 0;
 			foreach( $assetFiles AS $file ) {
 				$filepath	= \Nino\Filesystem::path( $appData, $file );
 
@@ -567,7 +593,16 @@ namespace Nino\Modules {
 				$content .= $layered === true && is_string( $source ) === true
 					? self::_layer( $source, self::_layerOf( $appData, \Nino\Filesystem::path( $appData, $file ) ), $file, $imports )
 					: $source;
+
+				// Where the last file of the layer of the components ends
+				if( $layered === true && self::_layerOf( $appData, $filepath ) === 'nino.components' )
+					$after = strlen( $content );
 			}
+
+			// Behind the last file of the components - the parts are files of it - and in front of the theme and the project: the rule that sets the colour
+			// tokens under the grounds keeps the order of the blocks, components, theme, project
+			$grounded	= self::_grounded( $appData, $pathinfo['dirname']. '/'. $pathinfo['basename'], $layered );
+			$content	= substr( $content, 0, $after ). $grounded. substr( $content, $after );
 
 			// The layers are declared before any rule, and the @import rules a source
 			// had stand between them and the first block: an @import is void behind a rule
@@ -595,7 +630,7 @@ namespace Nino\Modules {
 				$content = trim( preg_replace( self::$_minifyRegex[$pathinfo['extension']][0], self::$_minifyRegex[$pathinfo['extension']][1], $content ), ';' );
 
 			// Add prefix: the stamp of the files, and of what was put in place of one
-			$stamp				= sha1( $hash );
+			$stamp				= sha1( $hash. ( $grounded !== '' ? '|'. $grounded : '' ) );
 
 			if( $swap !== [] )
 				$stamp = sha1( $stamp. serialize( $swap ) );

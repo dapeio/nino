@@ -524,6 +524,96 @@ $without	= $link( $appData, '/.cache/colour.css' );
 check( 'a callback that answers another tag changes the link it is asked for', str_contains( $withIt, 'data-preview' ) === true );
 check( '...and the next link, where it answers nothing, is the plain tag', str_contains( $without, 'data-preview' ) === false && str_starts_with( $without, '<link rel="stylesheet" href="' ) === true && str_contains( $without, 'type="text/css"' ) === true );
 
+// --- The colour tokens under the grounds -----------------------------------------------
+
+echo "The bundle of the parts - a rule that sets each colour token under every ground\n";
+
+/*	The bundle of the standard parts is the site's style.css. A group of a feature that has a token of the kind colour is registered as the register does
+	(the folder of a feature outside the features directory is read with readComponents()); its part is a file of the bundle, in the layer of the components, as
+	registerParts() makes it. The files are older than the bundle, so that no file is read for its content and a build is only the one that the stamp asks for	*/
+$tint			= \Nino\Features::readComponents( __DIR__. '/fixtures/tint/Tint', 'tint' );
+$partCss	= (string) file_get_contents( __DIR__. '/fixtures/tint/Tint/groups/tint/part/part.css' );
+$rule			= \Nino\Components::GROUNDED. ' {'. "\n\t". '--tint-colour: var(--brand-ink);'. "\n". '}';
+$parts		= [
+	'/_nino/Nino.css'							=> $nino,
+	'/private/parts/tint.css'			=> $partCss,
+	'/private/parts/later.css'		=> '.later-part { margin: 0; }',
+	'/assets/theme.css'						=> '.theme-mark { color: #111; }',
+	'/assets/style.css'						=> '.project-mark { color: #222; }',
+];
+$groundsOf	= static function( array &$appData, string $target ) use ( $parts ): string {
+
+	foreach( $parts as $path => $content ) {
+
+		if( $path !== '/_nino/Nino.css' )
+			\Nino\Filesystem::putFileContent( $appData, $path, $content );
+
+		touch( \Nino\Filesystem::path( $appData, $path ), time() - 7200 );
+	}
+
+	clearstatcache();
+	$appData['/nino/html/assets'][$target] = array_keys( $parts );
+	\Nino\Modules\Assets::doShortcode( $appData, [ $target ] );
+
+	return (string) @file_get_contents( \Nino\Filesystem::path( $appData, $target ) );
+};
+$stampLine	= static fn( string $css ): string => explode( "\n", $css )[0];
+
+check( 'the fixture group is read with no refusal and has its colour token with the default of its part',
+	is_array( $tint ) === true && $tint['rejected'] === [] && ( $tint['groups']['tint']['tokens']['tint.colour']['default'] ?? '' ) === 'var(--brand-ink)' );
+
+$without		= $groundsOf( $appData, '/.cache/style.css' );
+$withoutTop	= layersTopLevel( $without );
+check( 'with no group that has a colour token the bundle has no rule of the grounds, and \\Nino\\Components::groundedRule() is empty',
+	$withoutTop !== null && str_contains( $without, $rule ) === false && str_contains( $without, $partCss ) === true && \Nino\Components::groundedRule( $appData ) === '' );
+
+\Nino\Components::restore( $appData, 'tint', (array) $tint, [] );
+$grounded		= $groundsOf( $appData, '/.cache/style.css' );
+$groundedTop = layersTopLevel( $grounded );
+$ruleAt			= strpos( $grounded, $rule );
+
+check( 'with a colour token the bundle has the rule GROUNDED { --<token>: <default>; } once, with the default the first :root rule of the part gives the token',
+	$ruleAt !== false && substr_count( $grounded, $rule ) === 1 && \Nino\Components::groundedRule( $appData ) === $rule. "\n" );
+check( '...it is the rule of the colour token alone: the token of the kind length of the same group is not in it',
+	$ruleAt !== false && str_contains( substr( $grounded, (int) $ruleAt, strlen( $rule ) ), '--tint-tracking' ) === false );
+check( '...in the layer of the components, where the theme overrules it',
+	$groundedTop !== null && array_filter( $groundedTop, static fn( array $block ): bool => str_contains( (string) $block['body'], $rule ) === true && $block['head'] === '@layer nino.components' ) !== [] && $stands( $groundedTop, $rule ) === [ '@layer nino.components' ] );
+check( '...behind every part of the bundle - the last file in the layer of the components is before it - and in front of the theme and the project: the blocks keep their order',
+	$ruleAt !== false && strpos( $grounded, '.later-part' ) !== false && strpos( $grounded, '.later-part' ) < $ruleAt && strpos( $grounded, '.tint {' ) < $ruleAt
+	&& $ruleAt < strpos( $grounded, '.theme-mark' ) && $ruleAt < strpos( $grounded, '.project-mark' )
+	&& $groundedTop !== null && array_column( array_slice( $groundedTop, 1 ), 'head' ) === [ '@layer nino.reset', '@layer nino.components', '@layer nino.components', '@layer nino.components', '@layer nino.theme', '@layer project' ] );
+check( '...and the rest of the bundle is what it is with no rule: with the rule taken out the bytes after the stamp are those of the bundle without a colour token, but for the part the fixture adds',
+	$ruleAt !== false && preg_replace( '/^[^\n]*\n/', '', str_replace( "@layer nino.components {\n". $rule. "\n}\n", '', $grounded ) ) === preg_replace( '/^[^\n]*\n/', '', $without ) );
+
+$link( $appData, '/.cache/style.css' );
+$grounded2 = (string) file_get_contents( \Nino\Filesystem::path( $appData, '/.cache/style.css' ) );
+$stylePath = \Nino\Filesystem::path( $appData, '/.cache/style.css' );
+touch( $stylePath, time() - 3600 );
+clearstatcache();
+$aged = (int) filemtime( $stylePath );
+$link( $appData, '/.cache/style.css' );
+clearstatcache();
+check( 'the stamp of the bundle holds the rule as the check of the next request makes it: a bundle that is current is left as it is',
+	(int) filemtime( $stylePath ) === $aged && $stampLine( $grounded2 ) === $stampLine( $grounded ) && $stampLine( $grounded ) !== $stampLine( $without ) );
+
+$appData[\Nino\Components::GROUPS]['tint']['tokens']['tint.colour']['default'] = 'var(--brand-accent)';
+$changed = $groundsOf( $appData, '/.cache/style.css' );
+check( 'the stamp moves when the rule does: another default is another stamp and is in the bundle, with no file of it changed',
+	$stampLine( $changed ) !== $stampLine( $grounded ) && str_contains( $changed, '--tint-colour: var(--brand-accent);' ) === true && substr_count( $changed, '--tint-colour: var(--brand-ink);' ) === 1 );
+
+$appData[\Nino\Components::GROUPS]['tint']['tokens']['tint.colour']['default'] = 'var(--brand-ink)';
+$appData[\Nino\Components::GROUPS]['tint']['tokens']['tint.colour']['kind'] = 'length';
+$back = $groundsOf( $appData, '/.cache/style.css' );
+check( 'a token that is of another kind than colour has no rule: the bundle is the one with no rule, the stamp too',
+	$stampLine( $back ) === $stampLine( $without ) && preg_replace( '/^[^\n]*\n/', '', $back ) === preg_replace( '/^[^\n]*\n/', '', $without ) );
+
+$appData[\Nino\Components::GROUPS]['tint']['tokens']['tint.colour']['kind'] = 'colour';
+$other = $groundsOf( $appData, '/.cache/other.css' );
+check( 'only the bundle the parts go into has the rule: another stylesheet bundle of the site has none',
+	str_contains( $other, $rule ) === false && \Nino\Components::groundedRule( $appData ) === $rule. "\n" );
+
+unset( $appData[\Nino\Components::GROUPS]['tint'], $appData[\Nino\Components::OWNERS]['groups']['tint'] );
+
 // --- The bundle in memory -------------------------------------------------------------
 
 echo "stylesheet() - the bundle as a string, files put in place of others\n";

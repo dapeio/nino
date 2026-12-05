@@ -1,0 +1,6 @@
+/*	tint - the standard part of the test feature with a colour token	*/
+:root {
+	--tint-colour: var(--brand-ink);
+	--tint-tracking: 0em;
+}
+.tint { color: var(--tint-colour); letter-spacing: var(--tint-tracking); }

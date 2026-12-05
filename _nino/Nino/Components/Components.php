@@ -143,6 +143,12 @@ namespace Nino {
 		// grounds, which Nino.css answers for the class <name>--ground-<word> of every component alike
 		public const array GROUNDS = [ 'none', 'base', 'alt', 'tint', 'primary', 'dark' ];
 
+		// What every element that has a ground is: the classes <name>--ground-<word> of the contract of the grounds in Nino.css, each of which
+		// sets the roles of the brand (--brand-ink and the others) anew. A custom property that reads a role is worked out where it is set, so
+		// that a token of the kind colour set on :root alone keeps the colour of :root under a ground; groundedRule() sets each such token on
+		// this selector as well. :where() gives it no weight of its own
+		public const string GROUNDED = ':where( [class*="--ground-"] )';
+
 		// The tokens of the page - the first :root rule of Nino.css - by name: the kind, the words, and the value Nino.css gives the token before
 		// the factor of the brand (--brand-scale-text, --brand-scale-space) is put on it. A token cannot be worked out of itself, so that the
 		// value is held here, and written() writes it out. A suite holds Nino.css and this list to each other
@@ -239,6 +245,7 @@ namespace Nino {
 		// What a value of a token is written as: a number, a length (a number with a unit, or 0), a share of the default, a duration
 		private const string NUMBER = '/^-?(?:\d{1,6}(?:\.\d{1,6})?|\.\d{1,6})$/D';
 		private const string LENGTH = '/^((?:\d{1,4}(?:\.\d{1,4})?|\.\d{1,4}))(rem|px|em|ch|vw|vh)$/D';
+		private const string SIGNED = '/^-(?=[0-9.]*[1-9])((?:\d{1,4}(?:\.\d{1,4})?|\.\d{1,4}))(rem|px|em|ch|vw|vh)$/D';
 		private const string SHARE = '/^(\d{1,4})(?:\.(\d{1,2}))?%$/D';
 		private const string TIME = '/^(?:\d{1,4}(?:\.\d{1,4})?|\.\d{1,4})(?:s|ms)$/D';
 		private const string FIELD = '/^[A-Za-z][A-Za-z0-9_-]*$/D';
@@ -460,10 +467,34 @@ namespace Nino {
 		}
 
 		/**
+		 *	The rule that sets every token of the kind colour under every ground: GROUNDED { --<token>: <default>; }, one line for each token of
+		 *	a group the features have brought, with the value the first :root rule of its part gives it. A token reads a role of the brand
+		 *	(var(--brand-ink)), and a custom property is worked out where it is set: set on :root alone it keeps the colour of :root inside an
+		 *	element whose ground sets the role anew. Set here as well, each ground works it out with its own roles, nested grounds too.
+		 *	\Nino\Modules\Assets puts the rule into the bundle of the parts, behind them, in the layer of the components
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	string									'' where no group has a token of the kind colour
+		 */
+		public static function groundedRule( array &$appData ): string {
+
+			$lines = [];
+
+			foreach( self::groups( $appData ) as $declared )
+				foreach( (array) ( $declared['tokens'] ?? [] ) as $token )
+					if( ( $token['kind'] ?? null ) === 'colour' && is_string( $token['token'] ?? null ) === true && is_string( $token['default'] ?? null ) === true )
+						$lines[$token['token']] = "\t". $token['token']. ': '. $token['default']. ';'. PHP_EOL;
+
+			return $lines === [] ? '' : self::GROUNDED. ' {'. PHP_EOL. implode( '', $lines ). '}'. PHP_EOL;
+		}
+
+		/**
 		 *	Check what a group.php says and make it complete: a name and the tokens of the group. A token is
 		 *	'<component>.<name>' => [ 'token' => '--<component>-<name>', 'label' => text or map, 'kind' => one of KINDS ], of a component of
 		 *	the group, at most TOKENS for a component. A token of the kind number says 'min', 'max' and 'step' as well, one of the kind choice
-		 *	its 'options' - a word => label map of 2 to CHOICES words. The value a token has without a theme is not said here: it is the line
+		 *	its 'options' - a word => label map of 2 to CHOICES words, one of the kind length may say 'signed' => true,
+		 *	which lets a fixed value have a minus. The value a token has without a theme is not said here: it is the line
 		 *	the first :root rule of the part of the group has for it, see defaults()
 		 *
 		 *	@param		string		$group				The group, a slug
@@ -530,6 +561,9 @@ namespace Nino {
 				if( $kind === 'choice' )
 					$keys[] = 'options';
 
+				if( $kind === 'length' )
+					$keys[] = 'signed';
+
 				foreach( array_keys( $token ) as $name )
 					if( in_array( $name, $keys, true ) === false )
 						return $where. '"'. self::_shown( (string) $name ). '" is no key of a token of the kind '. $kind. ' - there are '. implode( ', ', $keys );
@@ -568,6 +602,15 @@ namespace Nino {
 							return $where. 'an option is a word of lower case letters, digits and hyphens, starting with a letter, and a label that is a string or a locale => string map, with no empty text';
 
 					$one['options'] = $options;
+				}
+
+				// A length that may have a minus, for a letter spacing: no other length has one
+				if( array_key_exists( 'signed', $token ) === true ) {
+
+					if( $token['signed'] !== true )
+						return $where. '"signed" is true, or it is left out';
+
+					$one['signed'] = true;
 				}
 
 				$clean[$key] = $one;
@@ -800,7 +843,8 @@ namespace Nino {
 		 *	Whether a value is one a token takes, by its kind (what a theme may set a token to):
 		 *
 		 *	- space, text, length: a share of the default of the token, N% with N from 1 to 1000 (two decimals at most), or a length of its own - a number
-		 *	  with rem, px, em, ch, vw or vh, or 0. No calc(), no var(), no min()
+		 *	  with rem, px, em, ch, vw or vh, or 0. No calc(), no var(), no min(). A token of the kind length that says 'signed' takes a fixed length with
+		 *	  a minus as well, -0.02em or -1px: not -0, which has no unit, and not -5%
 		 *	- number: a number from 'min' to 'max' that is a whole number of 'step' above 'min'
 		 *	- time: a number with s or ms
 		 *	- choice: one of the words of 'options'
@@ -829,7 +873,10 @@ namespace Nino {
 						return is_string( $token['value'] ?? $token['default'] ?? null ) === true && trim( (string) ( $token['value'] ?? $token['default'] ) ) !== ''
 							&& preg_match( self::NUMBER, trim( (string) ( $token['value'] ?? $token['default'] ) ) ) !== 1;
 
-					return self::_length( $value ) !== null;
+					if( self::_length( $value ) !== null )
+						return true;
+
+					return $kind === 'length' && ( $token['signed'] ?? null ) === true && preg_match( self::SIGNED, $value ) === 1;
 
 				case 'number':
 
@@ -868,8 +915,9 @@ namespace Nino {
 		 *	- N% of a token of the kind space, text or length: calc( ( <default> ) * <N / 100> ); of a token of the page, whose default is its 'value', the
 		 *	  factor of the brand goes in once for the kinds space and text: calc( ( <value> ) * <N / 100> * var(--brand-scale-space) ). A value that reads
 		 *	  --page-space-N or --page-text-N (--page-gutter, --page-scroll-pad) has the factor in it already, and gets no second
-		 *	- a length of the kind space or text in rem or px: calc( <length> * var(--brand-scale-space) ), and --brand-scale-text for text, so that a
-		 *	  fixed value grows with the brand as well; em, ch, vw, vh, and every length of the kind length, as written; 0 is written 0px
+		 *	- a length of the kind space or text in rem, px, ch, vw or vh: calc( <length> * var(--brand-scale-space) ), and --brand-scale-text for text,
+		 *	  so that a fixed value grows with the brand as well; em, which follows the size of the text already, and every length of the kind length,
+		 *	  a signed one included, as written; 0 is written 0px
 		 *	- number, time and choice as written; colour var(--brand-<word>), font var(--brand-font-<word>)
 		 *
 		 *	@param		array			$token				See validValue()
@@ -905,7 +953,7 @@ namespace Nino {
 						return 'calc( ( '. $base. ' ) * '. $share. ' )';
 					}
 
-					if( $factor !== null && preg_match( self::LENGTH, $value, $length ) === 1 && ( $length[2] === 'rem' || $length[2] === 'px' ) )
+					if( $factor !== null && preg_match( self::LENGTH, $value, $length ) === 1 && in_array( $length[2], [ 'rem', 'px', 'ch', 'vw', 'vh' ], true ) === true )
 						return 'calc( '. $value. ' * '. $factor. ' )';
 
 					// A zero with no unit is no length inside a calc() or a min(), where the token is read: it is written with one
@@ -922,14 +970,15 @@ namespace Nino {
 		}
 
 		/**
-		 *	Whether a text has the form of a value of some kind - a share, a length, a number, a time or a word - for a token whose kind is not known
+		 *	Whether a text has the form of a value of some kind - a share, a length with or without a minus, a number, a time or a word - for a token whose
+		 *	kind is not known
 		 *
 		 *	@param		mixed			$value
 		 *
 		 *	@return 	bool
 		 */
 		public static function validForm( mixed $value ): bool {
-			return is_string( $value ) === true && ( self::_share( $value ) !== null || self::_length( $value ) !== null || preg_match( self::NUMBER, $value ) === 1 || preg_match( self::TIME, $value ) === 1 || preg_match( '/^[a-z][a-z0-9-]*$/D', $value ) === 1 );
+			return is_string( $value ) === true && ( self::_share( $value ) !== null || self::_length( $value ) !== null || preg_match( self::SIGNED, $value ) === 1 || preg_match( self::NUMBER, $value ) === 1 || preg_match( self::TIME, $value ) === 1 || preg_match( '/^[a-z][a-z0-9-]*$/D', $value ) === 1 );
 		}
 
 		/**
