@@ -673,8 +673,8 @@ foreach( range( 1, 11 ) as $number )
 unset( $appData['./nino/features/all'], $appData['./nino/features/missing'], $appData['./nino/features/rejected'] );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 [ , $manyBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
-check( '...and the note of several names every directory as features/<name>, ten at the most and "..." behind them', ( $manyBody['note']['code'] ?? null ) === 'backups_feature_missing'
-	&& ( $manyBody['note']['params'] ?? null ) === [ 'features/Gone, features/Gone1, features/Gone2, features/Gone3, features/Gone4, features/Gone5, features/Gone6, features/Gone7, features/Gone8, features/Gone9, ...' ] );
+check( '...and the note of several names every directory as features/<name>, ten at the most and "... (+2)" behind them', ( $manyBody['note']['code'] ?? null ) === 'backups_feature_missing'
+	&& ( $manyBody['note']['params'] ?? null ) === [ 'features/Gone, features/Gone1, features/Gone2, features/Gone3, features/Gone4, features/Gone5, features/Gone6, features/Gone7, features/Gone8, features/Gone9, ... (+2)' ] );
 $appData['/nino/modules'] = $modulesBefore;
 unset( $appData['./nino/features/rejected'], $appData['./nino/features/all'], $appData['./nino/features/missing'] );
 @unlink( $dir. '/'. $old. '.php' );
@@ -995,7 +995,27 @@ $refused( '...a name that spells markup, a place of a sentence, a fill, a contro
 
 $ownArchive( '2002-01-03', [ 'evil/'. str_repeat( 'a', 90 ). '.txt' => 'x' ] );
 $answer = ninoCall( $appData, $restore, [ 'date' => '2002-01-03' ] );
-check( '...cut at 80 characters', $answer[0] === 422 && ( $answer[1]['params'] ?? [] ) === [ 'evil/'. str_repeat( 'a', 75 ) ] && $answer[1]['error'] === 'the backup holds a path that is none of the project\'s: evil/'. str_repeat( 'a', 75 ) );
+check( '...cut at 80 characters, the last three of them dots', $answer[0] === 422 && ( $answer[1]['params'] ?? [] ) === [ 'evil/'. str_repeat( 'a', 72 ). '...' ] && $answer[1]['error'] === 'the backup holds a path that is none of the project\'s: evil/'. str_repeat( 'a', 72 ). '...' );
+
+// A name with a line break and a mark of direction is cleaned in the sentence and in the param of the answer, as it is for the entry of a staging
+$ownArchive( '2002-02-01', [ "evil/a\nb\u{202E}c.txt" => 'x' ] );
+$answer = ninoCall( $appData, $restore, [ 'date' => '2002-02-01' ] );
+check( '...a line break and a mark of direction in the name of an entry are question marks in the sentence and in the param, which hold no control character',
+	$answer[0] === 422 && ( $answer[1]['params'] ?? [] ) === [ 'evil/a?b???c.txt' ] && $answer[1]['error'] === 'the backup holds a path that is none of the project\'s: evil/a?b???c.txt'
+	&& preg_match( '/^[\x20-\x7e]*$/D', $answer[1]['error'] ) === 1 && preg_match( '/^[\x20-\x7e]*$/D', (string) ( $answer[1]['params'][0] ?? '' ) ) === 1 );
+$stagedRoot = ninoSandboxDir( $appData ). '/staged-names';
+mkdir( $stagedRoot. "/a\nb\u{202E}c", 0777, true );
+file_put_contents( $stagedRoot. "/a\nb\u{202E}c/f.txt", 'x' );
+$stagedEntry = null;
+$stagedSaid = \Nino\Backup::staged( $stagedRoot, $stagedEntry );
+check( '...and a staging that holds such a name says it as printable characters, in the sentence and in the entry', is_string( $stagedSaid ) === true && is_string( $stagedEntry ) === true && $stagedEntry !== ''
+	&& preg_match( '/^[\x20-\x7e]*$/D', $stagedSaid ) === 1 && preg_match( '/^[\x20-\x7e]*$/D', $stagedEntry ) === 1 && str_contains( $stagedEntry, 'a?b???c' ) === true );
+\Nino\Filesystem::removeDir( $stagedRoot );
+// A list of names that is cut says how many names it leaves out, and a name that is cut ends in dots within its length
+check( '...twelve names are ten and the number of the two that are left out, and a name of 120 characters is 77 of them and three dots',
+	\Nino\Backup::nameList( array_map( static fn( int $number ): string => 'f'. $number, range( 1, 12 ) ) ) === 'f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, ... (+2)'
+	&& \Nino\Backup::nameList( array_map( static fn( int $number ): string => 'f'. $number, range( 1, 10 ) ) ) === 'f1, f2, f3, f4, f5, f6, f7, f8, f9, f10'
+	&& \Nino\Backup::nameList( [ str_repeat( 'x', 120 ) ] ) === str_repeat( 'x', 77 ). '...' && \Nino\Backup::nameList( [ str_repeat( 'x', 80 ) ] ) === str_repeat( 'x', 80 ) );
 
 // A file below fonts/ that is no part of a font reaches the staged copy: the reader of the unpacked files names it as well
 $ownArchive( '2002-01-04', [ 'fonts/a b/"<i>".php' => 'x', 'text/de_DE.php' => '<?php return [];' ] );
@@ -1052,7 +1072,7 @@ try {
 finally {
 	\Nino\Backup::$packing = null;
 }
-check( '...and the sentence of the server is cut at 240 characters in the param, while the sentence of the answer is whole', $failedLong[0] === 500 && $failedLong[1]['error'] === $longSentence && ( $failedLong[1]['params'] ?? [] ) === [ substr( $longSentence, 0, 240 ) ] && strlen( $longSentence ) > 240 );
+check( '...and the sentence of the server is cut at 240 characters in the param, while the sentence of the answer is whole', $failedLong[0] === 500 && $failedLong[1]['error'] === $longSentence && ( $failedLong[1]['params'] ?? [] ) === [ substr( $longSentence, 0, 237 ). '...' ] && strlen( $longSentence ) > 240 );
 $refused( '...and so is the safety copy of a restore', $failedRestore, 500, "the safety snapshot could not be made: probe: the files said no \xc3\xa9", 'backups_failed', [ 'the safety snapshot could not be made: probe: the files said no ??' ] );
 \Nino\Backup::$packing = static function( string $event ) use ( $longSentence ): void {
 	if( $event === 'looked' )
@@ -1065,7 +1085,7 @@ finally {
 	\Nino\Backup::$packing = null;
 }
 check( '...and the safety copy of a restore cuts it at 240 characters in the param as well, while the sentence of the answer is whole', $failedLongRestore[0] === 500 && ( $failedLongRestore[1]['code'] ?? '' ) === 'backups_failed'
-	&& $failedLongRestore[1]['error'] === 'the safety snapshot could not be made: '. $longSentence && ( $failedLongRestore[1]['params'] ?? [] ) === [ substr( 'the safety snapshot could not be made: '. $longSentence, 0, 240 ) ] );
+	&& $failedLongRestore[1]['error'] === 'the safety snapshot could not be made: '. $longSentence && ( $failedLongRestore[1]['params'] ?? [] ) === [ substr( 'the safety snapshot could not be made: '. $longSentence, 0, 237 ). '...' ] );
 unlink( $dir. '/2004-01-01.php' );
 foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
 	unlink( $snapshot );
@@ -1194,7 +1214,7 @@ ninoWarnings();
 $warned = array_values( array_filter( ninoWarnings(), static fn( string $line ): bool => str_starts_with( $line, 'Restore: ' ) === true ) );
 $whole = 'assets/sub/'. str_repeat( 'p', 60 ). '?'. '???'. str_repeat( 'q', 20 ). '.css';
 check( 'the warning names a file whole where its name is longer than 80 characters, cleaned, while the field of the answer holds the first 80',
-	strlen( $whole ) > 80 && $status === 500 && ( $body['cut'] ?? [] ) === [ substr( $whole, 0, 80 ) ] && $warned === [ 'Restore: the copy of '. $whole. ' is not whole: a file could not be written, the disk may be full' ] );
+	strlen( $whole ) > 80 && $status === 500 && ( $body['cut'] ?? [] ) === [ substr( $whole, 0, 77 ). '...' ] && $warned === [ 'Restore: the copy of '. $whole. ' is not whole: a file could not be written, the disk may be full' ] );
 unlink( $dir. '/2003-01-03.php' );
 foreach( glob( $dir. '/pre-restore-*.php' ) ?: [] as $snapshot )
 	unlink( $snapshot );
@@ -1269,7 +1289,7 @@ foreach( [ 'features', 'files', 'taken', 'written', 'cut', 'waiting' ] as $field
 
 $request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
 \Nino\Modules\Backups\Admin::fail( $request, [ 500, 'x', 'backups_restore_inuse', [ 1, 'pre-restore-2003-01-02-030405' ], [ 'files' => [ 'data/a.sqlite', 'data/'. str_repeat( 'n', 120 ). '.sqlite' ] ] ] );
-check( '...a name is cut at 80 characters, and a field with no more than ten says the number it has', $request['/nino/http/response']['body']['files'] === [ 'data/a.sqlite', 'data/'. str_repeat( 'n', 75 ) ] && $request['/nino/http/response']['body']['totals'] === [ 'files' => 2 ] );
+check( '...a name is cut at 80 characters, and a field with no more than ten says the number it has', $request['/nino/http/response']['body']['files'] === [ 'data/a.sqlite', 'data/'. str_repeat( 'n', 72 ). '...' ] && $request['/nino/http/response']['body']['totals'] === [ 'files' => 2 ] );
 $request = [ '/nino/http/response' => [ 'statusCode' => 200 ] ];
 \Nino\Modules\Backups\Admin::fail( $request, [ 404, 'unknown backup date', 'backups_gone' ] );
 check( '...an answer that names nothing has no fields and no totals', $request['/nino/http/response']['body'] === [ 'error' => 'unknown backup date', 'code' => 'backups_gone' ] );

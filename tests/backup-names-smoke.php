@@ -97,9 +97,12 @@ function namesArchived( string $file ): string {
 	return (string) preg_replace( '#^(?:private|public)/#', '', $file );
 }
 
-/** What the person is told of a name: printable ascii, cut at 80 */
+/** What the person is told of a name: printable ascii, cut to 80 characters with '...' as the last three where it is cut */
 function namesTold( string $archive ): string {
-	return substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', $archive ), 0, 80 );
+
+	$clean = (string) preg_replace( '/[^\x20-\x7e]/', '?', $archive );
+
+	return strlen( $clean ) > 80 ? substr( $clean, 0, 77 ). '...' : $clean;
 }
 
 /**
@@ -1019,7 +1022,7 @@ $named		= isset( $lines[0] ) === true ? substr_count( $lines[0], 'assets/star' )
 check( 'where 500 files cannot be carried the log has one entry for the run, a few KiB long, which says how many there are, names a part of them whole and says how many are not named; the stamp names all 500 and the sentence of an answer names ten',
 	is_string( $id ) === true && count( $unfit ) === 500 && count( $lines ) === 1 && strlen( $lines[0] ) < 4096 + 200 && $named > 100 && $named < 500
 	&& str_starts_with( $lines[0], 'Backup: 500 file(s) have a name the archive cannot carry and are left out of the archive: ' ) === true && str_ends_with( $lines[0], ', and '. ( 500 - $named ). ' more' ) === true
-	&& count( (array) ( namesStamp( namesRead( $appData, $id ) )['unfit'] ?? [] ) ) === 500 && substr_count( $said, ',' ) === 10 && str_ends_with( $said, ', ...' ) === true );
+	&& count( (array) ( namesStamp( namesRead( $appData, $id ) )['unfit'] ?? [] ) ) === 500 && substr_count( $said, ',' ) === 10 && str_ends_with( $said, ', ... (+490)' ) === true );
 
 // A name of 3600 bytes that are no utf-8, each written as four: given up to the budget and marked as cut
 $segments	= [];

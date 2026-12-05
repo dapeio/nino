@@ -662,7 +662,7 @@ namespace Nino {
 		 *	@return 	\RuntimeException
 		 */
 		public static function sourceFailure( string $name, bool $changed = false ): \RuntimeException {
-			return new \RuntimeException( ( $changed === true ? self::SOURCE_CHANGED : self::SOURCE_GONE ). substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', $name ), 0, 80 ), self::SOURCE_FAILED );
+			return new \RuntimeException( ( $changed === true ? self::SOURCE_CHANGED : self::SOURCE_GONE ). self::names( [ $name ], 1 )[0], self::SOURCE_FAILED );
 		}
 
 		/**
@@ -2871,7 +2871,7 @@ namespace Nino {
 		 */
 		private static function _refuse( string $name, string $reason, ?string &$entry = null ): string {
 
-			$entry = substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', $name ), 0, 80 );
+			$entry = self::names( [ $name ], 1 )[0];
 
 			return 'the backup holds '. $reason. ': '. $entry;
 		}
@@ -2959,7 +2959,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	The names an answer carries, each in the rule of nameList() - printable ascii, cut - and no more of them than the answer shows
+		 *	The names an answer carries, each in the rule of nameList() - printable ascii, cut, a name that is cut ending in '...' within the length - and no more of them than the answer shows
 		 *
 		 *	@param		array 		$names				Archive names
 		 *	@param		int				$most					How many of them are kept
@@ -2968,7 +2968,12 @@ namespace Nino {
 		 *	@return 	array										The names, cleaned, the first $most of them
 		 */
 		public static function names( array $names, int $most, int $length = 80 ): array {
-			return array_map( static fn( mixed $name ): string => substr( (string) preg_replace( '/[^\x20-\x7e]/', '?', (string) $name ), 0, $length ), array_slice( array_values( $names ), 0, $most ) );
+			return array_map( static function( mixed $name ) use ( $length ): string {
+
+				$clean = (string) preg_replace( '/[^\x20-\x7e]/', '?', (string) $name );
+
+				return strlen( $clean ) > $length ? substr( $clean, 0, max( 0, $length - 3 ) ). '...' : $clean;
+			}, array_slice( array_values( $names ), 0, $most ) );
 		}
 
 		/**
@@ -3563,10 +3568,10 @@ namespace Nino {
 		 *
 		 *	@param		array 		$names				Archive names
 		 *
-		 *	@return 	string									The names, comma separated, '...' behind them where there are more
+		 *	@return 	string									The names, comma separated, ', ... (+n)' behind them where n more are left out
 		 */
 		public static function nameList( array $names ): string {
-			return implode( ', ', self::names( $names, 10 ) ). ( count( $names ) > 10 ? ', ...' : '' );
+			return implode( ', ', self::names( $names, 10 ) ). ( count( $names ) > 10 ? ', ... (+'. ( count( $names ) - 10 ). ')' : '' );
 		}
 
 		/**
