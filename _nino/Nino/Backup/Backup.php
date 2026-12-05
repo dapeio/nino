@@ -243,7 +243,7 @@ namespace Nino {
 				$target 	= $name === 'config.php' ? \Nino\Filesystem::getConfigPath( $appData ). '/config.php' : self::target( $appData, $name );
 				$anchor 	= $target;
 
-				while( $anchor !== dirname( $anchor ) && file_exists( $anchor ) === false )
+				while( $anchor !== dirname( $anchor ) && ( self::refused( $anchor ) === true || file_exists( $anchor ) === false ) )
 					$anchor = dirname( $anchor );
 
 				$stat 		= @stat( $anchor );
@@ -259,7 +259,7 @@ namespace Nino {
 
 					$relative = $file->getPathname() === $entry ? '' : substr( $file->getPathname(), strlen( $entry ) );
 					$size 		= (int) @filesize( $file->getPathname() );
-					$grow 		+= $size - ( is_file( $target. $relative ) === true ? (int) @filesize( $target. $relative ) : 0 );
+					$grow 		+= $size - ( self::refused( $target. $relative ) === false && is_file( $target. $relative ) === true ? (int) @filesize( $target. $relative ) : 0 );
 
 					// A file that is put back beside the file and renamed over it exists twice for a moment (see renamed()), one at a time
 					if( self::renamed( $name === 'config.php' ? 'config.php' : $name. str_replace( DIRECTORY_SEPARATOR, '/', $relative ) ) === true )
@@ -389,14 +389,10 @@ namespace Nino {
 			// install of a font makes beside its target is none of them
 			foreach( [ 'templates' => $templates, 'images' => $images, 'assets' => $assets, 'blocks' => $blocks, 'fonts' => $fonts ] as $archive => $root ) {
 
-				if( is_dir( $root ) === false )
+				if( self::refused( $root ) === true || is_dir( $root ) === false )
 					continue;
 
-				$iterator = new \RecursiveIteratorIterator(
-					new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ),
-					\RecursiveIteratorIterator::LEAVES_ONLY,
-					\RecursiveIteratorIterator::CATCH_GET_CHILD
-				);
+				$iterator = self::_files( $root );
 
 				foreach( $iterator as $file ) {
 					$path = $file->getPathname();
@@ -476,6 +472,9 @@ namespace Nino {
 					if( $owned === '/data' || self::_transient( substr( $name, 5 ) ) === true )
 						continue;
 
+					if( self::refused( $path ) === true )
+						continue;
+
 					if( is_file( $path ) === true ) {
 						$files[$path] = $name;
 						continue;
@@ -484,11 +483,7 @@ namespace Nino {
 					if( is_dir( $path ) === false )
 						continue;
 
-					$iterator = new \RecursiveIteratorIterator(
-						new \RecursiveDirectoryIterator( $path, \FilesystemIterator::SKIP_DOTS ),
-						\RecursiveIteratorIterator::LEAVES_ONLY,
-						\RecursiveIteratorIterator::CATCH_GET_CHILD
-					);
+					$iterator = self::_files( $path );
 
 					foreach( $iterator as $file ) {
 
@@ -508,6 +503,68 @@ namespace Nino {
 			}
 
 			return $files;
+		}
+
+		/**
+		 *	The files below a directory of the project that a backup may carry, at any depth, a link never followed and never listed (see linked()). The entries of
+		 *	a folder are asked for before anything is made of them because the iterator's own hasChildren() and isFile() are a warning on a link that points out of
+		 *	the folders open_basedir allows, which the handler of the kernel ends the request on - CATCH_GET_CHILD catches the exception of getChildren() alone
+		 *
+		 *	@param		string		$root					Absolute path of the directory
+		 *
+		 *	@return 	\RecursiveIteratorIterator		Over the entries that are no link
+		 */
+		private static function _files( string $root ): \RecursiveIteratorIterator {
+
+			return new \RecursiveIteratorIterator(
+				new \RecursiveCallbackFilterIterator(
+					new \RecursiveDirectoryIterator( $root, \FilesystemIterator::SKIP_DOTS ),
+					static fn( \SplFileInfo $entry ): bool => self::linked( $entry->getPathname() ) === false
+				),
+				\RecursiveIteratorIterator::LEAVES_ONLY,
+				\RecursiveIteratorIterator::CATCH_GET_CHILD
+			);
+		}
+
+		/**
+		 *	Whether open_basedir shuts a name out because it is a link that points out of the folders it allows. Such a name is none that is_link(), is_file(), is_dir(),
+		 *	file_exists() or stat() can be asked about - each is a warning, and the handler of the kernel ends the request on one - but lstat() of it is false and silent
+		 *	under @, as it is of a name that is gone or that may not be searched: only the message of that refusal says which it is. The message is read from its start
+		 *	(the name of the function, then the sentence of php, then the path) so that a path that holds the sentence says nothing. With html_errors and a docref_root
+		 *	set, php puts a link to its manual between the name of the function and the sentence: measured with -d html_errors=1 -d docref_root=http://x/, where a
+		 *	match without it took no link for one and the backup ended with backups_failed
+		 *
+		 *	@param		string		$path					Absolute path
+		 *
+		 *	@return 	bool
+		 */
+		public static function refused( string $path ): bool {
+
+			error_clear_last();
+
+			if( @lstat( $path ) !== false )
+				return false;
+
+			return preg_match( '/^lstat\(\)(?: \[[^\]]*\])?: open_basedir restriction in effect\. File\(/', (string) ( error_get_last()['message'] ?? '' ) ) === 1;
+		}
+
+		/**
+		 *	Whether a name is a link, without following it: one, or a link that open_basedir shuts out (see refused())
+		 *
+		 *	@param		string		$path					Absolute path
+		 *
+		 *	@return 	bool
+		 */
+		public static function linked( string $path ): bool {
+
+			error_clear_last();
+
+			$stat = @lstat( $path );
+
+			if( $stat === false )
+				return self::refused( $path );
+
+			return ( $stat['mode'] & 0170000 ) === 0120000;
 		}
 
 		/**
@@ -1401,7 +1458,9 @@ namespace Nino {
 
 					$live = $data. '/'. substr( $name, 5 ). $suffix;
 
-					if( isset( $named[$name. $suffix] ) === true || file_exists( $root. '/'. $name. $suffix ) === true || ( is_file( $live ) === false && is_link( $live ) === false ) )
+					// A name that open_basedir shuts out - its folder is a link out of the project - is none that is_file() may be asked about: the warning ends the
+					// request halfway through a restore. It is left, as a link is. Measured with a folder of a feature that hands its files over turned into such a link
+					if( isset( $named[$name. $suffix] ) === true || file_exists( $root. '/'. $name. $suffix ) === true || self::refused( $live ) === true || ( is_file( $live ) === false && is_link( $live ) === false ) )
 						continue;
 
 					if( $foreign === true || $mine === false ) {
@@ -1463,7 +1522,7 @@ namespace Nino {
 					$name = trim( (string) $owned, '/' );
 					$path = \Nino\Filesystem::path( $appData, '/'. $name );
 
-					if( str_starts_with( $name, 'data/' ) === true && self::_transient( substr( $name, 5 ) ) === false && is_link( $path ) === false && ( self::_looked( $path ) === true || self::_missing( $path ) === true ) )
+					if( str_starts_with( $name, 'data/' ) === true && self::_transient( substr( $name, 5 ) ) === false && self::refused( $path ) === false && is_link( $path ) === false && ( self::_looked( $path ) === true || self::_missing( $path ) === true ) )
 						$whole[] = $name;
 				}
 
@@ -1528,7 +1587,7 @@ namespace Nino {
 
 			clearstatcache();
 
-			if( is_dir( $root ) === false )
+			if( self::refused( $root ) === true || is_dir( $root ) === false )
 				return false;
 
 			$folders = [ $root ];
@@ -1544,6 +1603,9 @@ namespace Nino {
 				foreach( $listed as $entry ) {
 
 					if( $entry === '.' || $entry === '..' )
+						continue;
+
+					if( self::linked( $folder. '/'. $entry ) === true )
 						continue;
 
 					$stat = @lstat( $folder. '/'. $entry );

@@ -1643,4 +1643,288 @@ check( 'under open_basedir, with the handler of the kernel, a restore removes th
 	&& ( $ran[1]['code'] ?? '' ) === 'backups_restore_removed' && ( $ran[1]['removed'] ?? 0 ) === 2 && ( $ran[2] ?? '' ) === 'home' && ( $ran[3] ?? true ) === false && ( $ran[4] ?? true ) === false );
 check( '...and a folder that became a link to a place outside the allowed folders after the snapshot is not looked into: the restore is done, the file that lies behind the folder\'s new name is not touched', ( $ran[5] ?? false ) === true );
 
+// --- A link out of the project, with and without open_basedir -------------------------------------------------------------------------------------
+
+echo "\nA link out of the project\n";
+
+$appData	= sweepProject( 'backup-sweep-link' );
+$sandbox	= ninoSandboxDir( $appData );
+$child		= $sandbox. '/link-child.php';
+$sweepHome	= $sandbox;
+
+// The child makes a project with a link to a folder and one to a file that lie outside it, in the trees of the pictures, the templates, the assets and the data of a feature, backs
+// it up and restores the archive, with the handler of the kernel: under open_basedir every call on such a link that is not silent is a warning, which ends the request. It says
+// what the archive holds and what the restore did
+file_put_contents( $child, <<<'PHP'
+<?php
+declare(strict_types=1);
+define( 'NINO_FEATURES_DIR', $argv[2] );
+require $argv[1]. '/tests/harness.php';
+$appData = ninoSandbox( 'sweep-link' );
+$sandbox = ninoSandboxDir( $appData );
+echo "\nSANDBOX ". $sandbox. "\n";
+mkdir( $sandbox. '/private', 0755, true );
+mkdir( $sandbox. '/public', 0755, true );
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/error/display' => true, '/nino/locales/native' => 'de_DE', '/nino/locales/available' => [ 'de_DE', 'en_US' ] ] );
+$appData['/nino/modules'] = [ '\\Nino\\Modules\\Sweep', '\\Nino\\Modules\\Hooked', '\\Nino\\Modules\\Called' ];
+\Nino\Modules::callModules( $appData, 'init' );
+ninoUser( $appData, 'dev@example.com' );
+foreach( [ 'private/templates' => 'page-home.tpl', 'private/assets' => 'a.css', 'public/images' => 'a.png', 'private/data/sweep' => 'old.txt', 'private/data/sweep/deeper' => 'deep.txt' ] as $folder => $file ) {
+	mkdir( $sandbox. '/'. $folder, 0755, true );
+	file_put_contents( $sandbox. '/'. $folder. '/'. $file, 'archived' );
+	// symlink() itself is a warning under open_basedir for a target outside the folders it allows
+	exec( 'ln -s '. escapeshellarg( $argv[4]. '/folder' ). ' '. escapeshellarg( $sandbox. '/'. $folder. '/out-folder' ) );
+	exec( 'ln -s '. escapeshellarg( $argv[4]. '/file.txt' ). ' '. escapeshellarg( $sandbox. '/'. $folder. '/out-file.txt' ) );
+}
+set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+$id = \Nino\Modules\Backups::now( $appData );
+$names = [];
+if( is_string( $id ) === true ) {
+	$into = $sandbox. '/read';
+	mkdir( $into, 0755, true );
+	file_put_contents( $into. '.tar.gz', (string) ninoUnsealed( (string) file_get_contents( \Nino\Modules\Backups::dir( $appData ). '/'. $id. '.php' ), (string) base64_decode( (string) $appData['/nino/backup/key'], true ) ) );
+	\Nino\Backup::unpack( $into. '.tar.gz', $into );
+	foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $into, \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::LEAVES_ONLY ) as $file )
+		$names[] = str_replace( DIRECTORY_SEPARATOR, '/', substr( $file->getPathname(), strlen( $into ) + 1 ) );
+	sort( $names );
+	echo "\nBACKUP ". json_encode( $names ). "\n";
+	file_put_contents( $sandbox. '/public/images/later.png', 'later' );
+	file_put_contents( $sandbox. '/private/data/sweep/later.txt', 'later' );
+	$second = time();
+	while( time() === $second )
+		usleep( 20000 );
+	$notice = null;
+	$result = \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
+	echo "\nRESULT ". json_encode( [ $result, $notice['code'] ?? null, $notice['removed'] ?? null, is_file( $sandbox. '/public/images/later.png' ), is_file( $sandbox. '/private/data/sweep/later.txt' ), is_file( $sandbox. '/public/images/a.png' ) ] ). "\n";
+}
+PHP );
+
+$ran = [];
+
+foreach( [ 'with' => true, 'without' => false ] as $which => $basedir ) {
+
+	$ran[$which] = sweepChild( $child, 'both', $basedir );
+	$ran[$which]['names'] = isset( $ran[$which]['BACKUP'] ) === true ? (array) $ran[$which]['BACKUP'] : null;
+
+	check( 'the sandbox of the process '. $which. ' open_basedir is gone when the suite goes on: the folders of its name are the ones there were before', $ran[$which]['gone'] === true );
+	check( '...and what the links point to is as it was', $ran[$which]['outside'] === true );
+}
+
+$names = (array) ( $ran['without']['names'] ?? [] );
+
+check( 'without open_basedir the archive holds the files of every tree and no link', in_array( 'images/a.png', $names, true ) === true && in_array( 'templates/page-home.tpl', $names, true ) === true && in_array( 'assets/a.css', $names, true ) === true
+	&& in_array( 'data/sweep/old.txt', $names, true ) === true && in_array( 'data/sweep/deeper/deep.txt', $names, true ) === true
+	&& array_filter( $names, static fn( string $name ): bool => str_contains( $name, 'out-' ) === true ) === [] );
+check( 'under open_basedir, with the handler of the kernel, a backup of a project with a link to a folder and to a file that lie outside it is made: no warning ends the request, and the archive holds what it holds without open_basedir', $names !== [] && ( $ran['with']['names'] ?? null ) === $names );
+check( '...and the restore of that archive is done: it removes the files made after it in the pictures and in the data of the feature, as without open_basedir, and puts nothing of the links back',
+	( $ran['with']['RESULT'][0] ?? null ) === true && ( $ran['with']['RESULT'][1] ?? null ) === ( $ran['without']['RESULT'][1] ?? 'none' ) && ( $ran['with']['RESULT'][2] ?? null ) === ( $ran['without']['RESULT'][2] ?? 'none' ) && ( $ran['with']['RESULT'][2] ?? 0 ) === 2
+	&& ( $ran['with']['RESULT'][3] ?? true ) === false && ( $ran['with']['RESULT'][4] ?? true ) === false && ( $ran['with']['RESULT'][5] ?? false ) === true );
+check( '...and without open_basedir the restore does the same', ( $ran['without']['RESULT'][0] ?? null ) === true && ( $ran['without']['RESULT'][2] ?? 0 ) === 2 && ( $ran['without']['RESULT'][3] ?? true ) === false && ( $ran['without']['RESULT'][4] ?? true ) === false );
+
+
+// --- What the check for a link out says of a name that holds its words ----------------------------------------------------------------------------
+
+echo "\nA path that holds the words of the refusal\n";
+
+$appData	= sweepProject( 'backup-sweep-words' );
+$sandbox	= ninoSandboxDir( $appData );
+
+file_put_contents( $sandbox. '/private/not-a-folder', 'file' );
+symlink( 'loop-b', $sandbox. '/private/loop-a' );
+symlink( 'loop-a', $sandbox. '/private/loop-b' );
+
+// lstat() of a name below links that lead round in a circle fails for a reason that php says in a warning with the path in it: a path that says "open_basedir restriction in effect" is no refusal of open_basedir
+$said = $sandbox. '/private/loop-a/open_basedir restriction in effect. File(x';
+
+// Under the handler of the kernel, which lets a warning that is silenced fall through to php as it does in a request; the handler of the harness keeps it away from error_get_last()
+set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+$refused	= \Nino\Backup::refused( $said );
+$linked		= \Nino\Backup::linked( $said );
+$warned		= (string) ( error_get_last()['message'] ?? '' );
+restore_error_handler();
+
+check( 'the name is one that lstat() fails on with a warning that holds the words', str_contains( $warned, 'open_basedir restriction in effect' ) === true && str_starts_with( $warned, 'lstat(): Lstat failed' ) === true );
+check( 'a name that cannot be asked for and whose path holds the words of the refusal of open_basedir is no link', $linked === false && $refused === false );
+check( '...nor is one that is gone, and a file is none', \Nino\Backup::linked( $sandbox. '/private/gone' ) === false && \Nino\Backup::linked( $sandbox. '/private/not-a-folder' ) === false );
+
+// --- A link out as a tree, a folder of a feature, a file of a feature -------------------------------------------------------------------------------
+
+echo "\nA link out of the project as the root of a tree or of the data of a feature\n";
+
+/** Takes away every link of a sandbox a child made, so that the removal of the folder never gets to a place outside it */
+function sweepLinksOff( string $folder ): void {
+
+	foreach( scandir( $folder ) ?: [] as $entry ) {
+
+		if( $entry === '.' || $entry === '..' )
+			continue;
+
+		if( is_link( $folder. '/'. $entry ) === true )
+			@unlink( $folder. '/'. $entry );
+		elseif( is_dir( $folder. '/'. $entry ) === true )
+			sweepLinksOff( $folder. '/'. $entry );
+	}
+}
+
+/**
+ *	Runs a script of a child with the handler of the kernel and takes its sandbox away. The child's temporary folder is one in the sandbox of this process, and what its links point to is
+ *	another folder of that sandbox, outside the folders open_basedir allows: a follow of a link writes there and nowhere else, whatever machine the suite runs on
+ *
+ *	@param		string		$script				The script of the child
+ *	@param		string		$mode					What the script is asked to make
+ *	@param		bool			$basedir			Whether the child runs under open_basedir
+ *
+ *	@return 	array											What the child said by its keys (MADE, WHOLE, BACKUP, RESULT), 'gone' whether its sandbox is gone, 'outside' whether the folder its links point to is as it was
+ */
+function sweepChild( string $script, string $mode, bool $basedir = true ): array {
+
+	static $count = 0;
+
+	global $sweepHome;
+
+	$home			= $sweepHome. '/child-'. ++$count;
+	$outside	= $home. '/outside';
+	$temp			= $home. '/tmp';
+
+	mkdir( $outside. '/folder', 0755, true );
+	mkdir( $temp, 0755, true );
+	file_put_contents( $outside. '/file.txt', 'outside' );
+
+	$out		= [];
+	$flags	= $basedir === true ? ' -d '. escapeshellarg( 'open_basedir='. dirname( __DIR__ ). ':'. $temp ) : '';
+	exec( 'TMPDIR='. escapeshellarg( $temp ). ' '. escapeshellarg( PHP_BINARY ). $flags. ' '. escapeshellarg( $script ). ' '. escapeshellarg( dirname( __DIR__ ) ). ' '. escapeshellarg( NINO_FEATURES_DIR ). ' '. escapeshellarg( $mode ). ' '. escapeshellarg( $outside ). ' 2>&1', $out );
+	$said		= implode( "\n", $out );
+	$lines	= [];
+
+	if( preg_match_all( '/^(MADE|WHOLE|BACKUP|RESULT) (.*)$/m', $said, $found, PREG_SET_ORDER ) > 0 )
+		foreach( $found as $line )
+			$lines[$line[1]] = json_decode( $line[2], true );
+
+	if( preg_match( '/^SANDBOX (.*)$/m', $said, $made ) === 1 && preg_match( '#^'. preg_quote( $temp, '#' ). '/nino-sweep-link-smoke-[0-9a-f]+$#D', $made[1] ) === 1 ) {
+		sweepLinksOff( $made[1] );
+		\Nino\Filesystem::removeDir( $made[1] );
+	}
+
+	$lines['gone']		= ( glob( $temp. '/*' ) ?: [] ) === [] && isset( $made[1] ) === true;
+	$lines['outside']	= ( glob( $outside. '/folder/*' ) ?: [] ) === [] && ( glob( $outside. '/*' ) ?: [] ) === [ $outside. '/file.txt', $outside. '/folder' ] && file_get_contents( $outside. '/file.txt' ) === 'outside';
+	$lines['said']		= $said;
+
+	return $lines;
+}
+
+$appData	= sweepProject( 'backup-sweep-link-roots' );
+$sandbox	= ninoSandboxDir( $appData );
+$child		= $sandbox. '/roots-child.php';
+
+// Every link points into the folder the parent made for it (see sweepChild()). The folder of the assets holds a file that is archived and one that is made after the archive
+file_put_contents( $child, <<<'PHP'
+<?php
+declare(strict_types=1);
+define( 'NINO_FEATURES_DIR', $argv[2] );
+require $argv[1]. '/tests/harness.php';
+$what = $argv[3];
+$appData = ninoSandbox( 'sweep-link' );
+$sandbox = ninoSandboxDir( $appData );
+echo "\nSANDBOX ". $sandbox. "\n";
+mkdir( $sandbox. '/private', 0755, true );
+mkdir( $sandbox. '/public', 0755, true );
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/error/display' => true, '/nino/locales/native' => 'de_DE', '/nino/locales/available' => [ 'de_DE', 'en_US' ] ] );
+$appData['/nino/modules'] = [ '\\Nino\\Modules\\Sweep', '\\Nino\\Modules\\Hooked', '\\Nino\\Modules\\Called' ];
+\Nino\Modules::callModules( $appData, 'init' );
+ninoUser( $appData, 'dev@example.com' );
+mkdir( $sandbox. '/private/assets', 0755, true );
+file_put_contents( $sandbox. '/private/assets/a.css', 'archived' );
+mkdir( $sandbox. '/private/data', 0755, true );
+if( $what === 'images' )
+	exec( 'ln -s '. escapeshellarg( $argv[4]. '/folder' ). ' '. escapeshellarg( $sandbox. '/public/images' ) );
+else {
+	mkdir( $sandbox. '/public/images', 0755, true );
+	file_put_contents( $sandbox. '/public/images/a.png', 'archived' );
+}
+if( $what === 'folder' )
+	exec( 'ln -s '. escapeshellarg( $argv[4]. '/folder' ). ' '. escapeshellarg( $sandbox. '/private/data/sweep' ) );
+if( $what === 'file' )
+	exec( 'ln -s '. escapeshellarg( $argv[4]. '/file.txt' ). ' '. escapeshellarg( $sandbox. '/private/data/sweep-one.php' ) );
+set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+$id = \Nino\Modules\Backups::now( $appData );
+echo "\nMADE ". json_encode( is_string( $id ) === true ) . "\n";
+echo "\nWHOLE ". json_encode( \Nino\Backup::whole( $appData ) ). "\n";
+file_put_contents( $sandbox. '/private/assets/later.css', 'later' );
+$second = time();
+while( time() === $second )
+	usleep( 20000 );
+$notice = null;
+$result = \Nino\Modules\Backups\Admin::restore( $appData, (string) $id, $notice );
+echo "\nRESULT ". json_encode( [ $result, $notice['removed'] ?? null, is_file( $sandbox. '/private/assets/later.css' ), is_file( $sandbox. '/private/assets/a.css' ) ] ). "\n";
+PHP );
+
+foreach( [ 'images' => 'images', 'folder' => 'data/sweep', 'file' => 'data/sweep-one.php' ] as $mode => $name ) {
+
+	$ran = sweepChild( $child, $mode );
+
+	check( 'under open_basedir, with the handler of the kernel, a backup is made where '. ( $mode === 'images' ? 'the folder of the pictures' : ( $mode === 'folder' ? 'the folder a feature owns' : 'the file a feature owns' ) ). ' is a link to a place outside the allowed folders', ( $ran['MADE'] ?? null ) === true );
+	check( '...the tree or the name is not one the archive holds whole, and every other is', is_array( $ran['WHOLE'] ?? null ) === true && in_array( $name, $ran['WHOLE'], true ) === false && in_array( 'assets', $ran['WHOLE'], true ) === true && in_array( $mode === 'images' ? 'data/sweep' : 'images', $ran['WHOLE'], true ) === true );
+	check( '...and the restore is done: the file made after the archive is removed from the tree that is whole, and the archive\'s own file is its own', ( $ran['RESULT'][0] ?? null ) === true && ( $ran['RESULT'][1] ?? null ) === 1 && ( $ran['RESULT'][2] ?? true ) === false && ( $ran['RESULT'][3] ?? false ) === true );
+	check( '...and the sandbox of the process is gone, and what the links point to is as it was', $ran['gone'] === true && $ran['outside'] === true );
+}
+
+// --- A restore where the project has a link out in place of what the archive holds -------------------------------------------------------------------
+
+echo "\nA restore over a link out of the project\n";
+
+$appData	= sweepProject( 'backup-sweep-link-over' );
+$sandbox	= ninoSandboxDir( $appData );
+$child		= $sandbox. '/over-child.php';
+
+// A folder of the assets and a file of the pictures that the archive holds are a link to a place outside the allowed folders when the restore runs, and so are a folder and a file of the data of a feature.
+// A file of the assets that is no link is changed and has to come back
+file_put_contents( $child, <<<'PHP'
+<?php
+declare(strict_types=1);
+define( 'NINO_FEATURES_DIR', $argv[2] );
+require $argv[1]. '/tests/harness.php';
+$appData = ninoSandbox( 'sweep-link' );
+$sandbox = ninoSandboxDir( $appData );
+echo "\nSANDBOX ". $sandbox. "\n";
+mkdir( $sandbox. '/private', 0755, true );
+mkdir( $sandbox. '/public', 0755, true );
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/error/display' => true, '/nino/locales/native' => 'de_DE', '/nino/locales/available' => [ 'de_DE', 'en_US' ] ] );
+$appData['/nino/modules'] = [ '\\Nino\\Modules\\Sweep', '\\Nino\\Modules\\Hooked', '\\Nino\\Modules\\Called' ];
+\Nino\Modules::callModules( $appData, 'init' );
+ninoUser( $appData, 'dev@example.com' );
+mkdir( $sandbox. '/private/assets/sub', 0755, true );
+mkdir( $sandbox. '/public/images', 0755, true );
+mkdir( $sandbox. '/private/data/sweep/d', 0755, true );
+file_put_contents( $sandbox. '/private/assets/sub/a.css', 'archived' );
+file_put_contents( $sandbox. '/private/assets/b.css', 'archived' );
+file_put_contents( $sandbox. '/public/images/a.png', 'archived' );
+file_put_contents( $sandbox. '/private/data/sweep/d/o.txt', 'archived' );
+$id = \Nino\Modules\Backups::now( $appData );
+echo "\nMADE ". json_encode( is_string( $id ) === true ) . "\n";
+file_put_contents( $sandbox. '/private/assets/b.css', 'changed' );
+rename( $sandbox. '/private/assets/sub', $sandbox. '/private/assets/sub-moved' );
+exec( 'ln -s '. escapeshellarg( $argv[4]. '/folder' ). ' '. escapeshellarg( $sandbox. '/private/assets/sub' ) );
+unlink( $sandbox. '/public/images/a.png' );
+exec( 'ln -s '. escapeshellarg( $argv[4]. '/file.txt' ). ' '. escapeshellarg( $sandbox. '/public/images/a.png' ) );
+rename( $sandbox. '/private/data/sweep/d', $sandbox. '/private/data/sweep/d-moved' );
+exec( 'ln -s '. escapeshellarg( $argv[4]. '/folder' ). ' '. escapeshellarg( $sandbox. '/private/data/sweep/d' ) );
+$second = time();
+while( time() === $second )
+	usleep( 20000 );
+set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+$notice = null;
+$result = \Nino\Modules\Backups\Admin::restore( $appData, (string) $id, $notice );
+echo "\nRESULT ". json_encode( [ $result[2] ?? $result, $result[4]['cut'] ?? null, file_get_contents( $sandbox. '/private/assets/b.css' ) ] ). "\n";
+PHP );
+
+$ran = sweepChild( $child, 'over' );
+$cut = (array) ( $ran['RESULT'][1] ?? [] );
+sort( $cut );
+
+check( 'under open_basedir, with the handler of the kernel, a restore where a folder and a file the archive holds are a link out of the allowed folders is done: it answers that a part of it is not put back, and names what', ( $ran['MADE'] ?? null ) === true
+	&& ( $ran['RESULT'][0] ?? null ) === 'backups_restore_partial' && $cut === [ 'assets/sub/a.css', 'data', 'images/a.png' ] );
+check( '...and the file that is no link is put back', ( $ran['RESULT'][2] ?? null ) === 'archived' );
+check( '...and the sandbox of the process is gone, and what the links point to is as it was', $ran['gone'] === true && $ran['outside'] === true );
+
+
 ninoDone( $appData );
