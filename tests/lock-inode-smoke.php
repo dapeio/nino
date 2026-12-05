@@ -137,15 +137,17 @@ final class LockSeamFs {
 
 	public $context;
 
-	// function( string $path ): void, called once before the first lock of a file whose name ends in .lock
+	// function( string $path ): void, called once before the first lock of a file whose name ends in .lock and holds $only
 	public static ?\Closure $beforeLock = null;
+	public static string $only = '';
 
 	private $handle	= null;
 	private $dir		= null;
 	private string $path = '';
 
-	public static function on( \Closure $beforeLock ): void {
+	public static function on( \Closure $beforeLock, string $only = '' ): void {
 		self::$beforeLock = $beforeLock;
+		self::$only = $only;
 		stream_wrapper_unregister( 'file' );
 		stream_wrapper_register( 'file', self::class );
 	}
@@ -185,7 +187,7 @@ final class LockSeamFs {
 
 	public function stream_lock( int $operation ): bool {
 
-		if( self::$beforeLock !== null && str_ends_with( $this->path, '.lock' ) === true ) {
+		if( self::$beforeLock !== null && str_ends_with( $this->path, '.lock' ) === true && str_contains( $this->path, self::$only ) === true ) {
 
 			$seam = self::$beforeLock;
 			$path = $this->path;
@@ -450,13 +452,14 @@ $cache2		= $appData;
 $seamLock	= $locks. '/'. sha1( '/data/cache/seam.php' ). '.lock';
 $writer		= null;
 
+// Only the lock file of that page: the drop writes its mark under a lock of its own first
 LockSeamFs::on( static function( string $path ) use ( &$writer ): void {
 
 	// Another invalidation removed the lock file, and a writer made a new one and locked it
 	unlink( $path );
 	$writer = fopen( $path, 'c' );
 	flock( $writer, LOCK_EX );
-} );
+}, sha1( '/data/cache/seam.php' ) );
 
 \Nino\Modules\Cache::_invalidate( $cache2 );
 LockSeamFs::off();
