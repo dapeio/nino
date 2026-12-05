@@ -318,7 +318,17 @@ function node( id, attributes ) {
 		addEventListener : function( name, fn ) { el.listeners[name] = fn },
 		focus : function() { if( focusedNode !== null ) focusedNode.focused = false; focusedNode = el; el.focused = true },
 		contains : function( other ) { for( let at = other; at !== null && at !== undefined; at = at.parent ) if( at === el ) return true; return false },
-		closest : function() { return el.parent === null ? null : ( el.parent.dataset.panel !== undefined ? el.parent : el.parent.closest() ) },
+		// The nearest pane or tab pane, itself included, where it is asked by what a pane is; otherwise the nearest pane above it
+		closest : function( selector ) {
+			const by = { '[data-panel]' : 'panel', '[data-tab]' : 'tab' }[selector];
+			if( by !== undefined ) {
+				for( let at = el; at !== null; at = at.parent )
+					if( at.dataset[by] !== undefined )
+						return at;
+				return null;
+			}
+			return el.parent === null ? null : ( el.parent.dataset.panel !== undefined ? el.parent : el.parent.closest() );
+		},
 		// A child by one class, the way the head's parts are reached
 		querySelector : function( selector ) {
 			// The registry's strip: one in the head whose buttons carry data-tab
@@ -648,6 +658,19 @@ check( 'Back selects the panel the earlier entry names - a tab of a pane through
 check( '...and adds nothing to the history', browser.entries.length === 5 && browser.at === 3 );
 browser.step( 1 );
 check( 'Forward selects the one after it, again without an entry', railLinks.dashboard.getAttribute('aria-current') === 'page' && browser.entries.length === 5 && browser.at === 4 );
+
+/*	Back and Forward bring a panel with no click on the rail: the focus that stood in the panel they hid goes to the name of the panel, as a click puts it there; a
+	focus the person put on something that stays is left, and so is the one the panel took itself	*/
+const leftControl = node( '', {} );
+leftControl.parent = dashboardPane;
+leftControl.focus();
+browser.step( -1 );
+check( 'Back to a panel from one that had the focus: the focus goes to the name of the panel, as after a click on the rail', usersPane.hidden === false && title.focused === true && leftControl.focused === false );
+browser.step( 1 );
+railLinks.users.focus();
+browser.step( -1 );
+check( '...and where the person had put it on the rail it stays there', usersPane.hidden === false && railLinks.users.focused === true && title.focused === false );
+browser.step( 1 );
 
 /*	The rail's group headings and the phone's select. The headings are buttons
 	that fold their links; the fold is the browser's own preference, and the
@@ -2582,5 +2605,29 @@ check( 'on a phone the unsaved marker is a row of its own, so that it never slid
 // letting it wrap made the page wider than a 320-358px phone screen
 check( 'nothing lets the rail wrap, so it is never wider than a phone screen',
 	/(?:#admin-bar-wrap|\.nino-admin-rail)\s*\{[^}]*flex-wrap/.test( shellCss ) === false );
+
+// A tab of the pane that Back hides, and a panel that moves the focus itself
+{
+	const tabControl = node( '', {} );
+	tabControl.parent = lockoutPane;
+	const ownTarget = node( '', {} );
+	ownTarget.parent = rolesPane;
+	const stray = node( '', {} );
+	stray.parent = dashboardPane;
+
+	railLinks.users.listeners.click( { preventDefault : function() {} } );
+	rolesTab.listeners.click();
+	lockoutTab.listeners.click();
+	tabControl.focus();
+	browser.step( -1 );
+	check( 'Back from one tab of a pane to another: the focus that stood in the tab that is hidden goes to the name of the panel', rolesPane.hidden === false && lockoutPane.hidden === true && title.focused === true && tabControl.focused === false );
+
+	railLinks.dashboard.listeners.click( { preventDefault : function() {} } );
+	stray.focus();
+	shell.Nino.admin.roles = { showCurrent : function() { ownTarget.focus() } };
+	browser.step( -1 );
+	delete shell.Nino.admin.roles;
+	check( 'a panel that gives the focus a place of its own keeps it: the name of the panel does not take it', rolesPane.hidden === false && ownTarget.focused === true && title.focused === false );
+}
 
 done();

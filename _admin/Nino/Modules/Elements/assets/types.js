@@ -132,7 +132,7 @@
 				if( open !== null )
 					Nino.admin.types._openForm( open, true );
 				else if( hash.panel === 'types' && hash.parts.length > 0 )
-					Nino.admin.types._restore( hash.parts );
+					Nino.admin.types._restore( hash.parts, Nino.admin.types._unheld );
 			} );
 		},
 
@@ -175,18 +175,47 @@
 		 *	Open the level an address names on the first load: a type, or a new one
 		 *
 		 *	@param		{Array}		parts					The hash behind the tab's name
+		 *	@param		{boolean|Function}	[opened]	Whether the focus goes into the form, as it does where a person opens the type - or a function that says so when the form is drawn (see _unheld())
 		 *
 		 *	@return		void
 		 */
-		_restore : function( parts ) {
+		_restore : function( parts, opened ) {
 
 			if( Nino.admin.router.isWord( parts, 0, 'new' ) === true && parts.length === 1 ) {
-				Nino.admin.types._openForm( null );
+				Nino.admin.types._openForm( null, opened );
 				return;
 			}
 
 			if( parts.length === 1 && Nino.admin.types._types.some( function( type ) { return type.uri === parts[0] } ) === true )
-				Nino.admin.types._openForm( parts[0] );
+				Nino.admin.types._openForm( parts[0], opened );
+		},
+
+		/**
+		 *	Whether the focus is nowhere a person put it: on <body> - a page that has just been loaded -, in a pane that is hidden - the
+		 *	panel the address came from, where the browser takes it a moment later -, gone from the page, or on the name of the panel, where the
+		 *	shell put it for the move. Asked when the form is drawn, not when it is asked for: the person may have put it somewhere by then
+		 *
+		 *	@return		{boolean}
+		 */
+		_unheld : function() {
+
+			const held = dc.activeElement ?? null;
+
+			return held === null || held === bd || held.isConnected === false || held.classList.contains('admin-panel-title') === true || held.closest('[hidden]') !== null;
+		},
+
+		/**
+		 *	Whether the focus is where a move of the address takes it from: in the list or the form of this tab, in a pane that is hidden,
+		 *	gone from the page - the form is drawn anew - or on the name of the panel, where the shell put it for the move. On <body> it stays, as
+		 *	the person left it. Asked when the form is drawn
+		 *
+		 *	@return		{boolean}
+		 */
+		_leaving : function() {
+
+			const held = dc.activeElement ?? null;
+
+			return held !== null && held !== bd && ( held.isConnected === false || held.classList.contains('admin-panel-title') === true || held.closest('[hidden], #types-list, #types-form') !== null );
 		},
 
 		/**
@@ -247,12 +276,13 @@
 
 			Nino.admin.router.leave( [ 'types' ], open, function() {
 
+				// A form that an address opens takes the focus as the person's own opening of it does, where it stood in the level that is hidden by
+				// this move: the name of the panel otherwise (measured in Chromium with the browser's Back and Forward). The list that an address shows
+				// gives it to the row of the type
 				if( isNew === true )
-					Nino.admin.types._openForm( null );
+					Nino.admin.types._openForm( null, Nino.admin.types._leaving );
 				else if( known === true )
-					Nino.admin.types._openForm( parts[0] );
-				// The focus stood in the form that is hidden by this move: it goes where the back link takes it, the row of the type
-				// (the name of the panel otherwise, measured in Chromium with the browser's Back)
+					Nino.admin.types._openForm( parts[0], Nino.admin.types._leaving );
 				else if( Nino.admin.types._showList() !== null )
 					Nino.admin.types._focusBack();
 			}, Nino.admin.types._showLevel );
@@ -380,12 +410,14 @@
 		 *	Open the editor for an existing type, or a blank one for a new type
 		 *
 		 *	@param		{string|null}		uri				Type uri, or null to create a new one
-		 *	@param		{boolean}				[opened]	The person opened it: the focus goes into the form. Otherwise it is shown as it stands, by the address
+		 *	@param		{boolean|Function}	[opened]	The person opened it: the focus goes into the form - a function says so when the form is drawn. Otherwise it is shown as it stands, by the address
 		 *	@param		{Function}			[then]		Called once the form of a type that exists is on screen with true - with false where the type could not be read
 		 *
 		 *	@return		void
 		 */
 		_openForm : function( uri, opened, then ) {
+
+			const focus = function() { return typeof opened === 'function' ? opened() === true : opened === true };
 
 			if( uri === null ) {
 				Nino.admin.types._isNew 			= true;
@@ -394,7 +426,7 @@
 				Nino.admin.types._elementCount = 0;
 				Nino.admin.types._referencedBy = [];
 				Nino.admin.types._renderForm( '', false, '00001' );
-				Nino.admin.types._showForm( opened === true );
+				Nino.admin.types._showForm( focus() );
 				return;
 			}
 
@@ -406,7 +438,7 @@
 				// which its own suite enforces
 				if( status !== 200 || response === null ) {
 					Nino.admin.types._showError( dc.getElementById('types-form'), status, response );
-					Nino.admin.types._showForm( opened === true, uri );
+					Nino.admin.types._showForm( focus(), uri );
 
 					if( typeof then === 'function' )
 						then( false );
@@ -423,7 +455,7 @@
 				Nino.admin.types._elementCount = response.elements ?? 0;
 				Nino.admin.types._referencedBy = response.referencedBy ?? [];
 				Nino.admin.types._renderForm( response.title, response.autoincrement === true, response.next );
-				Nino.admin.types._showForm( opened === true );
+				Nino.admin.types._showForm( focus() );
 
 				if( typeof then === 'function' )
 					then( true );

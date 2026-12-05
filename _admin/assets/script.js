@@ -3046,12 +3046,25 @@
 					// a panel's own showCurrent() or settle() below
 					Nino.admin.router._push = push === true;
 
+					// Asked before the panes change: a browser takes the focus from a hidden element a moment later
+					const held = dc.activeElement ?? null;
+
 					try {
 						openTab( panel, tab );
 					}
 					finally {
 						Nino.admin.router._push = false;
 					}
+
+					// Back, Forward or an address brought the panel with no click on the rail, and the focus is still on what the move hid (measured in Chromium: <body>
+					// after): it goes where a click on the rail puts it. A panel that gave the focus a place of its own keeps it, and so does one the person put elsewhere
+					const hid = function( selector ) {
+						const pane = held.closest( selector );
+						return pane !== null && pane.hidden === true;
+					};
+
+					if( push !== true && held !== null && held !== bd && dc.activeElement === held && ( hid('[data-panel]') === true || hid('[data-tab]') === true ) )
+						focusTitle( panel );
 
 					if( typeof then === 'function' )
 						then();

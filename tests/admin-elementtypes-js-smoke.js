@@ -753,6 +753,76 @@ failedLoad( codec.parts( '@new' ) );
 check( '...and the blank form of a new type where the address names that', panel._ready === true && panel._isNew === true && form.classList.contains('admin-hidden') === false );
 hash = { panel : 'types', parts : [] };
 
+// The focus after a page is loaded at the address of a type, and after a step through the history that opens one
+const formHeading = function() { return findAll( form, function( el ) { return el.classList.contains('nino-admin-contextbar-title') } )[0] };
+const loadedAt = function( parts, held ) {
+	hash = { panel : 'types', parts : parts };
+	panel._ready = false;
+	active = held;
+	forget();
+	panel.init();
+	answer( 200, listOf( ALL.map( typeOf ) ) );
+	answer( 200, got( { uri : parts[0], title : 'Opened', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+};
+loadedAt( codec.parts( 'z3' ), null );
+check( 'a page loaded at the address of a type puts the focus on the heading of its form, as a click on the type does', form.classList.contains('admin-hidden') === false && formHeading() !== undefined && active === formHeading() );
+const chosen = control('button');
+loadedAt( codec.parts( 'z3' ), chosen );
+check( '...and takes nothing from a control the person has put it on by then', form.classList.contains('admin-hidden') === false && active === chosen );
+loadedAt( codec.parts( '@new' ), null );
+check( '...also for the blank form of a new type', panel._isNew === true && active === formHeading() );
+
+hash = { panel : 'types', parts : [] };
+panel._showList( null );
+active = rowOf('x4');
+panel._follow( codec.parts( 'z3' ) );
+answer( 200, got( { uri : 'z3', title : 'Zed three', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+check( 'a step through the history that opens a type from the list, with the focus on a row of it, puts the focus on the heading of the form and not on the name of the panel', form.classList.contains('admin-hidden') === false && active === formHeading() && active !== paneTitle );
+panel._showList( null );
+active = null;
+panel._follow( codec.parts( 'z3' ) );
+answer( 200, got( { uri : 'z3', title : 'Zed three', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+check( '...and with the focus nowhere it stays nowhere', form.classList.contains('admin-hidden') === false && active === null );
+panel._showList( null );
+
+// The focus is decided when the form is drawn: a control the person went to while the type was being read keeps it
+hash = { panel : 'types', parts : codec.parts( 'z3' ) };
+panel._ready = false;
+active = null;
+forget();
+panel.init();
+answer( 200, listOf( ALL.map( typeOf ) ) );
+active = chosen;
+answer( 200, got( { uri : 'z3', title : 'Zed three', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+check( 'a page loaded at the address of a type leaves the focus on a control that the person chose while the type was read', form.classList.contains('admin-hidden') === false && active === chosen );
+hash = { panel : 'types', parts : [] };
+panel._showList( null );
+active = rowOf('x4');
+panel._follow( codec.parts( 'z3' ) );
+active = chosen;
+answer( 200, got( { uri : 'z3', title : 'Zed three', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+check( '...and so does a step through the history that opens a type', form.classList.contains('admin-hidden') === false && active === chosen );
+
+// Where the focus stood when the form is drawn: in a pane that is hidden, on the name of the panel, in the list; the blank form takes it the same
+const hiddenBox = element('div');
+hiddenBox.setAttribute( 'hidden', '' );
+const inHiddenBox = control('button');
+hiddenBox.appendChild( inHiddenBox );
+pane.appendChild( hiddenBox );
+[ [ 'in a pane that is hidden', inHiddenBox ], [ 'on the name of the panel', paneTitle ] ].forEach( function( where ) {
+	panel._showList( null );
+	active = where[1];
+	panel._follow( codec.parts( 'z3' ) );
+	answer( 200, got( { uri : 'z3', title : 'Zed three', model : { title : { type : 'string' } }, elements : 0 } ), 'types/get' );
+	check( 'a step through the history that opens a type takes the focus into its form from where it stood '+ where[0], form.classList.contains('admin-hidden') === false && active === formHeading() );
+} );
+panel._showList( null );
+active = rowOf('x4');
+panel._follow( codec.parts( '@new' ) );
+check( '...and the blank form of a new type takes it from the list', panel._isNew === true && active === formHeading() );
+panel._showList( null );
+hash = { panel : 'types', parts : [] };
+
 // --- text is text, and the words are in both languages -------------------------------------------------------------------------------------------
 
 const script = fs.readFileSync( path.join( __dirname, '../_admin/Nino/Modules/Elements/assets/types.js' ), 'utf8' );
