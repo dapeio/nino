@@ -231,7 +231,8 @@ namespace Nino\Modules {
 		 *	@param		string		$targetFile				The bundle as the shortcode names it, eg. '/.cache/style.css'
 		 *	@param		bool			$asked						Whether the callbacks of '/nino/shortcodes/assets/output/...' may change the tag. They are written for the bundle a
 		 *																			template names - a preview that puts its own stylesheet in the place of the link, a page that has no script - and
-		 *																			the link of a bundle that follows another is the plain one: such a callback would draw its answer a second time
+		 *																			the link of a bundle that follows another is the plain one: such a callback would draw its answer a second time.
+		 *																			Every callback gets $targetFile as its third argument
 		 *
 		 *	@return 	string											Rendered html code, '' for a name that is no bundle
 		 */
@@ -253,7 +254,7 @@ namespace Nino\Modules {
 			$content	= self::$_template[$pathinfo['extension']];
 
 			if( $asked === true )
-				$content = \Nino\Callbacks::doCallbacks( $appData, '/nino/shortcodes/assets/output/'. $pathinfo['extension'], $content );
+				$content = \Nino\Callbacks::doCallbacks( $appData, '/nino/shortcodes/assets/output/'. $pathinfo['extension'], $content, $targetFile );
 			else
 				$content = self::LINKS[$pathinfo['extension']];
 

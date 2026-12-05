@@ -18,8 +18,10 @@ namespace Nino {
 		 *	Register a callable under a hook name. doCallbacks() calls it whenever
 		 *	that hook fires, in the order of the priority and then of the
 		 *	registration. The callable is handed the app data and the hook's
-		 *	argument by reference, and what it answers - unless that is null -
-		 *	takes the place of the argument for the callbacks after it.
+		 *	argument by reference, then whatever more the hook is fired with,
+		 *	by value (a callable that declares fewer parameters is handed
+		 *	fewer), and what it answers - unless that is null - takes the place
+		 *	of the argument for the callbacks after it.
 		 *
 		 *	What is not callable is said in a warning and not registered. A
 		 *	priority is 0 to 9, lower first; any other number is 5, the middle.
@@ -55,7 +57,7 @@ namespace Nino {
 			$appData['./nino/callbacks'][$name][$prio][] = $callback;
 		}
 
-		public static function doCallbacks( array &$appData, string $name, mixed &$args = null ): mixed {
+		public static function doCallbacks( array &$appData, string $name, mixed &$args = null, mixed ...$more ): mixed {
 
 			// Check registered callback
 			if( isset( $appData['./nino/callbacks'][$name] ) === false )
@@ -67,7 +69,7 @@ namespace Nino {
 			// needed
 			foreach( $appData['./nino/callbacks'][$name] AS $prioArray )
 				foreach( $prioArray as $callback )
-					$args = call_user_func_array( $callback, [ &$appData, &$args ] ) ?? $args;
+					$args = call_user_func_array( $callback, [ &$appData, &$args, ...$more ] ) ?? $args;
 
 			return $args;
 		}

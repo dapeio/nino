@@ -524,6 +524,37 @@ $without	= $link( $appData, '/.cache/colour.css' );
 check( 'a callback that answers another tag changes the link it is asked for', str_contains( $withIt, 'data-preview' ) === true );
 check( '...and the next link, where it answers nothing, is the plain tag', str_contains( $without, 'data-preview' ) === false && str_starts_with( $without, '<link rel="stylesheet" href="' ) === true && str_contains( $without, 'type="text/css"' ) === true );
 
+// The callbacks of the link are handed the bundle the link is written for, as the third argument. The default keeps a callback that is handed no bundle from stopping the run: it answers nothing
+echo "The link - a callback is handed the bundle its link is written for\n";
+
+$asked		= [];
+$forOne		= static function( array &$appData, string $tag, string $bundle = '' ) use ( &$asked ): ?string {
+	$asked[]	= $bundle;
+	return $bundle === '/.cache/colour.css' ? '<link rel="stylesheet" data-for-colour href="[[filename]]" />' : null;
+};
+$twoParams	= static function( array &$appData, string $tag ) use ( &$asked ): ?string {
+	$asked[]	= 'two';
+	return null;
+};
+\Nino\Callbacks::registerCallback( $appData, '/nino/shortcodes/assets/output/css', $forOne );
+\Nino\Callbacks::registerCallback( $appData, '/nino/shortcodes/assets/output/css', $twoParams );
+$mine			= $link( $appData, '/.cache/colour.css' );
+check( 'a callback is handed the name of the bundle its link is written for, and one that declares two parameters is called all the same', $asked === [ '/.cache/colour.css', 'two' ] && str_contains( $mine, 'data-for-colour' ) === true );
+$asked		= [];
+$other		= $link( $appData, '/.cache/next.css' );
+check( 'the link of a second bundle on the same page is asked with its own name, and a callback that answers for the first leaves that link plain', $asked === [ '/.cache/next.css', 'two' ]
+	&& str_contains( $other, 'data-for-colour' ) === false && str_starts_with( $other, '<link rel="stylesheet" href="' ) === true );
+
+$jsAsked	= [];
+\Nino\Callbacks::registerCallback( $appData, '/nino/shortcodes/assets/output/js', static function( array &$appData, string $tag, string $bundle = '' ) use ( &$jsAsked ): ?string {
+	$jsAsked[]	= $bundle;
+	return null;
+} );
+$appData['/nino/html/assets']['/.cache/colour.js'] = [ '/assets/colour.js' ];
+\Nino\Filesystem::putFileContent( $appData, '/assets/colour.js', 'var colour = 1;' );
+$link( $appData, '/.cache/colour.js' );
+check( 'the callbacks of a script link are handed its bundle as well', $jsAsked === [ '/.cache/colour.js' ] );
+
 // --- The colour tokens under the grounds -----------------------------------------------
 
 echo "The bundle of the parts - a rule that sets each colour token under every ground\n";

@@ -391,6 +391,26 @@ $drafted = \Nino\Html::renderHtml( $bundle, '[assets /.cache/style.css]' );
 check( 'a callback that changes the link of the bundle a page names does not change the link of the bundle that follows it', substr_count( $drafted, '<style>/* draft */</style>' ) === 1
 	&& array_values( $links( $drafted ) ) === [ 'extra.css' ] );
 
+// The same callback, handed the bundle: it answers for the one it names and the second bundle of the page keeps its own link, asked with its own name
+$sides = ninoSandbox( 'form-lazy-sides' );
+$sidesDir = ninoSandboxDir( $sides );
+$sides['/nino/modules'] = [ '\\Nino\\Modules\\Assets' ];
+mkdir( $sidesDir. '/private/assets', 0777, true );
+\Nino\Filesystem::putFileContent( $sides, '/assets/base.css', '.base { color: blue; }' );
+\Nino\Filesystem::putFileContent( $sides, '/assets/side.css', '.side { color: green; }' );
+\Nino\Html::addAsset( $sides, '/.cache/style.css', '/assets/base.css' );
+\Nino\Html::addAsset( $sides, '/.cache/side.css', '/assets/side.css' );
+\Nino\Modules\Assets::init( $sides );
+$asked = [];
+\Nino\Callbacks::registerCallback( $sides, '/nino/shortcodes/assets/output/css', static function( array &$appData, string $template, string $name = '' ) use ( &$asked ): ?string {
+	$asked[] = $name;
+	return $name === '/.cache/style.css' ? '<style>/* only for the site bundle */</style>' : null;
+} );
+$twoBundles = \Nino\Html::renderHtml( $sides, '[assets /.cache/style.css][assets /.cache/side.css]' );
+check( 'a page with a second bundle asks the callbacks once for each, with the name of that bundle', $asked === [ '/.cache/style.css', '/.cache/side.css' ] );
+check( '...and the callback that answers for the first one leaves the link of the second as it is', str_contains( $twoBundles, '/* only for the site bundle */' ) === true && array_values( $links( $twoBundles ) ) === [ 'side.css' ] );
+\Nino\Filesystem::removeDir( $sidesDir );
+
 $_SESSION = [];
 \Nino\Filesystem::removeDir( $bundleDir );
 
