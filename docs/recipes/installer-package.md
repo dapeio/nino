@@ -108,7 +108,7 @@ Supported unit keys in the current installer:
 | `navs` | Menus the wizard creates when the project does not have them: `nav key => [ Element-URI, ... ]`, e.g. `'legal' => [ '/legal/imprint', '/legal/privacy' ]` - see below |
 | `menus` | A feature's unit only: pages the feature routes at run time, offered to menus the project has, once, at the first application of the unit - `menu key => [ Element-URI, ... ]`, e.g. `'main' => [ '/blog' ]` - see below |
 | `blacklist` | Text keys merged into `text/blacklist.php` |
-| `whenNoPages` | `true`: a feature's unit is applied as a whole where the project has no page yet, and not at all where it has one - see [the install unit](../features.md#the-install-unit) |
+| `whenNoPages` | `true`: a feature's unit is applied as a whole where the project has no page of its own yet (pages that another installed feature's unit laid do not count), and not at all where it has one - see [the install unit](../features.md#the-install-unit) |
 | `config` | Top-level defaults written only when absent - a key `\Nino\AppData::DEFAULTS` sets is never absent, so a unit does not restate a framework default |
 
 Do not add decorative manifest keys and assume the installer uses them. If new

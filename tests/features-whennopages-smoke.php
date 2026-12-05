@@ -18,6 +18,8 @@ declare(strict_types=1);
  *													   the project has a page as where it has none
  *													   a page that answers with an error status - a 404 page - is none; the decision reads the routes that are stored, not those a module registers at run time
  *													E. what the panel says after Apply content, after switching on and after an update: the answer and the log name why nothing was placed, in a sentence of the interface language
+ *													F. the pages of the unit of another feature that has a record are no pages of the project: the start of a site is placed whole beside them; a page of that unit whose body the
+ *													   project changed, and a page of the project, are pages
  *
  *	Usage: php tests/features-whennopages-smoke.php
  */
@@ -55,6 +57,7 @@ $unit = static function( string $key, string $name, bool $when ): void {
 
 $unit( 'starter', 'Starter', true );
 $unit( 'plain', 'Plain', false );
+$unit( 'other', 'Other', false );
 
 require __DIR__. '/harness.php';
 
@@ -269,6 +272,65 @@ check( '...and a feature whose unit was placed says nothing of it', ( $body['ski
 
 $words = [ 'en_US' => include __DIR__. '/../_admin/Nino/Modules/Features/text/en_US.php', 'de_DE' => include __DIR__. '/../_admin/Nino/Modules/Features/text/de_DE.php' ];
 check( 'the sentence is in both languages of the panel, and names the feature', str_contains( (string) ( $words['en_US']['[[/_admin/features/msg/unit-skipped]]'] ?? '' ), '%s' ) === true && str_contains( (string) ( $words['de_DE']['[[/_admin/features/msg/unit-skipped]]'] ?? '' ), '%s' ) === true );
+
+// --- F. the pages of another feature's unit ----------------------------------------------------------------------------------
+
+echo "\nThe pages of another feature\n";
+
+// A feature without the key, switched on first, lays a page: the page is that feature's and the project has begun nothing
+$app = $project( [] );
+\Nino\Features::activate( $app, 'other' );
+$report = null;
+$result = \Nino\Features::activate( $app, 'starter', [], $report );
+
+check( 'where only the page of the unit of another feature is stored, the unit that is the start of a site is placed whole beside it', $result === true && $placed( $app, 'starter' ) === true && $placed( $app, 'other' ) === true && ( $report['skipped'] ?? '' ) === ''
+	&& $report['routes']['added'] === 2 );
+
+// The project took that page for its own: the key of the unit's route with a body of its own
+$app = $project( [] );
+\Nino\Features::activate( $app, 'other' );
+\Nino\Filesystem::mutate( $app, '/config.php', static function( array $content ): array {
+	$content['/nino/http/routes']['GET://other']['body'] = '[template /templates/page-about]';
+	return $content;
+} );
+$report = null;
+$result = \Nino\Features::activate( $app, 'starter', [], $report );
+
+check( 'a page of the unit of another feature whose body the project changed is a page of the project: the unit is left out', $result === true && ( $report['skipped'] ?? '' ) === 'pages' && $placed( $app, 'starter' ) === false );
+
+// A page of the project beside the page of the other feature
+$app = $project( $about );
+\Nino\Features::activate( $app, 'other' );
+$report = null;
+$result = \Nino\Features::activate( $app, 'starter', [], $report );
+
+check( 'a page of the project beside the page of the unit of another feature: the unit is left out', $result === true && ( $report['skipped'] ?? '' ) === 'pages' && $placed( $app, 'starter' ) === false );
+
+// A feature of the catalogue that was never switched on has no record: its unit tells nothing of the project's pages, and a page of the project with the body of its route is the project's
+$app = $project( [ 'GET://plain' => [ 'uri' => '/plain', 'body' => '[template /templates/page-plain]' ] ] );
+$report = null;
+$result = \Nino\Features::activate( $app, 'starter', [], $report );
+
+check( 'a page of the project that equals a route of the unit of a feature with no record is a page of the project: the unit is left out', $result === true && ( $report['skipped'] ?? '' ) === 'pages' && $placed( $app, 'starter' ) === false );
+
+// A feature with a record whose manifest cannot be read tells no route: the activation goes through and its page is the project's
+$app = $project( [] );
+\Nino\Features::activate( $app, 'other' );
+$manifest = (string) file_get_contents( NINO_FEATURES_DIR. '/Other/install/manifest.php' );
+file_put_contents( NINO_FEATURES_DIR. '/Other/install/manifest.php', "<?php return [ 'routes' => [" );
+unset( $app['./nino/features/all'] );
+$report = null;
+
+// What is thrown is the result, so that a throw is a failed check and not the end of the suite
+try {
+	$result = \Nino\Features::activate( $app, 'starter', [], $report );
+} catch( \Throwable $e ) {
+	$result = get_class( $e );
+}
+
+file_put_contents( NINO_FEATURES_DIR. '/Other/install/manifest.php', $manifest );
+
+check( 'a feature whose manifest cannot be read tells no route: the activation of the start of a site goes through, and the page of that feature counts as the project\'s', $result === true && ( $report['skipped'] ?? '' ) === 'pages' && $placed( $app, 'starter' ) === false );
 
 $empty = [];
 ninoDone( $empty );

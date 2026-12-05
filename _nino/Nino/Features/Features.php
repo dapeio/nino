@@ -2852,7 +2852,7 @@ namespace Nino {
 		 *	@param		array 		&$blacklist		(reference) Collected blacklist keys, appended to
 		 *	@param		array 		&$config			(reference) Collected config defaults, key => value, for the caller to write
 		 *	@param		bool			$overwrite		Whether the unit replaces what the project has
-		 *	@param		array|null	&$report		(reference) What the unit added and what the project had already, kind by kind: 'routes', 'files', 'templates', 'types', 'slots', 'elements' and 'texts', each { added, present } - read before each is placed, so that a second run says it added nothing. What $overwrite replaces counts as added. A unit that was left out because the project has a page (see 'whenNoPages') adds 'skipped' => 'pages' and every count is 0
+		 *	@param		array|null	&$report		(reference) What the unit added and what the project had already, kind by kind: 'routes', 'files', 'templates', 'types', 'slots', 'elements' and 'texts', each { added, present } - read before each is placed, so that a second run says it added nothing. What $overwrite replaces counts as added. A unit that was left out because the project has a page of its own (see 'whenNoPages'; a page that the unit of another feature laid is none) adds 'skipped' => 'pages' and every count is 0
 		 *	@param		bool			$reapply			The unit is applied to a feature that is on already: elements are content, and one the project deleted is not brought back, so the elements of a type the project had before this run are not seeded - a type it did not have comes with its elements
 		 *
 		 *	@return 	true|string							true, or the first file the unit could not
@@ -2874,12 +2874,36 @@ namespace Nino {
 			/*	A unit that says 'whenNoPages' is the start of a site, and a project that has a page has begun one: decided once, against the routes the
 				project had before the unit, and before anything is written - the unit's own routes do not count against it, and a page that answers with an error status, a 404 page, is no page that a site has begun with. Nothing of it is placed
 				then, no route, file, template, picture place, text, type, element, blacklist key or default, and the activation goes on without it	*/
-			if( $overwrite === false && ( $manifest['whenNoPages'] ?? false ) === true )
+			if( $overwrite === false && ( $manifest['whenNoPages'] ?? false ) === true ) {
+
+				/*	A page that another feature's unit laid is no start the project made: a portal switched on before Theme left '/' to a 404 page when its pages counted
+					(measured: crm-portal, then theme - the unit was skipped and GET / answered 404; theme first, 200). A route is such a page when its key and its body
+					are those of a route in the unit of another feature that has a record (installed, switched on or off). A page the project changed - its own body under the key of the unit - and a page
+					of the feature's own unit count, and so does a page of a feature whose directory is gone: there is no manifest to tell it by	*/
+				$others = [];
+				foreach( self::all( $appData ) as $other )
+					if( $other['installed'] !== null && realpath( $other['dir']. '/install' ) !== realpath( $unitDir ) ) {
+
+						// A manifest that cannot be read - a file that does not parse, one that is no array - tells no route: its pages are the project's, and the activation goes on
+						try {
+							$otherRoutes = (array) ( self::readUnitManifest( $other['dir']. '/install' )['routes'] ?? [] );
+						}
+						catch( \Throwable ) {
+							$otherRoutes = [];
+						}
+
+						foreach( $otherRoutes as $otherKey => $otherRoute )
+							if( is_array( $otherRoute ) === true )
+								$others[(string) $otherKey][] = $otherRoute['body'] ?? null;
+					}
+
 				foreach( $routes as $routeKey => $route )
-					if( is_array( $route ) === true && \Nino\Pages::isPageRoute( (string) $routeKey, $route ) === true && (int) ( $route['statusCode'] ?? 200 ) < 400 ) {
+					if( is_array( $route ) === true && \Nino\Pages::isPageRoute( (string) $routeKey, $route ) === true && (int) ( $route['statusCode'] ?? 200 ) < 400
+						&& in_array( $route['body'] ?? null, $others[(string) $routeKey] ?? [], true ) === false ) {
 						$report['skipped'] = 'pages';
 						return true;
 					}
+			}
 
 			foreach( ( $manifest['routes'] ?? [] ) as $routeKey => $route ) {
 				if( isset( $route['locale'] ) === true && in_array( $route['locale'], $locales, true ) === false )
