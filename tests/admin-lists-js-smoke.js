@@ -279,8 +279,8 @@ check( 'a clickable table row draws its own ring, inside the row the scroller wo
 	check( 'a heading that is given the focus rings in the blue like a control, and not in the two lines the browser draws', /:is\(h1, h2, h3, h4, h5, h6, \[role="heading"\]\)\[tabindex="-1"\]:focus-visible \{[^}]*outline: 2px solid var\(--editor-blue\);[^}]*outline-offset: 2px;/s.test( sharedCss ) );
 
 	// The room of the bars: the root scroller of a phone and the pane of a desktop; the page measures the rail and the highest bar at the foot, and the tokens are the room where it has not
-	check( 'the stylesheet keeps the room of the bars clear of the scroller: the measured room of the action bar below, the rail or the context bar above - on the page and on the pane',
-		/\nhtml \{[^}]*scroll-padding-block-start: calc\(max\(var\(--nino-admin-rail-room, 0px\), var\(--nino-admin-contextbar-height\)\) \+ \.5rem\);[^}]*scroll-padding-block-end: calc\(var\(--nino-admin-actionbar-room, var\(--nino-admin-actionbar-height\)\) \+ \.5rem\);/s.test( sharedCss )
+	check( 'the stylesheet keeps the room of the bars clear of the scroller: the measured room of the action bar below, the rail and the context bar above - on the page and on the pane',
+		/\nhtml \{[^}]*scroll-padding-block-start: calc\(var\(--nino-admin-rail-room, 0px\) \+ var\(--nino-admin-contextbar-height\) \+ \.5rem\);[^}]*scroll-padding-block-end: calc\(var\(--nino-admin-actionbar-room, var\(--nino-admin-actionbar-height\)\) \+ \.5rem\);/s.test( sharedCss )
 		&& /\.nino-admin-pane \{[^}]*scroll-padding-block-start: calc\(var\(--nino-admin-contextbar-height\) \+ \.5rem\);[^}]*scroll-padding-block-end: calc\(var\(--nino-admin-actionbar-room, var\(--nino-admin-actionbar-height\)\) \+ \.5rem\);/s.test( sharedCss )
 		&& /\.nino-admin-contextbar \{[^}]*min-height: var\(--nino-admin-contextbar-height\);/s.test( sharedCss ) );
 

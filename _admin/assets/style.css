@@ -256,13 +256,15 @@ html {
 	font-size:15px;
 	/* The bars lie over the edge of the scroller - the rail sticks to the head of
 	   a page below 64rem and the action bar is fixed to the foot, the context
-	   bar is pinned to the head of the pane from a desktop's width on - and a
-	   field that the Tab key brings into view is scrolled up to that edge and no
-	   further. The scroller keeps their room clear: the page on a phone, the
-	   pane (below) from a desktop's width on. The script measures the rail and
-	   the highest action bar (Nino.adminUi.keepClear()) and the room is as high
-	   as they are; without it the tokens are */
-	scroll-padding-block-start: calc(max(var(--nino-admin-rail-room, 0px), var(--nino-admin-contextbar-height)) + .5rem);
+	   bar is pinned to the head of the pane from a desktop's width on and under
+	   the rail below it - and a field that the Tab key brings into view is
+	   scrolled up to that edge and no further. The scroller keeps their room
+	   clear: the page on a phone, the pane (below) from a desktop's width on.
+	   The script measures the rail and the highest action bar
+	   (Nino.adminUi.keepClear()) and the room is as high as they are; without it
+	   the tokens are. Where the rail is a column at the side its room is 0, so
+	   the sum is the height of the context bar alone */
+	scroll-padding-block-start: calc(var(--nino-admin-rail-room, 0px) + var(--nino-admin-contextbar-height) + .5rem);
 	scroll-padding-block-end: calc(var(--nino-admin-actionbar-room, var(--nino-admin-actionbar-height)) + .5rem);
 }
 
@@ -3598,6 +3600,22 @@ a {
 	box-shadow: 0 1px 0 rgba(15,23,42,.025);
 	backdrop-filter: blur(18px) saturate(170%);
 	-webkit-backdrop-filter: blur(18px) saturate(170%);
+}
+
+/* Below 64rem the page is the scroller and the rail sticks to its head (z-index 30), as high as the script measured it
+   (--nino-admin-rail-room, Nino.adminUi.keepClear()). The bar sticks under it: with the offset of -1rem it sat behind the
+   rail and was never to be seen once the page had scrolled. From 64rem on the pane scrolls, and its padding makes the
+   -1rem the pane's top edge. The pane's scroll margin is the bar's own room taken back, so that scrollIntoView() puts the
+   start of the pane right under the rail, where the bar is, and not under the bar as well. Measured in Chromium at
+   390, 768, 1023, 1024 and 1280px, at the top and scrolled */
+@media (max-width: 63.999rem) {
+	.nino-admin .nino-admin-contextbar {
+		top: var(--nino-admin-rail-room, 0px);
+	}
+
+	:where(.nino-admin) .nino-admin-pane {
+		scroll-margin-block-start: calc((var(--nino-admin-contextbar-height) + .5rem) * -1);
+	}
 }
 
 .nino-admin .nino-admin-contextbar .nino-admin-back-link {

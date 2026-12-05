@@ -3303,6 +3303,9 @@
 			// can take the focus for the jump only: one that always could would take it
 			// from a click on any text in it, and the Tab key would start again at its
 			// first control instead of after the text that was clicked
+			// The focus does not scroll (focus() leaves a pane that is partly in view
+			// where it is, with its start above the screen): the pane goes back to its
+			// own start and the page to the pane, whose scroll margin keeps it clear of the rail
 			const content = dc.getElementById('admin-content-wrap');
 			dc.querySelectorAll('.nino-admin-skip').forEach( function( skip ) {
 				skip.addEventListener( 'click', function( ev ) {
@@ -3311,7 +3314,9 @@
 						return;
 					content.setAttribute( 'tabindex', '-1' );
 					content.addEventListener( 'blur', function() { content.removeAttribute('tabindex') }, { once : true } );
-					content.focus();
+					content.focus( { preventScroll : true } );
+					content.scrollTop = 0;
+					content.scrollIntoView( { block : 'start' } );
 				} );
 			} );
 			// The strip stands in the pane's head, beside the panel's name

@@ -581,8 +581,17 @@ check( 'the title of the document follows the screen on show: the name of the ta
 const hashBefore = shell.location.hash;
 let skipped = 0;
 check( 'the pane is no target of the focus until the link is followed', contentWrap.getAttribute('tabindex') === null );
+// A pane that was scrolled by its reader, and the calls that bring it into view: the focus does not scroll, the page does
+const focusGiven = contentWrap.focus;
+const scrolled = [];
+const focusArguments = [];
+contentWrap.scrollTop = 300;
+contentWrap.focus = function( options ) { focusArguments.push( options ); focusGiven() };
+contentWrap.scrollIntoView = function( options ) { scrolled.push( options ) };
 skipLink.listeners.click( { preventDefault : function() { skipped++ } } );
 check( 'the skip link puts the focus on the pane and leaves the address alone', skipped === 1 && contentWrap.focused === true && shell.location.hash === hashBefore );
+check( '...the focus itself does not scroll, which would leave a pane that is partly in view with its start above the screen', focusArguments.length === 1 && ( focusArguments[0] ?? {} ).preventScroll === true );
+check( '...the pane goes back to its own start and the page scrolls to the start of the pane', contentWrap.scrollTop === 0 && scrolled.length === 1 && scrolled[0].block === 'start' );
 check( '...which can take it for the jump: the pane is made a target of the focus, and not a stop of the Tab key', contentWrap.getAttribute('tabindex') === '-1' );
 contentWrap.listeners.blur();
 check( '...and is none again as the focus leaves it, so that a click on a text in the pane starts the Tab key after the text', contentWrap.getAttribute('tabindex') === null );
