@@ -267,6 +267,21 @@ panel.init();
 answer( 200, { status : true, retry : 3600 } );
 check( 'a shell that has no mode is told nothing, and the notice is drawn all the same', banners( content ).length === 1 );
 
+// A feature that switched the mode on the server says so through said(): the
+// notice and the shell follow
+Nino.admin.mode = { maintenance : function( on ) { told.push( on ) } };
+told.length = 0;
+present( true );
+requests.length = 0;
+panel.init();
+answer( 200, { status : false, retry : 3600 } );
+requests.length = 0;
+panel.said( true );
+check( 'a feature that switched the maintenance page on says so, and the notice is drawn and the shell told, with no request', banners( content ).length === 1 && told[told.length - 1] === true && requests.length === 0 );
+panel.said( false );
+check( '...and when it switched it off the notice goes and the shell is told', banners( content ).length === 0 && told[told.length - 1] === false );
+delete Nino.admin.mode;
+
 // --- the words ---------------------------------------------------------------
 
 check( 'both interface languages have the two words', [ moduleEn, moduleDe ].every( function( map ) {

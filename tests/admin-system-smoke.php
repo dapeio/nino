@@ -3615,8 +3615,22 @@ check( 'apiSet rejects a non-integer retry rather than casting it', $status === 
 check( 'a rejected field leaves config.php exactly as it was', \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/maintenance/status'] === true
 	&& \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/maintenance/retry'] === 120 );
 
-check( 'log() names the direction of the switch', \Nino\Modules\Maintenance\Admin::log( 'maintenance/set', [ 'status' => true ] ) === 'Switch maintenance on'
-	&& \Nino\Modules\Maintenance\Admin::log( 'maintenance/set', [ 'status' => false ] ) === 'Switch maintenance off' );
+// A real request through the shell: the switch writes through \Nino\Modules\Maintenance::set(), and the one line of the activity log is the function's
+$maintenanceLogWas = $appData['/nino/admin/logs'] ?? true;
+$maintenanceModulesWere = $appData['/nino/modules'];
+$appData['/nino/modules'][] = '\\Nino\\Modules\\Maintenance';
+$appData['/nino/admin/logs'] = true;
+$maintenanceLines = static fn( string $message ): int => count( array_filter( \Nino\Modules\Logs\Admin::recentLines( $appData, 500 ), static fn( string $line ): bool => str_ends_with( $line, '  '. $message ) ) );
+$maintenanceOnBefore = $maintenanceLines( 'Switch maintenance on' );
+$maintenanceOffBefore = $maintenanceLines( 'Switch maintenance off' );
+[ $status ] = ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'status' => false, 'retry' => 600 ], 'maintenance/set' );
+check( 'a switch through the shell is answered 200 and writes the status and the retry in one write', $status === 200 && \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/maintenance/status'] === false
+	&& \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/maintenance/retry'] === 600 );
+check( '...and leaves exactly one line in the activity log, from the function and not a second one from the shell', $maintenanceLines( 'Switch maintenance off' ) === $maintenanceOffBefore + 1 );
+[ $status ] = ninoCall( $appData, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'status' => true, 'retry' => 600 ], 'maintenance/set' );
+check( '...the switch on leaves one line too, and no line of the other direction', $status === 200 && $maintenanceLines( 'Switch maintenance on' ) === $maintenanceOnBefore + 1 && $maintenanceLines( 'Switch maintenance off' ) === $maintenanceOffBefore + 1 );
+$appData['/nino/admin/logs'] = $maintenanceLogWas;
+$appData['/nino/modules'] = $maintenanceModulesWere;
 
 // The panel draws its retry field from the answer, so the bounds the answer
 // names are the ones apiSet holds a value to: both edges are taken, a second

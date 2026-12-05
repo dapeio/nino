@@ -95,13 +95,6 @@ namespace Nino\Modules\Maintenance {
 			return [ 'value' => '', 'label' => '/_admin/dashboard/label/maintenance' ];
 		}
 
-		public static function log( string $action, array $data ): string {
-			return match( $action ) {
-				'maintenance/set' => ( $data['status'] ?? false ) === true ? 'Switch maintenance on' : 'Switch maintenance off',
-				default						 => '',
-			};
-		}
-
 		/**
 		 *	The current state - unlike Modules\Config\Admin::apiList(), read
 		 *	straight from $appData rather than re-reading config.php: nothing
@@ -124,9 +117,9 @@ namespace Nino\Modules\Maintenance {
 
 		/**
 		 *	Switch the site on or off, and save the Retry-After seconds in
-		 *	the same write. Both keys or neither: a half-applied save would
-		 *	leave the switch on with a Retry-After config.php never actually
-		 *	held
+		 *	the same write (Maintenance::set(), which writes the log line too).
+		 *	Both keys or neither: a half-applied save would leave the switch on
+		 *	with a Retry-After config.php never actually held
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -152,10 +145,8 @@ namespace Nino\Modules\Maintenance {
 				return;
 			}
 
-			$appData['/nino/maintenance/status']	= $status;
-			$appData['/nino/maintenance/retry']	= $retry;
-
-			\Nino\AppData::writeContentData( $appData, [ '/nino/maintenance/status', '/nino/maintenance/retry' ] );
+			if( \Nino\Modules\Maintenance::set( $appData, $status, $retry ) === false )
+				\Nino\Runtime::fail( 'Maintenance\\Admin::apiSet(): failed to write config.php.' );
 
 			\Nino\Http::ok( $request, self::_state( $appData ) );
 		}

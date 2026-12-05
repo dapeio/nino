@@ -138,6 +138,62 @@ namespace Nino\Modules {
 		}
 
 		/**
+		 *	Switch the maintenance page on or off and keep the choice in config.php:
+		 *	the one writer of /nino/maintenance/status, whoever asks - the panel's
+		 *	switch (Admin::apiSet()) and any code that wants the site closed for a
+		 *	while, eg. a feature before a change that makes the pages worth looking at
+		 *	before a visitor sees them. Such a caller checks that the module is
+		 *	delivered and active first, and switches the mode off itself: nothing
+		 *	does it later.
+		 *
+		 *	Config.php is written under its own lock, and a write that fails is no
+		 *	fatal end of the request, unlike AppData::writeContentData(): the answer is
+		 *	false and neither the file nor $appData changed, so the caller can say that
+		 *	the mode was not switched and carry on. A value that is the one already held
+		 *	is true, with no write and no line in the log. One line is written otherwise
+		 *	(Activity::write(), the signed-in account's mail, or "system" where none is
+		 *	signed in), worded as the panel always did.
+		 *
+		 *	A backup taken while the mode is on holds it, and every restore of that
+		 *	backup puts the site into maintenance.
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		bool			$on						True for the maintenance page, false for the site
+		 *	@param		int|null	$retry				Retry-After seconds, written in the same write; null keeps the stored value
+		 *
+		 *	@return 	bool										True where the mode is as asked, false where config.php could not be written
+		 */
+		public static function set( array &$appData, bool $on, ?int $retry = null ): bool {
+
+			$values = [];
+
+			if( ( $appData['/nino/maintenance/status'] ?? false ) !== $on )
+				$values['/nino/maintenance/status'] = $on;
+
+			if( $retry !== null && ( $appData['/nino/maintenance/retry'] ?? null ) !== $retry )
+				$values['/nino/maintenance/retry'] = $retry;
+
+			if( count( $values ) === 0 )
+				return true;
+
+			$written = \Nino\Filesystem::mutate( $appData, '/config.php', function( array $content ) use ( $values ): array {
+				return array_merge( $content, $values );
+			} );
+
+			if( $written === false )
+				return false;
+
+			foreach( $values as $key => $value )
+				$appData[$key] = $value;
+
+			$user = \Nino\Auth::getCurrentUser( $appData );
+
+			\Nino\Activity::write( $appData, $user !== false && is_string( $user['mail'] ?? null ) === true && $user['mail'] !== '' ? $user['mail'] : 'system', $on === true ? 'Switch maintenance on' : 'Switch maintenance off' );
+
+			return true;
+		}
+
+		/**
 		 *	Register the response override, and - while the switch is on -
 		 *	take the full-page cache out of the loop for the rest of this
 		 *	request. Runtime only, never persisted: config.php's own

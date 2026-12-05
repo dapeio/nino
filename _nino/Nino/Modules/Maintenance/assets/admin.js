@@ -108,6 +108,21 @@
 		},
 
 		/**
+		 *	The site was switched into or out of its maintenance page by
+		 *	something other than this panel - a feature that called
+		 *	Modules\Maintenance::set() on the server and answered the state it
+		 *	left: the notice and the shell follow it as they follow this panel's
+		 *	own save
+		 *
+		 *	@param		{boolean}		on
+		 *
+		 *	@return		void
+		 */
+		said : function( on ) {
+			Nino.admin.maintenance._banner( on === true );
+		},
+
+		/**
 		 *	The notice that the site shows the maintenance page, at the top of
 		 *	the workbench's content column - above every panel, not in this
 		 *	one's pane, since it is for whoever is working anywhere in it.

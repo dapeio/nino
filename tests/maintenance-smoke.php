@@ -317,6 +317,71 @@ check( 'the maintenance page the wizard copies is an article with its title and 
 
 echo "\n";
 
+// --- set() ------------------------------------------------------------------
+
+echo "Modules\\Maintenance::set - a call switches the mode and keeps it in config.php\n";
+
+$setApp = $appData;
+$setApp['/nino/admin/logs'] = true;
+unset( $setApp['./nino/auth/current'] );
+$setApp['/nino/maintenance/status'] = false;
+unset( $setApp['/nino/maintenance/retry'] );
+
+$stored = static fn(): array => \Nino\Filesystem::getFileContent( $setApp, '/config.php', [] );
+$lines = static fn( string $message ): int => count( array_filter( \Nino\Modules\Logs\Admin::recentLines( $setApp, 500 ), static fn( string $line ): bool => str_ends_with( $line, '  '. $message ) ) );
+$configBytes = static fn(): string => (string) file_get_contents( \Nino\Filesystem::path( $setApp, '/config.php' ) );
+
+$onBefore = $lines( 'Switch maintenance on' );
+check( 'set() on answers true', \Nino\Modules\Maintenance::set( $setApp, true ) === true );
+check( '...config.php and the running request hold the mode', ( $stored()['/nino/maintenance/status'] ?? null ) === true && $setApp['/nino/maintenance/status'] === true );
+check( '...one line is in the log, with "system" where nobody is signed in', $lines( 'Switch maintenance on' ) === $onBefore + 1
+	&& count( array_filter( \Nino\Modules\Logs\Admin::recentLines( $setApp, 500 ), static fn( string $line ): bool => str_contains( $line, '  system  Switch maintenance on' ) ) ) >= 1 );
+
+$home = maintenanceRequest( '/' );
+check( '...a visitor is answered 503 while it is on', \Nino\Modules\Maintenance::_prepare( $setApp, $home ) === true && $home['/nino/http/response']['statusCode'] === 503 );
+$setApp['./nino/auth/current'] = [ 'mail' => 'operator@example.com', 'perms' => [] ];
+$seen = maintenanceRequest( '/' );
+check( '...and a signed-in account sees the site', \Nino\Modules\Maintenance::_prepare( $setApp, $seen ) === false && $seen['/nino/http/response']['statusCode'] === 200 );
+
+$before = $configBytes();
+$mtime = filemtime( \Nino\Filesystem::path( $setApp, '/config.php' ) );
+check( 'set() on while it is on answers true', \Nino\Modules\Maintenance::set( $setApp, true ) === true );
+check( '...writes nothing and no line', $configBytes() === $before && $lines( 'Switch maintenance on' ) === $onBefore + 1 && clearstatcache() === null && filemtime( \Nino\Filesystem::path( $setApp, '/config.php' ) ) === $mtime );
+
+$offBefore = $lines( 'Switch maintenance off' );
+check( 'set() off answers true', \Nino\Modules\Maintenance::set( $setApp, false ) === true );
+check( '...config.php and the running request hold it, and the line names the account', ( $stored()['/nino/maintenance/status'] ?? null ) === false && $setApp['/nino/maintenance/status'] === false
+	&& $lines( 'Switch maintenance off' ) === $offBefore + 1
+	&& count( array_filter( \Nino\Modules\Logs\Admin::recentLines( $setApp, 500 ), static fn( string $line ): bool => str_contains( $line, '  operator@example.com  Switch maintenance off' ) ) ) === 1 );
+unset( $setApp['./nino/auth/current'] );
+$offAgain = $configBytes();
+check( 'set() off while it is off writes nothing and no line', \Nino\Modules\Maintenance::set( $setApp, false ) === true && $configBytes() === $offAgain && $lines( 'Switch maintenance off' ) === $offBefore + 1 );
+
+\Nino\Modules\Maintenance::set( $setApp, true, 900 );
+\Nino\Modules\Maintenance::set( $setApp, false );
+check( 'the stored retry time stays as it is when none is handed over', ( $stored()['/nino/maintenance/retry'] ?? null ) === 900 && $setApp['/nino/maintenance/retry'] === 900 );
+check( '...and a retry time handed over is written in the same write', \Nino\Modules\Maintenance::set( $setApp, false, 1200 ) === true && $stored()['/nino/maintenance/retry'] === 1200 && $setApp['/nino/maintenance/retry'] === 1200 );
+
+// A config.php that cannot be written: the configuration path is a plain file, so nothing can be created inside it, for root too
+$failDir = $sandbox. '/set-fail';
+mkdir( $failDir, 0777, true );
+file_put_contents( $failDir. '/not-a-directory', 'x' );
+$failApp = $setApp;
+$failApp['./nino/filesystem/configpath'] = $failDir. '/not-a-directory';
+// The paths of the files read so far are cached under the old configuration path
+unset( $failApp['./nino/filesystem/cache'] );
+$failApp['/nino/maintenance/status'] = false;
+$failLines = $lines( 'Switch maintenance on' );
+$failed = null;
+ninoErrors( function() use ( &$failApp, &$failed ) {
+	$failed = \Nino\Modules\Maintenance::set( $failApp, true );
+}, $failure );
+check( 'a write that fails answers false, ends no request and changes nothing', $failed === false && $failure === null && $failApp['/nino/maintenance/status'] === false
+	&& $lines( 'Switch maintenance on' ) === $failLines );
+check( '...and the lock of config.php is given back: the call works once the file can be written', \Nino\Modules\Maintenance::set( $setApp, true ) === true && $stored()['/nino/maintenance/status'] === true );
+
+echo "\n";
+
 // --- Cleanup ------------------------------------------------------------
 
 ninoDone( $appData );
