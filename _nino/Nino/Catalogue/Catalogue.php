@@ -32,7 +32,7 @@ namespace Nino {
 	 *											"archive": "https://.../feature-newsletter-1.0.0.tar.gz", "sha256": "...", "size": 12345, "released": "2026-09-07"
 	 *										}, {
 	 *											"kind": "theme", "key": "craft", "version": "1.1.0", "name": ..., "description": ...,
-	 *											"requires": { "nino": "^2.0", "features": [ "themes" ], "fonts": [ "lora" ] },
+	 *											"requires": { "nino": "^2.0", "features": [ "theme" ], "fonts": [ "lora" ] },
 	 *											"parts": { "cards": { "feature": "cards", "contract": "^2.0" } }, "blocks": [ "hero-soft" ],
 	 *											"preview": { "url": "https://.../craft.webp", "sha256": "...", "size": 41230 },
 	 *											"archive": "...", "sha256": "...", "size": 48211, "released": "..."

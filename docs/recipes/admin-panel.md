@@ -1947,7 +1947,7 @@ const spacing = Nino.adminUi.steps( {
 	},
 } );
 const accordion = Nino.adminUi.accordion( {
-	address : { panel : 'themes', parts : [ 'craft' ] },
+	address : { panel : 'theme-lab', parts : [ 'tokens' ] },
 	open : 'page',
 	sections : [
 		{ key : 'brand', label : 'Brand', summary : 'Two colours', content : function() { return Nino.adminUi.hint( 'Made when the section first opens.' ) } },
@@ -2107,7 +2107,7 @@ level.appendChild( bar.el );           // saveBar()
 ### Workbench screens that save as a whole: the preview loop, the conflict and the save bar
 
 Three more builders, for a panel that edits a draft, shows it in a split view and saves it in one step - the
-Builder and the Themes panel. They own no strings of their own beyond the words of the question and of the bar
+Builder and the Theme lab. They own no strings of their own beyond the words of the question and of the bar
 (`/_admin/common/conflict/*`, `/_admin/common/savebar/*`, and `/_admin/common/label/cancel`), and a caller that
 says its own words passes `text`. In the examples `mount` is the element a panel draws into, `settings` the controls of
 the split view and `api( action, data, done )` the panel's own request to its action.

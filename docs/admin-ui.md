@@ -531,7 +531,7 @@ One word per thing. The fills are in `/_admin/common/label/*`; a panel takes the
 | Throw away what is unsaved | **Verwerfen** | Discard | Reset |
 | Set to the system's default | **Zurücksetzen** | Reset | Discard |
 | Get an earlier state | **Wiederherstellen** | Restore | Reset, Load |
-| On or off of a feature, an account | **Aktivieren / Deaktivieren**; state "Aktiv / Inaktiv" | Activate / Deactivate | Switch on |
+| On or off of a feature, an account; a theme made the working theme | **Aktivieren / Deaktivieren**; state "Aktiv / Inaktiv"; a theme only **Aktivieren** | Activate / Deactivate | Switch on |
 | Switch | **An / Aus** | On / Off | ON / OFF in capitals |
 | Back link | **Zurück zu <Name>** | Back to <name> | Back to the list, All <things> |
 | States of the bar | **Geändert · Gespeichert · Wird gespeichert ...** | Changed · Saved · Saving ... | Unsaved changes (only in the shell's dialog), Saved at hh:mm. |

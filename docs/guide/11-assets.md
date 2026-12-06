@@ -13,7 +13,7 @@ Das Stylesheet-Bundle hat vier Lagen. Jede Datei steht in einer davon, und die L
 ```text
 nino.reset        _nino/Nino.css: Variablen, Reset, Grundelemente
 nino.components   Features und Module: ihre Stylesheets
-nino.theme        private/assets/theme.css: ein Design, das das Projekt dort ablegt
+nino.theme        private/assets/theme.css: das Feature Theme schreibt es aus dem Arbeits-Theme; sonst ein Design, das das Projekt dort ablegt
 project           private/assets/style.css: eigene Regeln des Projekts
 ```
 
@@ -107,7 +107,7 @@ Lade die Seite `/meetups` neu. Nino baut die Bundles selbst neu, wenn sich eine 
 
 ## Zusammenspiel mit dem Projekt
 
-Das Aussehen der Seite gehört dem Projekt. Es dreht die Tokens in `private/assets/style.css` oder legt ein Design in `private/assets/theme.css` ab. Für Dein Feature heißt das:
+Das Aussehen der Seite gehört dem Projekt. Es dreht die Tokens in `private/assets/style.css` oder legt ein Design in `private/assets/theme.css` ab. Auf einer Website mit dem Feature Theme schreibt das Feature diese Datei aus dem Arbeits-Theme, und der nächste Bau ersetzt, was Du von Hand hineinlegst; dort änderst Du das Aussehen im Theme-Lab oder in `style.css`. Für Dein Feature heißt das:
 
 - Benutze die Tokens von Nino für Farben, Abstände und Radien. Dann folgt Dein Feature jeder Marke.
 - Schreibe keine Regel, die davon abhängt, dass Dein Stylesheet vor oder nach einem Design steht. Die Lagen entscheiden das.

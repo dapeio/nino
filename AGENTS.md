@@ -167,7 +167,7 @@ of its own (`/template/common/label/phone`), the fact comes from
 this; the Text Keys tab creates and renames only keys that follow it. The rules
 and the reasons are in [docs/development.md](docs/development.md#the-key-grammar).
 
-A language that has no text for a key - none, empty, whitespace - shows the text
+A language that has no text for a key - none, or empty as `\Nino\Text::isEmpty()` says (whitespace, an empty paragraph, a break) - shows the text
 of the native language, then of the other languages of the site in their order,
 then of a language that only has a file (`\Nino\Html::getFills()`): so a unit
 delivers the same keys in every language it serves (a language it has no words of
