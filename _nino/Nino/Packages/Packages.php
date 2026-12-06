@@ -108,7 +108,7 @@ namespace Nino {
 			'page-token'			=> 'the token "%s" of the page is a name of lower case words joined by hyphens, without --page-, with a value that is a share, a length, a number, a time or a word',
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
 			'part-token'			=> 'the token "%s" is no token named <component>.<name> with a value that is a share, a length, a number, a time or a word',
-			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, and where it was taken from a theme, source }',
+			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, ground - a word of the attribute ground of the component, but none -, and where it was taken from a theme, source }',
 			'look-file'				=> 'the file is the css of a look that the part.json of the part does not declare under "looks", or of a look of the part of the page, which has no looks',
 			'file-license'		=> '"license" is a short word of letters, digits and . + - , at most %s characters',
 			'file-source'			=> '"source" is { theme: the key of a theme, name: its name, version: its version }, and nothing else',
@@ -1243,8 +1243,10 @@ namespace Nino {
 				if( is_string( $component ) === false || ( $declared !== null && in_array( $component, $components, true ) === false ) || is_array( $words ) === false || count( $words ) > self::MAX_LOOKS )
 					return self::_problem( 'looks', $path, [ self::_shown( (string) $component ), self::MAX_LOOKS ] );
 
+				$grounds = $declared !== null ? self::_groundWords( $appData, $component ) : null;
+
 				foreach( $words as $name => $look )
-					if( is_string( $name ) === false || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH || self::_lookValid( $look ) === false )
+					if( is_string( $name ) === false || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH || self::_lookValid( $look, $grounds ) === false )
 						return self::_problem( 'looks', $path, [ self::_shown( $component ), self::MAX_LOOKS ] );
 			}
 
@@ -1297,16 +1299,35 @@ namespace Nino {
 		}
 
 		/**
-		 *	Whether the entry of a look in "looks" is one: { label, and where it was taken from a theme, source }
+		 *	Whether the entry of a look in "looks" is one: { label, ground, and where it was taken from a theme, source }. The ground is a word of
+		 *	the contract of the grounds but none and, where the project has the group, one of the options of the attribute ground of the component
 		 *
 		 *	@param		mixed			$look
+		 *	@param		array|null	$grounds			The words the component's attribute ground takes, none left out; [] for a component without it; null where
+		 *																the project does not have the group - then the form is all that is asked, as for a token
 		 *
 		 *	@return 	bool
 		 */
-		private static function _lookValid( mixed $look ): bool {
+		private static function _lookValid( mixed $look, ?array $grounds ): bool {
 
-			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
-				&& self::_marked( $look['label'] ) === false && ( array_key_exists( 'source', $look ) === false || self::sourceValid( $look['source'] ) === true );
+			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'ground', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
+				&& self::_marked( $look['label'] ) === false && ( array_key_exists( 'source', $look ) === false || self::sourceValid( $look['source'] ) === true )
+				&& ( array_key_exists( 'ground', $look ) === false || ( is_string( $look['ground'] ) === true && in_array( $look['ground'], $grounds ?? array_diff( \Nino\Components::GROUNDS, [ 'none' ] ), true ) === true ) );
+		}
+
+		/**
+		 *	The words the attribute ground of a component takes for the ground of a look: its options but none
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$component
+		 *
+		 *	@return 	array										[] for a component without that attribute
+		 */
+		private static function _groundWords( array &$appData, string $component ): array {
+
+			$declared = \Nino\Components::components( $appData )[$component]['attributes']['ground'] ?? null;
+
+			return is_array( $declared ) === true && is_array( $declared['options'] ?? null ) === true ? array_values( array_diff( $declared['options'], [ 'none' ] ) ) : [];
 		}
 
 		/**

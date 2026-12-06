@@ -809,6 +809,12 @@ $lookFaults = [
 	'a look with no label'															=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'source' => $source ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'a look with a source that is none'									=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'source' => 'nino' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'nine looks of a component'													=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => array_combine( array_map( static fn( int $at ): string => 'look-'. $at, range( 1, 9 ) ), array_fill( 0, 9, [ 'label' => 'x' ] ) ) ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with a ground that is no option of the attribute'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'ground' => 'counter' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with a ground that is no word'							=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'ground' => [ 'primary' ] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with the ground none'											=> [ [ 'parts/band/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'band-col' => [ 'soft' => [ 'label' => 'x', 'ground' => 'none' ] ] ] ] ) ], 'looks', 'parts/band/part.json' ],
+	'a look of a component that has no attribute ground, with a ground'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-nav' => [ 'soft' => [ 'label' => 'x', 'ground' => 'primary' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look of a group the project does not have, with a ground that is no word of the grounds'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'ground' => 'counter' ] ] ] ] ) ], 'looks', 'parts/strange/part.json' ],
+	'a look of a group the project does not have, with the ground none'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'ground' => 'none' ] ] ] ] ) ], 'looks', 'parts/strange/part.json' ],
 	'a look with a label that is marked'								=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Ge<b>stapelt', 'Stacked' ) ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 ];
 $lookWrong = [];
@@ -821,8 +827,19 @@ foreach( $lookFaults as $label => [ $change, $code, $path ] ) {
 		$lookWrong[] = $label. ' ('. json_encode( $problem ). ')';
 }
 
-check( 'a look file of a look that is not declared, of a component the part has no looks for, without its part.json, or a look file that breaks the rule of a part, and a look that is no { label, source } are refused with the code and the file'
+check( 'a look file of a look that is not declared, of a component the part has no looks for, without its part.json, or a look file that breaks the rule of a part, and a look that is no { label, ground, source } are refused with the code and the file'
 	. ( $lookWrong === [] ? '' : ' - wrong: '. implode( ' | ', $lookWrong ) ), $lookWrong === [] );
+
+// The ground of a look: a word of the attribute ground of its component but none, or, for a group the project does not have, a word of the grounds but none
+$grounded = $withJson( $good, 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Gestapelt', 'Stacked' ), 'ground' => 'primary' ] ] ] ] );
+$grounded['parts/band/part.json'] = json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'band-col' => [ 'soft' => [ 'label' => 'Soft', 'ground' => 'alt' ] ] ] ] );
+$grounded['parts/strange/part.json'] = json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'Soft', 'ground' => 'dark' ] ] ] ] );
+check( 'a look may name the ground it stands on: a word that is an option of the attribute ground of its component, and, in a group the project does not have, a word of the grounds - none apart',
+	\Nino\Packages::check( $app, 'theme', $grounded ) === null );
+$narrow = $app;
+$narrow[\Nino\Components::REGISTRY]['crown-wrap']['attributes']['ground']['options'] = [ 'base', 'alt' ];
+check( 'a ground that is a word of the grounds but no option of the attribute of the component is refused, and the same part is taken where the component has it',
+	( \Nino\Packages::check( $narrow, 'theme', $grounded )['code'] ?? '' ) === 'looks' && \Nino\Packages::check( $app, 'theme', $grounded ) === null );
 
 // The part of the page has no looks: a file of one is refused, whatever it holds and whether or not part.json says a look
 $pageLook = [ 'parts/page/looks/crown-wrap.stacked.css' => ".crown-wrap--look-stacked { gap: 0; }\n" ] + $good;

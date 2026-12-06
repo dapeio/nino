@@ -527,12 +527,60 @@ unset( $appData['./nino/callbacks']['/nino/components/looks'] );
 } );
 $looks = \Nino\Components::looks( $appData, 'card' );
 check( 'labels of the answer of a callback come with the looks, as text or as a locale map, regular first, and the standard the callback chose',
-	$looks === [ 'standard' => 'poster', 'looks' => [ 'regular' => [ 'de_DE' => 'Normal' ], 'poster' => 'Poster' ] ] );
+	$looks === [ 'standard' => 'poster', 'looks' => [ 'regular' => [ 'de_DE' => 'Normal' ], 'poster' => 'Poster' ], 'grounds' => [] ] );
 check( 'a label that is no label falls away and its look stays; a label of a word the answer does not name is not taken',
-	\Nino\Components::looks( $appData, 'card-title' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'soft' => null ] ] && isset( $looks['looks']['ghost'] ) === false );
+	\Nino\Components::looks( $appData, 'card-title' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'soft' => null ], 'grounds' => [] ] && isset( $looks['looks']['ghost'] ) === false );
 check( 'a component whose answer carries no labels has the words of its schema with none, and a name that is no component has no looks',
-	\Nino\Components::looks( $appData, 'section-wrap' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'band' => null ] ]
-	&& \Nino\Components::looks( $appData, 'nobody-here' ) === [ 'standard' => 'regular', 'looks' => [] ] );
+	\Nino\Components::looks( $appData, 'section-wrap' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'band' => null ], 'grounds' => [] ]
+	&& \Nino\Components::looks( $appData, 'nobody-here' ) === [ 'standard' => 'regular', 'looks' => [], 'grounds' => [] ] );
+unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
+
+// The ground a look stands on: the class of the contract of the grounds, where the call says no ground of its own
+\Nino\Components::addComponent( $appData, 'g-echo', [ 'label' => 'G', 'offers' => [], 'attributes' => [ 'ground' => [ 'type' => 'choice', 'options' => [ 'none', 'base', 'alt', 'primary' ], 'default' => 'none' ] ] ], $echo );
+\Nino\Components::addComponent( $appData, 'g-plate', [ 'label' => 'G', 'attributes' => [ 'ground' => [ 'type' => 'choice', 'options' => [ 'base', 'alt' ], 'default' => 'base', 'class' => false ] ], 'template' => '<i class="[[class]]" data-g="[[ground]]"></i>' ] );
+\Nino\Components::addComponent( $appData, 'g-tall', [ 'label' => 'G', 'attributes' => [ 'ground' => [ 'type' => 'choice', 'options' => [ 'base', 'alt', 'primary' ], 'default' => 'base' ],
+	'height' => [ 'type' => 'choice', 'options' => [ 'auto', '60', '80' ], 'default' => 'auto' ] ], 'template' => '<i class="[[class]]"></i>' ] );
+\Nino\Callbacks::registerCallback( $appData, \Nino\Components::LOOKS, static function( array &$appData, mixed &$args ): ?array {
+	return match( $args['name'] ) {
+		'g-tall'			=> [ 'name' => 'g-tall', 'looks' => [ 'regular', 'bar', 'loud', 'dim' ], 'standard' => 'regular', 'grounds' => [ 'bar' => 'primary', 'loud' => 'dark', 'dim' => 'tint' ] ],
+		'g-plate'		=> [ 'name' => 'g-plate', 'looks' => [ 'regular', 'pale' ], 'standard' => 'regular', 'grounds' => [ 'pale' => 'alt' ] ],
+		'section-wrap'	=> [ 'name' => 'section-wrap', 'looks' => [ 'regular', 'bar', 'odd', 'plain', 'ghost' ], 'standard' => 'regular', 'grounds' => [ 'bar' => 'primary', 'odd' => 'counter', 'plain' => 'none', 'ghost' => 'violet', 'nobody' => 'alt', 'regular' => 5 ] ],
+		'card'			=> [ 'name' => 'card', 'looks' => [ 'regular', 'dark-side' ], 'standard' => 'dark-side', 'grounds' => [ 'dark-side' => 'dark' ] ],
+		'section-row'	=> [ 'name' => 'section-row', 'looks' => [ 'regular', 'tall' ], 'standard' => 'regular', 'grounds' => [ 'tall' => 'alt' ] ],
+		'g-echo'			=> [ 'name' => 'g-echo', 'looks' => [ 'regular', 'rim', 'flat' ], 'standard' => 'regular', 'grounds' => [ 'rim' => 'primary', 'flat' => 'none' ] ],
+		default			=> null,
+	};
+} );
+$out = $draw( '[section-wrap look="bar"][/section-wrap]' );
+check( 'a look that stands on a ground, drawn where the call says none: the class of the ground comes after the class of the look', $out === '<section class="section-wrap section-wrap--look-bar section-wrap--ground-primary"></section>' );
+$out = $draw( '[section-wrap look="bar" ground="alt"][/section-wrap]' );
+check( '...a call that names a ground of its own has that one, and the look adds none', $out === '<section class="section-wrap section-wrap--ground-alt section-wrap--look-bar"></section>' );
+$out = $draw( '[section-wrap look="bar" ground="base"][/section-wrap][section-wrap look="bar" ground="nowhere"][/section-wrap]' );
+check( '...a call that names the standard ground, or a word that is no option of it, says no ground: the ground of the look stands',
+	$out === '<section class="section-wrap section-wrap--look-bar section-wrap--ground-primary"></section><section class="section-wrap section-wrap--look-bar section-wrap--ground-primary"></section>' );
+$out = $draw( '[card][/card][card ground="alt"][/card][card look="regular"][/card]' );
+check( 'the standard look stands on its ground too; a call with a ground of its own has that one; a look the call names as regular has the ground of regular, which is none',
+	$out === '<article class="card card--look-dark-side card--ground-dark"></article><article class="card card--ground-alt card--look-dark-side"></article><article class="card"></article>' );
+$out = $draw( '[section-wrap look="odd"][/section-wrap][section-wrap look="plain"][/section-wrap][section-wrap look="ghost"][/section-wrap][section-wrap][/section-wrap]' );
+check( 'a ground that is no option of the attribute, one that is none, one that is no word, and a look the answer does not name falls away: the looks stay and draw no ground',
+	$out === '<section class="section-wrap section-wrap--look-odd"></section><section class="section-wrap section-wrap--look-plain"></section><section class="section-wrap section-wrap--look-ghost"></section><section class="section-wrap"></section>' );
+$out = $draw( '[section-row look="tall"][/section-row]' );
+check( 'a component without the attribute ground draws no ground of a look', $out === '<div class="section-row section-row--look-tall"></div>' );
+$seen->exchangeArray( [] );
+foreach( [ '[g-echo look="rim"][/g-echo]', '[g-echo look="rim" ground="alt"][/g-echo]', '[g-echo ground="base"][/g-echo]', '[g-echo look="rim" ground="none"][/g-echo]', '[g-echo look="flat"][/g-echo]' ] as $call )
+	$draw( $call );
+check( 'a renderer is given the ground that applies: that of the look where the call says none - also where the default of the attribute is none, and the call says it -, else the call\'s; the ground none of a look is no ground',
+	array_map( static fn( array $one ): array => [ $one[0]['ground'], $one[0]['class'] ], $seen->getArrayCopy() ) === [ [ 'primary', 'g-echo g-echo--look-rim g-echo--ground-primary' ], [ 'alt', 'g-echo g-echo--ground-alt g-echo--look-rim' ], [ 'base', 'g-echo g-echo--ground-base' ], [ 'primary', 'g-echo g-echo--look-rim g-echo--ground-primary' ], [ 'none', 'g-echo g-echo--look-flat' ] ] );
+check( 'an attribute ground that is no class gives the template the ground of the look, and the call\'s own where it names one',
+	$draw( '[g-plate look="pale"][g-plate look="pale" ground="base"][g-plate][g-plate look="pale" ground="alt"]' ) === '<i class="g-plate g-plate--look-pale" data-g="alt"></i><i class="g-plate g-plate--look-pale" data-g="alt"></i><i class="g-plate" data-g="base"></i><i class="g-plate g-plate--look-pale" data-g="alt"></i>' );
+check( 'the ground of the call is the attribute ground alone: a choice that follows it, with a value that is not its default, does not make the call say a ground',
+	$draw( '[g-tall look="bar" ground="alt" height="80"][/g-tall][g-tall look="bar" height="80"][/g-tall][g-tall look="bar" ground="base" height="80"][/g-tall]' )
+		=== '<i class="g-tall g-tall--ground-alt g-tall--height-80 g-tall--look-bar"></i><i class="g-tall g-tall--height-80 g-tall--look-bar g-tall--ground-primary"></i><i class="g-tall g-tall--height-80 g-tall--look-bar g-tall--ground-primary"></i>' );
+check( 'a ground of the answer that is a word of the grounds but no option of the component falls away: dark and tint are no option of a component that takes base, alt and primary',
+	$draw( '[g-tall look="loud"][/g-tall][g-tall look="dim"][/g-tall]' ) === '<i class="g-tall g-tall--look-loud"></i><i class="g-tall g-tall--look-dim"></i>' && \Nino\Components::looks( $appData, 'g-tall' )['grounds'] === [ 'bar' => 'primary' ] );
+$grounded = \Nino\Components::looks( $appData, 'section-wrap' );
+check( 'looks() names the grounds of the looks that stand on one, as look => word - and a component without the attribute and one without a ground have an empty list',
+	$grounded['grounds'] === [ 'bar' => 'primary' ] && \Nino\Components::looks( $appData, 'section-row' )['grounds'] === [] && \Nino\Components::looks( $appData, 'card' )['grounds'] === [ 'dark-side' => 'dark' ] );
 unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
 $withLabels = \Nino\Components::validate( 'v-labels', [ 'label' => 'V', 'looks' => [ 'soft' ], 'labels' => [ 'soft' => 'Soft surface', 'gone' => 'Gone', 'regular' => [ 'de_DE' => '' ] ] ] );
 check( 'a schema may label its own looks: those that are labels of words it names are kept, and a schema without labels has no key for them',

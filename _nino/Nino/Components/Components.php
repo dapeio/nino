@@ -2936,7 +2936,8 @@ namespace Nino {
 		 *	   ('100 m:50 l:33') says the width for all in its first part, which is a class where it is not the default,
 		 *	   and from the breakpoint on of Markup::BREAKPOINTS in the parts that follow, each a class of its own
 		 *	3. the look: the list of the schema and of the callbacks of '/nino/components/looks', the standard
-		 *	   where the call names none that is in it; a class where it is not regular
+		 *	   where the call names none that is in it; a class where it is not regular. A look that stands on a ground ('grounds' of
+		 *	   the answer) writes the class of that ground, where the value of the attribute ground is its default
 		 *	4. the source: a fixed text="..." (a text), ~name (the key /template/<template>/<scope>/<name>), a key
 		 *	   with a slash in front, .field of the element - a text, a link (an address, a key whose text is one, a
 		 *	   field) or an image (the reference, as it is written, not looked up). Never read as markup, escaped for
@@ -3579,6 +3580,7 @@ namespace Nino {
 			$args = [];
 			$fills = [];
 			$none = '';
+			$bare = false;
 
 			foreach( $schema['attributes'] as $attribute => $declared ) {
 
@@ -3598,6 +3600,10 @@ namespace Nino {
 							$value = is_string( $raw ) === true && in_array( $raw, $declared['options'], true ) === true ? $raw : $declared['default'];
 							$more = $declared['class'] === true && $value !== $declared['default'] && $value !== '' ? ' '. $name. '--'. $attribute. '-'. $value : '';
 						}
+
+						// A call that says no ground is one whose value is the standard: it cannot be told from one that says the standard
+						if( $attribute === 'ground' )
+							$bare = $value === $declared['default'];
 
 						// An option that is no class is whatever its schema or its method says: written escaped
 						$class .= $more;
@@ -3658,12 +3664,23 @@ namespace Nino {
 			}
 
 			// 3. The look
-			[ $looks, $standard ] = self::_looks( $appData, $run, $name, $schema );
+			[ $looks, $standard, , $grounds ] = self::_looks( $appData, $run, $name, $schema );
 
 			$look = is_string( $given['look'] ?? null ) === true && in_array( $given['look'], $looks, true ) === true ? $given['look'] : $standard;
 
 			if( $look !== 'regular' )
 				$class .= ' '. $name. '--look-'. $look;
+
+			// The look stands on a ground where the call names none: the class of the contract of the grounds, and the ground a renderer is given
+			if( $bare === true && isset( $grounds[$look] ) === true ) {
+
+				$args['ground'] = self::escape( $grounds[$look] );
+
+				if( $schema['attributes']['ground']['class'] === true )
+					$class .= ' '. $name. '--ground-'. $grounds[$look];
+				else
+					$fills['[[ground]]'] = $args['ground'];
+			}
 
 			// 4. The source, and 5. nothing to say is nothing drawn
 			$value = '';
@@ -4261,14 +4278,16 @@ namespace Nino {
 		 *	An answer that is not that shape - a list of words, a standard of the united list - is a notice
 		 *	(E_USER_NOTICE, once for the name in a request), and the schema stands. Asked once for a name in a drawing.
 		 *	An answer may carry 'labels', look => label: those of the words the list holds that are labels
-		 *	(see _labels()) are taken, over the schema's; the rest falls away and the looks stay
+		 *	(see _labels()) are taken, over the schema's; the rest falls away and the looks stay.
+		 *	An answer may carry 'grounds', look => word: the ground a look stands on. Those whose look is in the list and whose word is an
+		 *	option of the attribute ground of the component, but not none, are taken; the rest falls away. A component without that attribute has none
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array			&$run					(reference)
 		 *	@param		string		$name
 		 *	@param		array			$schema
 		 *
-		 *	@return 	array										[ the looks, the standard, the labels: look => label ]
+		 *	@return 	array										[ the looks, the standard, the labels: look => label, the grounds: look => word ]
 		 */
 		private static function _looks( array &$appData, array &$run, string $name, array $schema ): array {
 
@@ -4297,12 +4316,43 @@ namespace Nino {
 
 				self::_notice( $appData, 'looks '. $name, 'Components: the looks a callback answered for "'. $name. '" are no list of words that holds regular with a standard in it; the schema\'s stand' );
 
-				return $run['looks'][$name] = [ $schema['looks'], 'regular', $schema['labels'] ?? [] ];
+				return $run['looks'][$name] = [ $schema['looks'], 'regular', $schema['labels'] ?? [], [] ];
 			}
 
 			$labels = self::_labels( is_array( $answer['labels'] ?? null ) === true ? $answer['labels'] : [], $list ) + ( $schema['labels'] ?? [] );
 
-			return $run['looks'][$name] = [ $list, $standard, $labels ];
+			return $run['looks'][$name] = [ $list, $standard, $labels, self::_grounds( is_array( $answer['grounds'] ?? null ) === true ? $answer['grounds'] : [], $list, $schema ) ];
+		}
+
+		/**
+		 *	The grounds of looks: of a map of look => word, those whose look is one of the words and whose word is an option of the
+		 *	attribute ground of the component, a choice, but not none. The rest is left out; a component without that attribute has none
+		 *
+		 *	@param		array			$given
+		 *	@param		array			$words				The looks
+		 *	@param		array			$schema
+		 *
+		 *	@return 	array										look => word
+		 */
+		private static function _grounds( array $given, array $words, array $schema ): array {
+
+			$declared = $schema['attributes']['ground'] ?? null;
+
+			if( is_array( $declared ) === false || ( $declared['type'] ?? null ) !== 'choice' || is_array( $declared['options'] ?? null ) === false )
+				return [];
+
+			$grounds = [];
+
+			foreach( $given as $look => $word ) {
+
+				// A numeric look is an int as a key
+				$look = (string) $look;
+
+				if( in_array( $look, $words, true ) === true && is_string( $word ) === true && $word !== 'none' && in_array( $word, $declared['options'], true ) === true )
+					$grounds[$look] = $word;
+			}
+
+			return $grounds;
 		}
 
 		/**
@@ -4344,24 +4394,24 @@ namespace Nino {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$name					A component
 		 *
-		 *	@return 	array										[ 'standard' => word, 'looks' => word => label (text or locale => text map) or null ], regular first;
-		 *																[ 'standard' => 'regular', 'looks' => [] ] for a name that is no component
+		 *	@return 	array										[ 'standard' => word, 'looks' => word => label (text or locale => text map) or null, 'grounds' => look => word ], regular first;
+		 *																'grounds' names the looks that stand on a ground and the word of it; [ 'standard' => 'regular', 'looks' => [], 'grounds' => [] ] for a name that is no component
 		 */
 		public static function looks( array &$appData, string $name ): array {
 
 			$schema = $appData[self::REGISTRY][$name] ?? null;
 
 			if( is_array( $schema ) === false )
-				return [ 'standard' => 'regular', 'looks' => [] ];
+				return [ 'standard' => 'regular', 'looks' => [], 'grounds' => [] ];
 
 			$run = [ 'looks' => [] ];
-			[ $words, $standard, $labels ] = self::_looks( $appData, $run, $name, $schema );
+			[ $words, $standard, $labels, $grounds ] = self::_looks( $appData, $run, $name, $schema );
 			$looks = [];
 
 			foreach( $words as $word )
 				$looks[$word] = $labels[$word] ?? null;
 
-			return [ 'standard' => $standard, 'looks' => $looks ];
+			return [ 'standard' => $standard, 'looks' => $looks, 'grounds' => $grounds ];
 		}
 
 		/**
