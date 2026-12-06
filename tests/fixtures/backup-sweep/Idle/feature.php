@@ -6,5 +6,6 @@ return [
 	'name'				=> 'Idle',
 	'version'			=> '1.0.0',
 	'nino'				=> '^2.0',
+	'answers'			=> [ \Nino\Backup::RESTORE_HOOK ],
 	'data'				=> [ '/data/idle' ],
 ];

@@ -5,5 +5,6 @@ return [
 	'name'				=> 'Hooked',
 	'version'			=> '1.0.0',
 	'nino'				=> '^2.0',
+	'answers'			=> [ \Nino\Backup::HOOK ],
 	'data'				=> [ '/data/hooked' ],
 ];

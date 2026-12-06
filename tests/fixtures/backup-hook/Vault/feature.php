@@ -6,5 +6,6 @@ return [
 	'name'				=> 'Vault',
 	'version'			=> '1.0.0',
 	'nino'				=> '^2.0',
+	'answers'			=> [ \Nino\Backup::HOOK, \Nino\Backup::RESTORE_HOOK ],
 	'data'				=> [ '/data/vault.db', '/data/vault.php', '/data/vault-dir', '/data/shared.db', '/data/crm.sqlite' ],
 ];

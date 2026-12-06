@@ -5,5 +5,6 @@ return [
 	'name'				=> 'Other',
 	'version'			=> '1.0.0',
 	'nino'				=> '^2.0',
+	'answers'			=> [ \Nino\Backup::HOOK, \Nino\Backup::RESTORE_HOOK ],
 	'data'				=> [ '/data/other.db', '/data/shared.db' ],
 ];

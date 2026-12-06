@@ -207,6 +207,56 @@ $noted	= array_values( array_filter( ninoWarnings(), static fn( string $warning 
 check( 'a callback that no feature that is on owns is not asked - a closure of a test, a feature that is not switched on - and the run goes on with the files as they lie, saying so once',
 	is_string( $id ) === true && $asked->count() === 0 && count( $noted ) === 1 && ( hookArchive( $stray, $id )['data/idle.db'] ?? '' ) === 'live idle' );
 
+// A callback of the backup or of the restore is registered only for a hook that the manifest of its feature names under 'answers'
+echo "\nWhat the manifest answers for\n";
+
+$answers = hookProject( 'backup-hook-answers', [ 'Plain', 'Mute', 'Half' ] );
+$mine		 = static function( string $hook ) use ( &$answers ): array {
+	return \Nino\Callbacks::registered( $answers, $hook );
+};
+$by			 = static fn( string $hook, ?string $owner ): int => count( array_filter( $mine( $hook ), static fn( mixed $callback ): bool => \Nino\Callbacks::owner( $callback ) === $owner ) );
+$put		 = static function( string $hook, mixed $callback ) use ( &$answers ): array {
+	ninoWarnings();
+	\Nino\Callbacks::registerCallback( $answers, $hook, $callback );
+
+	return ninoWarnings();
+};
+
+$said = $put( '/nino/admin/restore', [ \Nino\Modules\Mute::class, 'callback' ] );
+check( 'a feature that is on and names no hook has a callback of the restore refused: it is not registered, and one warning names the feature, the hook and the manifest',
+	$mine( '/nino/admin/restore' ) === [] && count( $said ) === 1 && str_contains( $said[0], "'mute'" ) === true && str_contains( $said[0], '/nino/admin/restore' ) === true && str_contains( $said[0], 'answers' ) === true );
+
+$said = $put( '/nino/admin/backup', [ \Nino\Modules\Mute::class, 'callback' ] );
+check( '...and so is one of the backup', $mine( '/nino/admin/backup' ) === [] && count( $said ) === 1 && str_contains( $said[0], "'mute'" ) === true && str_contains( $said[0], '/nino/admin/backup' ) === true );
+
+$said = $put( '/nino/admin/backup', [ \Nino\Modules\Half::class, 'callback' ] );
+check( 'a feature that names the hook of the backup has its callback of the backup registered, and no warning', $by( '/nino/admin/backup', \Nino\Modules\Half::class ) === 1 && $said === [] );
+
+$said = $put( '/nino/admin/restore', [ \Nino\Modules\Half::class, 'callback' ] );
+check( 'the same feature has its callback of the restore refused, as its manifest does not name that hook: each hook is asked for itself',
+	$by( '/nino/admin/restore', \Nino\Modules\Half::class ) === 0 && count( $said ) === 1 && str_contains( $said[0], "'half'" ) === true && str_contains( $said[0], '/nino/admin/restore' ) === true );
+
+$said = $put( '/nino/test/other', [ \Nino\Modules\Mute::class, 'callback' ] );
+check( 'a hook other than these two is registered for a feature that names nothing, and no warning', count( \Nino\Callbacks::registered( $answers, '/nino/test/other' ) ) === 1 && $said === [] );
+
+$said = $put( '/nino/admin/restore', static function( array &$appData, array &$args ): void {} );
+check( 'a closure that no class owns has its callback of the restore registered, and no warning', $by( '/nino/admin/restore', null ) === 1 && $said === [] );
+
+// A feature that is switched off owns no callback: what it registers by hand is taken, with no warning, whatever its manifest names
+$off = hookProject( 'backup-hook-off', [ 'Plain' ] );
+ninoWarnings();
+\Nino\Callbacks::registerCallback( $off, '/nino/admin/restore', [ \Nino\Modules\Mute::class, 'callback' ] );
+\Nino\Callbacks::registerCallback( $off, '/nino/admin/backup', [ \Nino\Modules\Mute::class, 'callback' ] );
+$said = ninoWarnings();
+check( 'a feature that is installed and switched off, with no hook named in its manifest, has its callbacks of the backup and of the restore registered, and no warning',
+	count( \Nino\Callbacks::registered( $off, '/nino/admin/restore' ) ) === 1 && count( \Nino\Callbacks::registered( $off, '/nino/admin/backup' ) ) === 1 && $said === [] );
+
+ninoWarnings();
+$both = hookProject( 'backup-hook-both' );
+$said = ninoWarnings();
+check( 'features that name both hooks have a callback of each registered by their own init(), and no warning: the backup of two, the restore of two',
+	count( \Nino\Callbacks::registered( $both, '/nino/admin/backup' ) ) === 2 && count( \Nino\Callbacks::registered( $both, '/nino/admin/restore' ) ) === 2 && $said === [] );
+
 // --- What the copy is for: a database that is beside its companions -----------------------------------------
 
 echo "\nThe files an open database keeps\n";

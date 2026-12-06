@@ -49,6 +49,28 @@ namespace Nino {
 				return;
 			}
 
+			/*	A callback of the backup or of the restore is registered only by a
+				feature whose manifest names that hook under 'answers'. The
+				manifest tells, without loading the feature, which features
+				answer the backup and the restore; a callback that the manifest
+				does not name would be there in the code and missing from what
+				the manifest tells. It is refused where it is registered, and
+				said, so the mismatch shows up as a warning.
+				Only a feature that is switched on owns a callback, as
+				\Nino\Backup asks it, and only these two names ask \Nino\Features::all()
+				- the one calculation that the request makes anyway; every other
+				registration, and any callback that no feature owns (the kernel, the
+				workbench, a function, a closure outside a class), goes through	*/
+			if( $name === \Nino\Backup::HOOK || $name === \Nino\Backup::RESTORE_HOOK ) {
+
+				$feature = self::_featureOf( $appData, $callback );
+
+				if( $feature !== null && in_array( $name, $feature['answers'], true ) === false ) {
+					trigger_error( 'Nino: the callback of the feature \''. $feature['key']. '\' registered for \''. $name. '\' was not registered: the manifest of the feature has to name the hook under \'answers\'.', E_USER_WARNING );
+					return;
+				}
+			}
+
 			$appData['./nino/callbacks'][$name] = $appData['./nino/callbacks'][$name] ?? [[],[],[],[],[],[],[],[],[],[]];
 
 			if( isset( $appData['./nino/callbacks'][$name][$prio] ) === false )
@@ -120,6 +142,32 @@ namespace Nino {
 
 			if( $callback instanceof \Closure )
 				return ( new \ReflectionFunction( $callback ) )->getClosureScopeClass()?->getName();
+
+			return null;
+		}
+
+		/**
+		 *	The feature that is switched on and owns a callback: the feature whose class - or a class below its namespace - owns it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		mixed			$callback			A callable
+		 *
+		 *	@return 	array|null							The feature as \Nino\Features::all() answers it, null for a callback that no feature owns
+		 */
+		private static function _featureOf( array &$appData, mixed $callback ): ?array {
+
+			$owner = self::owner( $callback );
+
+			if( $owner === null )
+				return null;
+
+			foreach( \Nino\Features::all( $appData ) as $feature ) {
+
+				$module = ltrim( (string) $feature['module'], '\\' );
+
+				if( $feature['active'] === true && ( $owner === $module || str_starts_with( $owner, $module. '\\' ) === true ) )
+					return $feature;
+			}
 
 			return null;
 		}

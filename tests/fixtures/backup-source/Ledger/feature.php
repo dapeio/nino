@@ -7,5 +7,6 @@ return [
 	'name'				=> 'Ledger',
 	'version'			=> '1.0.0',
 	'nino'				=> '^2.0',
+	'answers'			=> [ \Nino\Backup::HOOK ],
 	'data'				=> [ '/data/ledger.sqlite', '/data/ledger', '/data/foo-wal', '/data/looks.0123456789ab.tmp', '/data/plain.sqlite', '/data/plain.sqlite-wal' ],
 ];

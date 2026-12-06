@@ -1054,6 +1054,7 @@ not go backwards - registers a callback of `'/nino/admin/restore'` in `init()`. 
 call it, while the feature is active, with `{ dataDir, staging }`, the live `data/`
 directory and the extracted backup; it rewrites its own files in the staged copy
 before that is copied over the live one.
+A feature registers a callback of `'/nino/admin/backup'` or `'/nino/admin/restore'` only for a hook that its manifest names under `answers`: the manifest tells, without loading the feature, which features answer the backup and the restore, so a callback it does not name is not registered and a warning says which hook the manifest has to name. Code that no feature owns, the kernel and the workbench, is not asked for it.
 [`Newsletter::callbackRestore()`](https://github.com/dapeio/nino-features/blob/main/features/Newsletter/Newsletter.php)
 of the catalogue is the reference.
 
