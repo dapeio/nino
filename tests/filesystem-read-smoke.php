@@ -285,6 +285,9 @@ if( ( $argv[1] ?? '' ) === 'restricted' ) {
 	echo 'put:'. json_encode( \Nino\Filesystem::putFileContent( $appData, '/restricted.php', [ 'a' => 1 ] ) ). "\n";
 	echo 'mutate:'. json_encode( \Nino\Filesystem::mutate( $appData, '/restricted.json', static fn( mixed $state ): array => $state + [ 'b' => 2 ], [] ) ). "\n";
 	echo 'atomic:'. json_encode( \Nino\Filesystem::writeAtomic( $dir. '/restricted.txt', 'text' ) ). "\n";
+	mkdir( $dir. '/tree' );
+	file_put_contents( $dir. '/tree/one.php', '<?php return 1;' );
+	echo 'invalidate:'. json_encode( \Nino\Features::invalidateOpcache( $dir ) ). "\n";
 	echo "survived\n";
 	exit( 0 );
 }
@@ -481,7 +484,8 @@ stream_get_contents( $runPipes[2] );
 fclose( $runPipes[1] );
 fclose( $runPipes[2] );
 proc_close( $run );
-check( 'with opcache.restrict_api set to another path, putFileContent(), mutate() and writeAtomic() write and the request under the handler of errors goes on', str_contains( $restrictedSaid, "restrict_api:". $sandbox. "/nowhere\n" ) && str_contains( $restrictedSaid, "put:true\nmutate:true\natomic:true\nsurvived\n" ) );
+check( 'with opcache.restrict_api set to another path, putFileContent(), mutate() and writeAtomic() write and the request under the handler of errors goes on', str_contains( $restrictedSaid, "restrict_api:". $sandbox. "/nowhere\n" ) && str_contains( $restrictedSaid, "put:true\nmutate:true\natomic:true\ninvalidate:null\nsurvived\n" ) );
+check( 'with opcache.restrict_api set to another path, Features::invalidateOpcache() of a directory with a php file ends without a warning and the request goes on', str_contains( $restrictedSaid, "invalidate:null\nsurvived\n" ) && str_contains( $restrictedSaid, "restrict_api:". $sandbox. "/nowhere\n" ) );
 check( '...the three files are on disk', ( include $restricted. '/restricted.php' ) === [ 'a' => 1 ] && json_decode( (string) file_get_contents( $restricted. '/restricted.json' ), true ) === [ 'b' => 2 ] && file_get_contents( $restricted. '/restricted.txt' ) === 'text' );
 
 ninoDone( $appData );

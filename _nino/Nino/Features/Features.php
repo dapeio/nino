@@ -629,6 +629,19 @@ namespace Nino {
 					$requires[] = $req;
 			}
 
+			// The hooks of the backup and of the restore that the feature registers a callback for. A list, where requires also takes a single
+			// string as a list of one: a string here is a feature that wrote one hook as a value and not as a list, which is refused
+			$answers = [];
+			$answered = $raw['answers'] ?? [];
+			if( is_array( $answered ) === false || array_is_list( $answered ) === false )
+				return $fail( '"answers" may list only '. \Nino\Backup::HOOK. ' and '. \Nino\Backup::RESTORE_HOOK );
+			foreach( $answered as $hook ) {
+				if( $hook !== \Nino\Backup::HOOK && $hook !== \Nino\Backup::RESTORE_HOOK )
+					return $fail( '"answers" may list only '. \Nino\Backup::HOOK. ' and '. \Nino\Backup::RESTORE_HOOK );
+				if( in_array( $hook, $answers, true ) === false )
+					$answers[] = $hook;
+			}
+
 			$extensions = [];
 			foreach( (array) ( $raw['php']['ext'] ?? [] ) as $ext ) {
 				if( is_string( $ext ) === false || preg_match( self::EXTENSION_PATTERN, $ext ) !== 1 )
@@ -693,6 +706,7 @@ namespace Nino {
 				'nino'				=> trim( $nino ),
 				'php'					=> [ 'ext' => $extensions ],
 				'requires'		=> $requires,
+				'answers'			=> $answers,
 				'data'				=> $data,
 				'assets'			=> $assets,
 				'settings'		=> $settings,
@@ -2789,9 +2803,10 @@ namespace Nino {
 			if( function_exists( 'opcache_invalidate' ) === false || is_dir( $dir ) === false )
 				return;
 
+			// Silenced for the reason given where \Nino\Filesystem::putFileContent() invalidates the file it wrote (opcache.restrict_api)
 			foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $dir, \FilesystemIterator::SKIP_DOTS ) ) as $file )
 				if( $file->isFile() === true && strtolower( $file->getExtension() ) === 'php' )
-					opcache_invalidate( $file->getPathname(), true );
+					@opcache_invalidate( $file->getPathname(), true );
 		}
 
 		/**

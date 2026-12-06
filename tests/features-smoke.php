@@ -65,8 +65,10 @@ check( 'every readable manifest is listed, sorted by key - the ones below featur
 check( 'a directory whose manifest does not validate is skipped with a warning naming it', isset( $all['broken'] ) === false
 	&& count( array_filter( $warnings, static fn( string $w ): bool => str_contains( $w, '/Broken/feature.php' ) && str_contains( $w, 'version' ) ) ) === 1 );
 check( 'the module class is derived from the directory', $all['sample']['module'] === '\\Nino\\Modules\\Sample' && $all['helper']['module'] === '\\Nino\\Modules\\Helper' );
-check( 'the manifest is normalized: every key present', array_keys( $all['helper'] ) === [ 'key', 'dir', 'module', 'name', 'description', 'manual', 'category', 'maturity', 'version', 'nino', 'php', 'requires', 'data', 'assets', 'settings', 'unread', 'active', 'installed', 'update', 'problems' ]
+check( 'the manifest is normalized: every key present', array_keys( $all['helper'] ) === [ 'key', 'dir', 'module', 'name', 'description', 'manual', 'category', 'maturity', 'version', 'nino', 'php', 'requires', 'answers', 'data', 'assets', 'settings', 'unread', 'active', 'installed', 'update', 'problems' ]
 	&& $all['helper']['nino'] === '*' && $all['helper']['requires'] === [] && $all['helper']['settings'] === [] );
+check( 'all() carries answers for every feature, the one that is switched off and names its hooks and the ones that name none',
+	$all['helper']['active'] === false && $all['helper']['answers'] === [ \Nino\Backup::HOOK, \Nino\Backup::RESTORE_HOOK ] && $all['sample']['answers'] === [] && $all['old']['answers'] === [] );
 check( 'nothing is active or recorded on a fresh project', $all['sample']['active'] === false && $all['sample']['installed'] === null && $all['sample']['update'] === false );
 check( 'a compatible feature has no problems', $all['sample']['problems'] === [] && $all['helper']['problems'] === [] );
 check( 'an incompatible one names every problem: kernel version, extension, missing requirement', count( $all['old']['problems'] ) === 3
@@ -178,6 +180,18 @@ check( 'a field that is an array is refused like any other wrong value, and rais
 
 check( 'requires lists feature keys, itself left out', manifestFails( $manifestDir, 'BadReq', [ 'name' => 'x', 'version' => '1.0.0', 'requires' => [ 'Not Slug' ] ], '"requires"' )
 	&& \Nino\Features::manifest( writeManifest( $manifestDir, 'SelfReq', [ 'name' => 'x', 'version' => '1.0.0', 'requires' => [ 'selfreq', 'a', 'a', 'b' ] ] ) )['requires'] === [ 'a', 'b' ] );
+$answersOf = static fn( string $name, mixed $answers ): array|null => \Nino\Features::manifest( writeManifest( $manifestDir, $name, [ 'name' => 'x', 'version' => '1.0.0', 'answers' => $answers ] ) );
+check( 'answers lists the hook of the backup and of the restore, each once and in the order written',
+	$answersOf( 'Answering', [ \Nino\Backup::RESTORE_HOOK, \Nino\Backup::HOOK, \Nino\Backup::RESTORE_HOOK, \Nino\Backup::HOOK ] )['answers'] === [ \Nino\Backup::RESTORE_HOOK, \Nino\Backup::HOOK ]
+	&& $answersOf( 'AnsweringOne', [ \Nino\Backup::HOOK ] )['answers'] === [ \Nino\Backup::HOOK ] && $answersOf( 'AnsweringNone', [] )['answers'] === [] && ninoWarnings() === [] );
+check( 'a manifest without answers has none', \Nino\Features::manifest( $manifestDir. '/Mini' )['answers'] === [] );
+check( 'answers refuses another hook, a value that is no string and a value that is no list - a single string too, which requires would read as a list of one',
+	manifestFails( $manifestDir, 'AnswersOther', [ 'name' => 'x', 'version' => '1.0.0', 'answers' => [ '/nino/admin/other' ] ], '"answers" may list only /nino/admin/backup and /nino/admin/restore' )
+	&& manifestFails( $manifestDir, 'AnswersGood', [ 'name' => 'x', 'version' => '1.0.0', 'answers' => [ \Nino\Backup::HOOK, '/nino/admin/other' ] ], '"answers"' )
+	&& manifestFails( $manifestDir, 'AnswersInt', [ 'name' => 'x', 'version' => '1.0.0', 'answers' => [ 5 ] ], '"answers"' )
+	&& manifestFails( $manifestDir, 'AnswersArray', [ 'name' => 'x', 'version' => '1.0.0', 'answers' => [ [ \Nino\Backup::HOOK ] ] ], '"answers"' )
+	&& manifestFails( $manifestDir, 'AnswersString', [ 'name' => 'x', 'version' => '1.0.0', 'answers' => \Nino\Backup::HOOK ], '"answers"' )
+	&& manifestFails( $manifestDir, 'AnswersMap', [ 'name' => 'x', 'version' => '1.0.0', 'answers' => [ 'a' => \Nino\Backup::HOOK ] ], '"answers"' ) );
 check( 'data paths stay below /data/', manifestFails( $manifestDir, 'BadData', [ 'name' => 'x', 'version' => '1.0.0', 'data' => [ '/config.php' ] ], '"data"' )
 	&& manifestFails( $manifestDir, 'DotData', [ 'name' => 'x', 'version' => '1.0.0', 'data' => [ '/data/../config.php' ] ], '"data"' ) );
 /*	...and something has to follow it. '/data/' does start with '/data/' and is
