@@ -414,11 +414,12 @@ namespace Nino {
 		 *	paragraph and a list item leave a space and every other tag nothing; an entity of the characters of markup, a
 		 *	number written as a reference and the non-breaking space are the characters they stand for, read once - so a
 		 *	reference that spells another reference stays text -; and white space is no text, the non-breaking space and
-		 *	the spaces of other scripts among it. An image with no alt text and a comment are tags: a text of nothing
-		 *	else is empty. A shortcode, a fill, a zero and a zero-width space are text. The one rule of the workbench for
-		 *	"this language has no text for it" - the Text panel's lists, its counts and its filter, and the number the
-		 *	Dashboard says is still to translate - while the site's own fallback to another language (see
-		 *	\Nino\Html::getFills()) asks whether a text is blank, which only white space is
+		 *	the spaces of other scripts among it. An image, with alt text or without, and a comment are tags: a text of nothing
+		 *	else is empty. A shortcode, a fill, a zero and a zero-width space are text. The one rule for "this language has no
+		 *	text for it": the Text panel's lists, its counts and its filter, and the number the Dashboard says is still to
+		 *	translate ask it, and so does the site's own fallback to another language (see \Nino\Html::getFills()) - a text that
+		 *	is empty is replaced by the text of another language, and an empty text of another language is never taken, so
+		 *	that a page shows the other language exactly where the panel counts the key as not translated
 		 *
 		 *	@param		string|null	$text					A text as it is stored, null where a language has none
 		 *

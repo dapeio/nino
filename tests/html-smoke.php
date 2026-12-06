@@ -498,6 +498,86 @@ check( 'a native language the site does not list is one of the languages that on
 	&& \Nino\Html::getFills( $nn )['[[/t/only]]'] === 'fr only' && \Nino\Html::fillOrigin( $nn, '/t/name' ) === 'en_US' );
 \Nino\Filesystem::removeDir( ninoSandboxDir( $nn ) );
 
+// The rule of the fallback is the rule of the workbench: what \Nino\Text::isEmpty() calls empty - which is what an editor leaves in a field that was emptied - is
+// replaced by the text of another language, and is never taken for one. Each text is told by its language
+$bl = ninoSandbox( 'html-blank' );
+$bl['/nino/locales/available'] = [ 'de_DE', 'en_US', 'fr_FR' ];
+$bl['/nino/dir'] = '';
+$bl['/nino/http/routes'] = [ 'GET://' => [ 'uri' => '/home', 'body' => '<main>[[/t/page]]</main>' ], 'GET://lang' => [ 'uri' => '/lang', 'body' => '[probe-text /t/page]' ] ];
+\Nino\Components::addComponent( $bl, 'probe-text', [ 'label' => 'Probe', 'in' => [ 'page' ], 'source' => 'text', 'template' => '<p[[lang]]>[[value]]</p>' ] );
+$blEmpty = [ 'an empty paragraph' => '<p></p>', 'a paragraph with a break' => '<p><br></p>', 'a break' => '<br>', 'an entity of the non-breaking space' => '&nbsp;', 'the non-breaking space' => "\u{00A0}", 'the ideographic space' => "\u{3000}",
+	'white space before an empty paragraph' => "\n<p></p>", 'white space before an entity' => ' &nbsp;', 'a tab before a break' => "\t<br>", 'a vertical tab' => "\x0B", 'a form feed before a break' => "\x0C<br>" ];
+$blText = [ 'a zero' => '0', 'a shortcode' => '[json /t/other]', 'a fill' => '[[/t/other]]', 'a paragraph with a word' => '<p>x</p>', 'a null byte' => "\x00" ];
+$blFor = static function( array &$app, string $own, string $other, string $locale = 'en_US' ): array {
+	\Nino\Filesystem::putFileContent( $app, '/text/de_DE.php', [ '[[/t/key]]' => $other, '[[/t/other]]' => 'x' ] );
+	\Nino\Filesystem::putFileContent( $app, '/text/en_US.php', [ '[[/t/key]]' => $own ] );
+	\Nino\Filesystem::putFileContent( $app, '/text/fr_FR.php', [ '[[/t/key]]' => 'fr text' ] );
+	\Nino\Locales::setCurrentLocale( $app, $locale );
+	return [ \Nino\Html::getFills( $app )['[[/t/key]]'], \Nino\Html::fillOrigin( $app, '/t/key' ) ];
+};
+
+$blWrong = [];
+foreach( $blEmpty as $blName => $blValue )
+	if( $blFor( $bl, $blValue, 'de text' ) !== [ 'de text', 'de_DE' ] )
+		$blWrong[] = $blName;
+check( 'a text the language emptied - an empty paragraph, a paragraph with a break, a break, the entity of the non-breaking space, the non-breaking space, the ideographic space - is the text of the native language, and the origin says so'
+	. ( $blWrong === [] ? '' : ' - not '. implode( ', ', $blWrong ) ), $blWrong === [] );
+
+$blWrong = [];
+foreach( $blEmpty as $blName => $blValue )
+	if( $blFor( $bl, '', $blValue ) !== [ 'fr text', 'fr_FR' ] )
+		$blWrong[] = $blName;
+check( '...and the same text in another language is never taken as the text of the language: the next language that has a text gives it'. ( $blWrong === [] ? '' : ' - not '. implode( ', ', $blWrong ) ), $blWrong === [] );
+
+\Nino\Filesystem::putFileContent( $bl, '/text/fr_FR.php', [ '[[/t/key]]' => '<p></p>' ] );
+\Nino\Filesystem::putFileContent( $bl, '/text/de_DE.php', [ '[[/t/key]]' => '<br>' ] );
+\Nino\Filesystem::putFileContent( $bl, '/text/en_US.php', [ '[[/t/key]]' => '&nbsp;' ] );
+\Nino\Locales::setCurrentLocale( $bl, 'en_US' );
+check( '...where no language has a text, what the language wrote stays, with no origin', \Nino\Html::getFills( $bl )['[[/t/key]]'] === '&nbsp;' && \Nino\Html::fillOrigin( $bl, '/t/key' ) === null );
+
+$blWrong = [];
+foreach( $blText as $blName => $blValue )
+	if( $blFor( $bl, $blValue, 'de text' ) !== [ $blValue, null ] || $blFor( $bl, '', $blValue ) !== [ $blValue, 'de_DE' ] )
+		$blWrong[] = $blName;
+check( 'a zero, a shortcode, a fill and a paragraph with a word are texts: the language keeps its own, and another language gives them where the language has none'. ( $blWrong === [] ? '' : ' - not '. implode( ', ', $blWrong ) ), $blWrong === [] );
+
+// The one rule: both sides of the fallback are asked what the workbench is asked, for every text
+$blWrong = [];
+foreach( array_merge( $blEmpty, $blText, [ 'an image with alt text' => '<img src="/x.png" alt="a">', 'an image with none' => '<img src="/x.png" alt="">', 'a comment' => '<!-- x -->', 'a number written as a reference' => '&#32;', 'a reference that spells a reference' => '&amp;nbsp;', 'a list item' => '<ul><li></li></ul>', 'text' => 'text', 'text of another script' => "\u{00DF}", 'a zero-width space' => "\u{200B}", 'white space' => " \t\n", 'nothing' => '' ] ) as $blName => $blValue ) {
+	$blOwn = $blFor( $bl, $blValue, 'de text' ) === [ 'de text', 'de_DE' ];
+	$blOther = $blFor( $bl, '', $blValue ) === [ $blValue, 'de_DE' ];
+	if( $blOwn !== \Nino\Text::isEmpty( $blValue ) || $blOther === \Nino\Text::isEmpty( $blValue ) )
+		$blWrong[] = $blName;
+}
+check( 'the fallback replaces a text where \Nino\Text::isEmpty() says it is empty and takes a text of another language where it says it is not - the same answer for every text'. ( $blWrong === [] ? '' : ' - not for '. implode( ', ', $blWrong ) ), $blWrong === [] );
+
+// The tag of the page: a language that emptied it has none of its own, and the tag of the language is written
+\Nino\Filesystem::putFileContent( $bl, '/text/en_US.php', [ '[[/project/website/html/lang]]' => '<p></p>' ] );
+\Nino\Filesystem::putFileContent( $bl, '/text/de_DE.php', [ '[[/project/website/html/lang]]' => 'de' ] );
+unset( $bl['./nino/html/filecache'] );
+check( 'the lang of a page that is an empty paragraph is none: the tag of the language, and the text of the native language is not taken', \Nino\Html::getFills( $bl )['[[/nino/html/lang]]'] === 'en-US'
+	&& \Nino\Html::fillOrigin( $bl, '/project/website/html/lang' ) === null );
+
+// A page of the site: a request for it, as the web server hands it over, answered and drawn
+$blPage = static function( string $own, string $locale, string $uri = '/' ) use ( &$bl ): string {
+	\Nino\Filesystem::putFileContent( $bl, '/text/de_DE.php', [ '[[/t/page]]' => 'Seite' ] );
+	\Nino\Filesystem::putFileContent( $bl, '/text/en_US.php', [ '[[/t/page]]' => $own ] );
+	\Nino\Locales::setCurrentLocale( $bl, $locale );
+	$request = ninoVisit( $bl, $uri );
+	\Nino\Http::response( $bl, $request );
+	\Nino\Html::response( $bl, $request );
+	return (string) $request['/nino/http/response']['body'];
+};
+check( 'a page of a language whose field was emptied shows the text of the native language', $blPage( '<p></p>', 'en_US' ) === '<main>Seite</main>' && $blPage( '<p><br></p>', 'en_US' ) === '<main>Seite</main>'
+	&& $blPage( '&nbsp;', 'en_US' ) === '<main>Seite</main>' );
+check( '...a page of a language that has a text shows it, and the page of the native language its own', $blPage( '<p>Page</p>', 'en_US' ) === '<main><p>Page</p></main>' && $blPage( '<p></p>', 'de_DE' ) === '<main>Seite</main>' );
+check( '...white space in front of the markup does not keep it: a page shows the native language for a text that starts with a line break, a space or a tab before an empty paragraph, an entity or a break', $blPage( "\n<p></p>", 'en_US' ) === '<main>Seite</main>'
+	&& $blPage( ' &nbsp;', 'en_US' ) === '<main>Seite</main>' && $blPage( "\t<br>", 'en_US' ) === '<main>Seite</main>' && $blPage( "\x0C<br>", 'en_US' ) === '<main>Seite</main>' );
+check( '...a null byte is a text and a page shows it', $blPage( "\x00", 'en_US' ) === "<main>\x00</main>" );
+check( 'a block that writes the lang of its text says the language of the replacement on the page of the emptied language: lang="de-DE" for the text of the native language, none for its own',
+	$blPage( '<p></p>', 'en_US', '/lang' ) === '<p lang="de-DE">Seite</p>' && $blPage( "\n<p></p>", 'en_US', '/lang' ) === '<p lang="de-DE">Seite</p>' && $blPage( 'Page', 'en_US', '/lang' ) === '<p>Page</p>' && $blPage( '<p></p>', 'de_DE', '/lang' ) === '<p>Seite</p>' );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $bl ) );
+
 // What the fallback costs: a page asks for the fills of its language in every pass of its rendering, and the languages of a site may be asked for in turn.
 // Each text file is read - included - once for the request, the ones of the chain too, as the single file of a language was before
 $rc = ninoSandbox( 'html-reads' );

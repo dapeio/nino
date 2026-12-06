@@ -1161,9 +1161,11 @@ namespace Nino {
 		 *	current one, or another that the code asks for - a mail in the language
 		 *	of the visitor, a title in the language of the page that is listed.
 		 *
-		 *	A key the language has no text for - none at all, or one that is empty,
-		 *	which is a value of nothing but whitespace as well - takes the text of
-		 *	the first language that has one: the native one - where the site serves
+		 *	A key the language has no text for - none at all, or one that is empty
+		 *	as \Nino\Text::isEmpty() says, the rule of the workbench: whitespace, a
+		 *	break, an empty paragraph, a tag with nothing in it, an entity of
+		 *	whitespace - takes the text of the first language that has one that is
+		 *	not empty by the same rule: the native one - where the site serves
 		 *	it - then the other available languages in the order config.php lists
 		 *	them, then the others that have a text file
 		 *	(\Nino\Locales::getTextLocales()), so that a site whose only language
@@ -1248,9 +1250,11 @@ namespace Nino {
 
 		/**
 		 *	What the text files give a language: global.php, then the language's
-		 *	own file, and for every key the file has no text for - or an empty one -
-		 *	the text of the first language of the chain that has one, the chain
-		 *	getFills() describes. Made once for a request and a language
+		 *	own file, and for every key the file has no text for - or an empty one,
+		 *	see _blank() - the text of the first language of the chain that has one
+		 *	that is not empty, the chain getFills() describes. A text of another
+		 *	language that is empty is never taken. Made once for a request and a
+		 *	language
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$locale				A language of the site, or '*' for global.php alone
@@ -1289,8 +1293,9 @@ namespace Nino {
 		}
 
 		/**
-		 *	Whether a text has nothing to say: there is none, or it is empty or
-		 *	only whitespace. A number or a list is a text of something
+		 *	Whether a text has nothing to say: there is none, or \Nino\Text::isEmpty()
+		 *	says so - empty, whitespace, an empty paragraph, a break, an entity of
+		 *	whitespace. A number or a list is a text of something
 		 *
 		 *	@param		mixed			$value
 		 *
@@ -1298,7 +1303,29 @@ namespace Nino {
 		 */
 		private static function _blank( mixed $value ): bool {
 
-			return $value === null || ( is_string( $value ) === true && trim( $value ) === '' );
+			// The rule of the fallback is the rule of the workbench: a text the Text panel and the Dashboard count as not translated
+			// ('<p></p>', '<br>', '&nbsp;', which an editor leaves behind when a field is emptied) is replaced by the text of another language,
+			// and one that is empty in this sense is never the text another language is given. With white space alone as the rule, the page
+			// of a language whose field was emptied showed nothing while the panel said the key was still to translate (measured with a
+			// request for a page whose text was '<p></p>' in its own language)
+			if( $value === null )
+				return true;
+
+			if( is_string( $value ) === false )
+				return false;
+
+			// The first byte after the white space of isEmpty(): a byte of ASCII that opens no tag and no entity is text whatever follows it, so
+			// that only a text that starts with '<', '&' or a byte above ASCII is read by the patterns of isEmpty(). They take about four times
+			// what the rest of the table costs (4000 keys in each of three languages, measured with texts that are mostly plain)
+			$lead = ltrim( $value, " \t\n\v\f\r" );
+
+			if( $lead === '' )
+				return true;
+
+			if( strpbrk( $lead[0], '<&' ) === false && ord( $lead[0] ) < 0x80 )
+				return false;
+
+			return \Nino\Text::isEmpty( $value );
 		}
 
 		/**

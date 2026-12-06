@@ -2698,8 +2698,14 @@ $countsBase = (int) ( \Nino\Modules\Text\Admin::untranslatedCounts( $appData )['
 
 // Every text of the table in English, German holding a text: the entry says English is empty where the rule says so, the Dashboard counts it, and the two agree
 $disagree = [];
+$siteDisagrees = [];
 foreach( $emptyRows as $row ) {
 	$writeTexts( [ 'de_DE' => 'Text', 'en_US' => $row['text'], 'fr_FR' => 'Texte' ] );
+
+	// The site asks the same question of the same text: the language that is empty here shows the native language's text there, and one that is not keeps its own
+	if( ( \Nino\Html::getFills( $appData, 'en_US' )[$emptyBracket] ?? null ) !== ( $row['empty'] === true ? 'Text' : $row['text'] ) )
+		$siteDisagrees[] = json_encode( $row['text'] );
+
 	[ , $listed ] = callDev( $appData, \Nino\Modules\Text\Admin::class, 'apiKeys' );
 	$entryOf = array_column( $listed['keys'] ?? [], null, 'key' )[$emptyKey] ?? [];
 	$inList = in_array( 'en_US', $entryOf['empty'] ?? [], true );
@@ -2710,6 +2716,7 @@ foreach( $emptyRows as $row ) {
 		$disagree[] = json_encode( $row['text'] ). ' list '. json_encode( $inList ). ' dashboard '. $fromDashboard;
 }
 check( 'for every text of the table the entry of the panel says the language is empty exactly where the rule does, and the Dashboard counts exactly that text as one still to translate'. ( $disagree === [] ? '' : ' - disagree: '. implode( '; ', array_slice( $disagree, 0, 5 ) ) ), $disagree === [] && count( $emptyRows ) > 30 );
+check( '...and the site shows the text of the native language for exactly the texts the panel counts as empty, and keeps the language\'s own text for every other'. ( $siteDisagrees === [] ? '' : ' - disagree: '. implode( '; ', array_slice( $siteDisagrees, 0, 5 ) ) ), $siteDisagrees === [] && count( $emptyRows ) > 30 );
 
 // A language that has a file with no line for the key, a key only another language has, a key empty in every language, a key that is one text for all
 $writeTexts( [ 'de_DE' => 'Text' ] );
