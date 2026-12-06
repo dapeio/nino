@@ -1799,8 +1799,9 @@ namespace Nino\Modules\Backups {
 			// is none
 			unset( $appData['./nino/filesystem/cache'], $appData['./nino/html/filecache'], $appData['./nino/locales/text'] );
 
+			// Silenced for the reason given at \Nino\Filesystem::putFileContent(): opcache.restrict_api makes this call warn (opcache_reset() as well)
 			if( function_exists( 'opcache_reset' ) === true )
-				opcache_reset();
+				@opcache_reset();
 
 			// Partly done: the answer says so, and which archive of the list holds the state before - no path. What the restore did not do or did
 			// to a file that is in use is in fields of the answer of their own, whichever code the answer has, and the sentence of each code says
@@ -2016,8 +2017,9 @@ namespace Nino\Modules\Backups {
 				return false;
 			}
 
+			// Silenced for the reason given at \Nino\Filesystem::putFileContent(): opcache.restrict_api makes this call warn
 			if( function_exists( 'opcache_invalidate' ) === true )
-				opcache_invalidate( $to, true );
+				@opcache_invalidate( $to, true );
 
 			return true;
 		}

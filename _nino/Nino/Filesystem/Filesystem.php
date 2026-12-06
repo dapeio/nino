@@ -238,8 +238,11 @@ namespace Nino {
 				added, so the entry written here was gone, both calls answering true. Measured without the kernel, 20
 				writers at once on a file ten seconds old, 25 rounds: one entry lost in every round in the other order,
 				none in this one	*/
+			// Silenced: a host that sets opcache.restrict_api answers with a warning, and the handler of the kernel ends the request on a warning
+			// PHP raised itself - the file is written by then, and a request that saved would end without saying so. Measured with
+			// -d opcache.enable_cli=1 -d opcache.restrict_api=/nowhere
 			if( $success === true && function_exists( 'opcache_invalidate' ) === true && is_file( $path ) === true )
-				opcache_invalidate( $path, true );
+				@opcache_invalidate( $path, true );
 
 			// Released either way, including for $nolock === true: the write is
 			// the end of the caller's read-modify-write sequence (lockFile() ->
@@ -557,7 +560,7 @@ namespace Nino {
 		 *	@param		callable	$fn					function( mixed $state, array &$appData ): mixed
 		 *	@param		mixed		$default			The state of a file that is not there
 		 *
-		 *	@return 	bool							Whether the new state was written; false when the lock could not be taken, when $fn answered null (nothing is written) and when the write failed
+		 *	@return 	bool							Whether the new state was written; false when the lock could not be taken, when the file is there and cannot be read (a .php one excepted), when $fn answered null (nothing is written) and when the write failed
 		 */
 		public static function mutate( array &$appData, string $path, callable $fn, mixed $default = [] ): bool {
 
@@ -565,6 +568,17 @@ namespace Nino {
 				return false;
 
 			$appData['./nino/filesystem/cache'][$path]['fstat'] = [];
+
+			// A file that is there and cannot be read - one another user uploaded with a mode that shuts PHP out - answers $default or '' to
+			// getFileContent(), the callback builds on that and the write renames its result over the file: what it held is gone. Nothing is
+			// written then. A .php file is left to getFileContent(), which ends the request on the failed open. Measured as root with the
+			// process turned into nobody, over a .json and a text file of mode 0600
+			$real = $appData['./nino/filesystem/cache'][$path]['path'] ?? '';
+
+			if( substr( $path, -4 ) !== '.php' && $real !== '' && is_file( $real ) === true && is_readable( $real ) === false ) {
+				self::unlockFile( $appData, $path );
+				return false;
+			}
 
 			// The lock has to come off however this leaves, not only on the two
 			// ways out below. A callback that throws - a data file that is not
@@ -1157,8 +1171,9 @@ namespace Nino {
 			// file is still php a webserver may compile if it is requested,
 			// and leaving a stale compiled copy of a credential file around is
 			// not something to rely on being harmless
+			// Silenced for the reason given at putFileContent(): opcache.restrict_api makes this call warn
 			if( function_exists( 'opcache_invalidate' ) === true )
-				opcache_invalidate( $path, true );
+				@opcache_invalidate( $path, true );
 
 			return true;
 		}

@@ -3024,7 +3024,10 @@ namespace Nino\Admin {
 			// Asked on every attempt, before the lock and whatever the file holds: no way is cheaper than the other by a read or a hash
 			$decoy 			= \Nino\Auth::decoyHash( $appData );
 
-			\Nino\Filesystem::mutate( $appData, self::LOCKOUT_PATH, function( mixed $state ) use ( $password, $hash, $decoy, &$lockedOut, &$verified ): ?array {
+			$ran				= false;
+			$decide 		= function( mixed $state ) use ( $password, $hash, $decoy, &$lockedOut, &$verified, &$ran ): ?array {
+
+				$ran = true;
 
 				// mutate() hands over what the file holds, and $default only covers
 				// a file that is not there: an empty, truncated or unreadable
@@ -3057,7 +3060,25 @@ namespace Nino\Admin {
 				}
 
 				return $state;
-			}, [ 'tries' => 0, 'until' => 0 ] );
+			};
+
+			$fresh = [ 'tries' => 0, 'until' => 0 ];
+
+			// This counter is the exception to the refusal of mutate() to write over a file that is there and cannot be read: it is the kernel's own
+			// file, losing it costs nothing, and a recovery door that stays shut for a broken file costs the site its one way back in. The same decision
+			// is made on the counter starting over, and its result is written by the ordinary write, which replaces the file
+			if( \Nino\Filesystem::mutate( $appData, self::LOCKOUT_PATH, $decide, $fresh ) === false && $ran === false ) {
+
+				$real = \Nino\Filesystem::path( $appData, self::LOCKOUT_PATH );
+
+				if( is_file( $real ) === true && is_readable( $real ) === false ) {
+
+					$new = $decide( $fresh );
+
+					if( $new !== null )
+						\Nino\Filesystem::putFileContent( $appData, self::LOCKOUT_PATH, $new );
+				}
+			}
 
 			if( $lockedOut === true )
 				return 429;

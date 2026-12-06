@@ -59,6 +59,46 @@ if( ( $argv[1] ?? '' ) === 'restore-without-backups' ) {
 	exit;
 }
 
+// Run as a child of itself (see "A counter file that cannot be read" below): the recovery check over a lockout.json that is there and that PHP cannot open, under
+// the handler of errors of a request, where the process is the user nobody if it started as root. Prints the answers and the counter of each: [ right password,
+// tries after it, wrong password, tries after it ]. Arguments: the mode, the project
+if( ( $argv[1] ?? '' ) === 'recovery-unreadable' ) {
+
+	require __DIR__. '/harness.php';
+	set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+
+	$appData = [ './nino/uid' => $argv[2] ];
+	\Nino\AppData::prepare( $appData );
+	$appData['./nino/filesystem/path']				= $argv[2];
+	$appData['./nino/filesystem/configpath']	= $argv[2]. '/private';
+	$appData['./nino/filesystem/contentpath']	= $argv[2]. '/private';
+	$appData['./nino/filesystem/publicpath']	= $argv[2]. '/public';
+
+	if( posix_geteuid() === 0 && ( posix_setgid( 65534 ) === false || posix_setuid( 65534 ) === false ) ) {
+		echo 'cannot become nobody';
+		exit( 3 );
+	}
+
+	$file		= \Nino\Filesystem::path( $appData, \Nino\Filesystem::CONTENT_DIR. '/.auth/lockout.json' );
+	$tries	= static function() use ( $file ): mixed {
+		chmod( $file, 0600 );
+		clearstatcache( true, $file );
+		return json_decode( (string) file_get_contents( $file ), true )['tries'] ?? null;
+	};
+
+	$answer = [ \Nino\Admin\Recovery::verify( $appData, 'the real password' ) ];
+	$answer[] = $tries();
+
+	// The file the answer wrote is the process's own: shut it the same way
+	chmod( $file, 0 );
+	clearstatcache( true, $file );
+	unset( $appData['./nino/filesystem/cache'] );
+	$answer[] = \Nino\Admin\Recovery::verify( $appData, 'not the password' );
+	$answer[] = $tries();
+	echo json_encode( $answer );
+	exit;
+}
+
 // Run as a child of itself (see "The daily backup makes one attempt a day"
 // below): the first authenticated request of the day over a project directory
 // the parent made, with a memory limit one megabyte above what the process has
@@ -303,6 +343,29 @@ foreach( [ 'an empty' => '', 'a truncated' => '{ "tries": ', 'a non-array' => '7
 	check( $what. ' lockout.json still lets recovery answer, rather than 500ing the door shut', \Nino\Admin\Recovery::verify( $appData, 'the real password' ) === 200 );
 }
 \Nino\Filesystem::putFileContent( $appData, \Nino\Filesystem::CONTENT_DIR. '/.auth/lockout.json', [ 'tries' => 0, 'until' => 0 ] );
+
+// A counter file that cannot be read: it is there, PHP is shut out (mode 0, and the process is the user nobody where it started as root). The counter starts over, as
+// it does for a file that holds nothing, and the answer is the one a counter that was never there gives: the right secret opens the door, a wrong one is counted
+$unreadable = $sandbox. '/unreadable-lockout';
+mkdir( $unreadable. '/private/.auth', 0777, true );
+mkdir( $unreadable. '/public', 0777, true );
+// The user nobody has to be able to walk down to the project: the temp directory of this run is made for its owner alone
+if( getenv( 'NINO_SMOKE_OWN_TEMP' ) !== false )
+	chmod( (string) getenv( 'NINO_SMOKE_OWN_TEMP' ), 0711 );
+
+chmod( $unreadable, 0777 );
+chmod( $unreadable. '/private', 0777 );
+chmod( $unreadable. '/private/.auth', 0777 );
+$recoveryApp = [ './nino/uid' => $unreadable ];
+\Nino\AppData::prepare( $recoveryApp );
+foreach( [ 'path' => $unreadable, 'configpath' => $unreadable. '/private', 'contentpath' => $unreadable. '/private', 'publicpath' => $unreadable. '/public' ] as $name => $where )
+	$recoveryApp['./nino/filesystem/'. $name] = $where;
+\Nino\Admin\Recovery::set( $recoveryApp, 'the real password' );
+chmod( \Nino\Admin\Recovery::path( $recoveryApp ), 0644 );
+file_put_contents( $unreadable. '/private/.auth/lockout.json', json_encode( [ 'tries' => 4, 'until' => time() - 5 ] ) );
+chmod( $unreadable. '/private/.auth/lockout.json', 0 );
+$unreadableSaid = (string) shell_exec( 'timeout 120 '. escapeshellarg( PHP_BINARY ). ' '. escapeshellarg( __FILE__ ). ' recovery-unreadable '. escapeshellarg( $unreadable ) );
+check( 'a lockout.json that is there and cannot be read lets the right recovery secret in (200) and writes the counter afresh, and a wrong one is answered 401 and counted from the start', $unreadableSaid === '[200,0,401,1]' );
 
 // How long an answer takes is itself an answer: an installation whose secret file went missing must not reject faster than one that has a secret to reject
 // against - see \\Nino\\Auth::decoyHash(). A clock is no proof of that on a machine that does other things as well, so the protection is shown by what it is made of:

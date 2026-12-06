@@ -34,6 +34,19 @@ if( ( $argv[1] ?? '' ) === 'child' ) {
 	$rows = static fn( string $name ): array => [ 'de_DE' => [ 'name' => $name, 'title' => $name ], 'en_US' => [ 'name' => $name, 'title' => $name ], 'fr_FR' => [ 'name' => $name, 'title' => $name ] ];
 	$seen = [];
 
+	// A save by a host that restricts the OPcache API, under the handler of errors of a request (php -d opcache.enable_cli=1 -d opcache.restrict_api=<other path> pages-smoke.php child <sandbox> restricted 1):
+	// a page is made, saved a second time and removed, and "survived" is not said by a process that ended in a warning
+	if( $argv[3] === 'restricted' ) {
+
+		set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+
+		$made		= \Nino\Pages::put( $child, [ 'uri' => '/site-r', 'httpUris' => [ '' => '/r' ], 'template' => 'page-r', 'text' => $rows( 'R' ), 'navs' => [ 'main' ], 'source' => '<p>[[/template/page-r/a/b]]</p>' ] );
+		$second	= \Nino\Pages::put( $child, [ 'uri' => '/site-r', 'originalUri' => '/site-r', 'httpUris' => [ '' => '/r' ], 'template' => 'page-r', 'text' => $rows( 'R2' ), 'navs' => [ 'main' ] ] );
+		$gone		= \Nino\Pages::remove( $child, 'page-r' );
+		echo json_encode( [ ini_get( 'opcache.restrict_api' ), $made['error']['code'] ?? 'made', $second['error']['code'] ?? 'made', $gone['error']['code'] ?? 'removed', 'survived' ] );
+		exit( 0 );
+	}
+
 	for( $i = 0; $i < (int) $argv[4]; $i++ ) {
 
 		if( $argv[3] === 'a' ) {
@@ -1196,5 +1209,12 @@ $words = \Nino\Pages::put( $appData, $ok );
 check( 'a page with a source under a name that has a picture of an earlier page below its folder is refused with routes_namespace_taken and nothing is written - and one whose words are there is made',
 	( $answer['error']['code'] ?? '' ) === 'routes_namespace_taken' && $tree() !== '' && isset( $words['error'] ) === false );
 $wipe();
+
+// A page save by a host that restricts the OPcache API: the saves go through \Nino\Journal, whose reads and write-backs drop the compiled copy of a file
+$restricted = ninoSandboxDir( ninoSandbox( 'pages-restricted' ) );
+mkdir( $restricted. '/private', 0755, true );
+mkdir( $restricted. '/public', 0755, true );
+$said = (array) json_decode( (string) shell_exec( 'timeout 60 '. escapeshellarg( PHP_BINARY ). ' -d opcache.enable_cli=1 -d opcache.restrict_api='. escapeshellarg( $restricted. '/nowhere' ). ' '. escapeshellarg( __FILE__ ). ' child '. escapeshellarg( $restricted ). ' restricted 1' ), true );
+check( 'with opcache.restrict_api set to another path, a page is made, saved a second time and removed, and the request under the handler of errors goes on', $said === [ $restricted. '/nowhere', 'made', 'made', 'removed', 'survived' ] );
 
 ninoDone( $appData );

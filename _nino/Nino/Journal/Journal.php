@@ -607,8 +607,9 @@ namespace Nino {
 
 			$real = \Nino\Filesystem::path( $appData, $path );
 
+			// Silenced for the reason given at \Nino\Filesystem::putFileContent(): opcache.restrict_api makes this call warn
 			if( function_exists( 'opcache_invalidate' ) === true && is_file( $real ) === true )
-				opcache_invalidate( $real, true );
+				@opcache_invalidate( $real, true );
 		}
 
 		/**
@@ -669,8 +670,9 @@ namespace Nino {
 
 			$real = \Nino\Filesystem::path( $appData, $path );
 
+			// Silenced for the reason given at \Nino\Filesystem::putFileContent(): opcache.restrict_api makes this call warn
 			if( function_exists( 'opcache_invalidate' ) === true && is_file( $real ) === true )
-				opcache_invalidate( $real, true );
+				@opcache_invalidate( $real, true );
 		}
 	}
 }

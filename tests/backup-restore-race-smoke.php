@@ -363,6 +363,10 @@ if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'loop', 'restore
 
 		\Nino\Backup::$lockWait = (float) $wait;
 
+		// 'restricted': the handler of errors of a request, which ends the process on a warning php raised itself (a host with opcache.restrict_api set makes OPcache's calls warn)
+		if( ( $argv[6] ?? '' ) === 'restricted' )
+			set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+
 		$appData	= raceBoot( $sandbox );
 		$answers	= [];
 
@@ -735,6 +739,13 @@ proc_close( $holder );
 $answer = \Nino\Modules\Backups\Admin::restore( raceBoot( $sandbox ), $id );
 
 check( 'a second restore, once the holder let go, succeeds', $answer === true );
+
+// A restore by a host that restricts the OPcache API, under the handler of errors of a request
+$restricted	= proc_open( [ 'timeout', '120', PHP_BINARY, '-d', 'opcache.enable_cli=1', '-d', 'opcache.restrict_api='. $sandbox. '/nowhere', __FILE__, 'restores', $sandbox, $id, '1', '10', 'restricted' ], [ 0 => [ 'file', '/dev/null', 'r' ], 1 => [ 'pipe', 'w' ], 2 => [ 'file', '/dev/null', 'w' ] ], $restrictedPipes );
+$answers		= json_decode( (string) stream_get_contents( $restrictedPipes[1] ), true );
+proc_close( $restricted );
+
+check( 'with opcache.restrict_api set to another path, a restore goes through the whole of it and is answered 200 under the handler of errors of a request', ( $answers['true'] ?? 0 ) === 1 );
 
 // Held for less than the restore waits: it waits for it and goes through
 @unlink( $release );
