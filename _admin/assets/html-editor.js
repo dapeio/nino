@@ -121,6 +121,45 @@
 	}
 
 	/**
+	 *	What of a text fits where a number of characters are left: the characters
+	 *	it keeps are the first ones, and a cut never falls inside one character.
+	 *	A line break is no character, the characters of the text are what a
+	 *	format that has no line breaks makes of them - a break is one space
+	 *
+	 *	@param		{string}		text					The text, its line breaks as "\n"
+	 *	@param		{number}		room					How many characters are left, none where it is zero or less
+	 *	@param		{boolean}		breaks				Whether the format keeps line breaks
+	 *
+	 *	@return		{string}
+	 */
+	function fitText( text, room, breaks ) {
+
+		room = Math.max( room, 0 );
+
+		if( breaks === false ) {
+			text = text.replace( /\s*\n\s*/g, ' ' );
+			return text.length <= room ? text : text.slice( 0, cutAt( text, room ) );
+		}
+
+		let count = 0, end = 0;
+
+		for( let at = 0; at < text.length; at++ ) {
+
+			if( text[at] === '\n' )
+				continue;
+
+			if( count === room ) {
+				return text.slice( 0, cutAt( text, end ) );
+			}
+
+			count++;
+			end = at + 1;
+		}
+
+		return text;
+	}
+
+	/**
 	 *	Whether a text ends in white space - or, for a node that has no text of
 	 *	its own, its last text does
 	 *
@@ -706,21 +745,56 @@
 			// The number the counter counts to: maxlength, or a smaller one a caller names with limit()
 			let shown = maxlength;
 
+			// How long the text was when the last edit was taken in: what enforceMaxLength() measures what an edit added against
+			let known = 0;
+
+			// Whether the edit under way puts text in (a key, a paste, a drop, a composition): it takes none from a text that is over its limit and cuts none
+			let adding = false;
+
+			/**
+			 *	How many characters an insertion over a selection takes: what the limit leaves
+			 *	once the selection is gone - and, in a text that is over its limit, as many as
+			 *	the selection had, so that a replacement never makes the text longer than it
+			 *	was
+			 *
+			 *	@param		{number}		replaced			How many characters the selection holds
+			 *
+			 *	@return		{number}
+			 */
+			function roomFor( replaced ) {
+				return Math.max( maxlength - ( content.textContent.length - replaced ), replaced );
+			}
+
 			function updateCounter() {
 				const len = content.textContent.length;
+				known = len;
 				counter.textContent = len + ' / ' + shown;
 				counter.classList.toggle( 'is-limit', len >= shown );
 			}
 
 			/**
 			 *	Trim visible text back down to maxlength after an edit, keeping
-			 *	whatever formatting survives up to the cut point
+			 *	whatever formatting survives up to the cut point. What the editor
+			 *	takes in itself is cut to fit before it is put in; this is for what the
+			 *	browser put in on its own (a word an input method composes cannot be
+			 *	refused), and it takes back what that added, behind the caret where it
+			 *	was typed - the end of the text is not cut for it. A text that is longer
+			 *	than the limit when it is loaded is not cut by an edit that added
+			 *	nothing to it; an edit that took from it is, at the end, as a limit
+			 *	lowered under the text is
 			 *
 			 *	@return		void
 			 */
 			function enforceMaxLength() {
 
-				if( content.textContent.length <= maxlength )
+				const length = content.textContent.length;
+
+				if( length <= maxlength || length === known || ( adding === true && length < known ) )
+					return;
+
+				const caret = length > known ? currentRange() : null;
+
+				if( caret !== null && caret.collapsed === true && cutBeforeCaret( caret, Math.min( length - maxlength, length - known ) ) === true )
 					return;
 
 				const walker = dc.createTreeWalker( content, NodeFilter.SHOW_TEXT );
@@ -743,6 +817,51 @@
 				endRange.selectNodeContents( content );
 				endRange.collapse( false );
 				select( endRange );
+			}
+
+			/**
+			 *	Take back the characters just before the caret: the last of what was
+			 *	typed. A character is taken whole, so that the cut leaves no half of
+			 *	an emoji
+			 *
+			 *	@param		{Range}			caret					The collapsed range of the caret
+			 *	@param		{number}		count					How many characters to take back
+			 *
+			 *	@return		{boolean}									False where fewer than that stand before the caret
+			 */
+			function cutBeforeCaret( caret, count ) {
+
+				const before = dc.createRange();
+				before.setStart( content, 0 );
+				before.setEnd( caret.startContainer, caret.startOffset );
+
+				let wanted = before.toString().length - count;
+
+				if( wanted < 0 )
+					return false;
+
+				const walker = dc.createTreeWalker( content, NodeFilter.SHOW_TEXT );
+				let node;
+
+				while( ( node = walker.nextNode() ) !== null ) {
+
+					if( wanted <= node.data.length ) {
+
+						// A cut between the two units of one character takes the character
+						const start = wanted > 0 && cutAt( node.data, wanted ) !== wanted ? wanted - 1 : wanted;
+						const range = dc.createRange();
+						range.setStart( node, start );
+						range.setEnd( caret.startContainer, caret.startOffset );
+						range.deleteContents();
+						range.collapse( true );
+						select( range );
+						return true;
+					}
+
+					wanted -= node.data.length;
+				}
+
+				return false;
 			}
 
 			/**
@@ -840,6 +959,7 @@
 				removeEmptyTags();
 				enforceMaxLength();
 				updateCounter();
+				adding = false;
 			}
 
 			function applyFormat( tag ) {
@@ -1173,10 +1293,15 @@
 				if( range === null )
 					return;
 
+				const room = roomFor( range.collapsed === true ? 0 : range.toString().length );
+
 				if( range.collapsed === false )
 					range.deleteContents();
 
-				text = String( text ).replace( /\r\n?/g, '\n' );
+				text = fitText( String( text ).replace( /\r\n?/g, '\n' ), room, profile.breaks );
+
+				if( text === '' )
+					return;
 
 				if( profile.breaks === false ) {
 					const node = dc.createTextNode( text.replace( /\s*\n\s*/g, ' ' ) );
@@ -1241,6 +1366,9 @@
 				if( blocks.length === 0 )
 					return;
 
+				// A caret stays where it is: the items are not selected for it, as the next key would replace them
+				const caret = range.collapsed === true ? [ range.startContainer, range.startOffset ] : null;
+
 				const made = [];
 
 				if( blocks.every( function( block ) { return block.tagName === 'LI' && block.parentNode.tagName.toLowerCase() === kind } ) === true ) {
@@ -1290,10 +1418,19 @@
 					} );
 				}
 
-				const newRange = dc.createRange();
-				newRange.setStart( made[0], 0 );
-				newRange.setEnd( made[made.length - 1], made[made.length - 1].childNodes.length );
-				select( newRange );
+				if( caret !== null && content.contains( caret[0] ) === true && caret[0] !== content ) {
+					const back = dc.createRange();
+					back.setStart( caret[0], caret[1] );
+					back.collapse( true );
+					select( back );
+				} else if( caret !== null )
+					caretToStart( made[0] );
+				else {
+					const newRange = dc.createRange();
+					newRange.setStart( made[0], 0 );
+					newRange.setEnd( made[made.length - 1], made[made.length - 1].childNodes.length );
+					select( newRange );
+				}
 
 				onChange();
 			}
@@ -1467,6 +1604,8 @@
 
 				const type = ev.inputType || '';
 
+				adding = /^insert/.test( type );
+
 				if( /^format/.test( type ) === true || type === 'insertOrderedList' || type === 'insertUnorderedList' || type === 'insertHorizontalRule' || type === 'insertLink' ) {
 					ev.preventDefault();
 					return;
@@ -1475,6 +1614,33 @@
 				if( type === 'insertParagraph' || type === 'insertLineBreak' ) {
 					ev.preventDefault();
 					enter( type === 'insertLineBreak' );
+					return;
+				}
+
+				// What is typed or replaced is taken as far as there is room, as the maxlength of a field takes it: a text that fits is the browser's
+				// own (its undo steps stay), one that does not is put in by the editor, cut to fit. The end of the text is not touched. A key
+				// that composes (an input method) cannot be cancelled here: enforceMaxLength() takes back what it added
+				if( type === 'insertText' || type === 'insertReplacementText' || type === 'insertFromYank' ) {
+
+					const text = typeof ev.data === 'string' ? ev.data : ( ev.dataTransfer ? ev.dataTransfer.getData('text/plain') : '' );
+					const target = typeof ev.getTargetRanges === 'function' ? ev.getTargetRanges()[0] : undefined;
+					const replaced = target !== undefined ? dc.createRange() : currentRange();
+
+					if( target !== undefined ) {
+						replaced.setStart( target.startContainer, target.startOffset );
+						replaced.setEnd( target.endContainer, target.endOffset );
+					}
+
+					if( replaced === null || text.length <= roomFor( replaced.toString().length ) )
+						return;
+
+					ev.preventDefault();
+
+					if( target !== undefined )
+						select( replaced );
+
+					insertPlainText( text );
+					onChange();
 					return;
 				}
 
@@ -1503,6 +1669,7 @@
 
 				ev.preventDefault();
 
+				adding = true;
 				insertPlainText( ( ev.clipboardData || wn.clipboardData ).getData('text/plain') );
 
 				onChange();

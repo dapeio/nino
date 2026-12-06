@@ -623,4 +623,371 @@ function cuttingEditor( maxlength, held ) {
 	check( 'the counter counts to the limit it was built with, to the smaller one limit() names, and to the limit alone where none is named', built === '0 / 30' && named === '0 / 10' && counter.textContent === '0 / 12' );
 }
 
+// The text a paste is cut to, lifted out of the file and run as it stands there. The browser's cut of what is pasted in a field of paragraphs is
+// this one: a text cut after it is in leaves its end in a paragraph of its own (measured in Chromium: a paste of two paragraphs where two characters
+// were left made a second paragraph that held the end of the text)
+const fitFrom = source.indexOf( 'function cutAt' );
+const fitSource = source.slice( fitFrom, source.lastIndexOf( '/**', source.indexOf( 'function endsWithSpace' ) ) );
+const fitText = new Function( fitSource + "; return typeof fitText === 'function' ? fitText : function() { return null }" )();
+
+check( 'a text that fits is kept whole, its line breaks too', fitText( 'ab\n\ncd\n', 4, true ) === 'ab\n\ncd\n' );
+check( '...one that does not is cut to the room, and the line breaks in the cut count for nothing', fitText( '12\n\n345\n6', 2, true ) === '12' && fitText( '1\n2\n3', 2, true ) === '1\n2' );
+check( '...no room keeps nothing, also where the room is less than none', fitText( 'abc', 0, true ) === '' && fitText( 'abc', -4, true ) === '' && fitText( '\n\nabc', 0, false ) === '' );
+check( '...a cut keeps an emoji whole or leaves it out whole', fitText( 'a\u{1F600}', 2, true ) === 'a' && fitText( 'a\u{1F600}', 3, false ) === 'a\u{1F600}' );
+check( '...a format with no line breaks counts the space a break becomes', fitText( 'ab \n cd', 4, false ) === 'ab c' && fitText( 'ab\ncd', 6, false ) === 'ab cd' );
+
+// --- Typing, pasting and dropping at the limit -----------------------------
+
+console.log( '\nhtml-editor.js - what is typed, pasted or dropped is taken as far as there is room, and the text that is there is kept\n' );
+
+// The editor as the file has it, over a stand-in of the page with one text, a caret in it and a selection that follows it: what a key does is the page's
+// own - the editor is asked first with a beforeinput, and what it does not refuse the stand-in puts in at the caret and tells the box with an input event,
+// as the browser does. A key that composes (an input method) cannot be refused: its text is put in whatever the editor says
+function typingEditor( maxlength, held, caret, format ) {
+
+	// What is put into the text by the editor's own insertion, in the order it was put in: a fragment of text and line breaks counts the text it holds
+	const inserted = [];
+	const text = { nodeType : 3, data : held, parentElement : null, get length() { return this.data.length } };
+	const doc = { createElement : tag => element( tag ), addEventListener : function() {}, removeEventListener : function() {}, documentElement : element('html'), body : element('body') };
+	let selected = null;
+
+	function range() {
+		const r = {
+			startContainer : text, startOffset : 0, endContainer : text, endOffset : text.data.length, commonAncestorContainer : text,
+			get collapsed() { return r.startContainer === r.endContainer && r.startOffset === r.endOffset },
+			setStart : ( node, offset ) => { r.startContainer = node; r.startOffset = offset },
+			setEnd : ( node, offset ) => { r.endContainer = node; r.endOffset = offset },
+			setStartAfter : function( node ) { r.startContainer = text; r.startOffset = node.at + node.data.length },
+			setEndAfter : function() { r.endContainer = text; r.endOffset = text.data.length },
+			selectNodeContents : function() { r.startContainer = text; r.startOffset = 0; r.endContainer = text; r.endOffset = text.data.length },
+			collapse : function( toStart ) { if( toStart === true ) { r.endContainer = r.startContainer; r.endOffset = r.startOffset } else { r.startContainer = r.endContainer; r.startOffset = r.endOffset } },
+			toString : () => text.data.slice( r.startContainer === text ? r.startOffset : 0, r.endContainer === text ? r.endOffset : text.data.length ),
+			deleteContents : function() { text.data = text.data.slice( 0, r.startOffset ) + text.data.slice( r.endOffset ); r.endOffset = r.startOffset },
+			insertNode : function( node ) {
+				const parts = node.nodeType === 11 ? node.children : [ node ];
+				let at = r.startOffset;
+				parts.forEach( function( part ) { part.at = at; at += part.data?.length ?? 0 } );
+				const put = parts.map( part => part.data ?? '' ).join('');
+				inserted.push( put );
+				text.data = text.data.slice( 0, r.startOffset ) + put + text.data.slice( r.startOffset );
+			},
+		};
+		return r;
+	}
+
+	doc.createRange = range;
+	doc.createTextNode = data => ( { nodeType : 3, data : data, parentElement : null, get length() { return this.data.length } } );
+	doc.createDocumentFragment = () => ( { nodeType : 11, children : [], appendChild : function( child ) { this.children.push( child ); return child }, get lastChild() { return this.children[ this.children.length - 1 ] ?? null } } );
+	doc.createTreeWalker = function() {
+		let at = 0;
+		return { nextNode : () => [ text ][at++] ?? null };
+	};
+
+	const win = { Nino : { content : { getText : key => key } }, document : doc,
+		getSelection : () => ( { get rangeCount() { return selected === null ? 0 : 1 }, getRangeAt : () => selected, removeAllRanges : function() { selected = null }, addRange : function( r ) { selected = r } } ) };
+	const context = vm.createContext( { DOMParser : function() { this.parseFromString = () => ( { body : { childNodes : [] } } ) }, window : win, document : doc, Nino : win.Nino, NodeFilter : { SHOW_TEXT : 4, SHOW_ELEMENT : 1 } } );
+	load( '_admin/assets/html-editor.js', context );
+
+	const box = element('div');
+	const editor = win.Nino.admin.htmlEditor.create( box, '', maxlength, 0, format ?? 'inline' );
+	const content = findAll( box, el => String( el.className ).split(/\s+/).indexOf( 'nino-admin-richtext-content' ) !== -1 )[0];
+
+	Object.defineProperty( content, 'textContent', { get : () => text.data, set : function() {} } );
+	content.contains = () => true;
+	content.lastChild = text;
+
+	// A field of paragraphs keeps its text in one, which is what its tidying looks for
+	if( format !== undefined && format !== 'inline' ) {
+		content.children.push( element('p') );
+		content.childNodes = content.children;
+	}
+
+	// The text that was in the field before anything is typed: the editor counts it as it is
+	editor.limit( maxlength );
+
+	const e = {
+		editor : editor,
+		text : () => text.data,
+		inserted : () => inserted,
+		// Where the caret is, or what is selected
+		at : function( from, to ) { const r = range(); r.setStart( text, from ); r.setEnd( text, to ?? from ); selected = r },
+		caret : () => selected === null ? null : selected.startOffset,
+		// A key or an input of the page: the editor is asked, and what it does not cancel is put in at the caret
+		input : function( inputType, data, cancelable ) {
+			let refused = false;
+			fire( content, 'beforeinput', { inputType : inputType, data : data, preventDefault : function() { if( cancelable !== false ) refused = true } } );
+			if( refused === true )
+				return true;
+			if( data !== undefined ) {
+				const r = selected;
+				text.data = text.data.slice( 0, r.startOffset ) + data + text.data.slice( r.endOffset );
+				e.at( r.startOffset + data.length );
+			}
+			fire( content, 'input' );
+			return false;
+		},
+		type : data => e.input( 'insertText', data ),
+		paste : function( data ) {
+			let refused = false;
+			fire( content, 'paste', { clipboardData : { getData : () => data }, preventDefault : function() { refused = true } } );
+			return refused;
+		},
+		// A key that deletes: the page takes a character before the caret or the selection and tells the box
+		erase : function() {
+			let refused = false;
+			fire( content, 'beforeinput', { inputType : 'deleteContentBackward', preventDefault : function() { refused = true } } );
+			if( refused === true )
+				return;
+			const r = selected;
+			if( r.collapsed === true && r.startOffset > 0 )
+				r.startOffset--;
+			text.data = text.data.slice( 0, r.startOffset ) + text.data.slice( r.endOffset );
+			e.at( r.startOffset );
+			fire( content, 'input' );
+		},
+	};
+
+	e.at( caret );
+
+	return e;
+}
+
+{
+	// A key typed in the middle of a text that is as long as the limit is not taken: the end of the text stays where it is, and so does the caret
+	const e = typingEditor( 10, 'abcdefghij', 3 );
+	const refused = e.type( 'X' );
+	check( 'a character typed in the middle of a text that is as long as its limit is refused, and the end of the text stays', refused === true && e.text() === 'abcdefghij' );
+	check( '...the caret stays where it was and not at the end of the text', e.caret() === 3 );
+	e.type( 'Y' );
+	check( '...and the keys after it are refused as well', e.text() === 'abcdefghij' && e.caret() === 3 );
+}
+
+{
+	// Where there is room for two, the first two are taken and the rest is not
+	const e = typingEditor( 10, 'abcdefgh', 3 );
+	e.type( 'X' );
+	e.type( 'Y' );
+	const third = e.type( 'Z' );
+	check( 'keys typed in the middle of a text with room for two take two, and the third is refused with the end of the text kept', e.text() === 'abcXYdefgh' && third === true && e.caret() === 5 );
+}
+
+{
+	// A text of more than one unit that does not fit is cut to what does, whole characters only
+	const e = typingEditor( 10, 'abcdefghi', 3 );
+	e.type( '\u{1F600}' );
+	check( 'an emoji of two units typed where one unit is left is refused whole', e.text() === 'abcdefghi' );
+	const f = typingEditor( 10, 'abcdefgh', 3 );
+	f.type( 'XYZ' );
+	check( '...and a text of three characters put in at once, where there is room for two, takes two', f.text() === 'abcXYdefgh' );
+}
+
+{
+	// A paste in the middle is cut to the room, and the end of the text stays
+	const e = typingEditor( 10, 'abcdefgh', 3 );
+	const refused = e.paste( '12345' );
+	check( 'a paste in the middle of a text is cut to the room that is left, and the end of the text stays', refused === true && e.text() === 'abc12defgh' );
+	check( '...the caret is behind what was taken', e.caret() === 5 );
+	const f = typingEditor( 10, 'abcdefghij', 3 );
+	f.paste( '12345' );
+	check( 'a paste into a text that is as long as its limit takes nothing', f.text() === 'abcdefghij' );
+	const g = typingEditor( 10, 'abcdefghi', 3 );
+	g.paste( '\u{1F600}\u{1F600}' );
+	check( 'a paste of emoji where one unit is left takes none of their halves', g.text() === 'abcdefghi' );
+	const h = typingEditor( 10, 'abcdefghij', 3 );
+	h.at( 2, 5 );
+	h.paste( '12345' );
+	check( 'a paste over a selection has the room the selection leaves', h.text() === 'ab123fghij' );
+}
+
+{
+	// What is deleted goes, at the limit and over it
+	const e = typingEditor( 10, 'abcdefghij', 3 );
+	e.erase();
+	check( 'a character deleted at the limit goes, and the end of the text stays', e.text() === 'abdefghij' );
+	e.type( 'Z' );
+	check( '...and the room it leaves takes the next key', e.text() === 'abZdefghij' );
+}
+
+{
+	// A text that was longer than its limit when it was loaded is not cut by what is typed, and a character can still be deleted
+	const e = typingEditor( 10, 'abcdefghijkl', 3 );
+	e.type( 'X' );
+	e.paste( 'YZ' );
+	check( 'a text that is over its limit is kept by keys and a paste that are refused', e.text() === 'abcdefghijkl' );
+	e.erase();
+	check( '...and a deletion in it is taken, and cuts the end of the text to its limit as a limit lowered under a text does', e.text() === 'abdefghijk' );
+}
+
+{
+	// A key that fits is the browser's: it is not cancelled, so that the browser keeps its own undo step for it
+	const e = typingEditor( 10, 'abcdefghi', 3 );
+	const refused = e.type( 'X' );
+	check( 'a character that fits is not cancelled and is left to the browser', refused === false && e.text() === 'abcXdefghi' && e.inserted().length === 0 );
+	const f = typingEditor( 10, 'abcdefghij', 3 );
+	f.at( 2, 4 );
+	const over = f.type( 'Q' );
+	check( 'a character typed over a selection at the limit takes the room the selection frees, and is the browser\'s too', over === false && f.text() === 'abQefghij' );
+	const g = typingEditor( 10, 'abcdefghij', 3 );
+	g.at( 2, 4 );
+	g.type( 'QRS' );
+	check( '...a text of three characters over a selection of two takes the first two', g.text() === 'abQRefghij' && g.caret() === 4 );
+}
+
+{
+	// A text over its limit: the characters that replace a selection are as many as the selection held at most, and the end of the text stays
+	const e = typingEditor( 10, 'abcdefghijklmnopqrst', 3 );
+	e.at( 2, 7 );
+	const refused = e.type( 'X' );
+	check( 'a character typed over a selection in a text that is over its limit replaces the selection, and the end of the text stays', refused === false && e.text() === 'abXhijklmnopqrst' );
+	const f = typingEditor( 10, 'abcdefghijklmnopqrst', 3 );
+	f.at( 2, 7 );
+	f.type( 'XYZABC' );
+	check( '...a text longer than the selection takes as many characters as the selection held', f.text() === 'abXYZABhijklmnopqrst' );
+	const g = typingEditor( 10, 'abcdefghijklmnopqrst', 3 );
+	g.at( 2, 7 );
+	g.paste( 'QQ' );
+	check( '...a paste that is shorter than the selection replaces it and the end of the text stays', g.text() === 'abQQhijklmnopqrst' );
+	const h = typingEditor( 10, 'abcdefghijklmnopqrst', 3 );
+	h.at( 2, 7 );
+	h.paste( '1234567890' );
+	check( '...and one that is longer is cut to the selection', h.text() === 'ab12345hijklmnopqrst' );
+	const i = typingEditor( 10, 'abcdefghijklmnopqrst', 3 );
+	i.at( 2, 7 );
+	i.erase();
+	check( '...a deletion of the selection cuts the end to the limit, as it does for a text over its limit', i.text() === 'abhijklmno' );
+}
+
+{
+	// A paste in a field of paragraphs is cut before it is put in, so that the part that does not fit never makes a paragraph of its own
+	const e = typingEditor( 10, 'abcdefgh', 3, 'blocks' );
+	e.paste( '12345\n\n6' );
+	check( 'a paste of two paragraphs where two characters are left puts in the two and makes no second paragraph', e.text() === 'abc12defgh' && e.inserted().join('|') === '12' );
+	const f = typingEditor( 10, 'abcdefghij', 3, 'blocks' );
+	f.paste( '12345\n\n6' );
+	check( '...a paste at the limit puts in nothing', f.text() === 'abcdefghij' && f.inserted().length === 0 );
+	const g = typingEditor( 10, 'abcdefgh', 3, 'blocks' );
+	g.paste( '1\n2' );
+	check( '...a paste of two lines that fit is put in whole', g.text() === 'abc12defgh' && g.inserted().join('|') === '12' );
+}
+
+{
+	// A composition in a text that is over its limit takes back what it added and no more
+	const e = typingEditor( 10, 'abcdefghijkl', 3 );
+	e.input( 'insertCompositionText', 'XY', false );
+	check( 'a composed text in a text that is over its limit is taken back whole, and the characters before the caret stay', e.text() === 'abcdefghijkl' && e.caret() === 3 );
+}
+
+{
+	// A key that composes cannot be refused: what it added is taken back in front of the caret, and the end of the text is not cut for it
+	const e = typingEditor( 10, 'abcdefghij', 3 );
+	const refused = e.input( 'insertCompositionText', 'XY', false );
+	check( 'a composed text that does not fit is taken back at the caret, and the end of the text stays', refused === false && e.text() === 'abcdefghij' && e.caret() === 3 );
+	const f = typingEditor( 10, 'abcdefghi', 3 );
+	f.input( 'insertCompositionText', '\u{1F600}', false );
+	check( '...and takes back the whole of an emoji where its first unit would have fitted', f.text() === 'abcdefghi' );
+	const g = typingEditor( 10, 'abcdefgh', 3 );
+	g.input( 'insertCompositionText', 'XYZ', false );
+	check( '...where there is room for two it keeps the first two', g.text() === 'abcXYdefgh' );
+}
+
+
+// --- The list buttons ------------------------------------------------------
+
+console.log( '\nhtml-editor.js - a list button leaves the caret where it was\n' );
+
+// The editor as the file has it, over a small tree: paragraphs, lists and their items with the text of one paragraph in it, and a range that knows what it
+// holds. What is seen is where the selection is after the button was clicked - a caret that is collapsed takes the next key in front of the text it was
+// in, a selection that is not is replaced by it
+function listEditor( html, from, to ) {
+
+	function make( node, tag ) {
+		Object.assign( node, { nodeType : 1, tagName : tag.toUpperCase(), parentNode : null, className : '', attributes : {}, dataset : {} } );
+		node.childNodes = node.children = node.children ?? [];
+		const siblings = () => node.parentNode === null ? [] : node.parentNode.childNodes.filter( other => other.nodeType === 1 );
+		if( Object.getOwnPropertyDescriptor( node, 'firstChild' ) === undefined )
+			Object.defineProperty( node, 'firstChild', { get : () => node.childNodes[0] ?? null, configurable : true } );
+		Object.defineProperties( node, {
+			parentElement : { get : () => node.parentNode, configurable : true },
+			lastChild : { get : () => node.childNodes[ node.childNodes.length - 1 ] ?? null, configurable : true },
+			previousElementSibling : { get : () => siblings()[ siblings().indexOf( node ) - 1 ] ?? null, configurable : true },
+			nextElementSibling : { get : () => siblings()[ siblings().indexOf( node ) + 1 ] ?? null, configurable : true },
+			textContent : { get : () => node.childNodes.map( child => child.nodeType === 3 ? child.data : child.textContent ).join(''), set : function() {}, configurable : true },
+		} );
+		node.appendChild = function( child ) { if( child.parentNode ) child.parentNode.childNodes.splice( child.parentNode.childNodes.indexOf( child ), 1 ); child.parentNode = node; node.childNodes.push( child ); return child };
+		node.append = function( ...children ) { children.forEach( node.appendChild ) };
+		node.remove = function() { if( node.parentNode ) node.parentNode.childNodes.splice( node.parentNode.childNodes.indexOf( node ), 1 ); node.parentNode = null };
+		node.replaceWith = function( other ) { node.parentNode.childNodes[ node.parentNode.childNodes.indexOf( node ) ] = other; other.parentNode = node.parentNode; node.parentNode = null };
+		node.after = function( other ) { other.parentNode = node.parentNode; node.parentNode.childNodes.splice( node.parentNode.childNodes.indexOf( node ) + 1, 0, other ) };
+		node.querySelectorAll = function( selector ) {
+			const tags = selector.split(',').map( part => part.trim().toUpperCase() );
+			const found = [];
+			( function walk( parent ) { parent.childNodes.forEach( function( child ) { if( child.nodeType === 1 ) { if( tags.indexOf( child.tagName ) !== -1 ) found.push( child ); walk( child ) } } ) } )( node );
+			return found;
+		};
+		node.querySelector = selector => node.querySelectorAll( selector )[0] ?? null;
+		node.removeAttribute = function() {};
+		return node;
+	}
+
+	const inside = ( node, other ) => { for( ; node; node = node.parentNode ) if( node === other ) return true; return false };
+	let selected = null;
+	const doc = { createElement : tag => [ 'p', 'li', 'ul', 'ol', 'br' ].indexOf( tag ) === -1 ? element( tag ) : make( {}, tag ), addEventListener : function() {}, removeEventListener : function() {}, documentElement : element('html'), body : element('body') };
+
+	doc.createRange = function() {
+		const r = { startContainer : null, startOffset : 0, endContainer : null, endOffset : 0,
+			get collapsed() { return r.startContainer === r.endContainer && r.startOffset === r.endOffset },
+			get commonAncestorContainer() { return r.startContainer },
+			setStart : ( node, offset ) => { r.startContainer = node; r.startOffset = offset },
+			setEnd : ( node, offset ) => { r.endContainer = node; r.endOffset = offset },
+			collapse : function() { r.endContainer = r.startContainer; r.endOffset = r.startOffset },
+			intersectsNode : node => inside( r.startContainer, node ) || inside( r.endContainer, node ),
+		};
+		return r;
+	};
+	doc.createTreeWalker = function( root ) {
+		const texts = [];
+		( function walk( parent ) { parent.childNodes.forEach( child => child.nodeType === 3 ? texts.push( child ) : walk( child ) ) } )( root );
+		return { nextNode : () => texts.shift() ?? null };
+	};
+
+	const win = { Nino : { content : { getText : key => key } }, document : doc,
+		getSelection : () => ( { get rangeCount() { return selected === null ? 0 : 1 }, getRangeAt : () => selected, removeAllRanges : function() { selected = null }, addRange : function( r ) { selected = r } } ) };
+	const context = vm.createContext( { DOMParser : function() { this.parseFromString = () => ( { body : { childNodes : [] } } ) }, window : win, document : doc, Nino : win.Nino, NodeFilter : { SHOW_TEXT : 4, SHOW_ELEMENT : 1 } } );
+	load( '_admin/assets/html-editor.js', context );
+
+	const box = element('div');
+	win.Nino.admin.htmlEditor.create( box, '', 100, 0, 'blocks' );
+	const content = make( findAll( box, el => String( el.className ).split(/\s+/).indexOf( 'nino-admin-richtext-content' ) !== -1 )[0], 'div' );
+	content.contains = node => inside( node, content );
+
+	const p = doc.createElement('p');
+	const text = { nodeType : 3, data : html, parentNode : null, get parentElement() { return this.parentNode }, get length() { return this.data.length } };
+	p.appendChild( text );
+	content.appendChild( p );
+
+	const range = doc.createRange();
+	range.setStart( text, from );
+	range.setEnd( text, to ?? from );
+	selected = range;
+
+	return {
+		text : text,
+		click : kind => findAll( box, el => el.dataset?.list === kind )[0].click(),
+		chosen : () => selected,
+		item : () => content.querySelector('li'),
+	};
+}
+
+{
+	const e = listEditor( 'hello world', 5 );
+	e.click( 'ul' );
+	const at = e.chosen();
+	check( 'the list button makes the paragraph an item and keeps the caret where it was, collapsed, in the same text', e.item() !== null && e.item().firstChild === e.text && at.collapsed === true && at.startContainer === e.text && at.startOffset === 5 );
+	const f = listEditor( 'hello world', 0, 5 );
+	f.click( 'ul' );
+	const was = f.chosen();
+	check( '...a selection of part of the text selects the item it is in, as it did', f.item() !== null && was.collapsed === false && was.startContainer === f.item() && was.endContainer === f.item() );
+}
+
+
 done();
