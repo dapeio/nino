@@ -1638,8 +1638,9 @@ namespace Nino {
 		 *	- the archive holds the tree it lies in whole ($whole, the note of the stamp), and the safety snapshot holds the file ($snapped, which is the manifest the
 		 *	  snapshot was made of: no file that came to be while the restore went on, no link, no file that is no part of a backup);
 		 *	- the archive does not have it and does not say that it left it out ($archived, $except). Of a folder below data/ a restore takes nothing away that
-		 *	  belongs to a feature that puts its data back itself - one with a callback of '/nino/admin/restore' - or that hands a copy of it over for a backup
-		 *	  (one with a callback of '/nino/admin/backup'), or that is installed and switched off, whose callbacks are not known: such a feature owns what its files are;
+		 *	  belongs to a feature whose manifest answers '/nino/admin/restore' (it puts its data back itself) or '/nino/admin/backup' (it hands a copy of it over for a
+		 *	  backup), whether the feature is switched on or off: such a feature owns what its files are. The folder of any other feature is swept, whether the feature is
+		 *	  switched on or off;
 		 *	- it is no temporary file of a writer (see TEMPORARY), and no file beside a database (see COMPANIONS), which an archive leaves out by design.
 		 *
 		 *	A name that is the archive's own with another spelling of the case is left: a file system that does not tell them apart has the archive's file there
@@ -1664,26 +1665,17 @@ namespace Nino {
 			if( ( $trees === [] && $folders === [] ) || $snapped === [] )
 				return [];
 
-			// The folders that a feature with a callback owns, that lie in one of its folders or that hold one
-			$hooked		= self::_hooks( $appData )[0];
 			$features	= \Nino\Features::all( $appData );
-			$restores	= [];
 
-			foreach( \Nino\Callbacks::registered( $appData, self::RESTORE_HOOK ) as $callback ) {
-
-				$key = self::_featureOf( $features, $callback );
-
-				if( $key !== null )
-					$restores[$key] = true;
-			}
-
+			// The folders of the features whose manifest answers a hook of the backup or of the restore stay, as do the folders that lie in one of them or hold one. The manifest says it
+			// whether the feature is switched on or off: a feature that is off registers no callback in this request, so the callbacks of the request cannot tell a feature that
+			// puts its data back itself from one that has nothing to put back, and leaving the folder of every feature that is off alone kept what was made after the archive in the
+			// folder of a feature that the archive switches on. Measured with a feature that answers no hook, off in the request and on in the archive: its folder below data/ held
+			// the files of the archive and the files made after it together
 			foreach( $folders as $index => $folder )
-				foreach( $features as $key => $feature ) {
+				foreach( $features as $feature ) {
 
-					// A feature that is installed and switched off has registered nothing in this request, and what callbacks it has cannot be known without loading it: its folders below
-					// data/ are never swept, whatever the archive held. A file too many left there is harmless, one removed is lost. Measured with the catalogue features, with the one
-					// for documents of the CRM switched off and its folder below data/crm/ holding a file made after the archive: the restore removed it
-					if( $feature['active'] === true && isset( $hooked[$key] ) === false && isset( $restores[$key] ) === false )
+					if( array_intersect( [ self::HOOK, self::RESTORE_HOOK ], $feature['answers'] ) === [] )
 						continue;
 
 					foreach( (array) ( $feature['data'] ?? [] ) as $owned ) {
@@ -1731,8 +1723,8 @@ namespace Nino {
 
 		/**
 		 *	The folders below data/ that a restore does not sweep and in which the archive does not have files: those of the features that are switched off in this request,
-		 *	that the config.php of the archive switches on, and that the archive holds whole. Their callbacks are not known (the request registered none), so what lies in them
-		 *	that the archive does not have stays, and the one who restores is told where. It only reads: it is asked whether the restore was clean or not, and removes nothing.
+		 *	that the config.php of the archive switches on, that the archive holds whole and whose manifest answers a hook of the backup or of the restore. A folder that stale() keeps only because it holds or lies in the
+		 *	folder of such a feature is not named. What lies in them that the archive does not have stays, and the one who restores is told where. It only reads: it is asked whether the restore was clean or not, and removes nothing.
 		 *	A file counts by the rules of stale(): not a hidden file, not the copy a writer is making, not a file beside a database, not a name the archive holds or says it left
 		 *	out, not a name that is the archive's own in another case
 		 *
@@ -1755,7 +1747,7 @@ namespace Nino {
 
 			// The request booted with the config.php of before the restore, so the file is what says what is on after it
 			foreach( \Nino\Features::all( $appData ) as $feature )
-				if( $feature['active'] === false && in_array( '\\'. ltrim( (string) $feature['module'], '\\' ), $modules, true ) === true )
+				if( $feature['active'] === false && array_intersect( [ self::HOOK, self::RESTORE_HOOK ], $feature['answers'] ) !== [] && in_array( '\\'. ltrim( (string) $feature['module'], '\\' ), $modules, true ) === true )
 					foreach( (array) ( $feature['data'] ?? [] ) as $owned )
 						if( isset( $wholes[trim( (string) $owned, '/' )] ) === true )
 							$named[trim( (string) $owned, '/' )] = true;
