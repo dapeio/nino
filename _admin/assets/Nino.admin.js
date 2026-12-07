@@ -2557,8 +2557,6 @@
 					release();
 				}
 
-				// The key that closed it may be held: its repeats are not for the button that gets the focus back
-				Nino.adminUi._fenceEnter();
 				Nino.adminUi._focusBack( opener, pane );
 
 				const answer = ( chosen ?? cancel ).value;
@@ -2595,7 +2593,8 @@
 			if( first !== undefined && first !== null && typeof first.focus === 'function' )
 				first.focus();
 
-			// A key that is held down went down for what was on the page before
+			// A key that is held down went down for what was on the page before: a held Enter that opened a question does not answer it with the
+			// main choice that has the focus (measured in Chromium: a link sent by mail at every repeat)
 			Nino.adminUi._fenceEnter();
 
 			if( typeof options.onOpen === 'function' )
@@ -2809,21 +2808,18 @@
 		},
 
 		/**
-		 *	The Enter that is held down is spent: a dialog opens or closes, or a record is sent, and the repeats of the key that is still down are
-		 *	not for what the page shows after it - not for the button that has the focus in the dialog that opened, not for the button that gets the focus
-		 *	back when it closed (Chromium presses a button at every repeat of Enter: a dialog that was closed is opened by the key that closed it - every
-		 *	second repeat opens it, the others press its Cancel; 16 dialogs in 1 s of a held key, measured), and not for the form that was just sent.
+		 *	The Enter that is held down is spent: a dialog opens, and the repeats of the key that is still down are not for the button that has the focus
+		 *	in it (Chromium presses a button at every repeat of Enter: a question that has a main choice in focus is answered by the key that opened it).
 		 *	The repeats are taken at the window, ahead of every control, until the key is let go, the window loses the focus or a new press of Enter
 		 *	begins - that press is a new Enter and does what Enter does. The fence stands only while an Enter that went down in this document
 		 *	is still down (_enterListen()): a dialog opened by the mouse or by Space raises nothing, so that the repeats of a key that began in another
-		 *	document (the frame of a preview) are not taken. Space is no case: a button is pressed by Space when the key is let go, and a held
-		 *	Space repeats nothing (measured in Chromium)
+		 *	document (the frame of a preview) are not taken
 		 *
 		 *	@return		void
 		 */
 		_fenceEnter : function() {
 
-			// The window is listened to from the first dialog or save on, and the Enter that began it went down before: a click that was made by a key
+			// The window is listened to from the first dialog on, and the Enter that began it went down before: a click that was made by a key
 			// (detail 0, where a mouse click has the number of its presses) says that one is down
 			if( Nino.adminUi._fenceListening !== true ) {
 				const event = typeof wn.event === 'object' ? wn.event : null;
@@ -2835,7 +2831,7 @@
 		},
 
 		/**
-		 *	Follows the Enter key of the page, once, from the first dialog or save (_fenceEnter()): whether one is down (_enterDown) and whether its repeats are
+		 *	Follows the Enter key of the page, once, from the first dialog (_fenceEnter()): whether one is down (_enterDown) and whether its repeats are
 		 *	taken (_enterFenced, raised by _fenceEnter()). On the window, in the capture phase: the first place a key reaches, ahead of the document
 		 *	and of every control. Where the page has no window to listen to, nothing is taken
 		 *
@@ -8617,12 +8613,8 @@
 
 					// Enter in a one-line field is the main button. The bar stands outside the form, and a browser submits a form that has no submit button
 					// by Enter only where it holds a single one-line field - a disabled one counts (measured in Chromium: Routes, Users, Images saved nothing).
-					// The key is taken here, and the browser's own submit with it, so that a form of one field saves once. Which Enter is the main button is _mainEnter()'s.
-					// A held Enter sends nothing and is taken from the browser as well: Chromium submits a form of one one-line field at every repeat (measured)
+					// The key is taken here, and the browser's own submit with it, so that a form of one field saves once. Which Enter is the main button is _mainEnter()'s
 					form.addEventListener( 'keydown', function( event ) {
-
-						if( event.key === 'Enter' && event.repeat === true && event.target.tagName === 'INPUT' )
-							event.preventDefault();
 
 						if( Nino.adminUi._mainEnter( event ) === false )
 							return;
@@ -8790,9 +8782,6 @@
 
 				busy = true;
 				bar.line.saving();
-
-				// A key that is held down sends the record once
-				Nino.adminUi._fenceEnter();
 
 				const held = dc.activeElement ?? null;
 

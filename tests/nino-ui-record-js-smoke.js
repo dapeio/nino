@@ -2175,6 +2175,7 @@ function press( target, event ) {
 	const s = keyed( 2 );
 	const input = tag( s.dialog(), 'input' )[0];
 	const taken = [
+		press( input, { repeat : true } ),
 		press( input, { isComposing : true, keyCode : 229 } ),
 		press( input, { keyCode : 229 } ),
 		press( input, { isComposing : true } ),
@@ -2183,15 +2184,7 @@ function press( target, event ) {
 		press( input, { altKey : true } ),
 		press( input, { key : 'a' } ),
 	];
-	check( 'one that confirms a composition, one with Ctrl, Cmd or Alt, and another key save nothing and are left to the browser', s.calls.save.length === 0 && taken.every( value => value === false ) );
-
-	// A held Enter saves nothing, and is taken from the browser: a form of one one-line field is submitted by Chromium at every repeat (measured)
-	check( 'a held Enter saves nothing and is taken from the browser', press( input, { repeat : true } ) === true && s.calls.save.length === 0 );
-
-	// ...but a held Enter in a text of several lines is its own line break
-	const lines = [];
-	tag( s.dialog(), 'form' )[0].dispatchEvent( { type : 'keydown', key : 'Enter', repeat : true, bubbles : true, target : { tagName : 'TEXTAREA', type : 'textarea' }, preventDefault : function() { lines.push( true ) } } );
-	check( 'a held Enter in a text of several lines is left to it', lines.length === 0 && s.calls.save.length === 0 );
+	check( 'a held Enter, one that confirms a composition, one with Ctrl, Cmd or Alt, and another key save nothing and are left to the browser', s.calls.save.length === 0 && taken.every( value => value === false ) );
 }
 
 {
