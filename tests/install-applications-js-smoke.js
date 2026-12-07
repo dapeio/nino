@@ -78,7 +78,7 @@ answers['applications/list'] = [ 200, { applications : offer, missing : [], mess
 apps.showCurrent();
 
 check( 'the step asks the server for the applications when it is shown', requests.length === 1 && requests[0].action === 'applications/list' );
-check( 'the applications that provide the start page are a radio group, beginning with "none", which is the default',
+check( 'the applications that provide the start page are a radio group, beginning with "none", which is checked where the offer has no application with the key website',
 	inputs('applications-start').map( function( el ) { return el.type+ ':'+ el.value } ).join() === 'radio:,radio:site,radio:card' && inputs('applications-start')[0].checked === true && inputs('applications-start').every( function( el ) { return el.name === 'install-application-start' } ) );
 check( '...the others are checkboxes, none of them checked', inputs('applications-more').map( function( el ) { return el.type+ ':'+ el.value+ ':'+ el.checked } ).join() === 'checkbox:shop:false' );
 const featureNames = findAll( byId('applications-start'), function( el ) { return el.dataset.feature !== undefined } );
@@ -270,6 +270,94 @@ answers['applications/list'] = [ 200, { applications : offer, missing : [], mess
 apps._ready = false;
 apps.showCurrent();
 check( 'where no start application is set up the group is open', inputs('applications-start').every( function( el ) { return el.disabled === false } ) && byId('applications-start-card').dataset.state === 'open' && byId('applications-start-locked').classList.contains('install-hidden') === true );
+
+// --- the application "website" is checked where the catalogue offers it with its own start page
+
+// A page that is loaded afresh (a reload): the script runs a second time over an empty step
+const fresh = function() {
+	mount.innerHTML = '';
+	load( '_admin/install/assets/applications.js', context );
+	requests = [];
+	return Nino.install.applications;
+};
+const withWebsite = [ { key : 'website', name : 'Website', description : 'A website', features : [ { key : 'theme', name : 'Theme' } ], start : 'own' } ].concat( offer );
+const checkedStart = () => inputs('applications-start').filter( function( el ) { return el.checked } ).map( function( el ) { return el.value } ).join();
+answers['applications/list'] = [ 200, { applications : withWebsite, missing : [], message : '', reason : '', retry : false, startApplied : null } ];
+answers['applications/plan'] = [ 200, { features : [ { key : 'theme', name : 'Theme' } ] } ];
+answers['applications/apply'] = function( payload ) { return [ 200, { feature : payload.feature, placed : true, activated : true } ] };
+
+let page = fresh();
+page.showCurrent();
+check( 'the first offer with website and its own start page has website checked, and "none" not', checkedStart() === 'website' && inputs('applications-start')[0].checked === false );
+page.apply( function( ok, message ) { result = [ ok, message ] } );
+check( '...Next sends it to the plan', requests.filter( function( r ) { return r.action === 'applications/plan' } ).map( function( r ) { return r.payload.applications.join() } ).join() === 'website' && page.applied().join() === 'website' );
+
+page = fresh();
+page.showCurrent();
+pick( 'applications-start', '' );
+page._ready = false;
+page.showCurrent();
+check( '"none" chosen stays "none" through a second drawing of the offer', checkedStart() === '' );
+Nino.pageText.set('de');
+page.retext();
+check( '...and through a change of the language', checkedStart() === '' );
+Nino.pageText.set('en');
+page.retext();
+pick( 'applications-start', 'card' );
+page.retext();
+check( 'a choice of another application stays through a drawing, too', checkedStart() === 'card' );
+
+page = fresh();
+page.showCurrent();
+page.retext();
+check( 'website, left checked, stays checked through a drawing', checkedStart() === 'website' );
+
+answers['applications/list'] = [ 200, { applications : [], missing : [], message : 'unreachable', reason : 'install_catalogue', retry : true } ];
+page = fresh();
+page.showCurrent();
+answers['applications/list'] = [ 200, { applications : withWebsite, missing : [], message : '', reason : '', retry : false, startApplied : null } ];
+page._ready = false;
+page.showCurrent();
+check( 'an offer that comes after a catalogue that did not answer is a first offer: website is checked', checkedStart() === 'website' );
+
+answers['applications/list'] = [ 500, { error : 'Internal' } ];
+page = fresh();
+page.showCurrent();
+answers['applications/list'] = [ 200, { applications : withWebsite, missing : [], message : '', reason : '', retry : false, startApplied : null } ];
+page._ready = false;
+page.showCurrent();
+check( 'an offer that comes after a request that failed is a first offer: website is checked', checkedStart() === 'website' );
+
+page = fresh();
+page.showCurrent();
+pick( 'applications-start', '' );
+answers['applications/list'] = [ 200, { applications : [], missing : [], message : 'unreachable', reason : 'install_catalogue', retry : true } ];
+page._ready = false;
+page.showCurrent();
+answers['applications/list'] = [ 200, { applications : withWebsite, missing : [], message : '', reason : '', retry : false, startApplied : null } ];
+page._ready = false;
+page.showCurrent();
+check( '"none" chosen stays "none" through a catalogue that is not reached and the offer that follows', checkedStart() === '' );
+
+answers['applications/list'] = [ 200, { applications : withWebsite, missing : [], message : 'unreachable', reason : 'install_catalogue', retry : true, offline : true, startApplied : null } ];
+page = fresh();
+page.showCurrent();
+check( 'where the catalogue cannot be reached nothing is preselected', checkedStart() === '' && page._selected().length === 0 );
+
+answers['applications/list'] = [ 200, { applications : withWebsite.map( function( app ) { return Object.assign( {}, app, { applied : app.key === 'card' } ) } ), missing : [], message : '', reason : '', retry : false, startApplied : 'card' } ];
+page = fresh();
+page.showCurrent();
+check( 'a start application that is set up keeps the choice: website is not checked', checkedStart() === 'card' );
+
+answers['applications/list'] = [ 200, { applications : withWebsite.map( function( app ) { return Object.assign( {}, app, { start : app.key === 'website' ? 'starter' : app.start } ) } ), missing : [], message : '', reason : '', retry : false, startApplied : null } ];
+page = fresh();
+page.showCurrent();
+check( 'a website that does not bring its own start page is not preselected', checkedStart() === '' );
+
+answers['applications/list'] = [ 200, { applications : offer, missing : [], message : '', reason : '', retry : false, startApplied : null } ];
+page = fresh();
+page.showCurrent();
+check( 'an offer without website has "none" checked', checkedStart() === '' );
 
 
 done();

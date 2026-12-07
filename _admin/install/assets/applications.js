@@ -6,12 +6,20 @@
  *													placed and switched on. See _admin/install/Install.php's
  *													Applications class for what is checked on the server.
  *
- *													"Without an application" is the default and keeps the way
+ *													"Without an application" keeps the way
  *													on whatever the catalogue answers: a catalogue that cannot be
  *													reached or does not verify leaves a sentence and "Try again",
  *													not a step that cannot be left. An application that provides
  *													the start page is picked from a radio group (at most one, and
  *													"none"), the others are checkboxes.
+ *
+ *													Where the catalogue answers with the application "website"
+ *													and it provides its own start page, it is checked the first
+ *													time the step draws the offer; a choice made in the step,
+ *													"none" included, stays through every drawing after that. A
+ *													reload of the page starts the step afresh, with the offer
+ *													drawn for the first time. An application that is set up, or
+ *													a catalogue that cannot be reached, leaves nothing to preselect.
  *
  *													Picking applications and pressing Next asks for the plan -
  *													the features in the order they are applied - and applies one
@@ -56,6 +64,10 @@
 
 		// What was picked, between two drawings: the keys that are ticked or chosen
 		_picked : [],
+
+		// Whether the offer was drawn once with its inputs: from then on what is checked is the choice made, "none" included -
+		// an empty _picked cannot tell "none" chosen from nothing seen yet
+		_seen : false,
 
 		// The words of a state of a row of the progress: the table's key, the state of the badge, the name of the state for whoever reads it
 		STATES : {
@@ -187,8 +199,10 @@
 			const self = Nino.install.applications;
 			const wrap = dc.getElementById('applications-content');
 
-			if( wrap.querySelector('input[data-kind="application"]') !== null )
+			if( wrap.querySelector('input[data-kind="application"]') !== null ) {
 				self._picked = self._selected();
+				self._seen = true;
+			}
 
 			wrap.innerHTML = '';
 
@@ -292,6 +306,11 @@
 
 			card.dataset.state = setApp !== undefined ? 'locked' : 'open';
 
+			// The application "Website" is checked the first time the offer is drawn, where it brings its own start page; an
+			// absent key leaves "none" checked. The key is literal: it names that application of the catalogue, not a rule
+			const preset = self._seen === false && self._offline !== true
+				? starts.find( function( app ) { return app.key === 'website' && app.start === 'own' } ) : undefined;
+
 			// Where the catalogue cannot be reached what is set up is all that is known, and nothing further is offered
 			const off = self._offline === true;
 			const sentence = ( setApp === undefined ? '' : t( '/_admin/install/applications/set-up', setApp.name ) )
@@ -308,9 +327,9 @@
 			group.setAttribute( 'aria-label', t('/_admin/install/applications/title-start') );
 
 			if( starts.length > 0 ) {
-				group.appendChild( self._row( 'radio', '', t('/_admin/install/applications/none'), t('/_admin/install/applications/none-note'), [], setApp === undefined && starts.every( function( app ) { return kept.indexOf( app.key ) === -1 } ), setApp !== undefined || off ) );
+				group.appendChild( self._row( 'radio', '', t('/_admin/install/applications/none'), t('/_admin/install/applications/none-note'), [], setApp === undefined && preset === undefined && starts.every( function( app ) { return kept.indexOf( app.key ) === -1 } ), setApp !== undefined || off ) );
 				starts.forEach( function( app ) {
-					group.appendChild( self._row( 'radio', app.key, app.name, app.description, app.features, ( setApp !== undefined && app.key === set ) || ( setApp === undefined && kept.indexOf( app.key ) !== -1 ), setApp !== undefined || off ) );
+					group.appendChild( self._row( 'radio', app.key, app.name, app.description, app.features, ( setApp !== undefined && app.key === set ) || ( setApp === undefined && ( kept.indexOf( app.key ) !== -1 || app === preset ) ), setApp !== undefined || off ) );
 				} );
 			}
 
