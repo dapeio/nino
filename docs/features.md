@@ -802,6 +802,16 @@ changed stays, one it deleted comes back; the wizard applies a unit with overwri
 on through the same `\Nino\Features::applyUnit()`. So a unit never relies on being
 applied again to fix a file, and never promises an uninstall; a route the feature
 owns while it is active belongs in `init()`, a visitor page in the unit's `routes`.
+A unit sets `'feature' => '<key>'` on each route of a page whose template is drawn by the
+components of the feature, or a list of keys where the page needs several features
+(`'feature' => [ '<a>', '<b>' ]`): the page answers while the feature is on, or every one
+of the list, and is a 404 while one is off or removed, where it would otherwise be a page
+with nothing in it ([Routing and Responses](development.md#routing-and-responses)). A page
+that belongs to the project - the pages of a theme, the start of a site - carries none.
+The key is written with the route, add-only like the rest: a route the project has
+already keeps what it has, so the routes a unit of an older version wrote have no key.
+The owner gets the key by deleting those pages in the Routes panel and switching
+the feature off and on; the words the owner changed on those pages are gone with them.
 The words of a unit live in `/feature/<key>/<part>/<name>` (the feature's own
 function) and `/template/<file name without .tpl>/<part>/<name>` (a word only a
 template of the unit reads: `page-hello.tpl` reads

@@ -234,6 +234,14 @@ reachable while the site is in maintenance. Only code or `config.php` sets it -
 the legal pages and `Auth`'s login route do - never a request, and the Routes
 panel keeps it when it saves a route.
 
+A route MAY carry `'feature' => '<key>'`, or a list of keys `'feature' => [ '<a>', '<b>' ]`:
+it answers only while that feature is on, or every one of the list. For a feature that is
+off, removed or unknown, or a value that is no string and no non-empty list of strings, it
+is no route - the request is answered as one to an address the project does not have, a
+placeholder above it first, then `GET://404` (`\Nino\Http::requestRoute()`). A feature's
+install unit sets it on the pages its components draw, and the Routes panel keeps it like
+`maintenance`. A route of an older unit has no key until its pages are deleted in the Routes panel and the feature is switched off and on.
+
 CSRF protection is active by default. A state-changing browser route MUST keep
 it active and its form MUST render `[csrf]`. Use `'csrf' => false` only when a
 documented alternative verifier, such as a cryptographic webhook signature, is

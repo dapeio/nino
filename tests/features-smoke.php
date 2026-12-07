@@ -1371,6 +1371,56 @@ check( 'now the requirement may go too', \Nino\Features::deactivate( $appData, '
 check( 'deactivating an inactive feature is harmless', \Nino\Features::deactivate( $appData, 'helper' ) === true );
 check( 'reactivation finds the settings as they were', \Nino\Features::activate( $appData, 'sample' ) === true && \Nino\Features::settings( $appData, 'sample' )['title'] === 'Again' );
 
+/*	A route that names a feature - one key, or a list of keys - is a page while the feature is on, or every one of the list,
+	and no page while one is off or gone: the request is answered as one to an address the project does not have - a
+	placeholder above it, the 404 route, the bare 404 - and never with the template of the feature drawn without its
+	components	*/
+$gatedVisit = static function( array &$appData, string $uri ): array {
+	$request = ninoVisit( $appData, $uri );
+	\Nino\Http::response( $appData, $request );
+	return [ (int) $request['/nino/http/response']['statusCode'], (string) ( $request['/nino/http/response']['body'] ?? '' ), (string) $request['/nino/http/response']['uri'] ];
+};
+$liveBeforeGate = $appData['/nino/http/routes'];
+$modulesBeforeGate = $appData['/nino/modules'];
+$appData['/nino/http/routes']['GET://plain'] = [ 'uri' => '/plain', 'body' => 'a page of the project' ];
+$appData['/nino/http/routes']['GET://gated'] = [ 'uri' => '/gated', 'body' => 'the page of the feature', 'feature' => 'sample' ];
+$appData['/nino/http/routes']['GET://gated/unknown'] = [ 'uri' => '/gated/unknown', 'body' => 'a page of a feature that is not there', 'feature' => 'nope' ];
+$appData['/nino/http/routes']['GET://gated/removed'] = [ 'uri' => '/gated/removed', 'body' => 'a page of a feature that was taken away', 'feature' => 'gone' ];
+$appData['/nino/http/routes']['GET://gated/both'] = [ 'uri' => '/gated/both', 'body' => 'a page of two features', 'feature' => [ 'sample', 'helper' ] ];
+$appData['/nino/http/routes']['GET://gated/one'] = [ 'uri' => '/gated/one', 'body' => 'a page of one feature in a list', 'feature' => [ 'sample' ] ];
+$appData['/nino/http/routes']['GET://gated/*'] = [ 'uri' => '/gated-any', 'body' => 'the project\'s own' ];
+$appData['/nino/http/routes']['GET://odd-number'] = [ 'uri' => '/odd-number', 'body' => 'a feature that is no key', 'feature' => 7 ];
+$appData['/nino/http/routes']['GET://odd-empty'] = [ 'uri' => '/odd-empty', 'body' => 'a feature that is an empty list', 'feature' => [] ];
+$appData['/nino/http/routes']['GET://odd-list'] = [ 'uri' => '/odd-list', 'body' => 'a list that holds no string', 'feature' => [ 'sample', 7 ] ];
+$appData['/nino/http/routes']['GET://odd-null'] = [ 'uri' => '/odd-null', 'body' => 'a feature that is null', 'feature' => null ];
+$appData['/nino/http/routes']['GET://shop/*'] = [ 'uri' => '/shop-any', 'body' => 'the placeholder of the feature', 'feature' => 'sample' ];
+$appData['/nino/http/routes']['GET://404'] = [ 'uri' => '/404', 'body' => 'not here', 'statusCode' => 404 ];
+unset( $appData['./nino/features/all'] );
+check( 'a route with no feature reads no registry', $gatedVisit( $appData, '/plain' ) === [ 200, 'a page of the project', '/plain' ] && isset( $appData['./nino/features/all'] ) === false );
+check( 'a route that names a feature that is on is the page', $gatedVisit( $appData, '/gated' ) === [ 200, 'the page of the feature', '/gated' ] );
+check( '...a placeholder route that names a feature that is on answers for the paths below it', $gatedVisit( $appData, '/shop/a' ) === [ 200, 'the placeholder of the feature', '/shop-any' ] );
+check( '...so is one that names a list of features that are all on', $gatedVisit( $appData, '/gated/both' ) === [ 200, 'a page of two features', '/gated/both' ] && $gatedVisit( $appData, '/gated/one' ) === [ 200, 'a page of one feature in a list', '/gated/one' ] );
+check( '...one that names a feature nobody has is no page, and the wildcard above it answers', $gatedVisit( $appData, '/gated/unknown' ) === [ 200, 'the project\'s own', '/gated-any' ] );
+$appData['/nino/features']['gone'] = [ 'version' => '1.0.0', 'settings' => [] ];
+$appData['/nino/modules'][] = '\\Nino\\Modules\\Gone';
+unset( $appData['./nino/features/all'] );
+check( '...so is one whose feature was taken away: its record and its class stay, its directory is gone', \Nino\Features::get( $appData, 'gone' ) === null && $gatedVisit( $appData, '/gated/removed' ) === [ 200, 'the project\'s own', '/gated-any' ] );
+check( '...and one whose feature is no string is none either: the 404 of the project', $gatedVisit( $appData, '/odd-number' ) === [ 404, 'not here', '/404' ] && $gatedVisit( $appData, '/odd-null' ) === [ 404, 'not here', '/404' ] );
+check( '...nor is one whose list is empty or holds a value that is no string', $gatedVisit( $appData, '/odd-empty' ) === [ 404, 'not here', '/404' ] && $gatedVisit( $appData, '/odd-list' ) === [ 404, 'not here', '/404' ] );
+$appData['/nino/modules'] = $modulesBeforeGate;
+unset( $appData['/nino/features']['gone'], $appData['./nino/features/all'] );
+check( '(switched off for the next checks)', \Nino\Features::deactivate( $appData, 'sample' ) === true );
+check( 'the page of a feature that is off is the 404 of the project', $gatedVisit( $appData, '/gated' ) === [ 404, 'not here', '/404' ] && \Nino\Http::requestRoute( $appData, '/gated', 'GET' ) === null );
+check( '...and a placeholder route of a feature that is off is none: the 404 of the project', $gatedVisit( $appData, '/shop/a' ) === [ 404, 'not here', '/404' ] );
+check( '...also in a list: one that is off closes the page while the other is on', \Nino\Features::get( $appData, 'helper' )['active'] === true
+	&& $gatedVisit( $appData, '/gated/both' ) === [ 200, 'the project\'s own', '/gated-any' ] && $gatedVisit( $appData, '/gated/one' ) === [ 200, 'the project\'s own', '/gated-any' ] );
+unset( $appData['/nino/http/routes']['GET://gated/*'] );
+check( '...with no placeholder above it, the 404 of the project', $gatedVisit( $appData, '/gated/both' ) === [ 404, 'not here', '/404' ] );
+$appData['/nino/http/routes']['GET://404']['feature'] = 'sample';
+check( '...and a 404 route of a feature that is off is none: the 404 of the kernel, with no body', $gatedVisit( $appData, '/gated' ) === [ 404, '', '/404' ] );
+$appData['/nino/http/routes'] = $liveBeforeGate;
+check( '(switched on for the checks below)', \Nino\Features::activate( $appData, 'sample' ) === true );
+
 echo "\n";
 
 

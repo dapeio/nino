@@ -1262,6 +1262,16 @@ namespace Nino {
 		 *	parent of the path, up to the root. Routes are keyed project-relative,
 		 *	'GET://about' for '/about'.
 		 *
+		 *	A route that names a feature - 'feature' => '<key>', or a list of keys
+		 *	'feature' => [ '<a>', '<b>' ] - answers only while that feature is on, or
+		 *	every one of the list. For a feature that is off, removed or unknown it
+		 *	is no route, and the walk goes on as if it were not there: the wildcard
+		 *	above it, then 'GET://404', then the bare 404. The install unit of a
+		 *	feature writes the key on the pages its components draw: their template
+		 *	is drawn by those components, and without them it was a page with a
+		 *	status of 200 and nothing in it (measured with the portal of the
+		 *	catalogue switched off: 0.9 to 1.0 KB, the components said missing in the log)
+		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$uri				The cleaned request path without the directory the project is served from, starting with '/'
 		 *	@param		string		$method				GET, POST...
@@ -1276,7 +1286,7 @@ namespace Nino {
 			if( $uri === '' || str_starts_with( $uri, '/' ) === false )
 				return null;
 
-			$result 		= $appData['/nino/http/routes'][$method. ':/'. $uri] ?? null;
+			$result 		= self::_open( $appData, $appData['/nino/http/routes'][$method. ':/'. $uri] ?? null );
 			$parentUri	= $uri;
 
 			while( $parentUri !== '/' && $result === null ) {
@@ -1284,10 +1294,39 @@ namespace Nino {
 				if( $nextParent === '.' || $nextParent === $parentUri )
 					break;
 				$parentUri	= $nextParent;
-				$result 		= $appData['/nino/http/routes'][$method. ':/'. $parentUri.'/*'] ?? null;
+				$result 		= self::_open( $appData, $appData['/nino/http/routes'][$method. ':/'. $parentUri.'/*'] ?? null );
 			}
 
 			return $result;
+		}
+
+		/**
+		 *	A route as requestRoute() takes it: null for one that names a feature
+		 *	that is not on - the 'active' of \Nino\Features::all(), its class listed
+		 *	and its directory there. A 'feature' that is neither a string nor a
+		 *	non-empty list of strings names none that is on. \Nino\Features::all()
+		 *	is read only for a route that names a feature
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		mixed			$route				An entry of the table, null where the key has none
+		 *
+		 *	@return 	mixed										The entry, or null
+		 */
+		private static function _open( array &$appData, mixed $route ): mixed {
+
+			if( is_array( $route ) === false || array_key_exists( 'feature', $route ) === false )
+				return $route;
+
+			$keys = is_array( $route['feature'] ) === true ? $route['feature'] : [ $route['feature'] ];
+			if( $keys === [] )
+				return null;
+
+			foreach( $keys as $key ) {
+				if( is_string( $key ) === false || ( \Nino\Features::get( $appData, $key )['active'] ?? false ) !== true )
+					return null;
+			}
+
+			return $route;
 		}
 
 		/**
