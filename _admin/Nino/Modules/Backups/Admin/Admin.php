@@ -1638,12 +1638,6 @@ namespace Nino\Modules\Backups {
 						$inPlace[] = $one;
 						$to 			 = $target. substr( $one, 4 );
 
-						// A folder above the file that is a link out of the folders open_basedir allows is never followed: the file is not put back, which is told as any file that cannot be written is
-						if( \Nino\Backup::refused( dirname( $to ) ) === true ) {
-							$whole = false;
-							continue;
-						}
-
 						if( \Nino\Filesystem::copyDir( $file->getPathname(), $to ) === false || self::_whole( $file->getPathname(), $to ) === false )
 							$whole = false;
 					}
@@ -1886,14 +1880,6 @@ namespace Nino\Modules\Backups {
 				$there	= $target. '/'. $relative;
 				$lock		= \Nino\Backup::lockPath( $name );
 
-				// A file that open_basedir shuts out, or whose folder it shuts out - a link out of the project - is not put back, and its lock is not asked for: the lock of a file below
-				// templates/ or data/ lies beside it, and taking it there is a warning that ends the request halfway through the restore. Measured with a folder of
-				// templates turned into such a link after the backup, with more files than the locks a process holds at once
-				if( \Nino\Backup::refused( dirname( $there ) ) === true || \Nino\Backup::refused( $there ) === true ) {
-					$lost[] = $name;
-					continue;
-				}
-
 				// A file is never put back without the lock that is its writers': where it is not had it stays as it is
 				if( $lock !== null && \Nino\Backup::lockFiles( $appData, [ $lock ] ) !== true ) {
 					$waiting[] = $name;
@@ -1944,7 +1930,7 @@ namespace Nino\Modules\Backups {
 
 					$path = $dir. '/'. $object;
 
-					if( \Nino\Backup::linked( $path ) === true )
+					if( is_link( $path ) === true )
 						continue;
 
 					if( is_dir( $path ) === true ) {
