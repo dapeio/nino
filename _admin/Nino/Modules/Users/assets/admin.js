@@ -55,7 +55,7 @@
 		// The roles a refusal said are gone since the list was read: no form drawn after it offers them
 		_gone				: [],
 
-		// The entries of the accounts a refusal said are gone: a save of the record that holds one answers gone at once. An entry is an object of one answer of the list, so
+		// The entries of the accounts a refusal said are gone: a save of the record that holds one says so at once. An entry is an object of one answer of the list, so
 		// an account that was renamed to its address, or made under it, is another entry and is saved as any other
 		_lost				: new WeakSet(),
 
@@ -558,8 +558,8 @@
 		 *	one that holds what the signed-in one does not stands in it as beyond reach, a role that is gone is offered by no form that is drawn after it. Only the entry the
 		 *	request was made for is touched: a list that was read since holds other entries, and what it says of the account is newer than this answer. The entry is marked in
 		 *	place, so that the record that holds it finds it when a later request of the account goes through. The record that asked stays as it is, with the sentence in its
-		 *	line; its place and its steps count the rows as they are then. An account that is gone is the exception: its entry is kept in _lost, a save of it says
-		 *	done( false, { gone : true, error } ) with no request, and the record closes (see _save()); so does the deletion of one, and an action of the record (see _refusal())
+		 *	line; its place and its steps count the rows as they are then. An account that is gone is the exception: its entry is kept in _lost, and a save of it says the
+		 *	sentence with no request (see _save()); an action of the record says it where it is seen (see _refusal())
 		 *
 		 *	@param		{Object|null}		entry					The account the request was for, as the panel held it when the request was made
 		 *	@param		{*}									response
@@ -860,7 +860,6 @@
 				reveal : function( key ) { return panel._directory.reveal( key ) },
 				focusRow : function( key ) { return panel._directory.focusRow( key ) },
 				focusSearch : function() { return panel._directory.focusSearch() },
-				notice : function( text ) { return panel._directory.notice( text ) },
 			};
 		},
 
@@ -1024,12 +1023,11 @@
 
 		/**
 		 *	Save what the record holds: a new account is created, an account is written - address, name, password and the role, where it changed, in one request. What
-		 *	was not changed sends nothing. What is wrong with a field is said at the field before anything is sent, and what the server refuses stands at the field it names.
-		 *	An account that another person deleted since the list was read says done( false, { gone : true, error } ): the record closes and the table says the sentence
+		 *	was not changed sends nothing. What is wrong with a field is said at the field before anything is sent, and what the server refuses stands at the field it names
 		 *
 		 *	@param		{Object}		row
 		 *	@param		{Object}		ctx
-		 *	@param		{Function}	done					done( ok, { row, error, gone } )
+		 *	@param		{Function}	done					done( ok, { row, error } )
 		 *
 		 *	@return		void
 		 */
@@ -1047,7 +1045,7 @@
 
 				const error = word('/_admin/users/error/gone');
 
-				done( false, { gone : true, error : error } );
+				done( false, { error : error } );
 				panel._tell( current.mail, error );
 
 				return;
@@ -1098,20 +1096,6 @@
 					const sentence = panel._refused( form, status, response, '/_admin/users/error/save' );
 
 					panel._outdated( current.entry, response, payload.role );
-
-					// An account that is gone has nothing to save into: the record closes and the table says so, with what was typed lost
-					if( response !== null && typeof response === 'object' && response.code === 'users_unknown' ) {
-
-						// The record shows another account: the sentence says which one was not saved
-						const late = panel._record.isOpen() === true && panel._record.key() !== row.key;
-
-						const error = late === true ? Nino.adminUi.format( word('/_admin/users/error/late'), current.mail, word('/_admin/users/error/gone') ) : word('/_admin/users/error/gone');
-
-						done( false, { gone : true, error : error } );
-						panel._tell( current.mail, word('/_admin/users/error/gone') );
-
-						return;
-					}
 
 					return done( false, { error : sentence } );
 				}
@@ -1411,7 +1395,7 @@
 		 *
 		 *	@param		{Object}		row
 		 *	@param		{Element}		opener					The button that asked, which has the focus again when the question is closed
-		 *	@param		{Function}	done						done( true ) where it was deleted, done( null ) where the answer was no, done( false, { error } ), done( false, { gone : true, error } ) where the account was gone already
+		 *	@param		{Function}	done						done( true ) where it was deleted, done( null ) where the answer was no, done( false, { error } )
 		 *
 		 *	@return		void
 		 */
@@ -1433,14 +1417,6 @@
 						return done( null );
 
 					panel._apiCall( 'delete', { username : current.mail }, function( status, response ) {
-
-						// An account that another person deleted first is deleted all the same: it leaves the table as after a deletion, and the table says the sentence of the refusal
-						if( status === 404 && response !== null && typeof response === 'object' && response.code === 'users_unknown' ) {
-
-							panel._outdated( current.entry, response );
-
-							return done( false, { gone : true, error : Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' ) } );
-						}
 
 						if( status !== 200 ) {
 

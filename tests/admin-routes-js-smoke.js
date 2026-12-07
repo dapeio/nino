@@ -1768,24 +1768,6 @@ const NEWS = '/newsletter';
 	w.typed( pageHash('/contact') );
 	check( 'a typed address of a page closes the record of a page of a feature and opens the record of that page', onlyOne( w ) && w.titleOf( w.dialog() ) === 'Kontakt' && w.h.hash() === '#routes/routes/%2Fcontact' && w.h.went.length === steps );
 
-	{
-		// A question that was refused earlier, input taken back, then an address the panel closes its own record for: that address is the person's move, and no
-		// entry is taken off the history (measured in Chromium: the history went back past the typed address and the directory showed)
-		const r = setup();
-		const q = r.openRow('/contact');
-		const field = r.rowControl( q, 'name', 'en_US' );
-		const was = field.value;
-		r.type( field, was+ 'XYZ' );
-		r.typed( '#routes' );
-		const asked = r.asking() !== null;
-		r.cancel();
-		r.type( field, was );
-		const at = r.h.went.length;
-		r.typed( featureHash( NEWS ) );
-		check( 'after a question that was refused and input that was taken back, a typed address of a page of a feature opens that page and takes no step through the history',
-			asked === true && onlyOne( r ) && r.titleOf( r.dialog() ) === '/.newsletter' && r.h.hash() === '#routes/routes/@feature/%2Fnewsletter' && r.h.went.length === at );
-	}
-
 	// either -> list
 	w.typed( '#routes' );
 	check( 'a typed address of the directory closes the record of a page', w.dialog() === null && w.h.hash() === '#routes' );

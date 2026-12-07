@@ -239,11 +239,6 @@
 					// The line that is on screen: a lift asked at the same time as another one is answered after the list was drawn anew, and its own line and button are gone with it
 					Nino.admin.lockout._status.fail( Nino.adminUi.format( Nino.content.getText('/_admin/users/error/late'), mail, Nino.adminUi.api.errorText( code, response, '/_admin/lockout/error/unlock' ) ) );
 
-					// A button that was disabled while it had the focus has lost it (measured in Chromium: the focus is on the page): the row keeps it. A row that the list was
-					// drawn anew for since has its own button, and the focus is where the answer that drew it put it
-					if( button.isConnected === true )
-						button.focus();
-
 					return;
 				}
 

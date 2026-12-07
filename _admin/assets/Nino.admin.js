@@ -8117,8 +8117,6 @@
 
 			const root = Nino.adminUi.el( 'div', 'nino-admin-directory' );
 			const slot = Nino.adminUi.el( 'div', 'nino-admin-directory-notice' );
-			// A sentence put in here after the focus moved - the record closes first - is read out: the slot is a polite live region that stands from the start
-			slot.setAttribute( 'role', 'status' );
 			const holder = Nino.adminUi.el( 'div', 'nino-admin-directory-body' );
 
 			root.appendChild( slot );
@@ -8248,14 +8246,8 @@
 
 					slot.innerHTML = '';
 
-					if( typeof text === 'string' && text !== '' ) {
-
-						const note = Nino.adminUi.notice( text );
-
-						// The slot says it; a status inside a status would say it twice
-						note.removeAttribute( 'role' );
-						slot.appendChild( note );
-					}
+					if( typeof text === 'string' && text !== '' )
+						slot.appendChild( Nino.adminUi.notice( text ) );
 				},
 				loading : function( text ) {
 
@@ -8330,7 +8322,7 @@
 		 *	@param		{string}		options.screen			The panel's screen as the router knows it (its uri)
 		 *	@param		{Array|Function}	[options.prefix]	The parts of the address that stand before the entry, for a directory that does not start at the head of its screen but under a part of it - the files of a folder, `#files/files/<folder>/<entry>`: an array of keys and words, or a function that answers it (the folder changes while the panel is there). The record opens and writes `#panel/tab/<prefix...>/<entry>`, answers an address that names the prefix alone as its directory, and an address that does not begin with the prefix is not its own: it closes where it is open and the panel draws the other view. A panel that leads its own views in the tab gives `prefix` (`[]` for a directory at the head of its screen) or writes its addresses itself: only with `prefix` does the record write the directory's address over one it reads as the directory's
 		 *	@param		{string}		[options.dirty]			The name of the unsaved-input entry (the screen by default)
-		 *	@param		{Object}		options.directory		The directory the entries are in: rows(), reveal( key ), focusRow( key ), and notice( text ) for a record whose save says gone
+		 *	@param		{Object}		options.directory		The directory the entries are in: rows(), reveal( key ), focusRow( key )
 		 *	@param		{Function}	options.keyOf				keyOf( row ) - the string that names the entry in the address
 		 *	@param		{Function}	[options.addressOf]	addressOf( row ) - what names the entry in the address, null for an entry that has no address of its own (an entry that cannot be named by one): it opens all the same and the address stays the directory's. keyOf( row ) by default
 		 *	@param		{Function}	options.find				find( key ) - the row of that key, whether the directory shows it or not, or null
@@ -8338,10 +8330,8 @@
 		 *	@param		{Function}	[options.subtitle]	subtitle( row ) - the identifier under it; text
 		 *	@param		{Function}	options.body				body( row, ctx ) - the content: an element, a form's fields or lines to read. ctx is { form, bar, row, key, status, go( delta ), close(), touch() } - after a save the buttons that fit the entry - hidden( row ) of the actions and of danger - are asked of the row the save answered, and a button that has the focus and goes away gives it to the main button. touch() says that something was chosen that no field holds (a file) and is unsaved, touch( false ) that it was taken back
 		 *	@param		{boolean}		[options.readOnly]	The entry is read and not edited: no state in the bar, and no Close in it either - the cross and Escape close - so the bar has the destructive action at the left and at the right what can be done with the entry, and is not shown where the entry has no button at all
-		 *	@param		{Function}	[options.save]			save( row, ctx, done ) - done( ok, { row, error, conflict, made, gone } ); the panel keeps its rows and draws the row anew (directory.update()) before it says ok. A save that failed after it had written part of the entry says the row as it is then - done( false, { row, error } ) - and the record takes it (its name, its buttons). done( false, { made : true, row, error } ) of a save that makes an entry: it wrote the entry and failed after it (see above). The entry was written
-		 *																			by another tab or person first: done( false, { conflict : true, error } ) asks the question of the guide on the record; ctx.overwrite is true for the save that answers Overwrite. The entry was taken away by
-		 *																			another tab or person: done( false, { gone : true, error } ) - the panel has taken the row out of its directory by then - closes the record at once, with no question about unsaved input (what was typed has nowhere to go),
-		 *																			says the error with options.directory.notice( error ) - a TypeError for a directory without it, the record stays - and gives the focus to the row that took the entry's place, as after a deletion. It settles the question about unsaved input that asked for the save, and leaves a record that went on to another entry alone. It is no answer for an entry that is being made (a refused save there)
+		 *	@param		{Function}	[options.save]			save( row, ctx, done ) - done( ok, { row, error, conflict, made } ); the panel keeps its rows and draws the row anew (directory.update()) before it says ok. A save that failed after it had written part of the entry says the row as it is then - done( false, { row, error } ) - and the record takes it (its name, its buttons). done( false, { made : true, row, error } ) of a save that makes an entry: it wrote the entry and failed after it (see above). The entry was written
+		 *																			by another tab or person first: done( false, { conflict : true, error } ) asks the question of the guide on the record; ctx.overwrite is true for the save that answers Overwrite
 		 *	@param		{Function}	[options.reload]		reload( key, done ) - the panel reads the entry again and says done( row ), the row it holds now (null where it is gone), for the answer Reload of that question
 		 *	@param		{Object}		[options.create]		{ blank(), word } - the record can make an entry: blank() answers the row of the entry that is being made, asked each time the form opens; word is the word of the address, 'new' by default. Needs a record that is saved (not readOnly, with save) and labels.createTitle and labels.createSave, else a TypeError. Without it the handle has no create() and creating()
 		 *	@param		{boolean}		[options.createAnother]	With `create`: the button labels.createAnother in the form of an entry that is being made, which makes the entry and opens the blank form of the next one. A TypeError without `create` or without the label
@@ -8349,7 +8339,7 @@
 		 *	@param		{boolean}		[options.saveNext]	"Save and continue" beside Save: saves and goes on to the next entry
 		 *	@param		{Object}		[options.danger]		{ label, hidden( row ), stay, run( row, opener, done ) } - `stay : true` for an action that takes away something of the entry and not the entry (the picture of a slot): the record is not closed after it but drawn again as the entry is then, find( key ) - the panel has put the changed row in its rows. The destructive action, at the left; hidden( row ) is true for an entry that has no button for it. run asks the question of its
 		 *																			level itself - the question of the level destructive, asked as nested, so that it stands on the record - and acts: done( true ) where it went (the panel has taken the
-		 *																			row out of its directory by then), done( false, { error } ) where it failed, done( false, { gone : true, error } ) where the entry was gone already (it leaves as after a deletion, the error stands over the directory with directory.notice(), no toast), done( null ) where the answer was no
+		 *																			row out of its directory by then), done( false, { error } ) where it failed, done( null ) where the answer was no
 		 *	@param		{Array}			[options.actions]		[ { label, kind, run( row, ctx ), icon, hidden( row ) } ] - run gets the button as ctx.opener, which a dialog it opens gives the focus back to (see choiceDialog()); further buttons at the right of the bar - none of the kind danger: that is the one `danger` at the left, and a record refuses a second; hidden( row ) true for an entry that the action does nothing for (no button without an effect). In a record that is only read the first with kind 'primary' is the main button
 		 *	@param		{Function}	options.missing			missing( key ) - the entry named by the address is not there
 		 *	@param		{Function}	[options.onClose]		onClose() once the record is gone - by the cross, Escape, Back, an address, a deletion - after its state is reset and before the focus goes back to the row: where a panel lets go of what it kept for the body (an editor that listens on the document)
@@ -8397,9 +8387,6 @@
 			let silent = false;       // closed with no address to write: the address already says where it is
 			let closedBy = null;      // how the last record was closed by leave(): 'own' where it wrote the address, 'silent' where it did not
 			let expectBack = false;   // the cross has asked the history to step back: the hashchange that comes is the record's own
-			let byShell = false;      // the save that runs is the one the shell's question about unsaved input asked for: the move that was asked for is the shell's
-			let firstAt = null;       // the number of the entry of the history that the record added for itself (see openByPerson()), null for a record an address opened and after a move that was made
-			let seen = 0;             // how many questions had ended without their move when firstAt was taken
 			let onHash = null;        // the listener for an address that leads away
 			let mainButton = null;    // the main button of the bar, whose words are the entry's or the form's
 			let continueButton = null; // "Save and continue", which an entry that is being made has none of
@@ -8427,17 +8414,6 @@
 
 			const dirty = function() {
 				return registry() !== null && registry().isDirty( [ dirtyName ] ) === true;
-			};
-
-			// Moves that were asked about and not made, as the shell counts them
-			const refusals = function() {
-				return registry() === null ? 0 : registry()._refused;
-			};
-
-			// Whether the browser made a move since the last question that was refused: then the entry it is on is that move's (an address typed after a Cancel, measured in Chromium:
-			// Routes closed its record for an address of a page and the history went back past it), and nothing behind it is taken off
-			const movedSince = function() {
-				return registry() !== null && typeof Nino.admin.router === 'object' && Nino.admin.router._arrivals !== registry()._refusedAt;
 			};
 
 			// What is asked before input is lost: nothing where there is none. While the question of the record's own move is open, a Discard is
@@ -8486,16 +8462,6 @@
 				return sequence().findIndex( function( row ) { return options.keyOf( row ) === current.key } );
 			};
 
-			// The key of the row that takes the entry's place when it goes - the next one, else the one before it - or null: the focus goes there once the record is gone
-			const neighbour = function() {
-
-				const rows = sequence();
-				const at = place();
-				const around = at === -1 ? undefined : ( rows[at + 1] ?? rows[at - 1] );
-
-				return around === undefined ? null : options.keyOf( around );
-			};
-
 			// The parts that stand before the entry in the address (options.prefix), as the panel gives them now
 			const prefixed = function() {
 
@@ -8528,21 +8494,15 @@
 				return typeof options.addressOf === 'function' ? options.addressOf( row ) : options.keyOf( row );
 			};
 
-			// The parts of the address of the record that is on screen: the prefix, and what names the entry or the form of an entry that is being made
-			const ownParts = function() {
-
-				const named = current === null ? null : ( current.making === true ? router().word( options.create.word ?? 'new' ) : addressOf( current.row ) );
-
-				return prefixed().concat( named === null ? [] : [ named ] );
-			};
-
 			// The address of the record that is on screen, written over the one the browser is on
 			const address = function() {
 
 				if( router() === null )
 					return;
 
-				router().set( options.screen, ownParts() );
+				const named = current === null ? null : ( current.making === true ? router().word( options.create.word ?? 'new' ) : addressOf( current.row ) );
+
+				router().set( options.screen, prefixed().concat( named === null ? [] : [ named ] ) );
 			};
 
 			const refreshNav = function() {
@@ -8724,7 +8684,6 @@
 				const held = stops().indexOf( dc.activeElement );
 
 				current = { key : key, row : row };
-				madeMove();
 				draw();
 
 				if( held !== -1 ) {
@@ -8735,13 +8694,6 @@
 				}
 
 				return true;
-			};
-
-			// A move that was made - another entry is shown on an entry of the history that is not the one the record added - owes the history nothing: the entries before it stay
-			const madeMove = function() {
-
-				if( router() !== null && router().position() !== firstAt )
-					firstAt = null;
 			};
 
 			// The first field of the form has the focus: the first input in the order of the page that is shown and not locked, the editable part of a rich text field included - a record that
@@ -8784,7 +8736,6 @@
 			const showBlank = function( focus ) {
 
 				current = { key : null, row : options.create.blank(), making : true };
-				madeMove();
 				draw();
 
 				if( focus !== false )
@@ -8844,8 +8795,6 @@
 				Nino.adminUi._fenceEnter();
 
 				const held = dc.activeElement ?? null;
-				const around = neighbour();
-				const saving = current;
 
 				options.save( current.row, Object.assign( shown ?? context(), { row : current.row, overwrite : overwrite === true } ), function( ok, result ) {
 
@@ -8857,41 +8806,6 @@
 
 						if( ok !== true && held !== null && form !== null && form.contains( held ) === true )
 							held.focus();
-					}
-
-					// The entry is not there any more - another person took it away: a save has nothing to write into, and what was typed goes with it, so the record closes with no question
-					// about unsaved input. The sentence stands over the directory and the focus goes to the row that took the entry's place, as after a deletion. An answer that comes
-					// after the record went on to another entry says the sentence and leaves the record that is open alone. The answer to `then` is false with { gone : true }: the save of
-					// the entry did not happen, and the question of the shell that asked for it is over - the saver of the shell says ok for it, so that the shell does not show the panel a second
-					// time (its show() of a failed save reads the address of the entry that is gone and takes the history back a second time)
-					if( ok !== true && saving !== null && saving.making !== true && result !== undefined && result !== null && result.gone === true ) {
-
-						if( typeof options.directory.notice !== 'function' ) {
-
-							bar.line.fail( String( result.error ?? '' ) );
-							bar.paint( { dirty : true } );
-
-							if( typeof then === 'function' )
-								then( false );
-
-							throw new TypeError( 'Nino.adminUi.record(): a save that says done( false, { gone : true, error } ) needs a directory with notice( text ), which says the sentence over the entries' );
-						}
-
-						// The address names the entry of this record whichever way the save was asked for (Ctrl+S, the question about unsaved input), so the record leaves as it does after a
-						// deletion: the entry of the history it made is taken back. A record that is not the one of the answer any more is not touched
-						// A save that the shell's question asked for leaves the address to the shell: the move it asked about - another panel, an entry, the directory - is the person's choice and
-						// is written by the shell (measured in Chromium: the close took the history back, and the panel that was chosen lost to the one the record stood in)
-						if( current === saving ) {
-							refocus = around;
-							leave( byShell === true ? 'silent' : 'own' );
-						}
-
-						options.directory.notice( String( result.error ?? '' ) );
-
-						if( typeof then === 'function' )
-							then( false, { gone : true } );
-
-						return;
 					}
 
 					// A save that made the entry and failed after it says the row of the entry, which the panel has put in its directory: the form becomes the record of that entry, and what
@@ -8950,7 +8864,7 @@
 									}
 
 									// The question of the shell that asked for this save is answered: the record stays, and the move that was asked for is not made (without this
-									// the question stays open for good, and the address stays the one that was asked for - measured in Chromium)
+									// the question stays open for good, and no later move of a record with input is asked about - measured in Chromium)
 									if( typeof then === 'function' )
 										then( false );
 								} );
@@ -9075,10 +8989,6 @@
 			// The way out: the dialog is closed, and the address says the directory
 			function leave( how ) {
 
-				// A way out of a record that is gone already - the question that was asked of it is answered by then - leaves the flags of the next one as they are
-				if( dialog === null )
-					return;
-
 				silent = how === 'silent';
 				closedBy = how;
 				allow = true;
@@ -9092,18 +9002,10 @@
 			}
 
 			// The entry of the history that the browser is on is a record's of this panel: it is taken off the history by the history, and the step that comes of it is the record's own.
-			// A move that was asked about and refused - an address that was typed, Cancel - leaves an entry after the record's own that says the record's address as well (the shell has no
-			// step to take back for a typed address, and the address is written over it): those are taken off with it, or Back would open the record, a form of an entry that is being
-			// made as a blank one (measured in Chromium). Whether there was such an entry
+			// Whether there was such an entry
 			const retreat = function() {
 
-				if( router() === null || typeof wn.history !== 'object' || typeof wn.history.go !== 'function' )
-					return false;
-
-				const at = router().position();
-				const left = firstAt !== null && at !== null && at > firstAt && refusals() > seen && movedSince() === false && router().marked() === '' ? at - firstAt : 0;
-
-				if( left === 0 && router().marked() !== options.screen )
+				if( router() === null || router().marked() !== options.screen || typeof wn.history !== 'object' || typeof wn.history.go !== 'function' )
 					return false;
 
 				expectBack = true;
@@ -9112,7 +9014,7 @@
 				if( typeof wn.setTimeout === 'function' )
 					wn.setTimeout( function() { expectBack = false }, 1500 );
 
-				wn.history.go( - ( left + 1 ) );
+				wn.history.go( -1 );
 
 				return true;
 			};
@@ -9144,7 +9046,6 @@
 						router().set( options.screen, prefixed() );
 				}
 
-				firstAt = null;
 				silent = false;
 
 				const target = refocus ?? ( was === null ? null : was.key );
@@ -9336,7 +9237,6 @@
 
 				if( opened === false ) {
 					current = null;
-					firstAt = null;
 					return false;
 				}
 
@@ -9348,8 +9248,10 @@
 				if( current === null || busy === true || typeof options.danger !== 'object' )
 					return;
 
+				const rows = sequence();
+				const at = place();
+				const around = at === -1 ? undefined : ( rows[at + 1] ?? rows[at - 1] );
 				const row = current.row;
-				const around = neighbour();
 
 				busy = true;
 
@@ -9361,22 +9263,6 @@
 						return;
 
 					if( went !== true ) {
-
-						// The entry was taken away by another person first: it is gone as a deletion leaves it, with the sentence over the directory and no toast of a deletion
-						if( result !== undefined && result !== null && result.gone === true && current !== null ) {
-
-							if( typeof options.directory.notice !== 'function' ) {
-								problem( String( result.error ?? '' ) );
-								throw new TypeError( 'Nino.adminUi.record(): a delete that says done( false, { gone : true, error } ) needs a directory with notice( text ), which says the sentence over the entries' );
-							}
-
-							refocus = around;
-							leave( 'own' );
-							options.directory.notice( String( result.error ?? '' ) );
-
-							return;
-						}
-
 						problem( String( ( result ?? {} ).error ?? '' ) );
 						return;
 					}
@@ -9397,7 +9283,7 @@
 					}
 
 					// The focus goes to the row that took its place, once the dialog is gone
-					refocus = around;
+					refocus = around === undefined ? null : options.keyOf( around );
 					leave( 'own' );
 				} );
 			}
@@ -9555,11 +9441,8 @@
 
 					here.go( options.screen, prefixed().concat( [ addressOf( row ) ] ) );
 
-					if( here.position() !== before ) {
+					if( here.position() !== before )
 						here.mark( options.screen );
-						firstAt = here.position();
-						seen = refusals();
-					}
 				}
 
 				if( open( key, how ) === false )
@@ -9601,11 +9484,8 @@
 
 					here.go( options.screen, prefixed().concat( [ here.word( options.create.word ?? 'new' ) ] ) );
 
-					if( here.position() !== before ) {
+					if( here.position() !== before )
 						here.mark( options.screen );
-						firstAt = here.position();
-						seen = refusals();
-					}
 				}
 
 				if( open( null, how, true ) === false )
@@ -9620,13 +9500,9 @@
 			if( registry() !== null && typeof registry().watchForm === 'function' ) {
 
 				registry().watchForm( dirtyName, function() { return dialog === null ? null : form }, function( finished ) {
-					byShell = asking === false && registry()._forQuestion === true;
-					primarySave( function( ok, outcome ) {
+					primarySave( function( ok ) {
 
-						byShell = false;
-
-						// An entry that is gone is settled for the question: nothing of it is left unsaved, and the shell goes on with what it was asked to do
-						finished( ok === true || ( outcome !== undefined && outcome.gone === true ) );
+						finished( ok );
 
 						// The shell asked for the save because the panel is being left: what was saved goes with it
 						if( ok === true && asking === false && dialog !== null && router() !== null && router().current().panel !== options.screen )

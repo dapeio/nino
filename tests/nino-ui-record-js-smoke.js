@@ -482,20 +482,6 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	fire( tag( x.dialog(), 'button' )[1], 'click' );
 	check( 'Cancel of a typed address keeps the record with its input, and the address is the record\'s', x.record.isOpen() === true && tag( x.first(), 'input' )[0].value === 'Changed' && x.calls.missing.length === 0 && x.h.hash() === '#submissions/submissions/r03' );
 
-	// A Save of the question that answers gone closes the record by itself: the history is taken back once, the panel is told once
-	const y = setup( true );
-	y.record.open( 'r03', {} );
-	typeInto( y.dialog(), 'Changed' );
-	y.calls.answer = ( finished, row ) => {
-		y.directory.setRows( y.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	};
-	y.h.box.history.pushState( { nino : y.h.index() + 1, mark : 'submissions' }, '', '#submissions/submissions/nosuch' );
-	y.h.router.arrive();
-	y.record.follow();
-	fire( tag( y.dialog(), 'button' )[2], 'click' );
-	check( 'a Save of the question that answers gone, on an entry of the history that the record marked, takes one step back at most and tells the panel once', y.record.isOpen() === false && y.h.went.filter( d => d === -1 ).length === 1 && y.calls.missing.join() === 'nosuch' );
-
 	// Nothing typed: no question
 	const w = setup( true );
 	w.record.open( 'r03', {} );
@@ -594,216 +580,6 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	fire( tag( s.dialog(), 'button' )[0], 'click' );
 	check( 'Reload asks the caller for the entry as it is now and shows it', s.calls.reload.join() === 'r03' && tag( s.first(), 'input' )[0].value === 'Item 3' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
 }
-
-{
-	// The entry was taken away by another person: the panel has taken its row out of the directory and says gone. The record closes with no question about what was typed, the directory says
-	// the sentence, the entry of the history that the record made is taken back, and the focus goes to the row that took the place, as after a deletion
-	const gone = ( error ) => ( finished, row, ctx, s ) => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, error === undefined ? { gone : true } : { gone : true, error : error } );
-	};
-
-	const s = setup( true );
-	s.calls.answer = ( finished, row, ctx ) => gone( 'It is gone.' )( finished, row, ctx, s );
-	s.record.open( 'r05', {} );
-	typeInto( s.dialog(), 'Typed' );
-	check( 'the record holds unsaved input before the save', s.h.dirty.isDirty( [ 'submissions' ] ) === true );
-	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
-	check( 'a save that says gone closes the record with no question about the unsaved input, and the entry of the history it made is taken back', s.dialog() === null && s.record.isOpen() === false && s.h.dirty.isDirty( [ 'submissions' ] ) === false && s.h.went.join() === '-1' );
-	check( '...the directory says the sentence the save gave, and the row of the entry is gone', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && rowEl( s, 'r05' ) === undefined );
-	check( '...the place of the sentence is a polite live region that stands from the start - the sentence is read out though the focus moved first - and the sentence in it is no second status', byClass( s.mount, 'nino-admin-directory-notice' )[0].attributes.role === 'status' && byClass( s.mount, 'nino-admin-notice' )[0].attributes.role === undefined );
-	check( '...the focus is on the row that took its place, as after a deletion, and nothing was saved twice', rowEl( s, 'r06' ).focused === true && s.calls.save.length === 1 );
-
-	// The last row of a directory: the focus goes to the one before it
-	const t = setup( true );
-	t.calls.answer = ( finished, row, ctx ) => gone( 'Gone.' )( finished, row, ctx, t );
-	t.directory.setRows( t.rows().slice( 0, 3 ) );
-	t.record.open( 'r03', {} );
-	typeInto( t.dialog(), 'Typed' );
-	fire( buttonOf( t.dialog(), 'Save' ), 'click' );
-	check( 'a record of the last row gives the focus to the row before it', t.dialog() === null && rowEl( t, 'r02' ).focused === true );
-
-	// gone without a sentence closes all the same and says nothing
-	const u = setup( true );
-	u.calls.answer = ( finished, row, ctx ) => gone()( finished, row, ctx, u );
-	u.record.open( 'r05', {} );
-	typeInto( u.dialog(), 'Typed' );
-	fire( buttonOf( u.dialog(), 'Save' ), 'click' );
-	check( 'a save that says gone with no error closes the record, and the directory says nothing', u.dialog() === null && byClass( u.mount, 'nino-admin-notice' ).length === 0 );
-
-	// The save that the question about unsaved input asks for: the question is not left standing, and no record is open
-	const v = setup( true );
-	v.calls.answer = ( finished, row, ctx ) => gone( 'It is gone.' )( finished, row, ctx, v );
-	const vshown = [];
-	v.h.dirty._show = name => { vshown.push( name ) };
-	v.h.dirty._focusProblem = name => { vshown.push( name ) };
-	v.record.open( 'r05', {} );
-	typeInto( v.dialog(), 'Typed' );
-	v.h.dirty.guard( [ 'submissions' ], () => {}, () => {} );
-	fire( buttonOf( v.dialog(), '/_admin/common/label/save' ), 'click' );
-	check( 'the Save of the question about unsaved input, answered gone, closes the record and leaves no dialog open, and the shell is not asked to show the panel', v.h.dialogs.filter( d => d.open === true ).length === 0 && v.record.isOpen() === false && vshown.length === 0 );
-
-	// A failed save that is no gone one keeps the record, and a gone that says false is no deletion
-	const w = setup( true );
-	w.calls.answer = ( finished ) => finished( false, { error : 'Not saved.' } );
-	w.record.open( 'r05', {} );
-	typeInto( w.dialog(), 'Typed' );
-	fire( buttonOf( w.dialog(), 'Save' ), 'click' );
-	check( 'a save that fails with no gone keeps the record open, with the sentence in its line', w.record.isOpen() === true && byClass( w.dialog(), 'nino-admin-status' )[0].textContent === 'Not saved.' && byClass( w.mount, 'nino-admin-notice' ).length === 0 );
-
-	// A directory that cannot say the sentence is a mistake of the caller: the record stays as it was
-	let real = null;
-	const lacking = { rows : () => real.directory.rows(), reveal : key => real.directory.reveal( key ), focusRow : key => real.directory.focusRow( key ), focusSearch : () => real.directory.focusSearch() };
-	const x = setup( true, { directory : lacking } );
-	real = x;
-	x.calls.answer = ( finished, row, ctx ) => gone( 'It is gone.' )( finished, row, ctx, x );
-	x.record.open( 'r05', {} );
-	typeInto( x.dialog(), 'Typed' );
-	let thrown = null;
-	try { fire( buttonOf( x.dialog(), 'Save' ), 'click' ) } catch( error ) { thrown = error }
-	check( 'gone from a directory with no notice( text ) is a TypeError of the caller, and the record stays as it was, with the sentence in its line', thrown !== null && thrown.name === 'TypeError' && thrown.message.indexOf( 'notice' ) !== -1 && x.record.isOpen() === true
-		&& byClass( x.dialog(), 'nino-admin-status' )[0].textContent === 'It is gone.' && x.h.dirty.isDirty( [ 'submissions' ] ) === true );
-}
-
-{
-	// The Save of the question about unsaved input says gone, by every way that asks it: the cross, Escape, Back, a typed address. The shell shows the panel for a save that failed (its
-	// show() reads the address, as the panel's showCurrent() does): it is wired here as in the shell, and it must not be asked - the question is settled
-	const ways = {
-		'the cross' : s => fire( buttonOf( s.dialog(), 'Close' ), 'click' ),
-		'Escape' : s => escape( s.dialog() ),
-		'Back' : s => { s.h.back(); s.h.router.arrive(); s.record.follow() },
-		// ...to another entry: the record that the address names opens when the question is settled, and the address stays the one that was typed
-		'a typed address' : s => { s.h.box.history.pushState( { nino : s.h.index() + 1 }, '', '#submissions/submissions/r09' ); s.h.router.arrive(); s.record.follow() },
-	};
-
-	Object.keys( ways ).forEach( way => {
-
-		const s = setup( true );
-		const shown = [];
-
-		s.h.dirty._show = name => { shown.push( name ); try { s.record.follow() } catch( error ) { shown.push( error.message ) } };
-		s.h.dirty._focusProblem = name => { shown.push( name ) };
-		s.calls.answer = ( finished, row ) => {
-			s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-			finished( false, { gone : true, error : 'It is gone.' } );
-		};
-		s.record.open( 'r05', {} );
-		typeInto( s.dialog(), 'Typed' );
-
-		const before = s.h.went.length;
-
-		ways[way]( s );
-		check( way+ ': the question about the unsaved input is asked', s.dialog() !== null && s.record.isOpen() === true && buttonOf( s.dialog(), '/_admin/common/label/save' ) !== undefined );
-		fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
-
-		const steps = s.h.went.slice( before ).filter( step => step === -1 ).length;
-
-		const opens = way === 'a typed address' ? 'r09' : null;
-
-		check( way+ ': Save of an entry that is gone closes the question and the record of it, and the shell is not asked to show the panel', s.h.dirty._asking === false && shown.length === 0 && s.record.key() === opens
-			&& s.h.dialogs.filter( d => d.open === true ).length === ( opens === null ? 0 : 1 ) && ( opens === null || ( titleOf( s.dialog() ) === 'Item 9' && s.h.hash() === '#submissions/submissions/r09' ) ) );
-		check( way+ ': the history is taken back once at most - by the cross and Escape, which own the entry, once; by Back and a typed address, which moved it, not at all', steps === ( way === 'the cross' || way === 'Escape' ? 1 : 0 ) );
-		check( way+ ': the sentence stands over the directory and the focus is on a row', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && ( opens !== null || rowEl( s, 'r06' ).focused === true ) );
-
-		// The record that opens next asks about its input as any other: the closed one left no flag behind
-		s.record.open( 'r08', {} );
-		typeInto( s.dialog(), 'Next' );
-		fire( buttonOf( s.dialog(), 'Close' ), 'click' );
-		check( way+ ': the next record asks about its own input', s.record.isOpen() === true && s.dialog() !== null && buttonOf( s.dialog(), '/_admin/common/label/save' ) !== undefined );
-	} );
-}
-
-{
-	// The delete of an entry that another person took away first: done( false, { gone : true, error } ) closes the record as a deletion does - the focus on the row that took its place -
-	// with the sentence over the directory and no toast of a deletion
-	let s = null;
-	const said = [];
-	const run = ( row, opener, finished ) => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	};
-
-	s = setup( true, { danger : { label : 'Delete', run : run } } );
-
-	const say = s.h.ui.say;
-
-	s.h.ui.say = function( words, options ) { said.push( words ); return say.call( this, words, options ) };
-	s.record.open( 'r05', {} );
-	fire( buttonOf( s.dialog(), 'Delete' ), 'click' );
-	check( 'a delete that says gone closes the record, the history entry it made is taken back, and the focus is on the row that took its place', s.dialog() === null && s.record.isOpen() === false && s.h.went.join() === '-1' && rowEl( s, 'r06' ).focused === true && rowEl( s, 'r05' ) === undefined );
-	check( '...the directory says the sentence, and nothing is said as deleted', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && said.length === 0 );
-
-	// A directory that cannot say the sentence: the mistake of the caller, the sentence in the line of the record
-	let real = null;
-	const lacking = { rows : () => real.directory.rows(), reveal : key => real.directory.reveal( key ), focusRow : key => real.directory.focusRow( key ), focusSearch : () => real.directory.focusSearch() };
-	const x = setup( true, { directory : lacking, danger : { label : 'Delete', run : ( row, opener, finished ) => finished( false, { gone : true, error : 'It is gone.' } ) } } );
-	real = x;
-	x.record.open( 'r05', {} );
-	let thrown = null;
-	try { fire( buttonOf( x.dialog(), 'Delete' ), 'click' ) } catch( error ) { thrown = error }
-	check( 'a delete that says gone from a directory with no notice( text ) is a TypeError of the caller, and the record stays', thrown !== null && thrown.name === 'TypeError' && x.record.isOpen() === true );
-}
-
-{
-	// Ctrl+S is the save of the registry's entry, with no question: the record that answers gone leaves as after a deletion - the address is the directory's and the entry of the
-	// history it made is taken back once, since nobody has gone anywhere else
-	const s = setup( true );
-	const shown = [];
-
-	s.h.dirty._show = name => { shown.push( name ) };
-	s.h.dirty._focusProblem = name => { shown.push( name ) };
-	s.calls.answer = ( finished, row ) => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	};
-	s.record.open( 'r05', {} );
-	typeInto( s.dialog(), 'Typed' );
-
-	const before = s.h.went.length;
-
-	s.h.dirty.shortcut( { ctrlKey : true, key : 's', preventDefault : () => {} } );
-	check( 'Ctrl+S of a record whose entry is gone saves once and closes the record', s.calls.save.length === 1 && s.record.isOpen() === false && s.dialog() === null && shown.length === 0 );
-	check( '...the entry of the history the record made is taken back once, so that the address is the directory\'s and Back does not stand on the entry that is gone', s.h.went.slice( before ).join() === '-1' );
-	check( '...the sentence stands over the directory and the focus is on the row that took its place', byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' && rowEl( s, 'r06' ).focused === true );
-}
-
-{
-	// An answer that comes late: the record went on to another entry. The directory says the sentence, and the record that is open is left alone with what was typed in it
-	const s = setup( true );
-	let late = null;
-
-	s.calls.answer = ( finished, row ) => { late = () => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	} };
-	s.record.open( 'r05', {} );
-	typeInto( s.dialog(), 'Typed' );
-	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
-	check( 'the save of r05 is on its way', late !== null && s.calls.save.length === 1 );
-	// What goes on while it waits: the record shows another entry
-	s.record.open( 'r08', {} );
-	check( 'the record that is open is the one of another entry', s.record.key() === 'r08' );
-	typeInto( s.dialog(), 'Of the other' );
-	late();
-	check( 'a gone answer of the entry that was saved leaves the record of the other one open, with what was typed in it', s.record.isOpen() === true && s.record.key() === 'r08' && tag( s.dialog(), 'input' )[0].value === 'Of the other' && s.h.dirty.isDirty( [ 'submissions' ] ) === true );
-	check( '...the row of the gone entry leaves the directory and the sentence stands over it', rowEl( s, 'r05' ) === undefined && byClass( s.mount, 'nino-admin-notice' ).map( el => el.textContent ).join() === 'It is gone.' );
-}
-
-{
-	// Save and continue, answered gone: the record is closed and nothing goes on to the entry after it
-	const s = setup( true );
-
-	s.calls.answer = ( finished, row ) => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	};
-	s.record.open( 'r05', {} );
-	typeInto( s.dialog(), 'Typed' );
-	let thrown = null;
-	try { fire( buttonOf( s.dialog(), 'Save and continue' ), 'click' ) } catch( error ) { thrown = error }
-	check( 'Save and continue of an entry that is gone closes the record and goes on to nothing: no dialog, no error', thrown === null && s.h.dialogs.filter( d => d.open === true ).length === 0 && s.record.isOpen() === false && s.record.key() === null && s.calls.save.length === 1 );
-}
-
 
 
 // --- deleting ---------------------------------------------------------------------------
@@ -2267,18 +2043,6 @@ function renamer( extra ) {
 }
 
 {
-	// gone is no answer for the form of an entry that is being made: it is a refused save - the record stays, with the sentence in its line
-	const s = maker( { prefix : [] } );
-
-	s.calls.answer = ( finished ) => finished( false, { gone : true, error : 'Not there.' } );
-	s.record.create( { opener : s.opener } );
-	typeAt( s.dialog(), 0, 'c' );
-	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
-	check( 'a save of the form that makes an entry that says gone keeps the form, with what was typed and the sentence in its line, and no sentence over the directory', s.record.creating() === true && s.dialog() !== null && tag( s.dialog(), 'input' )[0].value === 'c'
-		&& byClass( s.dialog(), 'nino-admin-status' )[0].textContent === 'Not there.' && byClass( s.mount, 'nino-admin-notice' ).length === 0 );
-}
-
-{
 	// N4: an entry that was made and has no address of its own
 	const s = maker( { prefix : [], addressOf : row => row.key === 'noaddr' ? null : row.key } );
 	const before = s.h.entries.length;
@@ -2764,13 +2528,13 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	check( '...Discard closes it and calls it once', f.record.isOpen() === false && f.seen.join() === 'gone' );
 }
 
-// --- the address names the record on screen after a question that does not close it -------------------------------------------------------------
+// --- a Reload of a conflict ends the question of the shell that asked for the save -------------------------------------------------------------
 
 {
 	// The Save of the question of the shell, asked for an address that was typed, meets a conflict, and the person answers Reload: the question is over, the record stays with the entry as
-	// it is stored, and the address is the record's - the question is not left open for good, or no later move of the record would be asked about
+	// it is stored - the question is not left open for good, or no later move of the record would be asked about
 	const s = setup( true );
-	s.calls.answer = ( finished, row, ctx ) => finished( false, { conflict : true, error : 'It was changed by someone else.' } );
+	s.calls.answer = ( finished ) => finished( false, { conflict : true, error : 'It was changed by someone else.' } );
 	s.record.open( 'r03', {} );
 	typeInto( s.dialog(), 'Mine' );
 	s.h.box.history.pushState( null, '', '#submissions' );
@@ -2780,52 +2544,7 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	check( 'a typed address of the directory over a record with input asks, and the Save of it meets a conflict: the question of the conflict stands on the record', s.calls.save.length === 1 && s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/conflict/reload,/_admin/common/label/cancel,/_admin/common/conflict/overwrite' );
 	fire( tag( s.dialog(), 'button' )[0], 'click' );
 	check( 'Reload shows the entry as it is stored, in the record that stays open', s.record.isOpen() === true && s.h.dialogs.filter( d => d.open ).length === 1 && tag( s.first(), 'input' )[0].value === 'Item 3' && s.calls.reload.join() === 'r03' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
-	check( '...the address is the record\'s, not the directory\'s that was typed', s.h.hash() === '#submissions/submissions/r03' );
 	check( '...and the question of the shell is over: input typed next is asked about when the record is left', s.h.dirty._asking === false && ( typeInto( s.first(), 'Next' ), escape( s.first() ), s.h.dialogs.filter( d => d.open ).length === 2 && buttonOf( s.dialog(), '/_admin/common/label/save' ) !== undefined ) );
-}
-
-{
-	// The record of an entry that is gone is open on an entry that an address typed, with input; Back goes to the entry of another record, which the history holds as that record's. The Save
-	// of the question says gone: the record closes and the other record opens - the close does not take the history back from the entry that Back chose (measured in Chromium: the shell
-	// stayed on the directory with the other record on screen)
-	const s = setup( true );
-	s.calls.answer = ( finished, row ) => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	};
-	s.record.open( 'r09', {} );
-	s.h.box.history.pushState( { nino : s.h.index() + 1 }, '', '#submissions/submissions/r05' );
-	s.h.router.arrive();
-	s.record.follow();
-	check( 'an address typed names another entry: the record shows it, on an entry of the history that is not its own', s.record.key() === 'r05' && s.h.router.marked() === '' );
-	typeInto( s.dialog(), 'Typed' );
-	s.h.back();
-	s.h.router.arrive();
-	s.record.follow();
-	check( 'Back to the entry of the other record asks about the input', s.record.key() === 'r05' && s.h.router.marked() === 'submissions' && buttonOf( s.dialog(), '/_admin/common/label/save' ) !== undefined );
-
-	const before = s.h.went.length;
-
-	fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
-	check( 'the Save says gone: the other record is on screen, and the address is its', s.record.key() === 'r09' && titleOf( s.first() ) === 'Item 9' && s.h.hash() === '#submissions/submissions/r09' && s.h.dialogs.filter( d => d.open ).length === 1 );
-	check( '...the history was not taken back from the entry that Back chose', s.h.went.slice( before ).length === 0 );
-}
-
-{
-	// The form of an entry that is being made holds input; an address typed asks, the Save is refused, and the address written back is the form's. The entry of the history that the typed
-	// address made says the form's address as well: closing the form takes both off, or Back would open a blank form (measured in Chromium)
-	const s = maker( { prefix : [] } );
-	s.record.create( { opener : s.opener } );
-	typeAt( s.dialog(), 0, 'x' );
-	s.h.box.history.pushState( null, '', '#submissions' );
-	s.h.router.arrive();
-	s.record.follow();
-	s.calls.answer = ( finished ) => finished( false, { error : 'The key is taken.' } );
-	fire( tag( s.dialog(), 'button' )[2], 'click' );
-	check( 'a typed address of the directory over the form with input asks, a Save that is refused keeps the form, with what was typed and its address', s.record.creating() === true && tag( s.first(), 'input' )[0].value === 'x' && s.h.hash() === '#submissions/submissions/@new' && s.h.entries.length === 3 );
-	fire( buttonOf( s.first(), 'Close' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
-	check( '...closing it takes the entry of the form and the one that was typed off the history in one step', s.record.isOpen() === false && s.h.went.join() === '-2' );
 }
 
 {
@@ -2839,157 +2558,7 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	s.record.follow();
 	fire( tag( s.dialog(), 'button' )[2], 'click' );
 	fire( tag( s.dialog(), 'button' )[0], 'click' );
-	check( 'a Reload that finds nothing leaves the record as it is and ends the question of the shell', s.record.isOpen() === true && tag( s.first(), 'input' )[0].value === 'Mine' && s.h.dirty._asking === false && s.h.hash() === '#submissions/submissions/r03' );
-}
-
-{
-	// The question of the shell for a move to another panel: the Save answers gone, and the move is the shell's - the record writes no address and takes no step through the history
-	const s = setup( true );
-	s.calls.answer = ( finished, row ) => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	};
-	s.record.open( 'r05', {} );
-	typeInto( s.dialog(), 'Typed' );
-
-	const before = s.h.went.length;
-	let moved = 0;
-
-	s.h.dirty.guard( [ 'submissions' ], () => { moved++ } );
-	fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
-	check( 'a move to another panel, asked about, and a Save that answers gone: the record is closed and the move goes on', s.record.isOpen() === false && moved === 1 && s.h.dirty._asking === false );
-	check( '...the record takes no step through the history and writes no address', s.h.went.length === before && s.h.hash() === '#submissions/submissions/r05' );
-	check( '...and the save that was run for the question leaves its flag as it found it', s.h.dirty._forQuestion === false );
-}
-
-{
-	// The form of an entry that is being made, over an address that another panel's move rewrote: closing takes the form's entry and the one behind it off in one step
-	const s = maker( { prefix : [] } );
-	s.record.create( { opener : s.opener } );
-	typeAt( s.dialog(), 0, 'x' );
-	// The shell asked about the move and the person said Cancel; the entry the typed address made says the directory's address
-	s.h.box.history.pushState( null, '', '#submissions' );
-	s.h.router.arrive();
-	s.h.dirty.guard( [ 'submissions' ], () => {}, () => {} );
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
-	fire( buttonOf( s.first(), 'Close' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
-	check( 'closing a form whose address was rewritten by the shell after a refused move takes both entries off the history', s.record.isOpen() === false && s.h.went.join() === '-2' );
-}
-
-{
-	// A record on an entry of the history that is marked as a record's, after the one it added (Forward onto another record's entry): the cross takes one step
-	const s = setup( true );
-	s.record.open( 'r03', {} );
-	s.h.box.history.pushState( { nino : s.h.index() + 1 }, '', '#submissions/submissions/r09' );
-	s.h.router.arrive();
-	s.record.follow();
-	s.h.router.mark( 'submissions' );
-	fire( buttonOf( s.dialog(), 'Close' ), 'click' );
-	check( 'the cross of a record that stands on a marked entry takes that entry off, one step', s.record.isOpen() === false && s.h.went.join() === '-1' );
-}
-
-{
-	// An entry of the history that a failed open added is not the entry of the record that an address opens next
-	const s = setup( true );
-	s.h.ui.confirm( 'big', { title : 'Reply', message : 'Send?', yes : 'Send', no : 'Cancel', onChoose : () => {} } );
-	check( 'a record that cannot open, for another question stands open, says so', s.record.open( 'r03', {} ) === false && s.record.isOpen() === false );
-	s.h.dialogs.filter( d => d.open ).forEach( d => d.close() );
-	s.h.box.history.pushState( null, '', '#submissions/submissions/r05' );
-	s.h.router.arrive();
-	s.record.follow();
-	check( 'the address opens the record', s.record.isOpen() === true && s.record.key() === 'r05' );
-	fire( buttonOf( s.dialog(), 'Close' ), 'click' );
-	check( '...the cross writes the directory\'s address over its entry and takes no step: the failed open left no entry of the record\'s', s.record.isOpen() === false && s.h.went.length === 0 && s.h.hash() === '#submissions' );
-}
-
-{
-	// The existing entry of the record's own, and the one a typed address left behind it: closing takes both off in one step
-	const s = setup( true );
-	s.record.open( 'r03', {} );
-	typeInto( s.dialog(), 'Changed' );
-	s.h.box.history.pushState( null, '', '#submissions/submissions/nosuch' );
-	s.h.router.arrive();
-	s.record.follow();
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
-	fire( buttonOf( s.first(), 'Close' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
-	check( 'an entry that a record added, and the one an address that was typed left after it: the cross takes both off in one step', s.record.isOpen() === false && s.h.went.join() === '-2' );
-}
-
-{
-	// A panel that closes its record because an address that was typed leads elsewhere, with nothing typed: no question was refused, the close takes no step through the history
-	const s = setup( true );
-	s.record.open( 'r03', {} );
-	s.h.box.history.pushState( null, '', '#submissions/other' );
-	s.h.router.arrive();
-	s.record.close();
-	check( 'a close for an address that was typed, with no question refused, takes no step through the history', s.record.isOpen() === false && s.h.went.length === 0 );
-}
-
-{
-	// A record that was opened by a click, and an address typed that names another entry, which is shown: the cross writes the directory's address over that entry and takes nothing
-	// off the history - the entry of the record that was shown first stays for Back (measured in Chromium)
-	const s = setup( true );
-	s.record.open( 'r03', {} );
-	s.h.box.history.pushState( null, '', '#submissions/submissions/r05' );
-	s.h.router.arrive();
-	s.record.follow();
-	check( 'the typed address shows the other entry', s.record.key() === 'r05' );
-	fire( buttonOf( s.dialog(), 'Close' ), 'click' );
-	check( 'the cross of the entry that a move that was made showed takes no step through the history, and the address is the directory\'s', s.record.isOpen() === false && s.h.went.length === 0 && s.h.hash() === '#submissions' );
-}
-
-{
-	// A Reload whose answer comes after the record was closed shows nothing and throws nothing
-	let late = null;
-	const s = setup( true, { reload : ( key, finished ) => { late = finished } } );
-	s.calls.answer = ( finished ) => finished( false, { conflict : true, error : 'It was changed by someone else.' } );
-	s.record.open( 'r03', {} );
-	typeInto( s.dialog(), 'Mine' );
-	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
-	s.record.close();
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
-	let thrown = null;
-	try { late( { key : 'r03', name : 'Item 3' } ) } catch( error ) { thrown = error }
-	check( 'the answer of a Reload that comes after the record was closed throws nothing', s.record.isOpen() === false && thrown === null );
-}
-
-{
-	// The flag of a Save for the shell's question is not kept: the Save of the bar that answers gone after it closes the record as the cross does
-	const s = setup( true );
-	s.calls.answer = ( finished ) => finished( false, { error : 'The name is taken.' } );
-	s.record.open( 'r05', {} );
-	typeInto( s.dialog(), 'Typed' );
-	s.h.dirty.guard( [ 'submissions' ], () => {}, () => {} );
-	fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
-	check( 'a Save for the question that is refused leaves the record, and the flag of the save is not left set', s.record.isOpen() === true && s.h.dirty._forQuestion === false );
-	s.calls.answer = ( finished, row ) => {
-		s.directory.setRows( s.directory.rows().filter( r => r.key !== row.key ), { keep : true } );
-		finished( false, { gone : true, error : 'It is gone.' } );
-	};
-
-	const before = s.h.went.length;
-
-	fire( buttonOf( s.first(), 'Save' ), 'click' );
-	check( 'the Save of the bar that answers gone closes the record as the cross does: one step through the history', s.record.isOpen() === false && s.h.went.slice( before ).join() === '-1' );
-}
-
-{
-	// A question that ended without its move, and then a move that was made: the entries before the move that was made stay for Back, the cross takes none off
-	const s = setup( true );
-	s.record.open( 'r03', {} );
-	typeInto( s.dialog(), 'Changed' );
-	s.h.dirty.guard( [ 'submissions' ], () => {}, () => {} );
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
-	typeInto( s.first(), 'Item 3' );
-	check( 'a question that was answered with Cancel, and the input put back as it was: nothing is unsaved', s.h.dirty.isDirty( [ 'submissions' ] ) === false );
-	s.h.box.history.pushState( null, '', '#submissions/submissions/r05' );
-	s.h.router.arrive();
-	s.record.follow();
-	fire( buttonOf( s.dialog(), 'Close' ), 'click' );
-	check( 'the cross after a move that was made takes no step through the history', s.record.isOpen() === false && s.h.went.length === 0 );
+	check( 'a Reload that finds nothing leaves the record as it is and ends the question of the shell', s.record.isOpen() === true && tag( s.first(), 'input' )[0].value === 'Mine' && s.h.dirty._asking === false );
 }
 
 done();
