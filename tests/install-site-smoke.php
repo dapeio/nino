@@ -167,6 +167,16 @@ foreach( [ 'de_DE' => [ 'de', [ '/', '/contact', '/impressum', '/datenschutz' ],
 	check( 'the header marks the page that is shown: Start on /, Contact on /contact, and none on the pages that are in no menu', $marked['/'] === [ '/' ] && $marked['/contact'] === [ '/contact' ]
 		&& array_filter( $marked, static fn( array $links, string $label ): bool => in_array( $label, [ '/', '/contact' ], true ) === false && $links !== [], ARRAY_FILTER_USE_BOTH ) === [] );
 
+	// The words are the names of the pages in the language of the site, home first
+	$names = $locale === 'de_DE' ? [ 'Startseite', 'Kontakt' ] : [ 'Home', 'Contact' ];
+	preg_match( '#<nav class="site-nav".*?</nav>#s', $visits['/'][1], $startNav );
+	preg_match_all( '#<a href="([^"]*)"[^>]*>([^<]*)</a>#', $startNav[0] ?? '', $headerLinks, PREG_SET_ORDER );
+	preg_match( '#<footer class="site-footer">.*?<nav\b.*?</nav>#s', $visits['/'][1], $footerNav );
+	preg_match_all( '#<a href="([^"]*)"[^>]*>([^<]*)</a>#', $footerNav[0] ?? '', $footerLinks, PREG_SET_ORDER );
+	check( 'the header lists the start page and the contact page, home first, by their names in the language of the site, and the footer does the same',
+		array_map( static fn( array $link ): array => [ $link[1], $link[2] ], $headerLinks ) === [ [ '/', $names[0] ], [ '/contact', $names[1] ] ]
+		&& array_map( static fn( array $link ): array => [ $link[1], $link[2] ], $footerLinks ) === [ [ '/', $names[0] ], [ '/contact', $names[1] ] ] );
+
 	$footer = [];
 	preg_match_all( '#<a href="([^"]*)"#', (string) ( preg_match( '#<footer class="site-footer">.*</footer>#s', $visits['/'][1], $footerHtml ) === 1 ? $footerHtml[0] : '' ), $footer );
 	check( 'the footer links the start page, the contact page, the imprint and the privacy policy by the addresses the project has them at', $footer[1] === [ '/', '/contact', $uris[2], $uris[3] ] );
@@ -229,16 +239,32 @@ check( 'with no name of the company every page is drawn, 200, with its one heade
 	&& array_filter( $namelessVisits, static fn( array $visit ): bool => substr_count( $visit[1], '<header' ) !== 1 ) === [] );
 echo "\n";
 
-echo "A menu the starter pages are not in\n";
+echo "The menus the header and the footer draw\n";
 
 $menuSite = siteProject( 'de_DE', false );
 ninoWarnings();
 $menuApp = siteBoot( $menuSite );
 $menuDrawn = \Nino\Html::renderHtml( $menuApp, '<div>[navigation nav="main"][/navigation]</div>' );
 $menuConfig = include $menuSite. '/private/config.php';
-check( 'the menu main, which no starter page is in, is empty where a template of the project outputs it - no error, no list, nothing in the log - and the menu legal has its two pages',
-	$menuDrawn === '<div></div>' && ninoWarnings() === [] && in_array( 'main', $menuApp['/nino/html/navs'], true ) === true && array_keys( array_filter( $menuConfig['/nino/html/navroutes'] ?? [], static fn( array $menus ): bool => isset( $menus['main'] ) === true ) ) === []
+preg_match_all( '#<a href="([^"]*)"#', $menuDrawn, $menuLinks );
+check( 'the menu main, which the start page and the contact page are in, lists them where a template of the project outputs it - no error, nothing in the log - and the menu legal has its two pages',
+	$menuLinks[1] === [ '/', '/contact' ] && ninoWarnings() === [] && in_array( 'main', $menuApp['/nino/html/navs'], true ) === true
+	&& array_keys( array_filter( $menuConfig['/nino/html/navroutes'] ?? [], static fn( array $menus ): bool => isset( $menus['main'] ) === true ) ) === []
 	&& array_keys( array_filter( $menuConfig['/nino/html/navroutes'] ?? [], static fn( array $menus ): bool => isset( $menus['legal'] ) === true ) ) === [ '/legal/imprint', '/legal/privacy' ] );
+
+// A page added to the menus main and footer, at the next place of each, with its name written straight into config.php and the text file
+$addedConfig = $menuConfig;
+$addedConfig['/nino/http/routes']['GET://services'] = [ 'uri' => '/services', 'body' => '[template /templates/page-home]', 'navs' => [ 'main' => 3, 'footer' => 3 ] ];
+\Nino\Filesystem::putFileContent( $menuApp, '/config.php', $addedConfig );
+\Nino\Features::mergeText( $menuApp, '/text/de_DE.php', [ '[[/_nino/webpage/services/name]]' => 'Leistungen' ] );
+$added = siteVisit( $menuSite, '/' );
+preg_match( '#<nav class="site-nav".*?</nav>#s', $added[1], $addedHeader );
+preg_match( '#<footer class="site-footer">.*?<nav\b.*?</nav>#s', $added[1], $addedFooter );
+preg_match_all( '#<a href="([^"]*)"[^>]*>([^<]*)</a>#', $addedHeader[0] ?? '', $addedHeaderLinks, PREG_SET_ORDER );
+preg_match_all( '#<a href="([^"]*)"[^>]*>([^<]*)</a>#', $addedFooter[0] ?? '', $addedFooterLinks, PREG_SET_ORDER );
+check( 'a page added to the menus main and footer appears behind the start page and the contact page in the header and in the footer',
+	array_map( static fn( array $link ): array => [ $link[1], $link[2] ], $addedHeaderLinks ) === [ [ '/', 'Startseite' ], [ '/contact', 'Kontakt' ], [ '/services', 'Leistungen' ] ]
+	&& array_map( static fn( array $link ): array => [ $link[1], $link[2] ], $addedFooterLinks ) === [ [ '/', 'Startseite' ], [ '/contact', 'Kontakt' ], [ '/services', 'Leistungen' ] ] );
 echo "\n";
 
 echo "A project an application gives its own start page\n";

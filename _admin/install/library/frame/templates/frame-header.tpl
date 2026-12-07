@@ -4,10 +4,7 @@
 		<nav class="site-nav" aria-label="[[/template/frame-header/navigation/label]]">
 			<details>
 				<summary><span class="nino-sr-only">[[/template/frame-header/navigation/menu]]</span></summary>
-				<ul>
-					<li>[link][[/_nino/webpage/home/name]][/link]</li>
-					<li>[link /_nino/webpage/contact/uri][[/_nino/webpage/contact/name]][/link]</li>
-				</ul>
+				[navigation nav="main"]
 			</details>
 		</nav>
 		[link /_nino/webpage/contact/uri class="start-button"][[/template/frame-header/header/button]][/link]

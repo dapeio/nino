@@ -7,7 +7,7 @@
 	'preset' 		=> 1,
 	'label' 		=> 'Home',
 	'routes' 		=> [
-		'GET://' => [ 'uri' => '/home', 'body' => '[template /templates/page-home]' ],
+		'GET://' => [ 'uri' => '/home', 'body' => '[template /templates/page-home]', 'navs' => [ 'main' => 1, 'footer' => 1 ] ],
 	],
 	'templates' => [ 'page-home.tpl' ],
 	// What the starter pages start this page's name, title and description

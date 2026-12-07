@@ -616,8 +616,8 @@ check( 'the first element of the body of a page is a skip link to the main part,
 $frameHeader = (string) file_get_contents( __DIR__. '/../_admin/install/library/frame/templates/frame-header.tpl' );
 $frameFooter = (string) file_get_contents( __DIR__. '/../_admin/install/library/frame/templates/frame-footer.tpl' );
 preg_match_all( '/(?<!\[)\[([a-z][a-z0-9-]*)\b/', $frameHeader. $frameFooter, $frameCalls );
-check( '...and the frames of the frame unit are plain html with the calls of the kernel alone - [link], [imagevalues] and its [else] - and no component: a header that is a <header> with its brand, a menu that is a <details> and its action, a footer that is a <footer> with its columns and its legal line, and no script',
-	array_diff( array_unique( $frameCalls[1] ), [ 'link', 'imagevalues', 'else' ] ) === [] && str_starts_with( $frameHeader, '<header class="site-header">' ) === true && str_starts_with( $frameFooter, '<footer class="site-footer">' ) === true
+check( '...and the frames of the frame unit are plain html with the calls of the kernel alone - [link], [navigation], [imagevalues] and its [else] - and no component: a header that is a <header> with its brand, a menu that is a <details> and its action, a footer that is a <footer> with its columns and its legal line, and no script',
+	array_diff( array_unique( $frameCalls[1] ), [ 'link', 'navigation', 'imagevalues', 'else' ] ) === [] && str_starts_with( $frameHeader, '<header class="site-header">' ) === true && str_starts_with( $frameFooter, '<footer class="site-footer">' ) === true
 	&& str_contains( $frameHeader, '<details>' ) === true && str_contains( $frameHeader. $frameFooter, '<script' ) === false && substr_count( $frameHeader. $frameFooter, '[link' ) === substr_count( $frameHeader. $frameFooter, '[/link]' ) );
 $contactPage = (string) file_get_contents( __DIR__. '/../_admin/install/library/pages/contact/templates/page-contact.tpl' );
 check( 'the contact form says what its two fields are - autocomplete name and email - and leaves the saying of what is missing to the form\'s own words: the script checks the fields, in the language of the page, and a form without a script keeps the check of the browser, so the markup has no novalidate',
@@ -721,8 +721,9 @@ $starterRoutes = $pageRoutes( $configAfterStarter );
 check( 'Start, Contact and 404 are routed at the address their unit suggests, in the order of their positions', array_keys( $starterRoutes ) === [ 'GET://', 'GET://contact', 'GET://404' ] );
 check( '...each route\'s own "uri" is the Element-URI "/<folder>", not the address', array_column( $starterRoutes, 'uri' ) === [ '/home', '/contact', '/404' ] );
 check( '...the 404 carries its status code, the others none', ( $starterRoutes['GET://404']['statusCode'] ?? null ) === 404 && isset( $starterRoutes['GET://']['statusCode'] ) === false && isset( $starterRoutes['GET://contact']['statusCode'] ) === false );
-check( '...the starter pages are in no menu: their templates link the pages by hand, so no route carries a membership of a menu the site does not output (the menus of the Legal module are the module\'s own)',
-	array_filter( $starterRoutes, static fn( array $route ): bool => isset( $route['navs'] ) === true ) === [] && array_keys( $configAfterStarter['/nino/html/navroutes'] ?? [] ) === [ '/legal/imprint', '/legal/privacy' ] );
+check( '...the start page and the contact page are in the menus main and footer, in that order, which the header and the footer of the frames output; the 404 is in no menu (the menus of the Legal module are the module\'s own)',
+	array_map( static fn( array $route ): array => $route['navs'] ?? [], $starterRoutes ) === [ 'GET://' => [ 'main' => 1, 'footer' => 1 ], 'GET://contact' => [ 'main' => 2, 'footer' => 2 ], 'GET://404' => [] ]
+	&& array_keys( $configAfterStarter['/nino/html/navroutes'] ?? [] ) === [ '/legal/imprint', '/legal/privacy' ] );
 check( 'a hand-written route outside the library survives', ( $configAfterStarter['/nino/http/routes']['GET://custom']['body'] ?? null ) === 'hand-written route' );
 check( 'the contact page\'s module is the one the wizard always applies', in_array( '\\Nino\\Modules\\Form', $configAfterStarter['/nino/modules'], true ) === true );
 

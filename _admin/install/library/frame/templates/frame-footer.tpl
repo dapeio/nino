@@ -6,10 +6,7 @@
 				<p>[[/project/company/general/description]]</p>
 			</div>
 			<nav aria-label="[[/template/frame-footer/navigation/label]]">
-				<ul>
-					<li>[link][[/_nino/webpage/home/name]][/link]</li>
-					<li>[link /_nino/webpage/contact/uri][[/_nino/webpage/contact/name]][/link]</li>
-				</ul>
+				[navigation nav="footer"]
 			</nav>
 		</div>
 		<div class="legal">

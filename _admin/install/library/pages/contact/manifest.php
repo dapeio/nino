@@ -8,7 +8,7 @@
 	'label' 					=> 'Contact',
 	'requiresModules' => [ 'forms' ],
 	'routes' 					=> [
-		'GET://contact' => [ 'uri' => '/contact', 'body' => '[template /templates/page-contact]' ],
+		'GET://contact' => [ 'uri' => '/contact', 'body' => '[template /templates/page-contact]', 'navs' => [ 'main' => 2, 'footer' => 2 ] ],
 	],
 	'templates' 			=> [ 'page-contact.tpl' ],
 	'suggest' => [
