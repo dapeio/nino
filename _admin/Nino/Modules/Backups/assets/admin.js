@@ -752,8 +752,7 @@
 
 		/**
 		 *	What an answer says of its notice: the sentence of the notice and, where the notice is another than the one of the matter, a sentence of its own for each of
-		 *	the files a restore removed ('removed': how many), the files it left ('kept': their names, with 'snapshot'), the names the archive cannot carry ('unfit') and the folders of features that the archive switches on, in which
-		 *	files were left that the archive does not have ('switched': their names)
+		 *	the files a restore removed ('removed': how many), the files it left ('kept': their names, with 'snapshot') and the names the archive cannot carry ('unfit')
 		 *
 		 *	@param		{number}		status			The status of the answer
 		 *	@param		{Object}		notice			The notice of the answer: code, params and the keys above where they apply
@@ -775,9 +774,6 @@
 
 			if( typeof notice.unfit === 'string' && code !== 'backups_unfit' )
 				said += sentence( { code : 'backups_unfit', params : [ notice.unfit ] } );
-
-			if( typeof notice.switched === 'string' && code !== 'backups_restore_switched' )
-				said += sentence( { code : 'backups_restore_switched', params : [ notice.switched ] } );
 
 			return said;
 		},

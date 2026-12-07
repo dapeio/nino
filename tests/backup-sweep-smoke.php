@@ -698,8 +698,8 @@ check( 'the folder of a feature that is switched off is in the note, and a resto
 	&& in_array( 'data/idle', (array) $stamp['whole'], true ) === true && is_file( $sandbox. '/private/data/idle/later.txt' ) === true
 	&& is_file( $sandbox. '/private/data/sweep/later.txt' ) === false && ( $notice['removed'] ?? 0 ) === 1 );
 
-// A feature that is switched off in this request, that the config.php of the archive switches on and whose manifest answers a hook: its folder is not swept, and the answer names the
-// folder where it holds files that the archive does not have. A feature that answers none is swept (see Bare below)
+// A feature that is switched off in this request, that the config.php of the archive switches on and whose manifest answers a hook: its folder is not swept. A feature that answers none
+// is swept (see Bare below)
 echo "\nA feature that the archive switches on\n";
 
 $keep			= [ 'sweep', 'hooked', 'called', 'idle', 'plain' ];
@@ -718,12 +718,12 @@ $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 $config		= (array) include $sandbox. '/private/config.php';
 
-check( 'a feature that is switched off in the request and on in the archive: the files made in its folder after the archive stay, and the notice names the folder and carries its key', $result === true
+check( 'a feature that is switched off in the request and on in the archive: the files made in its folder after the archive stay', $result === true
 	&& in_array( '\\Nino\\Modules\\Plain', (array) ( $config['/nino/modules'] ?? [] ), true ) === true
 	&& is_file( $sandbox. '/private/data/plain/later.txt' ) === true && is_file( $sandbox. '/private/data/plain/own/x/theme.json' ) === true && is_file( $sandbox. '/private/data/plain/old.txt' ) === true
-	&& ( $notice['switched'] ?? '' ) === 'data/plain' && ( $notice['removed'] ?? 0 ) === 1 && is_file( $sandbox. '/private/data/sweep/later.txt' ) === false );
+	&& ( $notice['removed'] ?? 0 ) === 1 && is_file( $sandbox. '/private/data/sweep/later.txt' ) === false );
 
-// Where the restore removes nothing else, the notice is the one of the folder
+// Where the restore removes nothing else, the file stays all the same
 $appData	= sweepProject( 'backup-sweep-switch-on-alone' );
 $sandbox	= ninoSandboxDir( $appData );
 
@@ -738,25 +738,10 @@ sweepSnapshotsGone( $appData );
 $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 
-check( 'an archive without the folder of such a feature: the file made in it since stays and the notice is the code of the folder, with its name as the param', $result === true && in_array( 'data/plain', (array) $stamp['whole'], true ) === true
-	&& is_file( $sandbox. '/private/data/plain/working.json' ) === true && ( $notice['code'] ?? '' ) === 'backups_restore_switched' && ( $notice['params'] ?? [] ) === [ 'data/plain' ] );
+check( 'an archive without the folder of such a feature: the file made in it since stays', $result === true && in_array( 'data/plain', (array) $stamp['whole'], true ) === true
+	&& is_file( $sandbox. '/private/data/plain/working.json' ) === true );
 
-// A folder that holds nothing the archive does not have is not named
-$appData	= sweepProject( 'backup-sweep-switch-on-same' );
-
-sweepModules( $appData, sweepClasses( 'Plain' ), $keep );
-sweepLater( $appData, [ 'private/data/plain/old.txt' => 'plain, as archived', 'private/data/plain/.hidden' => 'a hidden file', 'private/data/plain/x.sqlite-wal' => 'beside a database' ] );
-
-$id				= sweepArchive( $appData );
-
-sweepModules( $appData, sweepClasses(), $keep );
-sweepSnapshotsGone( $appData );
-$notice		= null;
-$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
-
-check( 'a folder of such a feature that holds nothing the archive does not have is not named', $result === true && ( $notice['switched'] ?? null ) === null && ( $notice['code'] ?? '' ) !== 'backups_restore_switched' );
-
-// A feature whose manifest answers only the hook of the restore, switched off in the request and on in the archive: its folder stays and the notice names it, as for one that answers the
+// A feature whose manifest answers only the hook of the restore, switched off in the request and on in the archive: its folder stays, as for one that answers the
 // hook of the backup
 $appData	= sweepProject( 'backup-sweep-switch-on-restore-hook' );
 $sandbox	= ninoSandboxDir( $appData );
@@ -771,10 +756,10 @@ sweepSnapshotsGone( $appData );
 $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 
-check( 'a feature that answers only the hook of the restore, switched off in the request and on in the archive: the file made in its folder since stays, and the notice names the folder', $result === true
-	&& is_file( $sandbox. '/private/data/idle/later.txt' ) === true && ( $notice['switched'] ?? '' ) === 'data/idle' && ( $notice['code'] ?? '' ) === 'backups_restore_switched' && ( $notice['params'] ?? [] ) === [ 'data/idle' ] );
+check( 'a feature that answers only the hook of the restore, switched off in the request and on in the archive: the file made in its folder since stays', $result === true
+	&& is_file( $sandbox. '/private/data/idle/later.txt' ) === true );
 
-// A feature that answers a hook in its manifest and is switched off in the request and in the archive owns its folder: nothing is removed and nothing is named
+// A feature that answers a hook in its manifest and is switched off in the request and in the archive owns its folder: nothing is removed
 $appData	= sweepProject( 'backup-sweep-stays-off' );
 $sandbox	= ninoSandboxDir( $appData );
 
@@ -788,10 +773,10 @@ sweepSnapshotsGone( $appData );
 $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 
-check( 'a feature that is switched off in the request and in the archive: the file made in its folder since stays, and the notice names nothing', $result === true
-	&& is_file( $sandbox. '/private/data/plain/later.txt' ) === true && ( $notice['switched'] ?? null ) === null && ( $notice['code'] ?? '' ) !== 'backups_restore_switched' );
+check( 'a feature that is switched off in the request and in the archive: the file made in its folder since stays', $result === true
+	&& is_file( $sandbox. '/private/data/plain/later.txt' ) === true );
 
-// A feature that answers no hook is swept whether it is on or off. On in the request and in the archive: the file made in its folder since goes, and nothing is named
+// A feature that answers no hook is swept whether it is on or off. On in the request and in the archive: the file made in its folder since goes
 $keepBare	= [ ...$keep, 'bare' ];
 $appData	= sweepProject( 'backup-sweep-stays-on' );
 $sandbox	= ninoSandboxDir( $appData );
@@ -806,11 +791,11 @@ sweepSnapshotsGone( $appData );
 $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 
-check( 'a feature that answers no hook and is switched on in the request and in the archive: the file made in its folder since is removed, and nothing is named', $result === true
-	&& is_file( $sandbox. '/private/data/bare/later.txt' ) === false && is_file( $sandbox. '/private/data/bare/old.txt' ) === true && ( $notice['removed'] ?? 0 ) === 1 && ( $notice['switched'] ?? null ) === null );
+check( 'a feature that answers no hook and is switched on in the request and in the archive: the file made in its folder since is removed', $result === true
+	&& is_file( $sandbox. '/private/data/bare/later.txt' ) === false && is_file( $sandbox. '/private/data/bare/old.txt' ) === true && ( $notice['removed'] ?? 0 ) === 1 );
 
 // A feature that answers no hook, switched off in the request and on in the archive, as the theme is: its folder is the one of the archive afterwards. The file that came after the archive,
-// a working theme in a folder the archive has not, and the file of the archive that was changed since are as the archive had them, and the restore names no folder as left
+// a working theme in a folder the archive has not, and the file of the archive that was changed since are as the archive had them
 $appData	= sweepProject( 'backup-sweep-bare-switch-on' );
 $sandbox	= ninoSandboxDir( $appData );
 
@@ -826,13 +811,13 @@ $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 $config		= (array) include $sandbox. '/private/config.php';
 
-check( 'a feature that answers no hook, switched off in the request and on in the archive: its folder holds what the archive holds and nothing made after it, and no folder is named as left', $result === true
+check( 'a feature that answers no hook, switched off in the request and on in the archive: its folder holds what the archive holds and nothing made after it', $result === true
 	&& in_array( '\\Nino\\Modules\\Bare', (array) ( $config['/nino/modules'] ?? [] ), true ) === true
 	&& file_get_contents( $sandbox. '/private/data/bare/old.txt' ) === 'bare, as archived' && file_get_contents( $sandbox. '/private/data/bare/own/theme.json' ) === 'a theme, as archived'
 	&& is_file( $sandbox. '/private/data/bare/later.txt' ) === false && is_file( $sandbox. '/private/data/bare/working/theme.json' ) === false
-	&& ( $notice['removed'] ?? 0 ) === 2 && ( $notice['switched'] ?? null ) === null && ( $notice['code'] ?? '' ) !== 'backups_restore_switched' );
+	&& ( $notice['removed'] ?? 0 ) === 2 );
 
-// The same through the panel's answer: the notice is the one of the removal and carries no key of a folder
+// The same through the panel's answer: the notice is the one of the removal
 $appData	= sweepProject( 'backup-sweep-bare-switch-on-panel' );
 
 sweepModules( $appData, sweepClasses( 'Bare' ), $keepBare );
@@ -846,7 +831,7 @@ ninoWarnings();
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $id ] );
 ninoWarnings();
 
-check( 'the answer of the panel for such a restore says the file was removed and names no folder of features the archive switches on', $status === 200 && ( $body['notice']['code'] ?? '' ) === 'backups_restore_removed_one' && ( $body['notice']['switched'] ?? null ) === null );
+check( 'the answer of the panel for such a restore says the file was removed', $status === 200 && ( $body['notice']['code'] ?? '' ) === 'backups_restore_removed_one' );
 
 // A feature that answers no hook, switched off in the request and in the archive, is swept as well: switching it off does not make its folder the one of a feature that owns its files
 $appData	= sweepProject( 'backup-sweep-bare-off' );
@@ -891,97 +876,6 @@ $switched	= \Nino\Backup::switched( $appData, [ 'data/other', 'templates' ], [ '
 
 check( '...and only where the archive holds the folder whole: of an archive that does not say so, a folder is not named', $switched === [] );
 
-// A restore that is done in part sweeps nothing, and names the folder all the same: naming only reads. What it did not do is in the fields of its answer
-$appData	= sweepProject( 'backup-sweep-switch-on-took' );
-
-sweepModules( $appData, sweepClasses( 'Plain' ), $keep );
-file_put_contents( ninoSandboxDir( $appData ). '/private/data/hooked/handed.bin', 'handed over' );
-$appData['./hooked/hand']	= [ 'hooked/handed.bin' => 'handed over' ];
-$id				= sweepArchive( $appData );
-unset( $appData['./hooked/hand'] );
-
-sweepModules( $appData, sweepClasses(), $keep );
-sweepLater( $appData, [ 'private/data/plain/later.txt' => 'later', 'private/assets/later.css' => 'later, in a tree' ] );
-$appData['./called/mode'] = 'took';
-$appData['./called/took']	= 'data/hooked/handed.bin';
-sweepSnapshotsGone( $appData );
-ninoWarnings();
-$notice		= null;
-$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
-ninoWarnings();
-unset( $appData['./called/mode'], $appData['./called/took'] );
-
-check( 'a restore whose callback took a file out and failed names the folder of a feature that the archive switches on, and removes nothing', is_array( $result ) === true && ( $result[2] ?? '' ) === 'backups_restore_callback'
-	&& ( $notice['switched'] ?? null ) === 'data/plain' && is_file( ninoSandboxDir( $appData ). '/private/data/plain/later.txt' ) === true && is_file( ninoSandboxDir( $appData ). '/private/assets/later.css' ) === true );
-
-// The same where the copy of a file is cut short: the restore is done in part
-$appData	= sweepProject( 'backup-sweep-switch-on-cut' );
-$sandbox	= ninoSandboxDir( $appData );
-
-sweepModules( $appData, sweepClasses( 'Plain' ), $keep );
-
-$id				= sweepArchive( $appData );
-$cutAt		= $sandbox. '/private/assets/a.css.';
-
-sweepModules( $appData, sweepClasses(), $keep );
-sweepLater( $appData, [ 'private/data/plain/later.txt' => 'later', 'private/assets/later.css' => 'later, in a tree' ] );
-file_put_contents( $sandbox. '/private/assets/a.css', 'changed after the archive' );
-$appData['./called/mode']		= 'faults';
-$appData['./called/faults']	= [ 'cut' => static fn( string $path ): bool => str_starts_with( $path, $cutAt ) ];
-sweepSnapshotsGone( $appData );
-ninoWarnings();
-
-try {
-	$notice		= null;
-	$result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
-}
-finally {
-	FaultFs::off();
-}
-
-unset( $appData['./called/mode'], $appData['./called/faults'] );
-ninoWarnings();
-
-check( 'a restore whose copy of a file is cut short names the folder of a feature that the archive switches on, and removes nothing', is_array( $result ) === true && ( $result[2] ?? '' ) === 'backups_restore_partial'
-	&& ( $notice['switched'] ?? null ) === 'data/plain' && is_file( $sandbox. '/private/data/plain/later.txt' ) === true && is_file( $sandbox. '/private/assets/later.css' ) === true );
-
-// What the panel answers and the activity log says: the folder is the notice where nothing else is to be said, and a sentence of its own, with a line of its own, beside another
-$appData	= sweepProject( 'backup-sweep-switch-on-log' );
-$sandbox	= ninoSandboxDir( $appData );
-
-sweepModules( $appData, sweepClasses( 'Plain' ), $keep );
-
-$id				= sweepArchive( $appData );
-$actor		= \Nino\Auth::getCurrentUser( $appData )['mail'] ?? '';
-
-sweepModules( $appData, sweepClasses(), $keep );
-sweepLater( $appData, [ 'private/data/plain/later.txt' => 'later' ] );
-sweepSnapshotsGone( $appData );
-ninoWarnings();
-[ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $id ] );
-$warnings	= ninoWarnings();
-
-check( 'the answer of the panel carries the notice of the folder, and the activity log has the line of it, once', $status === 200 && ( $body['notice'] ?? null ) === [ 'code' => 'backups_restore_switched', 'params' => [ 'data/plain' ], 'switched' => 'data/plain' ] && $warnings === []
-	&& count( sweepLog( $appData, $actor, 'Files made after the archive were not removed from the folders of features the archive switches on: data/plain (backups_restore_switched)' ) ) === 1 );
-
-$appData	= sweepProject( 'backup-sweep-switch-on-log-beside' );
-$sandbox	= ninoSandboxDir( $appData );
-
-sweepModules( $appData, sweepClasses( 'Plain' ), $keep );
-
-$id				= sweepArchive( $appData );
-$actor		= \Nino\Auth::getCurrentUser( $appData )['mail'] ?? '';
-
-sweepModules( $appData, sweepClasses(), $keep );
-sweepLater( $appData, [ 'private/data/plain/later.txt' => 'later', 'private/assets/later.css' => 'later, in a tree' ] );
-sweepSnapshotsGone( $appData );
-ninoWarnings();
-[ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $id ] );
-ninoWarnings();
-
-check( 'beside the notice of the removal the folder is a key of the notice and has a line of its own in the activity log', $status === 200 && ( $body['notice']['code'] ?? '' ) === 'backups_restore_removed_one' && ( $body['notice']['switched'] ?? '' ) === 'data/plain'
-	&& count( sweepLog( $appData, $actor, 'Files made after the archive were not removed from the folders of features the archive switches on: data/plain (backups_restore_switched)' ) ) === 1 );
-
 // An archive whose config.php lists a feature that is not installed: nothing of it is known, and what the project has is swept as it was
 $appData	= sweepProject( 'backup-sweep-not-installed' );
 $sandbox	= ninoSandboxDir( $appData );
@@ -998,8 +892,8 @@ $notice		= null;
 $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 ninoWarnings();
 
-check( 'an archive that switches on a feature that is not installed: the restore is done, sweeps the folders of the features that are installed and names nothing', $result === true
-	&& is_file( $sandbox. '/private/data/sweep/later.txt' ) === false && ( $notice['removed'] ?? 0 ) === 1 && ( $notice['switched'] ?? null ) === null );
+check( 'an archive that switches on a feature that is not installed: the restore is done and sweeps the folders of the features that are installed', $result === true
+	&& is_file( $sandbox. '/private/data/sweep/later.txt' ) === false && ( $notice['removed'] ?? 0 ) === 1 );
 
 // A callback that no feature owns fails: what it left is not known, so nothing is swept. A closure is one, and so is a class of the kernel or of app/ - also one whose name is
 // the key of a feature

@@ -208,19 +208,6 @@ answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code 
 check( '...and with the notice of a backup from another version: where it comes from and what runs here', findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/recovery/restore/notice'].replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' ) ) ).length >= 1 );
 fire( restoreButton, 'click', { currentTarget : restoreButton } );
 fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
-answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code : 'backups_restore_switched', params : [ 'data/theme' ], switched : 'data/theme' } } );
-check( '...and with the notice of the folders of features that the archive switches on: the sentence of the table of the page with the names, said once, in both languages',
-	findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-switched'].replace( '%s', 'data/theme' ) ) ).length >= 1
-	&& findAll( doc.body, el => el.textContent.split( Nino.recovery.text.de['/_admin/page/error/backups-restore-switched'].replace( '%s', 'data/theme' ) ).length > 2 ).length === 0
-	&& Nino.recovery.text.en['/_admin/page/error/backups-restore-switched'].includes( '%s' ) === true && Nino.recovery.text.en['/_admin/page/error/backups-restore-switched'] !== Nino.recovery.text.de['/_admin/page/error/backups-restore-switched'] );
-fire( restoreButton, 'click', { currentTarget : restoreButton } );
-fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
-answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code : 'backups_snapshot_raw', params : [ 'vault' ], switched : 'data/theme' } } );
-check( '...and beside a stronger notice the folders are a sentence of their own, after it',
-	findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-switched'].replace( '%s', 'data/theme' ) ) ).length >= 1
-	&& findAll( doc.body, el => el.textContent.indexOf( Nino.recovery.text.de['/_admin/page/error/backups-snapshot-raw'].replace( '%s', 'vault' ) ) !== -1 && el.textContent.indexOf( Nino.recovery.text.de['/_admin/page/error/backups-snapshot-raw'].replace( '%s', 'vault' ) ) < el.textContent.indexOf( Nino.recovery.text.de['/_admin/page/error/backups-restore-switched'].replace( '%s', 'data/theme' ) ) ).length >= 1 );
-fire( restoreButton, 'click', { currentTarget : restoreButton } );
-fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
 answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code : 'backups_snapshot_raw', params : [ 'vault' ] } } );
 check( '...and with the notice that the safety copy of a feature is the state as it was, and with the notice of files that stand beside a database: said, in the sentence of the table of the page',
 	findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-snapshot-raw'].replace( '%s', 'vault' ) ) ).length >= 1 );
