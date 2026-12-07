@@ -1117,18 +1117,11 @@ namespace Nino\Modules {
 
 			$tmpTar = $run->temp. '.tar';
 
-			// The notices of the packing - the files the archive lacks - are the log's word on an archive that is there: they are raised once it is published, and a run that
-			// fails to publish it leaves none
 			$packed = [];
-			$told = [];
-			\Nino\Backup::hold( static function() use ( &$appData, $plan, $tmpTar, $notes, &$held, &$packed, &$unfit ): void {
-				\Nino\Backup::pack( $appData, $plan['manifest'], $tmpTar, $notes, $held, $packed, $unfit );
-			}, $told );
+			\Nino\Backup::pack( $appData, $plan['manifest'], $tmpTar, $notes, $held, $packed, $unfit );
 
 			// Sealed chunk by chunk while it is written, to a file beside the archive that a rename makes one
 			self::publish( $path, \Nino\Backup\Seal::pieces( $tmpTar. '.gz', $key ), $run );
-
-			\Nino\Backup::tell( $told );
 
 			@unlink( $tmpTar. '.gz' );
 		}
