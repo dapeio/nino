@@ -403,6 +403,27 @@ namespace Nino\Modules {
 		}
 
 		/**
+		 *	The layer a stylesheet stands in when a stylesheet bundle of the site
+		 *	holds it, by the file it is (see _layerOf()): 'nino.reset' for
+		 *	Nino.css, 'nino.theme' for the project's assets/theme.css, 'project'
+		 *	for any other file of the project's assets/ and 'nino.components' for
+		 *	what a feature or a module adds. The order of the cascade is the order
+		 *	LAYERS declares them in, and within a layer the order of the list: code
+		 *	that reads the stylesheets of the site as a browser applies them sorts
+		 *	the files of a bundle by both. The bundles of the workbench have no
+		 *	layers (see _layered()).
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$file					A file of a bundle as \Nino\Html::getAssets() lists it, eg. '/assets/theme.css'
+		 *
+		 *	@return 	string									The layer, one of the four of LAYERS
+		 */
+		public static function layerOf( array &$appData, string $file ): string {
+
+			return self::_layerOf( $appData, \Nino\Filesystem::path( $appData, $file ) ) ?? 'nino.reset';
+		}
+
+		/**
 		 *	Write all asset files from source dir into an target file
 		 *
 		 *	A stylesheet bundle of the site (not the workbench's, see _layered())

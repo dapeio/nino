@@ -534,4 +534,28 @@ check( 'a target that is no stylesheet and one with no files give an empty strin
 check( 'the public bundle and the folder it stands in are as they were after all of it: no file written, none touched, the stamp the same',
 	$listing() === $before && (string) file_get_contents( $publicPath ) === $onDisk && $stampOf( (string) file_get_contents( $publicPath ) ) === $stampNow && $stampNow === $stampOf( $onDisk ) );
 
+// --- layerOf() - the layer a file of a bundle stands in -----------------------------
+
+echo "layerOf() - the layer of a file, as the bundle writes it\n";
+
+$kinds = [
+	'Nino.css'													=> [ [ '/_nino/Nino.css', '_nino/Nino.css' ], 'nino.reset' ],
+	'the theme of the project'					=> [ [ '/assets/theme.css', 'assets/theme.css', '/private/assets/theme.css' ], 'nino.theme' ],
+	'any other file of the project'			=> [ [ '/assets/style.css', 'assets/style.css', '/private/assets/style.css', '/assets/sub/x.css', '/assets/sub/theme.css' ], 'project' ],
+	'the stylesheet of a feature'				=> [ [ '/features/Sample/assets/sample.css' ], 'nino.components' ],
+	'the stylesheet of a module'				=> [ [ '/_nino/Nino/Modules/Form/assets/form.css' ], 'nino.components' ],
+];
+foreach( $kinds as $label => [ $files, $layer ] )
+	check( 'layerOf() answers '. $layer. ' for '. $label. ': '. implode( ', ', $files ), array_filter( $files, static fn( string $file ): bool => \Nino\Modules\Assets::layerOf( $appData, $file ) !== $layer ) === [] );
+
+check( '...every answer is one of the four layers the bundle declares', array_diff( array_unique( array_map( static fn( array $kind ): string => $kind[1], $kinds ) ), $order ) === [] && array_diff( $order, array_unique( array_map( static fn( array $kind ): string => $kind[1], $kinds ) ) ) === [] );
+check( '...and a folder whose name only begins with assets is no part of the assets/ of the project', \Nino\Modules\Assets::layerOf( $appData, '/assetsx/a.css' ) === 'nino.components' );
+
+$stack = [ '/assets/style.css', '/features/Sample/assets/sample.css', '/assets/theme.css', '/_nino/Nino.css' ];
+$sorted = $stack;
+usort( $sorted, static fn( string $a, string $b ): int => array_search( \Nino\Modules\Assets::layerOf( $appData, $a ), $order, true ) <=> array_search( \Nino\Modules\Assets::layerOf( $appData, $b ), $order, true ) );
+$bundled = layersTopLevel( layersBundle( $appData, '/.cache/ranked.css', [ '/_nino/Nino.css' => $nino, '/features/Sample/assets/sample.css' => (string) file_get_contents( __DIR__. '/fixtures/features/Sample/assets/sample.css' ), '/assets/theme.css' => '.rank-theme { }', '/assets/style.css' => '.rank-project { }' ] ) );
+check( 'the layers of the files, in the order LAYERS gives, are the order of the blocks the bundle of the same files writes',
+	$sorted === [ '/_nino/Nino.css', '/features/Sample/assets/sample.css', '/assets/theme.css', '/assets/style.css' ] && array_slice( array_column( (array) $bundled, 'head' ), 1 ) === [ '@layer nino.reset', '@layer nino.components', '@layer nino.theme', '@layer project' ] );
+
 ninoDone( $appData );

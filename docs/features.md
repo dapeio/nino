@@ -207,6 +207,14 @@ file that is not saved. Nothing is written and the public bundle is left as it i
 no file of the bundle (one outside the project is none) or a replacement that is no string refuses
 the call: it answers `''` and raises one warning, as a source that is repaired does.
 
+`\Nino\Modules\Assets::layerOf( $appData, $file )` answers the layer a file of a stylesheet bundle
+stands in, by the rule of the table above: `'nino.reset'` for `Nino.css`, `'nino.components'` for the
+stylesheet of a feature or a module, `'nino.theme'` for `assets/theme.css`, `'project'` for any other
+file of the project's `assets/`. The file is named as `\Nino\Html::getAssets()` lists it
+(`/assets/x.css`, `/private/assets/x.css` and `assets/x.css` are one file). Code that reads the
+stylesheets of the site in the order a browser applies them sorts the files of a bundle by the place
+of their layer in `\Nino\Modules\Assets::LAYERS`, then by the list.
+
 `\Nino\Html::addAsset()` keeps the order of the list. A file of the project goes to the end; any other
 file goes in front of the first file of the project that stands after the last file
 of the kernel in the list, and to the end of a bundle that has none. A file that is
