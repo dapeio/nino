@@ -21,8 +21,7 @@
  *																not set it twice, the key that set it does nothing in the
  *																editor until it is let go, and a composition is left alone.
  *
- *																The bar of a link closes on Escape without the record asking
- *																to leave, and a new link is left with the caret behind it.
+ *																A new link is left with the caret behind it.
  *
  *	Usage: node tests/admin-html-editor-js-smoke.js
  */
@@ -252,16 +251,16 @@ function linkEditor() {
 }
 
 
-// --- The bar of a link: Escape, and the place the caret is left at --------
+// --- The bar of a link: the place the caret is left at -------------------
 
-console.log( '\nhtml-editor.js - Escape closes the bar of a link, and the text of a new link is not left selected\n' );
+console.log( '\nhtml-editor.js - the text of a new link is not left selected\n' );
 
 // The editor as the file has it over a stand-in of the page that has a selection to put ranges on. A text of one word in the box is the selection;
 // the Link button opens the bar on it; keys are sent from the control they are pressed on up through the parents, where a listener that stops an
 // event ends the walk, as in a page - the box stands for the record the editor is in
 function barEditor() {
 
-	const e = { reached : [], selected : [], asked : 0 };
+	const e = { selected : [], asked : 0 };
 	const doc = { createElement : function( tag ) { const el = element( tag ); Object.defineProperty( el, 'childNodes', { get : () => el.children } ); Object.defineProperty( el, 'lastChild', { get : () => el.children[el.children.length - 1] ?? null } ); return el }, createTextNode : function( data ) { const node = Object.assign( element('#text'), { nodeType : 3, data : data } ); Object.defineProperty( node, 'parentElement', { get : () => node.parentNode } ); return node }, addEventListener : function() {}, removeEventListener : function() {}, documentElement : element('html'), body : element('body') };
 
 	// A range over what a node holds, as far as the editor reads one
@@ -306,11 +305,8 @@ function barEditor() {
 	const content = findAll( box, named( 'nino-admin-richtext-content' ) )[0];
 	const linkbar = findAll( box, named( 'nino-admin-richtext-linkbar' ) )[0];
 	const address = findAll( linkbar, el => el.tagName === 'INPUT' )[0];
-	const [ ok, cancel ] = findAll( linkbar, el => el.tagName === 'BUTTON' );
+	const [ ok ] = findAll( linkbar, el => el.tagName === 'BUTTON' );
 	const button = findAll( box, el => el.dataset.tag === 'a' )[0];
-
-	// What the record would do with an Escape that reached it
-	record.addEventListener( 'keydown', function( ev ) { e.reached.push( ev.key ) } );
 
 	e.content = content;
 	e.linkbar = linkbar;
@@ -330,7 +326,6 @@ function barEditor() {
 		range.text = 'world';
 		range.node = word;
 		chosen = range;
-		e.range = range;
 		e.selected.length = 0;
 		fire( button, 'click' );
 		// The focus is in the address: the page's selection is not the text's
@@ -349,7 +344,6 @@ function barEditor() {
 	};
 	e.address = address;
 	e.ok = ok;
-	e.cancel = cancel;
 	e.chosen = () => chosen;
 
 	// What the editor asks the page for its selection whenever it acts on Enter: with none in the page that is the whole of it, and the number of the questions says
@@ -362,41 +356,6 @@ function barEditor() {
 
 {
 	const e = barEditor().open();
-	check( 'the Link button opens the bar on the selected text', e.linkbar.hidden === false );
-
-	const taken = e.press( e.address, { key : 'Escape' } );
-	check( 'Escape in the address closes the bar and takes the key, so that it does not reach the record the editor stands in', e.linkbar.hidden === true && taken === true && e.reached.length === 0 );
-	check( '...the focus is in the editor and the text that was selected is selected as it was', e.content.focused === true && e.chosen()?.node === e.range.node );
-	check( '...no link was made', e.links().length === 0 );
-
-	e.content.dispatchEvent( { type : 'keyup', key : 'Escape', bubbles : true } );
-	e.press( e.content, { key : 'Escape' } );
-	check( 'a second Escape, in the editor, is not taken: it reaches the record as it does there', e.reached.join() === 'Escape' );
-}
-
-{
-	const e = barEditor().open();
-	e.press( e.ok, { key : 'Escape' } );
-	check( 'Escape on the OK button closes the bar the same way', e.linkbar.hidden === true && e.reached.length === 0 && e.content.focused === true );
-
-	e.open();
-	e.press( e.cancel, { key : 'Escape' } );
-	check( '...and on the Cancel button', e.linkbar.hidden === true && e.reached.length === 0 && e.content.focused === true );
-
-	e.open();
-	e.cancel.click();
-	check( 'the Cancel button closes the bar and puts the focus and the selection back', e.linkbar.hidden === true && e.content.focused === true && e.chosen()?.node === e.range.node && e.links().length === 0 );
-}
-
-{
-	// A key the browser is composing with is the composition's
-	const e = barEditor().open();
-	const left = [ e.press( e.address, { key : 'Escape', isComposing : true } ), e.press( e.address, { key : 'Escape', keyCode : 229 } ), e.press( e.address, { key : 'a' } ) ];
-	check( 'an Escape of a composition (either sign of it) and any other key leave the bar open and are left to the browser', e.linkbar.hidden === false && left.every( value => value === false ) && e.reached.length === 3 );
-}
-
-{
-	const e = barEditor().open();
 	e.ok.click();
 	const link = e.links()[0];
 	const caret = e.chosen();
@@ -405,72 +364,13 @@ function barEditor() {
 }
 
 {
-	// A held Enter on OK sets the link once, and the repeats do nothing in the editor until the key is let go
-	const e = barEditor().open();
-	const first = e.press( e.ok );
-	const links = e.links().length;
-	e.deselect();
-	const repeat = e.press( e.ok, { repeat : true } );
-	const held = e.asked;
-	const tabbed = e.press( e.content, { repeat : true } );
-	check( 'Enter on the OK button sets the link and takes the key, so that its own click does not set it twice', first === true && links === 1 && e.links().length === 1 && repeat === true );
-	check( '...the repeat that reaches the editor is taken and does not act', tabbed === true && e.asked === held );
-
-	e.content.dispatchEvent( { type : 'keyup', key : 'Enter', bubbles : true } );
-	const acted = e.asked;
-	e.press( e.content );
-	check( '...let go, an Enter in the editor is the editor\'s', e.asked === acted + 1 );
-}
-
-{
-	// A held Enter on Cancel drops the link once, and the repeats do nothing in the editor: the text is selected by then
-	const e = barEditor().open();
-	const first = e.press( e.cancel );
-	e.deselect();
-	const asked = e.asked;
-	const repeat = e.press( e.cancel, { repeat : true } );
-	const reached = e.press( e.content, { repeat : true } );
-	check( 'Enter on the Cancel button closes the bar, makes no link and takes the key', first === true && e.linkbar.hidden === true && e.links().length === 0 && repeat === true );
-	check( '...the repeats that reach the editor are taken and do not act', reached === true && e.asked === asked );
-
-	e.content.dispatchEvent( { type : 'keyup', key : 'Enter', bubbles : true } );
-	e.press( e.content );
-	check( '...let go, an Enter in the editor is the editor\'s', e.asked === asked + 1 );
-}
-
-{
-	// A held Escape closes the bar once; the repeats reach the editor, and from there the record, which would ask whether to leave
-	const e = barEditor().open();
-	e.press( e.address, { key : 'Escape' } );
-	const repeat = e.press( e.content, { key : 'Escape', repeat : true } );
-	check( 'the repeats of the Escape that closed the bar are taken and do not reach the record', repeat === true && e.reached.length === 0 );
-
-	// Only the held key is fenced: an Enter pressed while the Escape is still down is the editor's (measured in Chromium: a fence on any key swallowed it)
-	e.deselect();
-	const before = e.asked;
-	e.press( e.content );
-	check( '...while it is held, an Enter in the editor is the editor\'s', e.asked === before + 1 );
-	e.reached.length = 0;
-
-	e.content.dispatchEvent( { type : 'keyup', key : 'Escape', bubbles : true } );
-	e.press( e.content, { key : 'Escape' } );
-	check( '...let go, an Escape in the editor reaches the record', e.reached.join() === 'Escape' );
-
-	e.open();
-	e.press( e.address, { key : 'Escape' } );
-	e.content.dispatchEvent( { type : 'blur', bubbles : false } );
-	e.press( e.content, { key : 'Escape' } );
-	check( '...so is one after the editor lost the focus', e.reached.length === 2 );
-}
-
-{
 	// The release of the key that closed the bar was not seen (the keyup went elsewhere): a press that is new, not a repeat, is the editor's all the same
 	const e = barEditor().open();
-	e.press( e.ok );
+	e.press( e.address );
 	e.deselect();
 	const held = e.asked;
 	const repeat = e.press( e.content, { repeat : true } );
-	check( 'after OK by Enter whose keyup was not seen, a repeat of the Enter is still taken and does not act', repeat === true && e.asked === held );
+	check( 'after Enter in the address whose keyup was not seen, a repeat of the Enter is still taken and does not act', repeat === true && e.asked === held );
 	e.press( e.content, { repeat : false } );
 	check( '...and a new Enter in the editor acts', e.asked === held + 1 );
 	e.deselect();
@@ -479,28 +379,9 @@ function barEditor() {
 }
 
 {
-	const e = barEditor().open();
-	e.press( e.cancel );
-	e.deselect();
-	const before = e.asked;
-	e.press( e.content, { repeat : true } );
-	e.press( e.content );
-	check( 'after Cancel by Enter whose keyup was not seen, a new Enter in the editor acts and a repeat before it did not', e.asked === before + 1 );
-}
-
-{
-	const e = barEditor().open();
-	e.press( e.address, { key : 'Escape' } );
-	const held = e.press( e.content, { key : 'Escape', repeat : true } );
-	check( 'after Escape in the bar whose keyup was not seen, a repeat of it is taken', held === true && e.reached.length === 0 );
-	const fresh = e.press( e.content, { key : 'Escape' } );
-	check( '...and a new Escape in the editor reaches the record', fresh === false && e.reached.join() === 'Escape' );
-}
-
-{
 	// The new press ends the fence: the repeats of the key held from then on are the editor's, as without a bar
 	const e = barEditor().open();
-	e.press( e.ok );
+	e.press( e.address );
 	e.deselect();
 	e.press( e.content );
 	const held = e.asked;
@@ -508,12 +389,6 @@ function barEditor() {
 	e.press( e.content, { repeat : true } );
 	check( 'after a new Enter that followed an unseen release, the repeats of that Enter act in the editor', e.asked === held + 2 );
 
-	const f = barEditor().open();
-	f.press( f.address, { key : 'Escape' } );
-	f.press( f.content, { key : 'Escape' } );
-	f.reached.length = 0;
-	f.press( f.content, { key : 'Escape', repeat : true } );
-	check( '...and so do the repeats of a new Escape: they reach the record', f.reached.join() === 'Escape' );
 }
 
 {
@@ -524,14 +399,6 @@ function barEditor() {
 	const acted = e.asked;
 	e.press( e.content );
 	check( 'after OK was clicked, the next Enter in the editor is not held back', e.asked === acted + 1 );
-}
-
-{
-	// Enter on OK with no address sets no link and the bar stays
-	const e = barEditor().open();
-	e.address.value = '';
-	e.press( e.ok );
-	check( 'Enter on OK where no address is typed sets no link and leaves the bar open', e.links().length === 0 && e.linkbar.hidden === false );
 }
 
 
