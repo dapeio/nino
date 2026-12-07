@@ -3100,8 +3100,6 @@ $kwSpecs = [
 	'delete a key that is hidden and has a format' => [ $kwFinish, [], [ ...$kwDe, '/text/blacklist.php', '/text/meta.php' ] ],
 	'delete a key that is one text for all languages' => [ $kwFinish, [], [ '/text/global.php', '/text/meta.php' ] ],
 	'delete a key that only the blacklist and meta.php hold' => [ $kwFinish, [], [ '/text/blacklist.php', '/text/meta.php' ] ],
-	'delete a key that is held in both shapes' => [ $kwFinish, [], [ '/text/global.php', '/text/de_DE.php' ] ],
-	'rename a key that is held in both shapes' => [ static fn( int $k, array $lost ): string => 'is 409', [ [ KW_DUP, $kwNew. 'dup-new' ] ], [ '/text/global.php', '/text/de_DE.php' ] ],
 	'make a key one text for all languages, hidden, with a format and a limit' => [ static fn( int $k, array $lost ): string => $k === 5 ? 'finishes' : 'answers 200 and does not repair the rest', [ [ KW_LOC ] ], [ '/text/global.php', ...$kwDe, '/text/meta.php' ], [ 'global' => false ] ],
 	'make a key one text for all languages that has no text in the native language' => [ $kwKeep, [ [ KW_NATIVE0 ] ], [ '/text/global.php', ...$kwDe ], [ 'global' => false ] ],
 	'make a key one text for all languages that one language lacks' => [ $kwKeep, [ [ KW_SOME ] ], [ '/text/global.php', '/text/fr_FR.php', '/text/de_DE.php' ], [ 'global' => false ] ],
@@ -3201,85 +3199,6 @@ $kwRetire( true );
 [ $deleted ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiDelete' ], [ 'key' => $kwNew. 'taken' ] );
 [ $renamed ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiRename' ], [ 'key' => KW_NAME, 'newKey' => $kwNew. 'taken' ] );
 check( 'the retired key is deleted - its line and its entry go - and the rename onto the name is then written', $deleted === 200 && $renamed === 200 && ( \Nino\Text::entry( $kwApp, $kwNew. 'taken' )['values']['de_DE'] ?? null ) === 'Firma' );
-
-$kwCollides( 'a create onto a retired name - a line of the blacklist and an entry of meta.php, no text', static fn() => $kwRetire( true ), 'apiCreate', [ 'key' => $kwNew. 'taken', 'value' => 'Neu' ] );
-$kwCollides( 'a create onto a name that only meta.php has an entry of', static fn() => $kwRetire( false ), 'apiCreate', [ 'key' => $kwNew. 'taken', 'value' => 'Neu', 'format' => 'plain' ] );
-$kwCollides( 'a create onto a name that only the blacklist has a line of', static fn() => \Nino\Filesystem::mutate( $GLOBALS['kwApp'], '/text/blacklist.php', static fn( array $list ): array => array_merge( $list, [ $kwNew. 'taken' ] ) ), 'apiCreate', [ 'key' => $kwNew. 'taken', 'value' => 'Neu' ] );
-$kwCollides( 'a create of a key for all languages onto a retired name', static fn() => $kwRetire( true ), 'apiCreate', [ 'key' => $kwNew. 'taken', 'global' => true, 'value' => 'Neu' ] );
-kwRestore( $kwApp, $kwSnap );
-$kwRetire( true );
-ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiDelete' ], [ 'key' => $kwNew. 'taken' ] );
-[ $created ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiCreate' ], [ 'key' => $kwNew. 'taken', 'value' => 'Neu' ] );
-check( 'a create onto the name is written once the retired key is deleted, with no line of the blacklist and no format of the key that was retired', $created === 200 && ( \Nino\Text::entry( $kwApp, $kwNew. 'taken' )['values']['de_DE'] ?? null ) === 'Neu'
-	&& isset( \Nino\Text::blacklist( $kwApp )[$kwNew. 'taken'] ) === false && array_key_exists( $kwNew. 'taken', \Nino\Text::meta( $kwApp ) ) === false );
-
-// A key that stands in global.php and in a language file reads as the text of global.php: deleting it takes the copy of the language as well, or the key comes back as a text for each language
-kwRestore( $kwApp, $kwSnap );
-[ $status ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiDelete' ], [ 'key' => KW_DUP ] );
-$kwHolders = [];
-
-clearstatcache();
-
-foreach( [ '/text/global.php', '/text/de_DE.php', '/text/en_US.php', '/text/fr_FR.php' ] as $kwFile )
-	if( array_key_exists( '[['. KW_DUP. ']]', (array) include ninoSandboxDir( $kwApp ). '/private'. $kwFile ) === true )
-		$kwHolders[] = $kwFile;
-
-check( 'a delete of a key that is held in both shapes takes it out of global.php and out of every language: no file holds it and no list shows it', $status === 200 && $kwHolders === [] && \Nino\Text::entry( $kwApp, KW_DUP ) === null );
-
-// A name that only meta.php holds is a name a person can see and delete: the list shows it as a row, as it shows a key that only the blacklist holds
-$kwRow = static function() use ( &$kwApp ): ?array {
-
-	[ , $body ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiList' ], [] );
-
-	foreach( $body['keys'] as $row )
-		if( $row['key'] === '/project/company/general/taken' )
-			return $row;
-
-	return null;
-};
-kwRestore( $kwApp, $kwSnap );
-$kwRetire( false );
-$kwMetaRow = $kwRow();
-[ $status ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiDelete' ], [ 'key' => $kwNew. 'taken' ] );
-check( 'a name that only meta.php holds is listed as a row with its format, not hidden, and the row is deleted by a delete that takes the entry out', $kwMetaRow !== null && $kwMetaRow['blacklisted'] === false && $kwMetaRow['format'] === 'blocks' && $kwMetaRow['formatSet'] === true && $status === 200 && $kwRow() === null && array_key_exists( $kwNew. 'taken', \Nino\Text::meta( $kwApp ) ) === false );
-kwRestore( $kwApp, $kwSnap );
-$kwRetire( false );
-[ $status ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiSave' ], [ 'key' => $kwNew. 'taken', 'global' => false, 'blacklisted' => true, 'format' => 'plain', 'maxlength' => 90 ] );
-check( 'a save of a name that only meta.php holds - hidden, format, limit - is written and is no unknown key', $status === 200 && ( $kwRow()['blacklisted'] ?? null ) === true && ( \Nino\Text::meta( $kwApp )[$kwNew. 'taken'] ?? null ) === [ 'format' => 'plain', 'maxlength' => 90 ] );
-kwRestore( $kwApp, $kwSnap );
-$kwRetire( true );
-check( 'a name that the blacklist and meta.php hold is listed once, hidden', ( $kwRow()['blacklisted'] ?? null ) === true && count( array_filter( ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiList' ], [] )[1]['keys'], static fn( array $row ): bool => $row['key'] === $kwNew. 'taken' ) ) === 1 );
-
-// A key held in global.php and in a language, renamed: the copy in the language goes with it
-kwRestore( $kwApp, $kwSnap );
-[ $status ] = ninoCall( $kwApp, [ \Nino\Modules\Text\Keys::class, 'apiRename' ], [ 'key' => KW_DUP, 'newKey' => $kwNew. 'dup-new' ] );
-$kwHolders = [];
-clearstatcache();
-
-foreach( [ KW_DUP, $kwNew. 'dup-new' ] as $kwName )
-	foreach( [ '/text/global.php', '/text/de_DE.php', '/text/en_US.php', '/text/fr_FR.php' ] as $kwFile )
-		if( array_key_exists( '[['. $kwName. ']]', (array) include ninoSandboxDir( $kwApp ). '/private'. $kwFile ) === true )
-			$kwHolders[$kwName][] = $kwFile;
-
-check( 'a rename of a key that is held in both shapes moves it in global.php and in the language that holds it: the old name is in no file, the key does not come back under it', $status === 200 && $kwHolders === [ $kwNew. 'dup-new' => [ '/text/global.php', '/text/de_DE.php' ] ] && \Nino\Text::entry( $kwApp, KW_DUP ) === null );
-
-// ...and where it stops half way, with the new name in global.php alone, the same request is a 409: that state cannot be told from a key of
-// one text for each language renamed onto a key of one text for all languages that exists, which must stay a 409 - the way out is to delete the old name
-kwRestore( $kwApp, $kwSnap );
-$kwHalf = kwRequest( $kwApp, 'apiRename', [ 'key' => KW_DUP, 'newKey' => $kwNew. 'dup-new' ], 'beyond', 2 );
-$kwRetry = kwRequest( $kwApp, 'apiRename', [ 'key' => KW_DUP, 'newKey' => $kwNew. 'dup-new' ] );
-check( 'a rename of a key held in both shapes that stopped with the new name in global.php alone is a 409 when it is sent once more, and writes nothing',
-	$kwHalf['status'] === 500 && ( $kwHalf['body']['code'] ?? '' ) === 'keys_unrestored' && $kwRetry['status'] === 409 && ( $kwRetry['body']['code'] ?? '' ) === 'keys_exists'
-	&& ( \Nino\Text::entry( $kwApp, $kwNew. 'dup-new' )['values'] ?? null ) === [ '*' => 'Global' ] );
-
-// A key of one text for each language renamed onto a key of one text for all languages is a 409: nothing of either moves
-kwRestore( $kwApp, $kwSnap );
-\Nino\Filesystem::mutate( $kwApp, '/text/global.php', static fn( array $global ): array => $global + [ '[['. $kwNew. 'one-global]]' => 'Eins' ] );
-$kwBefore = [ \Nino\Text::entry( $kwApp, KW_LOC ), \Nino\Text::entry( $kwApp, $kwNew. 'one-global' ), \Nino\Text::meta( $kwApp ), \Nino\Text::blacklist( $kwApp ) ];
-$kwOnto = kwRequest( $kwApp, 'apiRename', [ 'key' => KW_LOC, 'newKey' => $kwNew. 'one-global' ] );
-check( 'a rename of a key of one text for each language onto a key of one text for all languages that exists is a 409, and neither key, their format nor the blacklist change',
-	$kwOnto['status'] === 409 && ( $kwOnto['body']['code'] ?? '' ) === 'keys_exists'
-	&& [ \Nino\Text::entry( $kwApp, KW_LOC ), \Nino\Text::entry( $kwApp, $kwNew. 'one-global' ), \Nino\Text::meta( $kwApp ), \Nino\Text::blacklist( $kwApp ) ] === $kwBefore );
 
 // A scan whose third row fails with the give-back failing names the files of the row that stands first, then the one it could not give back, and counts the rows that stand - the one that was left empty is not one of them
 kwRestore( $kwApp, $kwSnap );
@@ -3494,103 +3413,6 @@ $rfTemplates = array_column( $body['references'] ?? [], 'name' );
 [ , $scan ] = ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiScan' ] );
 check( 'a delete names exactly the templates that keys/scan lists for the key it left without a text', $status === 200 && $rfTemplates !== [] && array_column( $scan['missing'], 'files', 'key' )[$rfTemplateKey] === $rfTemplates
 	&& array_unique( array_column( $body['references'], 'kind' ) ) === [ 'template' ] );
-
-// A template that cannot be read once the texts are written: the write stands and is answered as done, the template is named as not checked, and the log has
-// its line of the write and one line of the template. The read fails for the template of the fixture only after a text file was replaced
-$rfUnread = static function( string $action, array $data ) use ( &$rfApp, $rfSnap, $rfAs ): array {
-
-	kwRestore( $rfApp, $rfSnap );
-	$rfAs( 'dev@example.com' );
-	$logged = count( kwLog( $rfApp ) );
-	$written = false;
-	ninoWarnings();
-
-	FaultFs::on( [ 'rename' => static function( string $to ) use ( &$written ): bool {
-
-		if( str_contains( $to, '/private/text/' ) === true )
-			$written = true;
-
-		return false;
-	}, 'read' => static function( string $path ) use ( &$written ): bool {
-		return $written === true && str_ends_with( $path, '/templates/page-reffill.tpl' );
-	} ] );
-
-	try {
-		[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Admin\Admin::class, 'handlePost' ], $data, $action );
-	}
-	finally {
-		FaultFs::off();
-	}
-
-	return [ 'status' => $status, 'body' => $body, 'written' => $written, 'warnings' => ninoWarnings(), 'logged' => count( kwLog( $rfApp ) ) - $logged ];
-};
-
-$rfRead = $rfUnread( 'keys/rename', [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ] );
-check( 'a rename whose template cannot be read after the write is 200: the key is renamed and has its line of the log', $rfRead['written'] === true && $rfRead['status'] === 200 && ( $rfRead['body']['ok'] ?? false ) === true
-	&& \Nino\Text::entry( $rfApp, $rfTemplateKey ) === null && \Nino\Text::entry( $rfApp, '/template/page-refcomp/intro/heading' ) !== null && $rfRead['logged'] === 1 );
-check( '...the template is named as not checked, the others as they are named, each with the old key as its field', array_column( $rfRead['body']['references'] ?? [], 'kind' ) === [ 'template', 'template', 'template', 'unread' ]
-	&& $rfNames( $rfRead['body'] ) === [ 'template:page-refcomp.tpl', 'template:page-refmulti.tpl', 'template:page-reftext.tpl', 'unread:page-reffill.tpl' ] && array_unique( array_column( $rfRead['body']['references'], 'field' ) ) === [ $rfTemplateKey ] );
-check( '...and the log of the errors has one line for it and the read is not an error of the request', count( $rfRead['warnings'] ) === 1 && str_contains( $rfRead['warnings'][0], 'page-reffill.tpl' ) === true && str_contains( $rfRead['warnings'][0], $rfTemplateKey ) === true );
-
-$rfRead = $rfUnread( 'keys/delete', [ 'key' => $rfTemplateKey ] );
-check( 'a delete whose template cannot be read after the write is 200: the key is gone, has its line of the log, and the template is named as not checked', $rfRead['written'] === true && $rfRead['status'] === 200
-	&& \Nino\Text::entry( $rfApp, $rfTemplateKey ) === null && $rfRead['logged'] === 1
-	&& $rfNames( $rfRead['body'] ) === [ 'template:page-refcomp.tpl', 'template:page-refmulti.tpl', 'template:page-reftext.tpl', 'unread:page-reffill.tpl' ] && count( $rfRead['warnings'] ) === 1 && str_contains( $rfRead['warnings'][0], 'page-reffill.tpl' ) === true );
-
-// The same under the error handler of the runtime, which ends a request on any error php raises: a child process, since the handler exits. The read of the
-// template is silenced, so no error is raised and the answer is the one of the write that stands
-$rfChild = static function( string $method, array $data ) use ( &$rfApp, $rfSnap, $rfAs ): array {
-
-	kwRestore( $rfApp, $rfSnap );
-	$rfAs( 'dev@example.com' );
-
-	$job = json_encode( [ 'method' => $method, 'data' => $data, 'template' => 'page-reffill.tpl' ] );
-	$process = proc_open( [ PHP_BINARY, '-d', 'sys_temp_dir='. sys_get_temp_dir(), __DIR__. '/fixtures/keysread-child.php', ninoSandboxDir( $rfApp ), json_encode( $_SESSION ), $job ],
-		[ 0 => [ 'file', '/dev/null', 'r' ], 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
-
-	if( is_resource( $process ) === false )
-		return [ 'answer' => null, 'error' => 'no process' ];
-
-	$out = (string) stream_get_contents( $pipes[1] );
-	$error = (string) stream_get_contents( $pipes[2] );
-	proc_close( $process );
-
-	return [ 'answer' => json_decode( trim( $out ), true ), 'error' => trim( $error ) ];
-};
-
-foreach( [ 'apiRename' => [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ], 'apiDelete' => [ 'key' => $rfTemplateKey ] ] as $method => $data ) {
-
-	$rfRead = $rfChild( $method, $data );
-	$rfAnswer = $rfRead['answer'];
-	check( $method. ' whose template cannot be read after the write, under the error handler of the runtime, is answered 200 and names the template as not checked', is_array( $rfAnswer ) === true && $rfAnswer['status'] === 200
-		&& in_array( 'unread:page-reffill.tpl', $rfNames( $rfAnswer['body'] ), true ) === true && $rfRead['error'] === '' );
-}
-
-// A template the markup reader fails on is as unread as one that cannot be opened: the register is made to hold a component that is no schema
-kwRestore( $rfApp, $rfSnap );
-$rfAs( 'dev@example.com' );
-ninoWarnings();
-$rfRegistry = $rfApp[\Nino\Components::REGISTRY];
-$rfApp[\Nino\Components::REGISTRY]['band-title'] = 'no schema';
-[ $status, $body ] = ninoCall( $rfApp, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ], 'keys/rename' );
-$rfApp[\Nino\Components::REGISTRY] = $rfRegistry;
-check( 'a rename whose markup reader fails on a template is 200 and names the template as not checked', $status === 200 && \Nino\Text::entry( $rfApp, $rfTemplateKey ) === null && in_array( 'unread:page-refcomp.tpl', $rfNames( $body ), true ) === true );
-
-// Where nothing fails the answer has no template that was not checked and the log has no line: the read of the template is silenced only where the write stands
-kwRestore( $rfApp, $rfSnap );
-$rfAs( 'dev@example.com' );
-ninoWarnings();
-[ $status, $body ] = $rfCall( 'dev@example.com', 'apiRename', [ 'key' => $rfTemplateKey, 'newKey' => '/template/page-refcomp/intro/heading' ] );
-check( 'a rename that has every template to read answers no template that was not checked and logs nothing', $status === 200 && in_array( 'unread', array_column( $body['references'] ?? [], 'kind' ), true ) === false && ninoWarnings() === [] );
-
-// The scan reads before any write and a template it cannot read is no gap to leave out unseen: the read raises its error as it does for any caller
-kwRestore( $rfApp, $rfSnap );
-ninoWarnings();
-FaultFs::on( [ 'read' => static fn( string $path ): bool => str_ends_with( $path, '/templates/page-reffill.tpl' ) ] );
-ninoCall( $rfApp, [ \Nino\Modules\Text\Keys::class, 'apiScan' ] );
-FaultFs::off();
-$rfScanned = ninoWarnings();
-check( 'keys/scan that cannot read a template raises the error of the read, which ends a request of the runtime', count( $rfScanned ) === 1 && str_contains( $rfScanned[0], 'page-reffill.tpl' ) === true && str_contains( $rfScanned[0], 'Failed to open stream' ) === true );
 
 echo "...a refusal\n";
 

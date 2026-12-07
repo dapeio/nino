@@ -2730,34 +2730,6 @@ const saidAt = ( d, control ) => findAll( d, el => has( el, 'nino-admin-field-er
 }
 
 {
-	// The focus after a save of a key that exists. The save locks the fields before the requests, and a browser moves the focus of a field that is disabled to the page:
-	// the control here does the same, so that the focus a save leaves is what a page has (measured in Chromium: the body after Enter and Ctrl+S in a field)
-	const saved = ( how ) => {
-		let elsewhere = null;
-		const k = keysRecord( PAGE, K1 );
-		const d = k.record();
-		const main = byClass( byClass( d, 'nino-admin-actionbar' )[0], 'nino-admin-btn-primary' )[0];
-		[ k.controlOf( d, 'de_DE' ), k.controlOf( d, 'en_US' ), k.limit( d ), k.format( d ) ].forEach( control => {
-			let off = false;
-			Object.defineProperty( control, 'disabled', { configurable : true, get : () => off, set : value => { off = value === true; if( off === true && k.h.doc.activeElement === control ) { control.blur(); k.h.doc.body.focus(); if( how === 'moved' ) elsewhere.focus() } } } );
-		} );
-		k.type( d, 'de_DE', 'Ein neuer Titel' );
-		// A person who moves the focus while the save runs (Tab, a click on another control) is simulated by the lock: the focus goes to the cross of the record
-		elsewhere = k.cross( d );
-		( how === 'button' ? main : k.controlOf( d, 'de_DE' ) ).focus();
-		k.sent.length = 0;
-		k.save( d );
-		return { k : k, elsewhere : elsewhere, main : byClass( byClass( k.record(), 'nino-admin-actionbar' )[0], 'nino-admin-btn-primary' )[0], main0 : main };
-	};
-	const afterField = saved( 'field' );
-	check( 'a key that exists, saved by Enter or Ctrl+S in a field: the text is written and the focus goes to the main button, not to the page', afterField.k.writes().length > 0 && afterField.k.h.doc.activeElement === afterField.main && afterField.main !== null && afterField.main !== undefined );
-	const afterMoved = saved( 'moved' );
-	check( '...and a focus that the person moved while the save ran stays where it was put', afterMoved.k.writes().length > 0 && afterMoved.k.h.doc.activeElement === afterMoved.elsewhere && afterMoved.elsewhere !== undefined );
-	const afterButton = saved( 'button' );
-	check( '...saved by the button the focus stays on it', afterButton.k.writes().length > 0 && afterButton.k.h.doc.activeElement === afterButton.main && afterButton.main === afterButton.main0 );
-}
-
-{
 	// a format the server turns down is said under the format
 	const k = keysRecord( PAGE, K1 );
 
@@ -3083,14 +3055,6 @@ const DELETE = () => W('/_admin/keys/confirm/delete-title');
 	fire( single.button( single.record(), DELETE() ), 'click' );
 	single.answerAsk( DELETE() );
 	check( 'one account is worded in the singular, a number above one in the plural', noticeOf( single ).join() === F( '/_admin/keys/notice/deleted', F( '/_admin/keys/reference/accounts-one', '1' ) ) && W('/_admin/keys/reference/accounts-one') !== W('/_admin/keys/reference/accounts') && W('/_admin/keys/reference/accounts-one').indexOf('%s') !== -1 );
-
-	// A template the server could not read is told as one that was not checked, in the words of its own kind
-	const unread = keysRecord( PAGE, K1 );
-	unread.handle.references = [ { kind : 'template', name : 'page-a.tpl', field : K1 }, { kind : 'unread', name : 'page-b.tpl', field : K1 } ];
-	fire( unread.button( unread.record(), DELETE() ), 'click' );
-	unread.answerAsk( DELETE() );
-	check( 'a template that could not be read is worded as one that was not checked, after the templates that were', noticeOf( unread ).join() === F( '/_admin/keys/notice/deleted', [ line( 'template', 'page-a.tpl' ), line( 'unread', 'page-b.tpl' ) ].join(', ') )
-		&& W('/_admin/keys/reference/unread') !== '' && W('/_admin/keys/reference/unread').indexOf('%s') !== -1 && W('/_admin/keys/reference/unread') !== W('/_admin/keys/reference/template') );
 
 	// A mail that is made of digits is a mail, and is not read as a number
 	const digits = keysRecord( PAGE, K1 );

@@ -31,7 +31,6 @@ return [
 	'[[/_admin/keys/notice/renamed]]'	=> 'Renamed. Still naming the old key, and not changed: %s.',
 	'[[/_admin/keys/notice/deleted]]'	=> 'Deleted. Still naming the key, and not changed: %s.',
 	'[[/_admin/keys/reference/template]]'	=> 'template %s',
-	'[[/_admin/keys/reference/unread]]'	=> 'template %s, which could not be read and was not checked',
 	'[[/_admin/keys/reference/role]]'	=> 'role %s',
 	'[[/_admin/keys/reference/account]]'	=> 'account %s',
 	'[[/_admin/keys/reference/accounts]]'	=> '%s accounts',

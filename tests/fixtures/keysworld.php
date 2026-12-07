@@ -83,8 +83,6 @@ function kwCases(): array {
 		'delete a key that is hidden and has a format' 				=> [ 'apiDelete', [ 'key' => KW_LOC ] ],
 		'delete a key that is one text for all languages' 											=> [ 'apiDelete', [ 'key' => KW_GLO ] ],
 		'delete a key that only the blacklist and meta.php hold' 													=> [ 'apiDelete', [ 'key' => KW_RET ] ],
-		'delete a key that is held in both shapes' 													=> [ 'apiDelete', [ 'key' => KW_DUP ] ],
-		'rename a key that is held in both shapes' 													=> [ 'apiRename', [ 'key' => KW_DUP, 'newKey' => $new. 'dup-new' ] ],
 		'make a key one text for all languages, hidden, with a format and a limit' 				=> [ 'apiSave', [ 'key' => KW_LOC, 'global' => true, 'blacklisted' => true, 'format' => 'plain', 'maxlength' => 90 ] ],
 		'make a key one text for all languages that has no text in the native language' 							=> [ 'apiSave', [ 'key' => KW_NATIVE0, 'global' => true ] ],
 		'make a key one text for all languages that one language lacks' 											=> [ 'apiSave', [ 'key' => KW_SOME, 'global' => true ] ],
@@ -420,27 +418,6 @@ function kwBase(): array {
 				"/text/en_US.php" => "<?php return array (\n  '[[/project/company/general/motto]]' => 'Always',\n  '[[/template/page-home/hero/title]]' => 'Welcome',\n  '[[/project/company/general/name]]' => 'Company',\n  '[[/project/company/general/native]]' => 'Native empty',\n  '[[/project/company/general/lines]]' => 'One\nTwo',\n  '[[/_nino/webpage/site-news/name]]' => 'News',\n  '[[/_nino/webpage/site-news/title]]' => 'News en',\n  '[[/_nino/webpage/site-news/description]]' => '',\n  '[[/_nino/webpage/site-news/uri]]' => '/news',\n  '[[/template/page-home/hero/missing]]' => '',\n);",
 				"/text/fr_FR.php" => "<?php return array (\n  '[[/project/company/general/motto]]' => 'Toujours',\n  '[[/template/page-home/hero/title]]' => 'Bienvenue',\n  '[[/project/company/general/name]]' => 'Societe',\n  '[[/project/company/general/native]]' => 'Vide natif',\n  '[[/project/company/general/some]]' => '',\n  '[[/project/company/general/lines]]' => 'Un\nDeux',\n  '[[/_nino/webpage/site-news/name]]' => 'News',\n  '[[/_nino/webpage/site-news/title]]' => 'News fr',\n  '[[/_nino/webpage/site-news/description]]' => '',\n  '[[/_nino/webpage/site-news/uri]]' => '/news',\n  '[[/template/page-home/hero/missing]]' => '',\n);",
 				"/text/blacklist.php" => "<?php return array (\n  0 => '/project/company/general/motto',\n  1 => '/project/company/general/retired',\n  2 => '/_nino/webpage/site-news/uri',\n  3 => '/template/page-home/hero/other',\n);",
-			],
-		],
-		"delete a key that is held in both shapes" => [
-			"status" => 200,
-			"body" => [
-				"ok" => true,
-			],
-			"changed" => [
-				"/text/global.php" => "<?php return array (\n  '[[/project/company/general/phone]]' => '+49 1',\n  '[[/project/company/general/fax]]' => '',\n  '[[/_nino/webpage/site-news/uri]]' => '/news',\n);",
-				"/text/de_DE.php" => "<?php return array (\n  '[[/project/company/general/motto]]' => 'Immer',\n  '[[/template/page-home/hero/title]]' => 'Willkommen',\n  '[[/project/company/general/name]]' => 'Firma',\n  '[[/project/company/general/native]]' => '',\n  '[[/project/company/general/some]]' => 'Teil',\n  '[[/project/company/general/lines]]' => 'Eins\nZwei',\n  '[[/_nino/webpage/site-news/name]]' => 'News',\n  '[[/_nino/webpage/site-news/title]]' => 'News de',\n  '[[/_nino/webpage/site-news/description]]' => '',\n  '[[/_nino/webpage/site-news/uri]]' => '/neuigkeiten',\n);",
-			],
-		],
-		"rename a key that is held in both shapes" => [
-			"status" => 200,
-			"body" => [
-				"ok" => true,
-				"key" => "/project/company/general/dup-new",
-			],
-			"changed" => [
-				"/text/global.php" => "<?php return array (\n  '[[/project/company/general/phone]]' => '+49 1',\n  '[[/project/company/general/fax]]' => '',\n  '[[/_nino/webpage/site-news/uri]]' => '/news',\n  '[[/project/company/general/dup-new]]' => 'Global',\n);",
-				"/text/de_DE.php" => "<?php return array (\n  '[[/project/company/general/motto]]' => 'Immer',\n  '[[/template/page-home/hero/title]]' => 'Willkommen',\n  '[[/project/company/general/name]]' => 'Firma',\n  '[[/project/company/general/native]]' => '',\n  '[[/project/company/general/some]]' => 'Teil',\n  '[[/project/company/general/lines]]' => 'Eins\nZwei',\n  '[[/_nino/webpage/site-news/name]]' => 'News',\n  '[[/_nino/webpage/site-news/title]]' => 'News de',\n  '[[/_nino/webpage/site-news/description]]' => '',\n  '[[/_nino/webpage/site-news/uri]]' => '/neuigkeiten',\n  '[[/project/company/general/dup-new]]' => '',\n);",
 			],
 		],
 	];

@@ -189,41 +189,6 @@ check( 'a held Enter - one account for every repeat, measured in Chromium -, one
 fire( byId('accounts-add-form'), 'keydown', { key : 'Enter', target : byId('accounts-add-pw') } );
 check( 'Enter in a field makes the account, as the button does', calls.length === 1 && calls[0].action === 'accounts/create' );
 
-// A button that is held clicks at every repeat of the key: one account is made while its request is on its way, and the next may be made when it is answered
-{
-	const kept = Nino.install.apiCall;
-	const waiting = [];
-	Nino.install.apiCall = function( action, payload, callback ) { calls.push( { action : action, payload : payload } ); waiting.push( callback ) };
-
-	typed( 'held@example.com', 'a-long-enough-password', 'a-long-enough-password' );
-	calls = [];
-	for( let repeat = 0; repeat < 5; repeat++ )
-		fire( byId('accounts-add-submit'), 'click' );
-	check( 'a held Enter on the button makes one account: the clicks of the repeats ask for nothing while the request is on its way', calls.length === 1 && calls[0].action === 'accounts/create' && waiting.length === 1 );
-
-	let advanceWhile = null;
-	accounts.checkCanAdvance( function( ok, message ) { advanceWhile = [ ok, message ] } );
-	check( '...Next, pressed meanwhile, sends nothing either, does not go on, and says that the account is being made', calls.length === 1 && advanceWhile !== null && advanceWhile[0] === false && advanceWhile[1] === en['/_admin/install/accounts/creating'] );
-
-	waiting.shift()( 200, { users : [ 'admin@example.com', 'held@example.com' ] } );
-	typed( 'second@example.com', 'a-long-enough-password', 'a-long-enough-password' );
-	fire( byId('accounts-add-submit'), 'click' );
-	check( '...and once it is answered the next account is made', calls.length === 2 && calls[1].payload.mail === 'second@example.com' );
-
-	waiting.shift()( 400, { error : 'English of the server', code : 'install_mail' } );
-	fire( byId('accounts-add-submit'), 'click' );
-	check( '...and so it is after an answer that refuses', calls.length === 3 );
-	waiting.shift()( 200, { users : [ 'admin@example.com' ] } );
-
-	// A call that throws when it is made never answers: the guard is open for the next
-	Nino.install.apiCall = function() { throw new Error('thrown by the call') };
-	typed( 'thrown@example.com', 'a-long-enough-password', 'a-long-enough-password' );
-	let thrown = null;
-	try { accounts._create( function() {} ) } catch( e ) { thrown = e }
-	check( 'a call that throws is thrown on, and the guard is open for the next account', thrown !== null && thrown.message === 'thrown by the call' && accounts._making === false );
-	Nino.install.apiCall = kept;
-}
-
 // What is said at a field is said in the language the page has: the other language says the same thing, at the same field, in its own words
 typed( '', 'abc', 'abc' );
 create();

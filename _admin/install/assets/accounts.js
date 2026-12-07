@@ -28,9 +28,6 @@
 		// The parts of the form that are on the page: { form, legend, button, mail, pw, pw2, current } - the labels of the fields
 		_ui : null,
 
-		// Whether an account is being made: the request is on its way
-		_making : false,
-
 		showCurrent : function() {
 
 			if( Nino.install.accounts._ui === null )
@@ -209,7 +206,7 @@
 
 		/**
 		 *	Make the account that is typed: checked at the fields first - what is wrong is said where it is, and the focus
-		 *	goes to the first - then sent. While one is on its way a second call sends nothing and answers at once with ( false, the sentence that it is being made )
+		 *	goes to the first - then sent
 		 *
 		 *	@param		{Function}	done					Called with ( ok, sentence ) once it is made or refused: the sentence is what the bar says of a refusal, the one of the server's code among them
 		 *
@@ -218,15 +215,6 @@
 		_create : function( done ) {
 
 			const t = Nino.install.t;
-
-			// One account at a time: a held Enter on the button clicks it at every repeat (the form's key handler skips repeats, the click is the
-			// browser's), and the answer of the first request rotates the csrf token and signs the account in, so that the second fails with 403 and the next with 401
-			// (measured in Chromium: five requests for a held Enter). Next, which asks for the account that is typed, is told to wait
-			if( Nino.install.accounts._making === true ) {
-				done( false, t('/_admin/install/accounts/creating') );
-				return;
-			}
-
 			const ui = Nino.install.accounts._ui;
 			const mail = ui.mail.querySelector('input');
 			const pw = ui.pw.querySelector('input');
@@ -255,56 +243,45 @@
 
 			Nino.install.say( t('/_admin/install/accounts/creating') );
 
-			Nino.install.accounts._making = true;
+			Nino.install.apiCall( 'accounts/create', { mail : mail.value, pw : pw.value, currentPassword : current.value }, function( status, response ) {
+				if( status !== 200 || response === null ) {
 
-			// A call that throws when it is made never answers, which would leave the guard shut
-			try {
-				Nino.install.apiCall( 'accounts/create', { mail : mail.value, pw : pw.value, currentPassword : current.value }, function( status, response ) {
+					const code = response !== null && typeof response === 'object' && typeof response.code === 'string' ? response.code : '';
+					const field = code === 'install_mail' || code === 'install_mail_in_use' ? [ ui.mail, mail ] : ( [ 'install_password_short', 'install_password_long', 'install_password_invalid' ].indexOf( code ) !== -1 ? [ ui.pw, pw ] : ( code === 'install_wrong_password' ? [ ui.current, current ] : null ) );
 
-					Nino.install.accounts._making = false;
+					// A refusal about a value is said at the field of it, and the line says that something is to be fixed; any other is said in the line, as the server's code is worded
+					const sentence = field !== null ? t('/_admin/install/error/fields') : Nino.install.failure( status, response );
 
-					if( status !== 200 || response === null ) {
-
-						const code = response !== null && typeof response === 'object' && typeof response.code === 'string' ? response.code : '';
-						const field = code === 'install_mail' || code === 'install_mail_in_use' ? [ ui.mail, mail ] : ( [ 'install_password_short', 'install_password_long', 'install_password_invalid' ].indexOf( code ) !== -1 ? [ ui.pw, pw ] : ( code === 'install_wrong_password' ? [ ui.current, current ] : null ) );
-
-						// A refusal about a value is said at the field of it, and the line says that something is to be fixed; any other is said in the line, as the server's code is worded
-						const sentence = field !== null ? t('/_admin/install/error/fields') : Nino.install.failure( status, response );
-
-						if( field !== null ) {
-							Nino.adminUi.fieldError( field[0], field[1], 'accounts-error-0', Nino.install.failure( status, response ) );
-							field[1].focus();
-						}
-
-						Nino.install.say( sentence, true );
-						done( false, sentence );
-						return;
+					if( field !== null ) {
+						Nino.adminUi.fieldError( field[0], field[1], 'accounts-error-0', Nino.install.failure( status, response ) );
+						field[1].focus();
 					}
 
-					// The server signed the account in and rotated the csrf token
-					// with it; the [csrf] field is what Nino.http sends from now
-					// on, so it takes the new one
-					const csrf = dc.querySelector( 'input[name="_csrf"]' );
-					if( csrf !== null && typeof response.csrf === 'string' )
-						csrf.value = response.csrf;
+					Nino.install.say( sentence, true );
+					done( false, sentence );
+					return;
+				}
 
-					Nino.install.say('');
-					Nino.adminUi.say( t('/_admin/install/accounts/created-msg') );
-					if( Nino.install.session !== undefined && typeof response.user === 'string' )
-						Nino.install.session.remember( response.user );
+				// The server signed the account in and rotated the csrf token
+				// with it; the [csrf] field is what Nino.http sends from now
+				// on, so it takes the new one
+				const csrf = dc.querySelector( 'input[name="_csrf"]' );
+				if( csrf !== null && typeof response.csrf === 'string' )
+					csrf.value = response.csrf;
 
-					mail.value = '';
-					pw.value = '';
-					pw2.value = '';
-					current.value = '';
-					mail.focus();
-					Nino.install.accounts._render( response.users );
-					done( true );
-				} );
-			} catch( e ) {
-				Nino.install.accounts._making = false;
-				throw e;
-			}
+				Nino.install.say('');
+				Nino.adminUi.say( t('/_admin/install/accounts/created-msg') );
+				if( Nino.install.session !== undefined && typeof response.user === 'string' )
+					Nino.install.session.remember( response.user );
+
+				mail.value = '';
+				pw.value = '';
+				pw2.value = '';
+				current.value = '';
+				mail.focus();
+				Nino.install.accounts._render( response.users );
+				done( true );
+			} );
 		},
 	};
 
