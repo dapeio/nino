@@ -1584,6 +1584,69 @@ check( '...and where it finds nothing to add it says nothing at all, and still k
 echo "\n";
 
 
+// --- The page cache after the words of the base unit ----------------------------
+
+echo "Admin::guard - the merge of the base texts drops the page cache where it adds words\n";
+
+/**
+ *	The endpoint of a feature outside the workbench, behind the guard of the workbench: POST /probe/guarded
+ *
+ *	@param		array 		&$appData			(reference) Array with current app data
+ *	@param		array 		&$request			(reference) Current server request
+ *
+ *	@return 	void
+ */
+function baseTextsGuarded( array &$appData, array &$request ): void {
+
+	if( \Nino\Admin\Admin::guardPerm( $appData, $request, '/_admin/elements/manage' ) === false )
+		return;
+
+	\Nino\Http::ok( $request, [ 'read' => true ] );
+}
+
+$bc = ninoSandbox( 'base-texts-cache' );
+$bc['/nino/cache/status'] = true;
+$bc['/nino/http/routes']['POST://probe/guarded'] = [ 'uri' => '/probe/guarded', 'csrf' => false ];
+\Nino\Callbacks::registerCallback( $bc, '/nino/http/response/POST://probe/guarded', 'baseTextsGuarded' );
+\Nino\Filesystem::putFileContent( $bc, '/text/de_DE.php', [] );
+\Nino\Filesystem::putFileContent( $bc, '/text/en_US.php', [] );
+ninoUser( $bc, 'admin@example.com' );
+ninoUser( $bc, 'editor@example.com', [] );
+$bcPage = ninoSandboxDir( $bc ). '/private/data/cache/'. sha1( '/|de_DE' ). '.php';
+$bcMark = static fn(): string => trim( (string) @file_get_contents( ninoSandboxDir( $bc ). '/private/data/.cache-generation' ) );
+// The state an update leaves: an older version of the texts and a page that the cache holds
+$bcOlder = static function() use ( &$bc ): void {
+	$bc['/nino/install/texts'] = '0.0.1';
+	\Nino\Filesystem::putFileContent( $bc, '/data/cache/'. sha1( '/|de_DE' ). '.php', [ 'expires' => time() + 600, 'locale' => 'de_DE', 'assets' => '', 'body' => '<p>old</p>', 'csp' => '' ] );
+};
+$bcPost = static function( string $mail ) use ( &$bc ): int {
+	\Nino\Auth::loginUser( $bc, $mail, 'correct horse battery staple' );
+	$request = ninoVisit( $bc, '/probe/guarded', 'POST' );
+	\Nino\Http::response( $bc, $request );
+	return (int) $request['/nino/http/response']['statusCode'];
+};
+
+$bcOlder();
+$bcBefore = $bcMark();
+check( 'a feature endpoint behind guardPerm() answers 200 on the request that merges the words, and the cache holds no page then',
+	$bcPost( 'admin@example.com' ) === 200 && is_file( $bcPage ) === false );
+check( '...with a mark of a new generation, which the cache of a visitor reads', $bcMark() !== '' && $bcMark() !== $bcBefore );
+
+$bcOlder();
+\Nino\Filesystem::putFileContent( $bc, '/text/de_DE.php', [] );
+$bcBefore = $bcMark();
+check( 'the same request of an account that lacks the right answers 403, and the merge it ran has dropped the pages as well',
+	$bcPost( 'editor@example.com' ) === 403 && is_file( $bcPage ) === false && $bcMark() !== $bcBefore );
+
+$bcOlder();
+$bcBefore = $bcMark();
+check( 'a merge that finds no word to add leaves the page and the mark as they are',
+	$bcPost( 'admin@example.com' ) === 200 && is_file( $bcPage ) === true && $bcMark() === $bcBefore );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $bc ) );
+
+echo "\n";
+
+
 // --- The checkout's features directory -----------------------------------------
 
 echo "The checkout's features/\n";

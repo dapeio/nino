@@ -825,7 +825,8 @@ namespace Nino\Admin {
 		 *	\Nino\Features::applyUnitTexts()). Texts only, no template, no file and no
 		 *	route of the unit, so that an update brings the words a new version of a
 		 *	template reads without touching the templates a project has made its
-		 *	own. The activity log says how many keys were new where any were. A site
+		 *	own. The activity log says how many keys were new where any were, and the
+		 *	page cache is dropped then (\Nino\Modules\Cache::_invalidate()). A site
 		 *	that was just set up runs it too, and adds nothing. The wizard's library
 		 *	is a directory a delivery may drop after the setup: without it there is
 		 *	nothing to add, and a file that could not be written is tried again with
@@ -843,6 +844,14 @@ namespace Nino\Admin {
 				return;
 
 			$added = \Nino\Features::applyUnitTexts( $appData, $unit, \Nino\Locales::getAvailableLocales( $appData ), false );
+
+			// The pages the cache holds were drawn with the words before the merge, and the cache drops itself only after a post
+			// below /_admin that answered 200: this guard also runs for a feature's endpoint outside /_admin and for an action
+			// that refuses after it. Dropped before the version is recorded, so that a request that ends between the two runs
+			// the merge and the drop once more. A failed write (a path, not a count) may follow files that were written, and
+			// drops as well; a merge that added no key wrote what the files held
+			if( $added !== 0 )
+				\Nino\Modules\Cache::_invalidate( $appData );
 
 			if( is_int( $added ) === false )
 				return;
