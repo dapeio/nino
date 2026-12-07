@@ -247,7 +247,9 @@ namespace Nino\Modules {
 				return '';
 
 			// Compare hash / create cache
-			if( empty( $assetFiles ) === false && self::_current( $appData, $targetFile, $assetFiles, self::_layered( $appData, $pathinfo ) ) === null )
+			$layered = self::_layered( $appData, $pathinfo );
+
+			if( empty( $assetFiles ) === false && self::_getFileHashes( $appData, $assetFiles, $layered, self::_grounded( $appData, $targetFile, $layered ) ) !== self::_readHashLine( $appData, $targetFile ) )
 				self::_createCachefile( $appData, $pathinfo, $assetFiles );
 
 			// Fill template: a copy, since the callbacks take it by reference - what one of them answers is the tag of this link only
@@ -276,18 +278,16 @@ namespace Nino\Modules {
 		}
 
 		/**
-		 *	Create a unique filehash for all files in a asset dir: path, size and time of each file, and the layer it gets
+		 *	Create a unique filehash for all files in a asset dir
 		 *
 		 *	@param		array 				&$appData			(reference) Array with current app data
 		 *	@param		array					$assetFiles		Asset files array
 		 *	@param		bool					$layered			Whether the bundle puts each file in a layer: the layer each file gets is part of the hash
-		 *	@param		int						$builtAt			The time the bundle was built at (see _builtAt()), 0 for a bundle that is not there
-		 *	@param		bool					&$settles			(reference) Set to true if a file was read only because its time is not older than $builtAt and that time has passed (see _current())
 		 *	@param		string				$grounded			The rule _grounded() gives the bundle, '' for none
 		 *
 		 *	@return 	string											Filehash
 		 */
-		private static function _getFileHashes( array &$appData, array $assetFiles, bool $layered, int $builtAt, bool &$settles, string $grounded = '' ): string {
+		private static function _getFileHashes( array &$appData, array $assetFiles, bool $layered, string $grounded = '' ): string {
 
 				$hash 	= '';
 
@@ -296,10 +296,9 @@ namespace Nino\Modules {
 				// (/assets/..., private) with a tool folder's (/_nino/Nino.css)
 				foreach( $assetFiles as $file ) {
 					$filepath = \Nino\Filesystem::path( $appData, $file );
-					$stat			= self::_stat( $filepath );
 
-					if( $stat !== null )
-						$hash .= self::_fileStamp( $appData, $file, $filepath, $layered, $builtAt, $stat, null, $settles );
+					if( is_file( $filepath ) === true )
+						$hash .= $filepath. '|'. filesize( $filepath ). '|'. filemtime(  $filepath ). ( $layered === true ? '|'. ( self::_layerOf( $appData, $filepath ) ?? '' ) : '' );
 				}
 
 				// The generated rule is no file: it is in the stamp where there is one, so that a bundle without it keeps the stamp it has
@@ -326,133 +325,6 @@ namespace Nino\Modules {
 			return $rule === '' ? '' : '@layer nino.components {'. PHP_EOL. $rule. '}'. PHP_EOL;
 		}
 
-		/**
-		 *	Size and time of a file, null for what is no file
-		 *
-		 *	@param		string				$filepath			The absolute path
-		 *
-		 *	@return 	array|null									[ size, time ]
-		 */
-		private static function _stat( string $filepath ): ?array {
-
-			return is_file( $filepath ) === true ? [ (int) filesize( $filepath ), (int) filemtime( $filepath ) ] : null;
-		}
-
-		/**
-		 *	What one file adds to the stamp of a bundle: its path, size and time, and the layer it gets. The time of a file
-		 *	is whole seconds: a write of the same length in the same second as the one the bundle was built in shows in
-		 *	neither size nor time. So a file whose time is not older than $builtAt ("racy", the word git uses for it) also
-		 *	adds the hash of its content. A file older than the bundle cannot have been written after the build without its
-		 *	time showing it, and its content is not read - the sources of the kernel and the features, the large part of a
-		 *	site. Measured per bundle and request, on 75 kB in 8 files: 10 us for size and time, 190 us with the content of
-		 *	every file read; on 2 MB in 20 files 13 us against 3.4 ms. A racy file costs the same as reading it, on every
-		 *	request, until the bundle is rebuilt (a bundle built after its time has passed makes it older):
-		 *	_current() asks for that build once the time of the racy file has passed, and not before - a file with a time
-		 *	in the future is read on every request until then, and builds nothing. A file written by cp -p, rsync or
-		 *	touch with the size and time it had is not seen, as it is not by git.
-		 *
-		 *	With $text, the content the bundle holds, the stamp is made of the bytes that went into it, and the size and
-		 *	time are the ones taken before they were read: a file written while the bundle is built shows in the stamp
-		 *	of the next request, whichever of the two it was caught between.
-		 *
-		 *	@param		array 				&$appData			(reference) Array with current app data
-		 *	@param		string				$file					The path as the bundle lists it
-		 *	@param		string				$filepath			The absolute path of the file
-		 *	@param		bool					$layered			Whether the bundle puts each file in a layer
-		 *	@param		int						$builtAt			The time the bundle was built at
-		 *	@param		array					$stat					[ size, time ] of the file
-		 *	@param		string|null		$text					The content the bundle was made of, null to read the file where it is racy
-		 *	@param		bool					&$settles			(reference) Set to true for a file that is read from the file, is racy and whose time is before the current second
-		 *
-		 *	@return 	string
-		 */
-		private static function _fileStamp( array &$appData, string $file, string $filepath, bool $layered, int $builtAt, array $stat, ?string $text, bool &$settles ): string {
-
-			$part = $filepath. '|'. $stat[0]. '|'. $stat[1];
-
-			if( $stat[1] >= $builtAt ) {
-				$part .= '|'. ( $text !== null ? sha1( $text ) : self::_contentHash( $appData, $file, $filepath ) );
-
-				if( $text === null && $stat[1] < time() )
-					$settles = true;
-			}
-
-			return $part. ( $layered === true ? '|'. ( self::_layerOf( $appData, $filepath ) ?? '' ) : '' );
-		}
-
-		/**
-		 *	What the bundle reads of a source, as the text its stamp is made of: a string as it is, the content of a .php or
-		 *	.json file (see \Nino\Filesystem::getFileContent()) serialized
-		 *
-		 *	@param		mixed					$source				What \Nino\Filesystem::getFileContent() gave
-		 *
-		 *	@return 	string
-		 */
-		private static function _textOf( mixed $source ): string {
-
-			return is_string( $source ) === true ? $source : serialize( $source );
-		}
-
-		/**
-		 *	The hash of a racy file, of the same thing _compose() hashed when it built the bundle. A .php or .json source is
-		 *	not read as its bytes but as what it gives, and so the bundle holds it: the stamp of the build is made of that,
-		 *	and hashing the bytes here never matched it - the bundle was built at every request until the second of the
-		 *	file had passed, and for a file with a time in the future at every request. Measured with a .php source whose
-		 *	time is in the future, over 5 requests: 5 builds with the bytes hashed, 1 with what the file gives. Any other file is its bytes.
-		 *
-		 *	@param		array 				&$appData			(reference) Array with current app data
-		 *	@param		string				$file					The path as the bundle lists it
-		 *	@param		string				$filepath			The absolute path of the file
-		 *
-		 *	@return 	string
-		 */
-		private static function _contentHash( array &$appData, string $file, string $filepath ): string {
-
-			if( in_array( strtolower( pathinfo( $filepath, PATHINFO_EXTENSION ) ), [ 'php', 'json' ], true ) === true )
-				return sha1( self::_textOf( \Nino\Filesystem::getFileContent( $appData, $file, '' ) ) );
-
-			return (string) sha1_file( $filepath );
-		}
-
-		/**
-		 *	Whether the bundle on disk is the one to link: its stamp is the one of the files as they are, and no racy file of
-		 *	it has settled. A file written in the second the bundle was built in is read on every request (_fileStamp()); once
-		 *	the second has passed the bundle is built once more, so that its time is after the file's and the file is
-		 *	read no more. A time in the future builds nothing until it has passed, so a file whose time is wrong costs one
-		 *	build and no more
-		 *
-		 *	@param		array 				&$appData			(reference) Array with current app data
-		 *	@param		string				$targetFile		The bundle as the shortcode names it
-		 *	@param		array					$assetFiles		Asset files array
-		 *	@param		bool					$layered			Whether the bundle puts each file in a layer
-		 *
-		 *	@return 	int|null										The time the bundle was built at, null where it has to be built
-		 */
-		private static function _current( array &$appData, string $targetFile, array $assetFiles, bool $layered ): ?int {
-
-			$builtAt	= self::_builtAt( $appData, $targetFile );
-			$settles	= false;
-
-			return self::_getFileHashes( $appData, $assetFiles, $layered, $builtAt, $settles, self::_grounded( $appData, $targetFile, $layered ) ) === self::_readHashLine( $appData, $targetFile ) && $settles === false ? $builtAt : null;
-		}
-
-
-		/**
-		 *	The time a bundle was built at: the time of its file, which _createCachefile() sets to the time the build began
-		 *
-		 *	@param		array 				&$appData			(reference) Array with current app data
-		 *	@param		string				$targetFile		The bundle as the shortcode names it
-		 *
-		 *	@return 	int											0 for a bundle that is not there
-		 */
-		private static function _builtAt( array &$appData, string $targetFile ): int {
-
-			$path	= \Nino\Filesystem::path( $appData, $targetFile );
-
-			clearstatcache( true, $path );
-
-			return is_file( $path ) === true ? (int) filemtime( $path ) : 0;
-		}
 
 		/**
 		 *	Read first line of an rendered assetfile
@@ -496,8 +368,7 @@ namespace Nino\Modules {
 		 *	layers, the files in them, the repair of a source whose braces do not
 		 *	balance and the first line with the stamp are the ones of the file
 		 *	_createCachefile() writes, from the same code (_compose()). With an empty
-		 *	$swap the string is the file's bytes - those of the bundle on disk where it
-		 *	is current, else those the next link of the target writes. A file named in $swap is
+		 *	$swap the string is the file's bytes. A file named in $swap is
 		 *	replaced by the css given and stands in the layer of the file it
 		 *	replaces; the stamp of such a bundle differs from the public one. Nothing
 		 *	is written and the public bundle is left as it is.
@@ -528,10 +399,7 @@ namespace Nino\Modules {
 				}
 			}
 
-			// The stamp of the bundle the next link of $target writes: the one on disk where it is current, else the time of this call
-			$builtAt	= self::_current( $appData, $target, $assetFiles, self::_layered( $appData, $pathinfo ) ) ?? time();
-
-			return self::_compose( $appData, $pathinfo, $assetFiles, $swap, $builtAt );
+			return self::_compose( $appData, $pathinfo, $assetFiles, $swap );
 		}
 
 		/**
@@ -549,13 +417,7 @@ namespace Nino\Modules {
 		 */
 		private static function _createCachefile( array &$appData, array $pathinfo, array $assetFiles ): void {
 
-			$target		= $pathinfo['dirname']. '/'. $pathinfo['basename'];
-			$builtAt	= time();
-
-			// The bundle's time is the one its stamp was made with, not the second the write ended in: the next request compares with it.
-			// A write that failed leaves the bundle that was there, and its time is left as it is: a new one would make its files look older than it
-			if( \Nino\Filesystem::putFileContent( $appData, $target, self::_compose( $appData, $pathinfo, $assetFiles, [], $builtAt ) ) === true )
-				@touch( \Nino\Filesystem::path( $appData, $target ), $builtAt );
+			\Nino\Filesystem::putFileContent( $appData, $pathinfo['dirname']. '/'. $pathinfo['basename'], self::_compose( $appData, $pathinfo, $assetFiles, [] ) );
 		}
 
 		/**
@@ -566,37 +428,26 @@ namespace Nino\Modules {
 		 *	@param		array					$pathinfo			Pathinfo of target asset file
 		 *	@param		array					$assetFiles		Asset files array
 		 *	@param		array					$swap					Path of a file => the text that stands in its place, already checked
-		 *	@param		int						$builtAt			The time the stamp is made for: see _getFileHashes()
 		 *
 		 *	@return 	string											The bundle
 		 */
-		private static function _compose( array &$appData, array $pathinfo, array $assetFiles, array $swap, int $builtAt ): string {
+		private static function _compose( array &$appData, array $pathinfo, array $assetFiles, array $swap ): string {
 
 			$layered	= self::_layered( $appData, $pathinfo );
 
 			// Loop through files and collect content
 			$content	= '';
 			$imports	= '';
-			$hash			= '';
-			$settles	= false;
 			$after		= 0;
 			foreach( $assetFiles AS $file ) {
-				$filepath	= \Nino\Filesystem::path( $appData, $file );
-
-				// Size and time before the file is read, the stamp from the text that was read: see _fileStamp()
-				clearstatcache( true, $filepath );
-				$stat			= self::_stat( $filepath );
-				$source		= $swap[$file] ?? \Nino\Filesystem::getFileContent( $appData, $file, '' );
-
-				if( $stat !== null )
-					$hash .= self::_fileStamp( $appData, $file, $filepath, $layered, $builtAt, $stat, self::_textOf( $source ), $settles );
+				$source = $swap[$file] ?? \Nino\Filesystem::getFileContent( $appData, $file, '' );
 
 				$content .= $layered === true && is_string( $source ) === true
 					? self::_layer( $source, self::_layerOf( $appData, \Nino\Filesystem::path( $appData, $file ) ), $file, $imports )
 					: $source;
 
 				// Where the last file of the layer of the components ends
-				if( $layered === true && self::_layerOf( $appData, $filepath ) === 'nino.components' )
+				if( $layered === true && self::_layerOf( $appData, \Nino\Filesystem::path( $appData, $file ) ) === 'nino.components' )
 					$after = strlen( $content );
 			}
 
@@ -631,7 +482,7 @@ namespace Nino\Modules {
 				$content = trim( preg_replace( self::$_minifyRegex[$pathinfo['extension']][0], self::$_minifyRegex[$pathinfo['extension']][1], $content ), ';' );
 
 			// Add prefix: the stamp of the files, and of what was put in place of one
-			$stamp				= sha1( $hash. ( $grounded !== '' ? '|'. $grounded : '' ) );
+			$stamp				= self::_getFileHashes( $appData, $assetFiles, $layered, $grounded );
 
 			if( $swap !== [] )
 				$stamp = sha1( $stamp. serialize( $swap ) );
