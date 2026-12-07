@@ -150,12 +150,6 @@ no U+0085 or U+202E and only valid UTF-8. `updateElement()` and `deleteElement()
 name and `*` and take every other name: an element that is stored under any other name,
 a slug or not, stays readable, updatable and deletable. The older writers answer `false` with a
 notice, `save()` and `remove()` `elements_uri_invalid` (their uri is one segment: no `/`, not empty, not `*`).
-A type file that does not parse, or returns no array, is a type that is not there: the readers
-answer `false`, `[]` or a refusal with a notice in the log, and the writers say the type does not exist.
-The code of a refusal of `save()` and `remove()` comes from what the writer found itself: a notice that a
-callback raises while it runs is a sentence and no code, so a veto whose notice reads like one of the writers'
-is `elements_vetoed` with that sentence. A `/nino/elements/committed` hook that throws runs after the type file
-is written: the pictures that the file does not name are deleted, and the exception goes on to the caller.
 
 The `title` of a type file is a string. The workbench shows the text `/_admin/elements/type/<type>/title` of the project in the language of the workbench in its place where there is one (`\Nino\Elements::typeTitle()`, which takes a language as its third argument where the caller speaks another), the way it shows the text `/_admin/elements/type/<type>/hint` as the hint of the type; a language without that text takes the text of another language, and without any text the `title` of the file is shown, else the name of the type. A `title` that is no string counts as none.
 

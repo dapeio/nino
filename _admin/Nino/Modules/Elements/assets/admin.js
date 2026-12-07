@@ -904,9 +904,6 @@
 
 			elements._listLoading = true;
 
-			// The row that has the focus when the list is asked for: a write that is answered meanwhile draws its row anew as well
-			let held = elements._heldRow();
-
 			elements._readList( { type : type, locale : elements._workingLocale( '' ), full : true }, function( status, response ) {
 
 				if( requestId !== elements._listRequest || type !== elements._currentType )
@@ -927,10 +924,6 @@
 
 				elements._take( response );
 				elements._listFresh = true;
-
-				// The rows are drawn anew, and a row that has the focus is gone with the old drawing: the focus falls to <body> (measured in Chromium)
-				held = elements._heldRow() ?? held;
-
 				elements._directory.setRows( elements._rows, { keep : true } );
 				elements._paintListBadge();
 
@@ -938,76 +931,7 @@
 					then();
 				else
 					elements._record.follow();
-
-				elements._regain( held );
 			} );
-		},
-
-		/**
-		 *	What has the focus in the directory: { row, control, search } - the key of the row it is in (null where it is not in a row), the place of the
-		 *	control among those of that row (-1 where the row itself has it) and whether it is the search - or null where the focus is anywhere else
-		 *
-		 *	@return		{Object|null}
-		 */
-		_heldRow : function() {
-
-			const elements = Nino.admin.elements;
-			const active = dc.activeElement ?? null;
-
-			if( active === null || elements._directory === null || elements._directory.el.contains( active ) === false )
-				return null;
-
-			const row = active.closest('tr');
-
-			if( row !== null && row.dataset.row !== undefined )
-				return { row : row.dataset.row, control : Array.from( row.querySelectorAll('a, button, input, select, textarea') ).indexOf( active ), search : false };
-
-			return active.type === 'search' ? { row : null, control : -1, search : true } : null;
-		},
-
-		/**
-		 *	Give the focus back to what had it when the rows were drawn anew: the control of its row where the row is still in the list, else where a closed
-		 *	record sends it - the search, and the empty state where the list has no rows and the search is not shown. Only where the drawing let it fall to
-		 *	<body>: a record that is open has it, and so has what the person put it on meanwhile
-		 *
-		 *	@param		{Object|null}		held			What _heldRow() answered before the rows were drawn
-		 *
-		 *	@return		void
-		 */
-		_regain : function( held ) {
-
-			const elements = Nino.admin.elements;
-			// A field the drawing hides is still the active element for a moment and the browser takes the focus from it later (measured in Chromium: the search of a list that came back empty)
-			const lost = function() { return ( dc.activeElement ?? null ) === null || dc.activeElement === dc.body || dc.activeElement.closest('.nino-admin-hidden') !== null };
-
-			if( held === null || elements._directory === null || elements._record.isOpen() === true || lost() === false )
-				return;
-
-			if( held.row !== null && elements._directory.focusRow( held.row ) === true ) {
-
-				const row = dc.activeElement !== null && dc.activeElement !== dc.body ? dc.activeElement.closest('tr') : null;
-				const control = row === null || held.control < 0 ? undefined : Array.from( row.querySelectorAll('a, button, input, select, textarea') )[held.control];
-
-				if( control !== undefined )
-					control.focus();
-
-				return;
-			}
-
-			// A list with no rows has its search hidden, and a hidden field takes no focus: the sentence that says there are none has it
-			const search = elements._directory.el.querySelector('.nino-admin-table-search');
-
-			if( search !== null && search.closest('.nino-admin-hidden') === null ) {
-				elements._directory.focusSearch();
-				return;
-			}
-
-			const empty = elements._directory.el.querySelector('.nino-admin-empty');
-
-			if( empty !== null && empty.closest('.nino-admin-hidden') === null ) {
-				empty.setAttribute( 'tabindex', '-1' );
-				empty.focus();
-			}
 		},
 
 		/**
@@ -1510,15 +1434,22 @@
 						const asked = Nino.admin.router.current().parts;
 						const turn = elements._turn;
 
+						// The record that was closed for this address gave the focus to its row, and the list that is read draws its rows anew: the row is gone with the old drawing and the focus
+						// falls to <body> (measured in Chromium). It goes where a closed record sends it - its row, the search where the row is not there - unless the address opens a record or the
+						// person has put the focus somewhere else meanwhile (a button over the list), which is theirs
+						const held = dc.activeElement !== null && elements._directory !== null && elements._directory.el.contains( dc.activeElement ) === true && dc.activeElement.closest('tr') !== null ? dc.activeElement.closest('tr').dataset.row : null;
+
 						elements._loadRows( true, function() {
 
-							// The address the person typed while the list was on its way is the one on screen: it opens its element once the rows are in. The address the record wrote over is put back only
-							// where the person has not gone on (another element, another address), which is theirs and is not written over
-							if( turn === elements._turn )
-								Nino.admin.router.set( 'elements', asked );
+							if( turn !== elements._turn )
+								return;
 
 							elements._listFresh = true;
+							Nino.admin.router.set( 'elements', asked );
 							elements._record.follow();
+
+							if( held !== null && elements._record.isOpen() === false && ( ( dc.activeElement ?? null ) === null || dc.activeElement === dc.body ) && elements._directory.focusRow( held ) === false )
+								elements._directory.focusSearch();
 						}, function( status, response ) {
 
 							if( turn === elements._turn && elements._directory !== null )

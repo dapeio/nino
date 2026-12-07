@@ -1998,52 +1998,6 @@ check( '...and the picture of that element is uploaded to no path: the upload is
 unset( $_FILES['file'] );
 unlink( $uploadPng );
 
-// A type file with a syntax error, read by every action of the panel that reads a type: the answer of a type that is not there or has
-// no model, never a ParseError out of the request (which is a 500 in a live request)
-file_put_contents( $sandbox. '/private/elements/apibroken.php', "<?php return [ 'title' => 'Broken', 'model' => [ 'title' => [ 'type' => 'string' ] ], '*' => [ 'a' => [ 'title' => 'A' ] ] ;\n" );
-$brokenBytes = $typeBytesOf( 'apibroken' );
-$brokenCalls = [
-	'elements/types'		=> [],
-	'elements/list'			=> [ 'type' => 'apibroken' ],
-	'elements/get'			=> [ 'type' => 'apibroken', 'uri' => 'a' ],
-	'elements/fills'		=> [ 'type' => 'apibroken', 'field' => 'title' ],
-	'elements/save'			=> [ 'type' => 'apibroken', 'uri' => 'a', 'locale' => 'de_DE', 'fields' => [ 'title' => 'X' ] ],
-	'elements/delete'		=> [ 'type' => 'apibroken', 'uri' => 'a' ],
-	'elements/uploadimage'	=> [ 'type' => 'apibroken', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'pic' ],
-	'elements/removeimage'	=> [ 'type' => 'apibroken', 'uri' => 'a', 'locale' => 'de_DE', 'key' => 'pic' ],
-	'types/list'				=> [],
-	'types/get'					=> [ 'uri' => 'apibroken' ],
-	'types/save'				=> [ 'uri' => 'apibroken', 'title' => 'Broken', 'model' => [ 'title' => [ 'type' => 'string' ] ] ],
-	'types/create'			=> [ 'uri' => 'apibroken', 'title' => 'Broken', 'model' => [ 'title' => [ 'type' => 'string' ] ] ],
-];
-$brokenAnswers = [];
-foreach( $brokenCalls as $action => $data ) {
-	try {
-		$brokenAnswers[$action] = liveBytes( $appData, $action, $data )[0];
-	} catch( \Throwable $e ) {
-		$brokenAnswers[$action] = get_class( $e );
-	}
-}
-check( 'a type file with a syntax error: every action of the panel answers, none lets a ParseError out - the types and the list answer, a type that is not there and an element of it are a 404, a type that exists a 409, the rest a refusal',
-	$brokenAnswers === [ 'elements/types' => 200, 'elements/list' => 200, 'elements/get' => 404, 'elements/fills' => 403, 'elements/save' => 404, 'elements/delete' => 409, 'elements/uploadimage' => 400, 'elements/removeimage' => 400, 'types/list' => 200, 'types/get' => 404, 'types/save' => 404, 'types/create' => 409 ] );
-check( '...and the file is as it was', $typeBytesOf( 'apibroken' ) === $brokenBytes );
-unlink( $sandbox. '/private/elements/apibroken.php' );
-
-// A type file that returns no array is a type that is not there for the type editor as well: saving it wrote into the scalar and answered
-// a 500 with 'Cannot use a scalar value as an array' (measured with a file that returns 5)
-file_put_contents( $sandbox. '/private/elements/apiscalar.php', "<?php return 5;\n" );
-$scalarAnswers = [];
-foreach( [ 'types/save' => [ 'uri' => 'apiscalar', 'title' => 'Scalar', 'model' => [ 'title' => [ 'type' => 'string' ] ] ], 'types/get' => [ 'uri' => 'apiscalar' ], 'types/create' => [ 'uri' => 'apiscalar', 'title' => 'Scalar', 'model' => [ 'title' => [ 'type' => 'string' ] ] ] ] as $action => $data ) {
-	try {
-		$scalarAnswers[$action] = liveBytes( $appData, $action, $data )[0];
-	} catch( \Throwable $e ) {
-		$scalarAnswers[$action] = get_class( $e );
-	}
-}
-check( 'a type file that returns 5: types/save and types/get answer 404, types/create 409, and the file is as it was', $scalarAnswers === [ 'types/save' => 404, 'types/get' => 404, 'types/create' => 409 ] && $typeBytesOf( 'apiscalar' ) === "<?php return 5;\n" );
-unlink( $sandbox. '/private/elements/apiscalar.php' );
-unset( $appData['./nino/elements/cache'], $appData['./nino/filesystem/cache'] );
-
 // The write failures of the type editor: a 500 with its code and nothing written. A save and a create fail where the lock of the
 // type file cannot be taken - a directory stands in the place of the lock file, which no account, root included, can open as a file.
 // A delete fails where the file cannot be unlinked, which only a directory without write access does and which root is never refused:

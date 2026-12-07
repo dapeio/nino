@@ -210,15 +210,9 @@ namespace Nino\Modules\Elements {
 				return;
 			}
 
-			// A type file that does not parse is no type that can be opened: answered as one that is not there
-			try {
-				$typeData = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', false );
-			}
-			catch( \ParseError ) {
-				$typeData = false;
-			}
+			$typeData = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', false );
 
-			if( is_array( $typeData ) === false ) {
+			if( $typeData === false ) {
 				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
@@ -525,20 +519,6 @@ namespace Nino\Modules\Elements {
 
 			if( $danglingReference !== null ) {
 				self::_refuseReference( $request, $danglingReference );
-				return;
-			}
-
-			// A type file that does not parse, or returns no array, is a type that is not there: mutate() would let the ParseError out, and
-			// the callback below would write into the scalar it is handed. Measured with a file that ends in '] ;' and one that returns 5
-			try {
-				$stored = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', false );
-			}
-			catch( \ParseError ) {
-				$stored = null;
-			}
-
-			if( $stored !== false && is_array( $stored ) === false ) {
-				\Nino\Http::fail( $request, 404, 'unknown type', 'elements_type_unknown' );
 				return;
 			}
 
@@ -986,15 +966,7 @@ namespace Nino\Modules\Elements {
 				return;
 			}
 
-			// A file that is there and does not parse is a type that exists: it is repaired by hand, never written over
-			try {
-				$exists = \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', '' ) !== '';
-			}
-			catch( \ParseError ) {
-				$exists = true;
-			}
-
-			if( $exists === true ) {
+			if( \Nino\Filesystem::getFileContent( $appData, '/elements/'. $typeUri. '.php', '' ) !== '' ) {
 				\Nino\Http::fail( $request, 409, 'type already exists', 'types_exists', [], 'uri' );
 				return;
 			}
@@ -1185,18 +1157,9 @@ namespace Nino\Modules\Elements {
 			// the per-request cache, and nothing about a vanished file evicts them
 			unset( $appData['./nino/elements/cache'] );
 
-			foreach( array_keys( $filenames ) as $filename ) {
-
-				if( Admin::removable( $appData, $typeUri, (string) $filename ) === false )
-					continue;
-
-				\Nino\Images::delete( $appData, (string) $filename );
-
-				\Nino\Elements::tidyFolder( $appData, $typeUri, (string) $filename );
-			}
-
-			// The folder of the type goes once nothing is in it; names of an earlier upload lie directly in it and keep it
-			@rmdir( \Nino\Filesystem::path( $appData, '/images/elements/'. $typeUri ) );
+			foreach( array_keys( $filenames ) as $filename )
+				if( Admin::removable( $appData, $typeUri, (string) $filename ) === true )
+					\Nino\Images::delete( $appData, (string) $filename );
 
 			// A type that was deleted is on the list of what was removed
 			// (\Nino\Elements::REMOVED), with no element named: whoever puts a type

@@ -94,22 +94,6 @@ function warning( array &$appData, mixed &$data ): void {
 	trigger_error( 'a callback that warns', E_USER_WARNING );
 }
 
-/** A veto whose notice is worded like the sentence of a writer: the sentence a callback gives is its own, whatever it says */
-function sayingLocked( array &$appData, mixed &$data ): bool {
-	trigger_error( 'Element type \'/news\' could not be locked for writing.', E_USER_WARNING );
-	return false;
-}
-
-function sayingMissing( array &$appData, mixed &$data ): bool {
-	trigger_error( 'Missing required element key \'title\' in \'/news/first\'.', E_USER_WARNING );
-	return false;
-}
-
-function sayingWritten( array &$appData, mixed &$data ): bool {
-	trigger_error( 'Element \'/news/first\' could not be written.', E_USER_WARNING );
-	return false;
-}
-
 /** The refusal of a save that found fields changed since they were read: the seven keys and, on this refusal alone, what the fields hold in the file */
 function changedRefusal( array $stored ): array {
 
@@ -474,17 +458,6 @@ $saved = \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'title' => 'Not
 check( 'a callback that raises a notice of its own is caught like the notices of the writer: the save goes through and the caller sees none', $saved['ok'] === true && count( $leaked ) === $before );
 unset( $app['./nino/callbacks']['/nino/elements/news/update'] );
 
-// The code of a refusal comes from what the writer found itself; the notice of a callback is a sentence and no code, whatever it says
-foreach( [ 'sayingLocked' => 'Element type \'/news\' could not be locked for writing.', 'sayingMissing' => 'Missing required element key \'title\' in \'/news/first\'.', 'sayingWritten' => 'Element \'/news/first\' could not be written.' ] as $callback => $sentence ) {
-	\Nino\Callbacks::registerCallback( $app, '/nino/elements/news/update', $callback );
-	check( 'a veto of the update callback that says "'. $sentence. '": 400 elements_vetoed with that sentence', \Nino\Elements::save( $app, 'news', 'first', 'de_DE', [ 'title' => 'X' ] ) === refusal( 400, $sentence, 'elements_vetoed' ) );
-	unset( $app['./nino/callbacks']['/nino/elements/news/update'] );
-
-	\Nino\Callbacks::registerCallback( $app, '/nino/elements/delete/news', $callback );
-	check( '...the veto of the delete callback: 409 elements_vetoed with that sentence, and the element stays', \Nino\Elements::remove( $app, 'news', 'first' ) === refusal( 409, $sentence, 'elements_vetoed' ) && \Nino\Elements::getElement( $app, '/news/first', 'de_DE' ) !== false );
-	unset( $app['./nino/callbacks']['/nino/elements/delete/news'] );
-}
-
 // ---------------------------------------------------------------------------------------------------------------------------------
 echo "save() and remove() - the scoped rights of the account that is signed in\n";
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -696,60 +669,6 @@ rmdir( $snapsFile );
 file_put_contents( $snapsFile, $snapsWhole );
 unset( $app['./nino/elements/cache'], $app['./nino/callbacks']['/nino/elements/delete/snaps'] );
 check( 'a delete whose write fails: 409 elements_save_failed, and the element and its picture stay', $failed === refusal( 409, 'Element \'/snaps/one\' could not be written.', 'elements_save_failed' ) && $snapStands() === true );
-
-// A hook of /nino/elements/committed that throws runs after the type file is written: the pictures that the file does not name are deleted
-// all the same, the exception reaches the caller, and a picture another element names stays
-$throwing = static function( array &$appData, mixed &$data ): void { throw new \RuntimeException( 'the hook throws' ); };
-
-/** what a call throws, and nothing of what it answers */
-$thrown = static function( callable $call ): ?string {
-	try {
-		$call();
-	}
-	catch( \Throwable $e ) {
-		return $e->getMessage();
-	}
-	return null;
-};
-
-$snap();
-\Nino\Callbacks::registerCallback( $app, '/nino/elements/committed', $throwing );
-$exception = $thrown( static function() use ( &$app ): array { return \Nino\Elements::save( $app, 'snaps', 'one', 'de_DE', [ 'pic' => '' ] ); } );
-unset( $app['./nino/callbacks']['/nino/elements/committed'], $app['./nino/elements/cache'] );
-check( 'a save that empties an image field, and a committed hook that throws: the exception reaches the caller, the field is empty in the file, and the picture is gone', $exception === 'the hook throws' && str_contains( (string) file_get_contents( $snapsFile ), 'one.10x10.png' ) === false && is_file( $snapPicture ) === false );
-
-\Nino\Elements::deleteElement( $app, '/snaps/one' );
-$snap();
-\Nino\Callbacks::registerCallback( $app, '/nino/elements/committed', $throwing );
-$exception = $thrown( static function() use ( &$app ): array { return \Nino\Elements::remove( $app, 'snaps', 'one' ); } );
-unset( $app['./nino/callbacks']['/nino/elements/committed'] );
-check( 'a remove, and a committed hook that throws: the exception reaches the caller, the element is gone from the file, and its picture is gone', $exception === 'the hook throws' && str_contains( (string) file_get_contents( $snapsFile ), "'one'" ) === false && is_file( $snapPicture ) === false );
-$measured = \Nino\Elements::getElement( $app, '/snaps/one', 'de_DE' );
-check( '...and the next read in the same request shows the element gone', $measured === false );
-
-$snap();
-\Nino\Elements::insertElement( $app, '/snaps/two', [ 'title' => 'T', 'pic' => 'elements/snaps/one.10x10.png' ], 'de_DE' );
-\Nino\Callbacks::registerCallback( $app, '/nino/elements/committed', $throwing );
-$exception = $thrown( static function() use ( &$app ): array { return \Nino\Elements::remove( $app, 'snaps', 'one' ); } );
-unset( $app['./nino/callbacks']['/nino/elements/committed'] );
-check( 'a remove whose hook throws, of an element whose picture another element names: the picture stays', $exception === 'the hook throws' && is_file( $snapPicture ) === true );
-\Nino\Elements::deleteElement( $app, '/snaps/two' );
-@unlink( $snapPicture );
-$snap();
-
-// A callback of the write that reads the element fills the cache of the request with what the file holds before the write: the next
-// read of the same request shows what the write left
-$reading = static function( array &$appData, mixed &$data ): void { \Nino\Elements::getElement( $appData, '/snaps/one', 'de_DE' ); };
-\Nino\Callbacks::registerCallback( $app, '/nino/elements/delete/snaps', $reading );
-$removed = \Nino\Elements::remove( $app, 'snaps', 'one' );
-unset( $app['./nino/callbacks']['/nino/elements/delete/snaps'] );
-check( 'a delete callback that reads the element: after remove() the element is gone for getElement() as well', $removed === [ 'ok' => true ] && \Nino\Elements::getElement( $app, '/snaps/one', 'de_DE' ) === false );
-$snap();
-
-\Nino\Callbacks::registerCallback( $app, '/nino/elements/snaps/update', $reading );
-$saved = \Nino\Elements::save( $app, 'snaps', 'one', 'de_DE', [ 'title' => 'Read before the write' ] );
-unset( $app['./nino/callbacks']['/nino/elements/snaps/update'] );
-check( 'an update callback that reads the element: the answer of save() and the next read hold the new value', $saved['ok'] === true && $saved['element']['title'] === 'Read before the write' && ( \Nino\Elements::getElement( $app, '/snaps/one', 'de_DE' )['title'] ?? null ) === 'Read before the write' );
 
 signIn( $app, 'described' );
 check( 'a delete by an account without the right: 403, and the element and its picture stay', \Nino\Elements::remove( $app, 'snaps', 'one' ) === refusal( 403, 'not allowed to delete elements of this type', 'elements_delete_not_allowed' ) && $snapStands() === true );
