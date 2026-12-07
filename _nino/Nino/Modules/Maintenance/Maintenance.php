@@ -49,10 +49,12 @@ namespace Nino\Modules {
 	 *											left when neither template can be read.
 	 *
 	 *											A route that carries 'maintenance' => false is answered as
-	 *											usual - the login, and the pages of Modules\Legal.
+	 *											usual - the login, and the pages of Modules\Legal -, and so
+	 *											is a path a module names with open().
 	 *
 	 *											A signed-in account sees the site as it is, with a banner
-	 *											saying it is down for everybody else: callbackOutput() on
+	 *											saying it is down for everybody else on every page that is
+	 *											the maintenance page for them: callbackOutput() on
 	 *											/nino/http/output, the one hook that has the finished page.
 	 *
 	 *	@package						Dape/Nino
@@ -74,6 +76,18 @@ namespace Nino\Modules {
 		private const string LOCALE_FALLBACK	= 'en_US';
 
 		private const int DEFAULT_RETRY = 3600;
+
+		// Where _prepare() keeps, on the request, whether its route stays
+		// reachable while the site is down - what callbackOutput() asks
+		private const string OPEN = './nino/maintenance/open';
+
+		// What open() keeps for this request - a list of [ patterns, decide ],
+		// never persisted
+		private const string EXCEPTIONS = './nino/maintenance/exceptions';
+
+		// A plain path: one segment or more of letters, digits and . _ ~ -, none
+		// empty. A pattern may end in '/*' (see \Nino\Http::matchesPath())
+		private const string PLAIN = '#^(?:/[A-Za-z0-9._~-]+)+$#D';
 
 		// Used only where the project defines neither
 		// /module/maintenance/page/title nor /module/maintenance/page/text
@@ -220,6 +234,89 @@ namespace Nino\Modules {
 		}
 
 		/**
+		 *	Keep paths of a feature reachable while the site is in maintenance,
+		 *	for this request: what a route's 'maintenance' => false does, for paths
+		 *	whose routes the feature does not own or whose answer depends on who
+		 *	asks. Called from a module's init().
+		 *
+		 *	A pattern is an exact path ('/portal') or a subtree ('/crm/*', which
+		 *	is /crm and everything below it), as \Nino\Http::matchesPath() reads
+		 *	it, of plain segments - letters, digits and . _ ~ -, none of them . or
+		 *	.. - and never '/*'. It is matched against the path the routes read
+		 *	(the 'uri' of the request, after a listener of /nino/http/request
+		 *	mapped it), letter for letter, and only where a route answers that
+		 *	path: a path in another spelling ('//crm', '/CRM', '/crm/../x', an
+		 *	encoded character) matches nothing, and a path no route answers is
+		 *	the maintenance page, not the 404 page of the site.
+		 *
+		 *	$decide, where given, is asked once the pattern matched, with the
+		 *	request as the routes left it, and keeps the path reachable only where
+		 *	it answers true: function( array &$appData, array $request ): bool.
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$patterns			Exact paths and subtrees
+		 *	@param		callable|null	$decide			Asked for a path that matched; null keeps every matching path reachable
+		 *
+		 *	@return 	bool										false, with a warning and nothing kept, where a pattern is none
+		 */
+		public static function open( array &$appData, array $patterns, ?callable $decide = null ): bool {
+
+			foreach( $patterns as $pattern ) {
+
+				$path = is_string( $pattern ) === true && str_ends_with( $pattern, '/*' ) === true ? substr( $pattern, 0, -2 ) : $pattern;
+
+				if( is_string( $path ) === false || preg_match( self::PLAIN, $path ) !== 1 || array_intersect( explode( '/', $path ), [ '.', '..' ] ) !== [] ) {
+					trigger_error( 'Maintenance::open(): a pattern is no plain path, nothing was kept reachable', E_USER_WARNING );
+
+					return false;
+				}
+			}
+
+			if( $patterns === [] )
+				return false;
+
+			$appData[self::EXCEPTIONS][] = [ 'patterns' => array_values( $patterns ), 'decide' => $decide ];
+
+			return true;
+		}
+
+		/**
+		 *	Whether the request stays reachable while the site is in maintenance:
+		 *	its route says so, or a pattern of open() matches the path the routes
+		 *	read, a route answers it and the feature's question says yes
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$request
+		 *
+		 *	@return 	bool
+		 */
+		private static function _open( array &$appData, array $request ): bool {
+
+			if( ( $request['/nino/http/response']['maintenance'] ?? true ) === false )
+				return true;
+
+			$exceptions = $appData[self::EXCEPTIONS] ?? [];
+
+			if( is_array( $exceptions ) === false || $exceptions === [] )
+				return false;
+
+			$uri = (string) ( $request['/nino/http/request']['uri'] ?? '' );
+
+			if( preg_match( self::PLAIN, $uri ) !== 1 || array_intersect( explode( '/', $uri ), [ '.', '..' ] ) !== [] )
+				return false;
+
+			// A path no route answers is the 404 page of the site, which a visitor does not see while it is down
+			if( \Nino\Http::requestRoute( $appData, $uri, (string) ( $request['/nino/http/request']['method'] ?? '' ) ) === null )
+				return false;
+
+			foreach( $exceptions as $exception )
+				if( \Nino\Http::matchesPath( $uri, $exception['patterns'] ) === true && ( $exception['decide'] === null || ( $exception['decide'] )( $appData, $request ) === true ) )
+					return true;
+
+			return false;
+		}
+
+		/**
 		 *	The registered callback. Delegates the actual decision to
 		 *	_prepare(), then ends the request the moment it applied - a
 		 *	route-specific handler for this exact route is still to come
@@ -264,11 +361,6 @@ namespace Nino\Modules {
 			if( $uri === self::ADMIN_PREFIX || str_starts_with( $uri, self::ADMIN_PREFIX. '/' ) === true )
 				return false;
 
-			// A signed-in account sees the site as it is - how an operator
-			// checks a change before switching maintenance back off
-			if( \Nino\Auth::getCurrentUser( $appData ) !== false )
-				return false;
-
 			// A route that says so stays reachable: 'maintenance' => false in
 			// its definition, which Http::response() has mixed into the answer
 			// by now. The login has to - an operator who is not signed in must
@@ -276,8 +368,18 @@ namespace Nino\Modules {
 			// re-login dialog, to switch this back off or just to see the site
 			// as it is - and so have the imprint and the privacy policy
 			// (Modules\Legal), which a visitor is owed whatever the site is
-			// doing. Set by code or by config.php, never by a request
-			if( ( $request['/nino/http/response']['maintenance'] ?? true ) === false )
+			// doing. Set by code or by config.php, never by a request.
+			// Kept for callbackOutput() here, for a signed-in account too: a
+			// callback of the route may replace the whole answer later, and the
+			// field with it (Members' login page does)
+			$request[self::OPEN] = self::_open( $appData, $request );
+
+			// A signed-in account sees the site as it is - how an operator
+			// checks a change before switching maintenance back off
+			if( \Nino\Auth::getCurrentUser( $appData ) !== false )
+				return false;
+
+			if( $request[self::OPEN] === true )
 				return false;
 
 			$own = is_file( \Nino\Filesystem::path( $appData, '/templates/page-maintenance.tpl' ) );
@@ -470,6 +572,12 @@ namespace Nino\Modules {
 			$type 	= $request['/nino/http/response']['header']['Content-Type'] ?? 'text/html';
 
 			if( $uri === self::ADMIN_PREFIX || str_starts_with( $uri, self::ADMIN_PREFIX. '/' ) === true )
+				return;
+
+			// A route that stays reachable (see _prepare()) shows a visitor what it
+			// shows the account: the banner's sentence, that visitors see the
+			// maintenance page, is not true of it
+			if( ( $request[self::OPEN] ?? false ) === true )
 				return;
 
 			if( is_string( $body ) === false || is_string( $type ) === false || stripos( ltrim( $type ), 'text/html' ) !== 0 || stripos( $body, '</body>' ) === false )

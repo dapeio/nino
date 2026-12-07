@@ -232,7 +232,9 @@ because the endpoint of a form can share the `uri` of its page.
 A route MAY carry `'maintenance' => false`: `Modules\Maintenance` then leaves it
 reachable while the site is in maintenance. Only code or `config.php` sets it -
 the legal pages and `Auth`'s login route do - never a request, and the Routes
-panel keeps it when it saves a route.
+panel keeps it when it saves a route. A module keeps paths reachable that it does not
+route itself, or only for some requests, with `Modules\Maintenance::open()`
+([Maintenance](docs/_admin.md#maintenance)).
 
 A route MAY carry `'feature' => '<key>'`, or a list of keys `'feature' => [ '<a>', '<b>' ]`:
 it answers only while that feature is on, or every one of the list. For a feature that is

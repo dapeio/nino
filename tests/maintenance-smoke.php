@@ -276,6 +276,91 @@ foreach( $hookApp['./nino/callbacks']['/nino/http/output'][9] ?? [] as $hook )
 	$registered[] = $hook;
 check( 'init() registers the banner on /nino/http/output beside Cache\'s own callback (priority 9)', $registered === [ [ \Nino\Modules\Maintenance::class, 'callbackOutput' ] ] );
 
+// A route that stays reachable shows the account what a visitor gets there: no banner. The
+// decision is the one the response round made, so a callback of the route that replaces the
+// whole answer afterwards (and the field with it) brings no banner back
+$bannerApp['/nino/maintenance/status'] = true;
+$openPage = maintenanceRequest( '/impressum', 'GET', [ 'uri' => '/legal/imprint', 'maintenance' => false ] );
+$openPage['/nino/http/response']['body'] = $pageHtml;
+\Nino\Modules\Maintenance::_prepare( $bannerApp, $openPage );
+\Nino\Modules\Maintenance::callbackOutput( $bannerApp, $openPage );
+check( 'no banner for a signed-in account on a route with \'maintenance\' => false', str_contains( $openPage['/nino/http/response']['body'], 'role="status"' ) === false );
+$replaced = maintenanceRequest( '/.members/login', 'GET', [ 'maintenance' => false ] );
+\Nino\Modules\Maintenance::_prepare( $bannerApp, $replaced );
+$replaced['/nino/http/response'] = [ 'statusCode' => 400, 'header' => [], 'body' => $pageHtml ];
+\Nino\Modules\Maintenance::callbackOutput( $bannerApp, $replaced );
+check( '...nor where the route\'s callback replaced the whole answer after the response round', str_contains( $replaced['/nino/http/response']['body'], 'role="status"' ) === false );
+$closedPage = maintenanceRequest( '/about-us' );
+$closedPage['/nino/http/response']['body'] = $pageHtml;
+\Nino\Modules\Maintenance::_prepare( $bannerApp, $closedPage );
+\Nino\Modules\Maintenance::callbackOutput( $bannerApp, $closedPage );
+check( '...and the banner on a route a visitor gets the maintenance page for', substr_count( $closedPage['/nino/http/response']['body'], 'role="status"' ) === 1 );
+
+// open(): a feature keeps paths reachable, matched against the path the routes read
+$openApp = $appData;
+$openApp['/nino/maintenance/status'] = true;
+unset( $openApp['./nino/auth/current'], $openApp['./nino/maintenance/exceptions'] );
+$openApp['/nino/http/routes']['GET://news/item'] = [ 'uri' => '/news/item' ];
+$openApp['/nino/http/routes']['GET://about-us'] = [ 'uri' => '/about-us' ];
+$openApp['/nino/http/routes']['GET://secret'] = [ 'uri' => '/secret' ];
+$openApp['/nino/http/routes']['GET://.place'] = [ 'uri' => '/.place' ];
+$openApp['/nino/http/routes']['GET://files/*'] = [ 'uri' => '/files/*' ];
+$openApp['/nino/http/routes']['GET://About-us'] = [ 'uri' => '/About-us' ];
+$openApp['/nino/http/routes']['GET://newsx'] = [ 'uri' => '/newsx' ];
+$openApp['/nino/http/routes']['GET://counted'] = [ 'uri' => '/counted' ];
+check( 'open() takes exact paths and subtrees of plain segments', \Nino\Modules\Maintenance::open( $openApp, [ '/about-us', '/news/*', '/files/*' ] ) === true
+	&& \Nino\Modules\Maintenance::open( $openApp, [ '/secret' ], static fn( array &$appData, array $request ): bool => ( $request['/nino/http/request']['query']['let'] ?? '' ) === 'in' ) === true );
+$refusedPatterns = [];
+foreach( [ [ '/*' ], [ '/' ], [ '' ], [ 'news/*' ], [ '/a/../b' ], [ '/a//b' ], [ '/a%2Fb' ], [ '/A b' ], [ 1 ], [] ] as $patterns )
+	$refusedPatterns[] = ninoErrors( function() use ( &$openApp, $patterns ): void { \Nino\Modules\Maintenance::open( $openApp, $patterns ); } ) !== [] || $patterns === [];
+check( '...and refuses \'/*\', the root, a relative path, a dot segment, an empty segment, an encoded or other character, no string and no pattern, with a warning', array_unique( $refusedPatterns ) === [ true ] && count( $openApp['./nino/maintenance/exceptions'] ) === 2 );
+
+// A request as Http::request() reads it from the raw address, and what happens to it
+// while the site is down: true where it gets the maintenance page
+$visit = static function( string $rawUri, string $method = 'GET', ?string $mapped = null ) use ( &$openApp ): bool {
+	$copy = $openApp;
+	$server = [ 'REQUEST_METHOD' => $method, 'REQUEST_URI' => $rawUri, 'REMOTE_ADDR' => '127.0.0.1' ];
+	\Nino\Http::request( $copy, $server );
+	if( $mapped !== null )
+		$server['/nino/http/request']['uri'] = $mapped;
+	$server['/nino/http/response']['body'] = '<html>page</html>';
+	return \Nino\Modules\Maintenance::_prepare( $copy, $server );
+};
+check( 'a path open() names is answered as usual, a subtree below its prefix too', $visit( '/about-us' ) === false && $visit( '/news/item' ) === false && $visit( '/files/x' ) === false );
+check( '...with a slash at its end or a query', $visit( '/about-us/' ) === false && $visit( '/about-us?x=1' ) === false && $visit( '/news/item/?x=1' ) === false );
+check( '...another spelling is the maintenance page: other case, a doubled slash, a dot segment, an encoded character, a null byte', $visit( '/About-us' ) === true && $visit( '/ABOUT-US' ) === true && $visit( '//about-us' ) === true
+	&& $visit( '/./about-us' ) === true && $visit( '/x/../about-us' ) === true && $visit( '/about-us/..' ) === true && $visit( '/%61bout-us' ) === true
+	&& $visit( '/about-us%2F' ) === true && $visit( '/news%2Fitem' ) === true && $visit( '/news/%2e%2e/secret' ) === true && $visit( '/about-us%00' ) === true );
+check( '...so is another method, a path no route answers, a path beside the subtree and a dot segment below it', $visit( '/about-us', 'POST' ) === true && $visit( '/news/zzz' ) === true && $visit( '/news' ) === true && $visit( '/newsx' ) === true
+	&& $visit( '/news/../secret' ) === true && $visit( '/files/../secret' ) === true && $visit( '/files/./x' ) === true );
+check( '...and a path no pattern names, a route among them', $visit( '/' ) === true && $visit( '/nowhere' ) === true && $visit( '/.place' ) === true );
+check( '...the feature\'s question decides where it is given', $visit( '/secret' ) === true && $visit( '/secret?let=in' ) === false );
+$asked = 0;
+\Nino\Modules\Maintenance::open( $openApp, [ '/counted' ], static function( array &$appData, array $request ) use ( &$asked ): bool { $asked++; return false; } );
+$visit( '/about-us' );
+$visit( '/news/item' );
+$visit( '/newsx' );
+$visit( '/About-us' );
+check( '...a route with its own spelling or beside the subtree stays the maintenance page, and the question is not asked for a path no pattern names', $asked === 0 && $visit( '/counted' ) === true && $asked === 1 );
+check( '...a request a listener mapped to another path is judged by the path the routes read: a pattern names it, or it is the maintenance page', $visit( '/anything', 'GET', '/about-us' ) === false
+	&& $visit( '/about-us', 'GET', '/.place' ) === true && $visit( '/anything', 'GET', '/secret' ) === true );
+
+// The banner is the answer to the same question: none where open() keeps the path reachable
+$bannerOpen = $bannerApp;
+$bannerOpen['/nino/maintenance/status'] = true;
+$bannerOpen['/nino/http/routes'] = $openApp['/nino/http/routes'];
+$bannerOpen['./nino/maintenance/exceptions'] = $openApp['./nino/maintenance/exceptions'];
+$bannerOf = static function( string $rawUri ) use ( &$bannerOpen, $pageHtml ): int {
+	$copy = $bannerOpen;
+	$server = [ 'REQUEST_METHOD' => 'GET', 'REQUEST_URI' => $rawUri, 'REMOTE_ADDR' => '127.0.0.1' ];
+	\Nino\Http::request( $copy, $server );
+	$server['/nino/http/response']['body'] = $pageHtml;
+	\Nino\Modules\Maintenance::_prepare( $copy, $server );
+	\Nino\Modules\Maintenance::callbackOutput( $copy, $server );
+	return substr_count( $server['/nino/http/response']['body'], 'role="status"' );
+};
+check( 'a signed-in account sees no banner on a route open() keeps reachable, and the banner on the others', $bannerOf( '/about-us' ) === 0 && $bannerOf( '/news/item' ) === 0 && $bannerOf( '/secret' ) === 1 && $bannerOf( '/' ) === 1 && $bannerOf( '/nowhere' ) === 1 );
+
 // The fallback page renders both fills - a project's own text (however it
 // got there) always wins over the hardcoded default
 $appData['/nino/maintenance/status'] = true;
