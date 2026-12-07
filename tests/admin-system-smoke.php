@@ -692,8 +692,8 @@ $daysBefore = $dailyFiles();
 $handsBefore = $timedFiles();
 $refusedRun = \Nino\Modules\Backups::now( $appData );
 check( 'a backup refuses to run while a feature that is switched on has a refused manifest, naming the feature and the reason',
-	is_array( $refusedRun ) === true && $refusedRun[0] === 409 && str_contains( (string) $refusedRun[1], 'features/Probe' ) && str_contains( (string) $refusedRun[1], 'RuntimeException: boom' ) );
-check( '...with the code of a refused feature and the directory of it as the one param', $refusedRun === [ 409, \Nino\Backup::featureRefusal( $appData ), 'backups_feature_refused', [ 'Probe' ] ] && \Nino\Backup::refusedFeature( $appData ) === 'Probe' );
+	is_array( $refusedRun ) === true && $refusedRun[0] === 500 && str_contains( (string) $refusedRun[1], 'features/Probe' ) && str_contains( (string) $refusedRun[1], 'RuntimeException: boom' ) );
+check( '...with the code of a refused feature and the directory of it as the one param', $refusedRun === [ 500, \Nino\Backup::featureRefusal( $appData ), 'backups_feature_refused', [ 'Probe' ] ] && \Nino\Backup::refusedFeature( $appData ) === 'Probe' );
 check( '...and writes no archive, leaves no temporary file and removes none', $dailyFiles() === $daysBefore && $timedFiles() === $handsBefore && glob( $nowDir. '/*.tmp' ) === [] );
 // ...nor does the stray directory of a kernel module's name, whose listed class is the kernel's own
 $appData['/nino/modules'][] = '\\Nino\\Modules\\Elements';

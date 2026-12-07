@@ -697,10 +697,6 @@
 				if( typeof response.notice === 'object' && response.notice !== null )
 					created += Nino.admin.backups._noticeText( status, response.notice );
 
-				// A feature that is switched on and not installed: what it keeps is in no archive, which the note says in the same words
-				if( typeof response.note === 'object' && response.note !== null )
-					created += ' '+ Nino.adminUi.api.errorText( status, response.note );
-
 				// The new list replaces the old one; what was made is said once, as the toast
 				panel._apiCall( 'list', {}, function( code, body ) {
 
@@ -832,9 +828,6 @@
 								if( typeof response.notice === 'object' && response.notice !== null )
 									left += Nino.admin.backups._noticeText( status, response.notice );
 
-								if( typeof response.note === 'object' && response.note !== null )
-									left += ' '+ Nino.adminUi.api.errorText( status, response.note );
-
 								Nino.admin.backups._ended( left, Nino.admin.backups._named( response ) );
 								return;
 							}
@@ -858,9 +851,6 @@
 							// reloads: a line in the panel would be gone with the reload
 							if( typeof response.notice === 'object' && response.notice !== null )
 								said += Nino.admin.backups._noticeText( status, response.notice );
-
-							if( typeof response.note === 'object' && response.note !== null )
-								said += ' '+ Nino.adminUi.api.errorText( status, response.note );
 
 							// The restore ended the session - the sessions are part of what was
 							// restored, and the one that ran it is ended either way (see

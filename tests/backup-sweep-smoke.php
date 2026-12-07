@@ -133,7 +133,7 @@ function sweepModules( array &$appData, array $classes, ?array $only = null ): v
 		'/nino/locales/native'		=> $appData['/nino/locales/native'],
 		'/nino/locales/available'	=> $appData['/nino/locales/available'],
 		'/nino/modules'						=> $classes,
-	] );
+	] + ( isset( $appData['/nino/backup/key'] ) === true ? [ '/nino/backup/key' => $appData['/nino/backup/key'] ] : [] ) );
 
 	unset( $appData['./nino/features/all'] );
 

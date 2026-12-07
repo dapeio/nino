@@ -30,9 +30,7 @@ namespace Nino\Modules\Backups {
 	 *											The panel opens an archive with the key of this project only,
 	 *											which is the one in config.php and, as a copy, under
 	 *											private/.auth/ - the copy follows config.php at every request
-	 *											of the workbench, except where the key in config.php is a text
-	 *											that is none: that is not copied (see
-	 *											\Nino\Modules\Backups::_bootstrap()).
+	 *											of the workbench (see \Nino\Modules\Backups::_bootstrap()).
 	 *											The workbench neither shows nor exports the key: the setup
 	 *											wizard shows it once, as the recovery key, and an archive that
 	 *											is downloaded is of use with that key kept by the person who
@@ -139,8 +137,8 @@ namespace Nino\Modules\Backups {
 		 *
 		 *	"No copy" is only what a listing of the folder proves (or of its parent, where the folder is not there): a file that is there and cannot be read,
 		 *	a folder that cannot be searched, a directory or a pipe at the place are a copy in doubt, which may hold the key of every archive and is none that
-		 *	can be said to be missing. What the file holds is read as Backups reads it - the stub around base64, whitespace around and inside the value ignored
-		 *	- but strictly: a text that is no base64, or no stub, is no key and answers as a key of the wrong length does. The errors of the calls are
+		 *	can be said to be missing. What the file holds is read with the stub around base64, whitespace around and inside the value ignored,
+		 *	but strictly: a text that is no base64, or no stub, is no key and answers as a key of the wrong length does. The errors of the calls are
 		 *	silenced (the handler of the kernel ends the request on any of them) and judged by what the calls answer. Measured as a user that may not read
 		 *	the file: a warning of the open, then a TypeError out of substr() of the false it answered
 		 *
@@ -1083,7 +1081,7 @@ namespace Nino\Modules\Backups {
 			if( $dir === false )
 				return [ 404, 'no backup available', 'backups_gone' ];
 
-			// A copy in doubt opens no archive of the list and is not "no copy": the answer is the one the run has for it, and nothing is written. A key that was typed
+			// A copy in doubt opens no archive of the list and is not "no copy": the answer is backups_key_copy, and nothing is written. A key that was typed
 			// needs no copy: the restore goes on with it, and the safety snapshot is made with it as it is for a project that has none (see below)
 			if( $key === null )
 				return [ 500, 'the copy of the backup key could not be read', 'backups_key_copy' ];

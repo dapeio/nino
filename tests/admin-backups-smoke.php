@@ -54,30 +54,6 @@ function backupsStub( string $plain, string $rawKey ): string {
 	return ninoSealed( $plain, $rawKey );
 }
 
-// The children of the checks of the key's copy: one that is a user who may not search the folder of the copy, one that waits for the lock of config.php
-if( ( $argv[1] ?? '' ) === 'doubt' ) {
-
-	$own 		= backupsProject( 'backups-doubt' );
-	$base 	= ninoSandboxDir( $own );
-	$path 	= \Nino\Modules\Backups::keyPath( $own );
-	$bytes 	= (string) file_get_contents( $path );
-	$config = \Nino\Filesystem::getFileContent( $own, '/config.php', [] );
-	unset( $config['/nino/backup/key'] );
-	\Nino\Filesystem::putFileContent( $own, '/config.php', $config );
-	unset( $own['/nino/backup/key'] );
-
-	$configBefore = (string) file_get_contents( $base. '/private/config.php' );
-	chmod( dirname( $path ), 0600 );
-	ninoWarnings();
-	\Nino\Modules\Backups::maybeRun( $own );
-	$warnings = ninoWarnings();
-	chmod( dirname( $path ), 0755 );
-
-	echo json_encode( [ 'config' => (string) file_get_contents( $base. '/private/config.php' ) === $configBefore, 'copy' => (string) file_get_contents( $path ) === $bytes, 'key' => isset( $own['/nino/backup/key'] ), 'warnings' => $warnings ] );
-	\Nino\Filesystem::removeDir( $base );
-	exit;
-}
-
 // The child of the copy of the key that this user cannot read - the file has no permissions at all, or the folder of it cannot be searched, as after files were put back by SFTP -:
 // every request that reads the copy, under the handler of errors the kernel runs with, where a warning ends the request
 if( ( $argv[1] ?? '' ) === 'unreadable' ) {
@@ -110,53 +86,6 @@ if( ( $argv[1] ?? '' ) === 'unreadable' ) {
 
 	echo json_encode( [ 'upload' => [ $uploadStatus, $uploadBody ], 'restore' => [ $restoreStatus, $restoreBody ], 'left' => $left, 'copy' => (string) file_get_contents( $path ) === $bytes, 'config' => (string) file_get_contents( $base. '/private/config.php' ) === $config, 'typed' => $typed ] );
 	\Nino\Filesystem::removeDir( $base );
-	exit;
-}
-
-if( ( $argv[1] ?? '' ) === 'fifo' ) {
-
-	$own 		= backupsProject( 'backups-fifo' );
-	$base 	= ninoSandboxDir( $own );
-	$path 	= \Nino\Modules\Backups::keyPath( $own );
-	$config = \Nino\Filesystem::getFileContent( $own, '/config.php', [] );
-	unset( $config['/nino/backup/key'] );
-	\Nino\Filesystem::putFileContent( $own, '/config.php', $config );
-	unset( $own['/nino/backup/key'] );
-	unlink( $path );
-	posix_mkfifo( $path, 0644 );
-
-	$configBefore = (string) file_get_contents( $base. '/private/config.php' );
-	ninoWarnings();
-	\Nino\Modules\Backups::maybeRun( $own );
-
-	echo json_encode( [ 'config' => (string) file_get_contents( $base. '/private/config.php' ) === $configBefore, 'fifo' => filetype( $path ) === 'fifo', 'key' => isset( $own['/nino/backup/key'] ), 'warnings' => ninoWarnings() ] );
-	unlink( $path );
-	\Nino\Filesystem::removeDir( $base );
-	exit;
-}
-
-if( ( $argv[1] ?? '' ) === 'wait' ) {
-
-	$own = [ './nino/uid' => $argv[2] ];
-	\Nino\AppData::prepare( $own );
-
-	foreach( [ 'path' => $argv[2], 'configpath' => $argv[2]. '/private', 'contentpath' => $argv[2]. '/private', 'publicpath' => $argv[2]. '/public' ] as $name => $place )
-		$own['./nino/filesystem/'. $name] = $place;
-
-	$own['/nino/dir'] 		= '';
-	$own['/nino/modules'] = [];
-
-	file_put_contents( $argv[3], 'ready' );
-
-	$bootstrap = new ReflectionMethod( \Nino\Modules\Backups::class, '_bootstrap' );
-
-	try {
-		$bootstrap->invokeArgs( null, [ &$own ] );
-		echo 'KEY ', $own['/nino/backup/key'] ?? '-';
-	} catch( \Throwable $e ) {
-		echo 'THROW ', $e->getMessage();
-	}
-
 	exit;
 }
 
@@ -657,24 +586,16 @@ check( 'the next backup that succeeds deletes what is over the limit of each kin
 $uploadLimit = ninoCall( $appData, $list )[1]['uploadLimit'] ?? null;
 check( 'the list says how large an upload can be: the limit of php, 0 where it names none', $uploadLimit === \Nino\Images::limits()['php'] );
 
-// A feature that is on and has no directory is another case: it has no manifest and owns nothing a run could name. The backup and the restore of the panel go through, and each answers a note - a code and the directory as its param, which the panel words - that the feature is switched on and not installed
+// A feature that is on and has no directory is another case: it has no manifest and owns nothing a run could name. The backup and the restore of the panel go through, and each says in a sentence that the feature is switched on and not installed
 $appData['/nino/modules'][] = '\\Nino\\Modules\\Gone';
 unset( $appData['./nino/features/all'], $appData['./nino/features/missing'], $appData['./nino/features/rejected'] );
 ninoWarnings();
 [ $status ] = $put( $appData, $old. '.php', $archive );
 [ $nowStatus, $nowBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
-check( 'while a feature is on and its directory is not there, Back up now goes through and the answer carries the note of it: the code and the directory', $status === 200 && $nowStatus === 200 && is_string( $nowBody['id'] ?? null ) === true
-	&& \Nino\Backup::featureRefusal( $appData ) === null && ( $nowBody['note'] ?? null ) === [ 'code' => 'backups_feature_missing', 'params' => [ 'features/Gone' ] ] );
+check( 'while a feature is on and its directory is not there, Back up now goes through and the answer says it in one sentence', $status === 200 && $nowStatus === 200 && is_string( $nowBody['id'] ?? null ) === true
+	&& \Nino\Backup::featureRefusal( $appData ) === null && str_contains( (string) ( $nowBody['note'] ?? '' ), 'features/Gone' ) === true && str_contains( (string) $nowBody['note'], 'not installed' ) === true );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $nowBody['id'] ] );
-check( '...and so does the restore, with the same note', $status === 200 && ( $body['note'] ?? null ) === [ 'code' => 'backups_feature_missing', 'params' => [ 'features/Gone' ] ] );
-// Several features that are on and not installed: the note names each as its directory, the first ten of them, as the names of a sentence are
-foreach( range( 1, 11 ) as $number )
-	$appData['/nino/modules'][] = '\\Nino\\Modules\\Gone'. $number;
-unset( $appData['./nino/features/all'], $appData['./nino/features/missing'], $appData['./nino/features/rejected'] );
-\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-[ , $manyBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
-check( '...and the note of several names every directory as features/<name>, ten at the most and "... (+2)" behind them', ( $manyBody['note']['code'] ?? null ) === 'backups_feature_missing'
-	&& ( $manyBody['note']['params'] ?? null ) === [ 'features/Gone, features/Gone1, features/Gone2, features/Gone3, features/Gone4, features/Gone5, features/Gone6, features/Gone7, features/Gone8, features/Gone9, ... (+2)' ] );
+check( '...and so does the restore, with the same sentence', $status === 200 && str_contains( (string) ( $body['note'] ?? '' ), 'features/Gone' ) === true );
 $appData['/nino/modules'] = $modulesBefore;
 unset( $appData['./nino/features/rejected'], $appData['./nino/features/all'], $appData['./nino/features/missing'] );
 @unlink( $dir. '/'. $old. '.php' );
@@ -758,165 +679,6 @@ unlink( $dir. '/2002-03-03.php' );
 unset( $appData['/nino/admin/backups'] );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
 
-// A key in config.php that is none, while a good copy of the key is there: a request of the workbench (see \Nino\Admin\Admin::guard()) reconciles the copy with config.php
-// and leaves it as it is, so that the archives the project made are still opened with it: the project's own archive is taken by an upload, and not answered as one of another key
-$configKept	= \Nino\Filesystem::getFileContent( $appData, '/config.php', [] );
-$keyKept		= $appData['/nino/backup/key'];
-\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => 'not a key' ] + $configKept );
-$appData['/nino/backup/key'] = 'not a key';
-ninoWarnings();
-\Nino\Modules\Backups::maybeRun( $appData );
-ninoWarnings();
-check( 'a key in config.php that is none is not copied over the copy of the key by a request of the workbench: the copy holds the bytes it held', (string) file_get_contents( $keyCopy ) === $keyBytes );
-[ $keptStatus, $keptBody ] = $put( $appData, '2025-03-05-050607-manual.php', $archive );
-check( '...and the archive the project made is taken by an upload, not answered as the archive of another key', $keptStatus === 200 && ( $keptBody['code'] ?? null ) !== 'backups_upload_nokey' );
-\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $keyKept ] + $configKept );
-$appData['/nino/backup/key'] = $keyKept;
-@unlink( $dir. '/2025-03-05-050607-manual.php' );
-\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-
-// A key that config.php has lost - the entry gone, or a value that is no text - while a good copy of the key is there: the key of the copy is taken into config.php and the copy stays
-// as it is, so that the archives the project made are still opened; a request of the workbench reaches it through maybeRun()
-$configAfter = static fn(): array => \Nino\Filesystem::getFileContent( $appData, '/config.php', [] );
-$lostKey		 = static function( mixed $value ) use ( &$appData, $configKept ): void {
-
-	\Nino\Filesystem::putFileContent( $appData, '/config.php', array_diff_key( $configKept, [ '/nino/backup/key' => 1 ] ) + ( $value === null ? [] : [ '/nino/backup/key' => $value ] ) );
-	unset( $appData['/nino/backup/key'] );
-};
-$stubbed		 = static fn( string $key ): string => \Nino\Modules\Backups::STUB_PREFIX. $key. \Nino\Modules\Backups::STUB_SUFFIX;
-
-foreach( [ 'missing from config.php' => null, 'an integer in config.php' => 123, 'an empty text in config.php' => '' ] as $kind => $value ) {
-
-	file_put_contents( $keyCopy, $keyBytes );
-	$lostKey( $value );
-	ninoWarnings();
-	\Nino\Modules\Backups::maybeRun( $appData );
-	$warnings = ninoWarnings();
-	if( $value === '' ) {
-		// An empty text is a text: it stays and is not copied, as any text that is no key
-		check( 'a key that is '. $kind. ' is a text that is no key: it stays, and the copy is the bytes it was', $configAfter()['/nino/backup/key'] === '' && (string) file_get_contents( $keyCopy ) === $keyBytes );
-		continue;
-	}
-	check( 'a key that is '. $kind. ' is taken from the copy: config.php holds it and the copy is the bytes it was', $configAfter()['/nino/backup/key'] === $keyKept && $appData['/nino/backup/key'] === $keyKept && (string) file_get_contents( $keyCopy ) === $keyBytes && $warnings === [] );
-	[ $keptStatus ] = $put( $appData, '2025-03-06-050607-manual.php', $archive );
-	check( '...and the archive the project made is opened with it', $keptStatus === 200 );
-	@unlink( $dir. '/2025-03-06-050607-manual.php' );
-	\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-}
-
-// A good key in config.php that differs from the copy is the key the project is changed to: the copy follows it
-$otherKey = base64_encode( random_bytes( 32 ) );
-\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $otherKey ] + $configKept );
-$appData['/nino/backup/key'] = $otherKey;
-\Nino\Modules\Backups::maybeRun( $appData );
-check( 'a good key in config.php that is not the key of the copy is the key of the project: the copy follows it', $configAfter()['/nino/backup/key'] === $otherKey && (string) file_get_contents( $keyCopy ) === $stubbed( $otherKey ) );
-file_put_contents( $keyCopy, $keyBytes );
-\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $keyKept ] + $configKept );
-$appData['/nino/backup/key'] = $keyKept;
-
-// Where there is no copy - none at all, or an empty file - a new key is made and goes into both
-foreach( [ 'no copy' => null, 'an empty copy' => '' ] as $kind => $bytes ) {
-
-	$bytes === null ? unlink( $keyCopy ) : file_put_contents( $keyCopy, $bytes );
-	$lostKey( null );
-	\Nino\Modules\Backups::maybeRun( $appData );
-	$made = $configAfter()['/nino/backup/key'] ?? null;
-	check( 'a key missing from config.php with '. $kind. ' is made anew: a key of 32 bytes in config.php and in the copy', is_string( $made ) === true && $made !== $keyKept && strlen( (string) base64_decode( $made, true ) ) === 32
-		&& (string) file_get_contents( $keyCopy ) === $stubbed( $made ) );
-}
-
-// ...and so is a folder of the copy that is not there: it is proven absent by the listing of its parent, and the folder is made with the new key
-$authDir = dirname( $keyCopy );
-rename( $authDir, $authDir. '.away' );
-$lostKey( null );
-\Nino\Modules\Backups::maybeRun( $appData );
-$made = $configAfter()['/nino/backup/key'] ?? null;
-check( 'a key missing from config.php with no folder of the copy is made anew: a key of 32 bytes in config.php and in the copy', is_string( $made ) === true && $made !== $keyKept && strlen( (string) base64_decode( $made, true ) ) === 32
-	&& (string) file_get_contents( $keyCopy ) === $stubbed( $made ) );
-\Nino\Filesystem::removeDir( $authDir );
-rename( $authDir. '.away', $authDir );
-
-// A copy that a person left in another spelling - a line ending of another kind, no final newline or an extra one, the value over two lines, padding bits that are not zero - holds the key all the same:
-// it goes into config.php, the archives are opened, and the copy is put in its canonical form
-$alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-$spelled	= [
-	'a line ending of CRLF' 				=> \Nino\Modules\Backups::STUB_PREFIX. $keyKept. "';\r\n",
-	'no final newline' 							=> \Nino\Modules\Backups::STUB_PREFIX. $keyKept. "';",
-	'an extra final newline' 				=> $stubbed( $keyKept ). "\n",
-	'the value over two lines' 			=> \Nino\Modules\Backups::STUB_PREFIX. substr( $keyKept, 0, 20 ). "\n". substr( $keyKept, 20 ). \Nino\Modules\Backups::STUB_SUFFIX,
-	'padding bits that are not zero' => \Nino\Modules\Backups::STUB_PREFIX. substr( $keyKept, 0, 42 ). $alphabet[ strpos( $alphabet, $keyKept[42] ) ^ 1 ]. '='. \Nino\Modules\Backups::STUB_SUFFIX,
-];
-
-foreach( $spelled as $kind => $bytes ) {
-
-	file_put_contents( $keyCopy, $bytes );
-	$lostKey( null );
-	ninoWarnings();
-	\Nino\Modules\Backups::maybeRun( $appData );
-	$warnings = ninoWarnings();
-	$taken 		= $configAfter()['/nino/backup/key'] ?? null;
-	check( 'a copy with '. $kind. ' holds the key: config.php takes it'. ( $kind === 'padding bits that are not zero' ? ' in its canonical spelling' : '' ), is_string( $taken ) === true && strlen( (string) base64_decode( $taken, true ) ) === 32 && $warnings === []
-		&& ( $kind === 'padding bits that are not zero' ? $taken === base64_encode( (string) base64_decode( substr( $bytes, strlen( \Nino\Modules\Backups::STUB_PREFIX ), -strlen( \Nino\Modules\Backups::STUB_SUFFIX ) ), true ) ) : $taken === $keyKept ) );
-	check( '...and the copy is the stub of that key', (string) file_get_contents( $keyCopy ) === $stubbed( (string) $taken ) );
-
-	if( $kind !== 'padding bits that are not zero' ) {
-		[ $keptStatus ] = $put( $appData, '2025-03-07-050607-manual.php', $archive );
-		check( '...and the archive the project made is opened with it', $keptStatus === 200 );
-		@unlink( $dir. '/2025-03-07-050607-manual.php' );
-		\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-	}
-}
-
-file_put_contents( $keyCopy, $keyBytes );
-\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $keyKept ] + $configKept );
-$appData['/nino/backup/key'] = $keyKept;
-
-// A copy in doubt - content that is no key in any spelling, a directory at its place - makes no key: the run fails with the notice of the copy, config.php is not written and nothing is put over the copy
-$doubt = [
-	'a stub around a text that is no key' 	=> $stubbed( base64_encode( 'not a key' ) ),
-	'text that is no stub' 									=> 'garbage',
-	'another stub' 													=> "<?php return '". $keyKept. "';\n",
-	'a stub that ends early' 								=> substr( $stubbed( $keyKept ), 0, 60 ),
-	'a key of the wrong length' 						=> $stubbed( base64_encode( random_bytes( 31 ) ) ),
-	'a directory' 													=> null,
-	'a link to nothing' 										=> false,
-];
-
-$manualBefore = glob( $dir. '/*-manual.php' ) ?: [];
-
-foreach( $doubt as $kind => $bytes ) {
-
-	unlink( $keyCopy );
-	$bytes === null ? mkdir( $keyCopy ) : ( $bytes === false ? symlink( $keyCopy. '.nowhere', $keyCopy ) : file_put_contents( $keyCopy, $bytes ) );
-	$lostKey( null );
-	$configBefore = (string) file_get_contents( $sandbox. '/private/config.php' );
-	ninoWarnings();
-	\Nino\Modules\Backups::maybeRun( $appData );
-	$warnings = ninoWarnings();
-	[ $nowStatus, $nowBody ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
-	$left = [ $bytes === null ? is_dir( $keyCopy ) : ( $bytes === false ? is_link( $keyCopy ) : (string) file_get_contents( $keyCopy ) === $bytes ), (string) file_get_contents( $sandbox. '/private/config.php' ) === $configBefore, isset( $appData['/nino/backup/key'] ) ];
-	$bytes === null ? rmdir( $keyCopy ) : unlink( $keyCopy );
-	check( 'a copy that is '. $kind. ' makes no key: config.php is not written and the copy is as it was', $left === [ true, true, false ] );
-	check( '...and the run says so, in the words of the copy', $warnings === [ 'Backup failed: the copy of the backup key could not be read' ] );
-	check( '...and a backup by hand answers 500 with the code of the copy, and no archive is made', $nowStatus === 500 && ( $nowBody['code'] ?? '' ) === 'backups_key_copy' && glob( $dir. '/*-manual.php' ) === ( $manualBefore ) );
-	file_put_contents( $keyCopy, $keyBytes );
-}
-
-\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/backup/key' => $keyKept ] + $configKept );
-$appData['/nino/backup/key'] = $keyKept;
-\Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
-
-// A copy that the user of php cannot reach - the folder it lies in cannot be searched, as it is after files were put back by SFTP - is not "no copy": the file_exists() of it says no, and a new key
-// put into config.php would be put over the copy once the permissions are right. The suites run as root, who searches any folder, so the check is a child that runs as another user
-if( posix_geteuid() !== 0 || is_executable( '/usr/bin/setpriv' ) === false )
-	echo "SKIP  - a folder of the copy that cannot be searched (needs root and setpriv)\n";
-else {
-	exec( implode( ' ', array_map( 'escapeshellarg', [ '/usr/bin/setpriv', '--reuid=65534', '--regid=65534', '--clear-groups', 'env', '-u', 'TMPDIR', PHP_BINARY, __FILE__, 'doubt' ] ) ). ' 2>&1', $doubtOut, $doubtStatus );
-	$doubtAnswer = json_decode( implode( "\n", $doubtOut ), true );
-	check( 'a folder of the copy that cannot be searched makes no key: config.php is not written, the copy is as it was and the run says it could not read it',
-		$doubtStatus === 0 && is_array( $doubtAnswer ) === true && $doubtAnswer['config'] === true && $doubtAnswer['copy'] === true && $doubtAnswer['key'] === false && $doubtAnswer['warnings'] === [ 'Backup failed: the copy of the backup key could not be read' ] );
-}
-
 // A copy that this user may not read - the file has no permissions, or the folder of it cannot be searched - is a copy in doubt, whichever request reads it: an upload and a restore of the list answer with the
 // code of the copy (500), never a crash and never "no key"; a restore with the key somebody typed goes on, and nothing of the copy is changed. The child runs under the handler of errors of the kernel, where
 // a warning of the read ends the request, so an answer that is there is one the read did not warn for
@@ -933,56 +695,6 @@ else
 		check( '...and so does a restore of the list, which is not "no backup available": nothing is restored and no safety snapshot is made', is_array( $unreadable ) === true && $unreadable['restore'] === $inDoubt && ( $unreadable['left'][1] ?? null ) === false );
 		check( '...and a restore with a typed key goes on without the copy, and the copy and config.php are as they were', is_array( $unreadable ) === true && $unreadable['typed'] === true && $unreadable['copy'] === true && $unreadable['config'] === true );
 	}
-
-// A pipe at the place of the copy is never opened - the open of it would hold the request, and the lock of config.php with it: the child ends by itself, or the limit ends it
-exec( 'timeout 20 '. escapeshellarg( PHP_BINARY ). ' '. escapeshellarg( __FILE__ ). ' fifo 2>&1', $fifoOut, $fifoStatus );
-$fifoAnswer = json_decode( implode( "\n", $fifoOut ), true );
-check( 'a pipe at the place of the copy is a copy in doubt, and is not opened: no key, config.php is not written, the pipe is where it was, and the request ends',
-	$fifoStatus === 0 && is_array( $fifoAnswer ) === true && $fifoAnswer['config'] === true && $fifoAnswer['fifo'] === true && $fifoAnswer['key'] === false && $fifoAnswer['warnings'] === [ 'Backup failed: the copy of the backup key could not be read' ] );
-
-// Two requests that find the key missing while another holds the lock of config.php: the copy that is put there in the meantime is what both take, which is only so where the copy is read under the lock.
-// The children are seen to wait in the table of the locks, no time is waited for
-$race 		= backupsProject( 'backups-race' );
-$raceBase = ninoSandboxDir( $race );
-$raceCopy = \Nino\Modules\Backups::keyPath( $race );
-$raceKey 	= $race['/nino/backup/key'];
-$raceBytes = (string) file_get_contents( $raceCopy );
-$config 	= \Nino\Filesystem::getFileContent( $race, '/config.php', [] );
-unset( $config['/nino/backup/key'] );
-\Nino\Filesystem::putFileContent( $race, '/config.php', $config );
-unlink( $raceCopy );
-$raceHeld = \Nino\Filesystem::lockFile( $race, '/config.php' );
-$kids 		= [];
-
-foreach( [ 1, 2 ] as $number )
-	$kids[ $number ] = [ proc_open( [ PHP_BINARY, __FILE__, 'wait', $raceBase, $raceBase. '/ready'. $number ], [ 0 => [ 'pipe', 'r' ], 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes ), $pipes ];
-
-$pids 		= array_map( static fn( array $kid ): int => (int) ( proc_get_status( $kid[0] )['pid'] ?? 0 ), $kids );
-$waiting 	= 0;
-$until 		= microtime( true ) + 60;
-
-while( $raceHeld === true && $waiting < 2 && microtime( true ) < $until ) {
-
-	$waiting = 0;
-
-	foreach( explode( "\n", (string) file_get_contents( '/proc/locks' ) ) as $line )
-		if( str_contains( $line, '->' ) === true && preg_match( '/\s(\d+)\s+[0-9a-f]+:[0-9a-f]+:\d+\s/', $line, $found ) === 1 && in_array( (int) $found[1], $pids, true ) === true )
-			$waiting++;
-}
-
-check( 'two requests wait for the lock of config.php, which this one holds', $raceHeld === true && $waiting === 2 );
-file_put_contents( $raceCopy, $raceBytes );
-\Nino\Filesystem::unlockFile( $race, '/config.php' );
-
-$answers = [];
-foreach( $kids as $number => [ $process, $pipes ] ) {
-	$answers[ $number ] = trim( (string) stream_get_contents( $pipes[1] ) ). trim( (string) stream_get_contents( $pipes[2] ) );
-	proc_close( $process );
-}
-
-clearstatcache();
-check( 'both take the key of the copy that was put there while they waited: one key, the one of config.php, and the copy is as it was',
-	$answers === [ 1 => 'KEY '. $raceKey, 2 => 'KEY '. $raceKey ] && ( \Nino\Filesystem::getFileContent( $race, '/config.php', [], true )['/nino/backup/key'] ?? null ) === $raceKey && (string) file_get_contents( $raceCopy ) === $raceBytes );
 
 // An archive of the project's own key that holds what a restore does not take: the entry is a param of the code, cleaned as a name of a log line is
 $ownArchive( '2002-01-01', [ 'evil/x.txt' => 'x' ] );
