@@ -88,6 +88,8 @@ return [
 	'[[/_admin/error/roles_conflict]]'	=> 'The role “%s” was changed by another tab or another person since you opened it.',
 	'[[/_admin/error/roles_conflict_gone]]'	=> 'The role “%s” was deleted by another tab or another person since you opened it.',
 	'[[/_admin/error/roles_invalid_stamp]]'	=> 'The state of the role that was read is not valid.',
+	'[[/_admin/error/users_conflict]]'	=> 'The account “%s” was changed by another tab or another person since you opened it.',
+	'[[/_admin/error/users_invalid_stamp]]'	=> 'The state of the account that was read is not valid.',
 	'[[/_admin/users/label/deactivate]]'	=> 'Deactivate account',
 	'[[/_admin/users/label/activate]]'	=> 'Activate account',
 	'[[/_admin/users/confirm/deactivate]]'	=> 'Really deactivate this account? It can no longer log in, and all its sessions are ended.',

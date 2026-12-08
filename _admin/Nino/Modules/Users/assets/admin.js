@@ -834,6 +834,7 @@
 				labels : { prev : word('/_admin/users/record/prev'), next : word('/_admin/users/record/next'), createTitle : word('/_admin/users/label/new'), createSave : word('/_admin/users/label/create'), created : word('/_admin/users/msg/created') },
 				body : panel._body,
 				save : panel._save,
+				reload : panel._reload,
 				danger : { label : word('/_admin/users/label/delete'), hidden : panel._noDelete, run : panel._remove },
 				actions : [
 					{ label : word('/_admin/users/label/logoutall'), run : panel._logoutAll },
@@ -926,6 +927,10 @@
 				return body;
 			}
 
+			// The state of the account this form is drawn from, which its save sends back: an account that is another since is a conflict. A save that went through gives
+			// the form the stamp of what it wrote
+			ctx.view = { stamp : typeof row.entry.stamp === 'string' ? row.entry.stamp : null };
+
 			// Whether the account is deactivated or locked, and its last login
 			panel._stateLine = Nino.adminUi.el( 'span', '', panel._stateParts( row.entry ).join(' · ') );
 			body.appendChild( Nino.adminUi.readLine( { label : word('/_admin/users/label/state'), node : panel._stateLine } ) );
@@ -967,7 +972,9 @@
 
 		/**
 		 *	Save what the record holds: a new account is created, an account is written - address, name, password and the role, where it changed, in one request. What
-		 *	was not changed sends nothing. What is wrong with a field is said at the field before anything is sent, and what the server refuses stands at the field it names
+		 *	was not changed sends nothing. What is wrong with a field is said at the field before anything is sent, and what the server refuses stands at the field it names.
+		 *	The save carries the stamp of the state the form was drawn from: an account that another tab or person changed since is the question of the workbench, which the
+		 *	record asks (Overwrite is the save with ctx.overwrite, sent without the stamp)
 		 *
 		 *	@param		{Object}		row
 		 *	@param		{Object}		ctx
@@ -1022,7 +1029,17 @@
 			if( current.isSelf === true )
 				payload.currentPassword = curInput.value;
 
+			// The account as the form was drawn from it: the server writes only where the account is that. Overwrite is the save that answers a conflict, and it is
+			// sent without the stamp - the person has said that what is there is to be written over. Measured in Chromium: two admins saved the name of one account from two
+			// tabs, and the second save, from the form it read before the first, replaced the first name with no question
+			if( ctx.overwrite !== true && ctx.view !== undefined && typeof ctx.view.stamp === 'string' )
+				payload.stamp = ctx.view.stamp;
+
 			panel._apiCall( 'save', payload, function( status, response ) {
+
+				// Another tab or another person changed the account since the form was drawn: the question of the workbench, asked by the record
+				if( status === 409 && response !== null && typeof response === 'object' && response.code === 'users_conflict' )
+					return done( false, { conflict : true, error : Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' ) } );
 
 				if( status !== 200 || response === null || typeof response !== 'object' || typeof response.mail !== 'string' )
 					return done( false, { error : panel._refused( form, status, response, '/_admin/users/error/save' ) } );
@@ -1030,6 +1047,15 @@
 				Nino.adminUi.clearFieldErrors( form );
 
 				const user = Object.assign( {}, current.entry, { mail : response.mail } );
+
+				// The stamp the save answered - computed under its lock -, not the one a read after it finds: a change somebody else makes in between is a conflict for the
+				// next save of the form and is not taken for the state the form has
+				if( typeof response.stamp === 'string' )
+					user.stamp = response.stamp;
+				else
+					delete user.stamp;
+
+				ctx.view = { stamp : typeof response.stamp === 'string' ? response.stamp : null };
 
 				if( typeof response.name === 'string' ) {
 					user.name = response.name;
@@ -1065,6 +1091,46 @@
 				panel._draw();
 				panel._directory.update( panel._rows, response.mail );
 				done( true, { row : panel._find( response.mail ) } );
+			} );
+		},
+
+		/**
+		 *	The answer Reload of the question of a conflict: the list is read and the record shows the account as it is stored, what was typed in this tab is dropped. An account
+		 *	that is gone, or that the signed-in one may not change any more, is no account to show: the record is let go, with what was typed in it - the question has said that
+		 *	Reload drops it -, and the directory says that the account is not there
+		 *
+		 *	@param		{string}		key
+		 *	@param		{Function}	done					done( row ) with the row of the account as it is stored, null where it could not be read or is gone
+		 *
+		 *	@return		void
+		 */
+		_reload : function( key, done ) {
+
+			const panel = Nino.admin.users;
+
+			panel._apiCall( 'list', {}, function( status, response ) {
+
+				if( status !== 200 || response === null || typeof response !== 'object' || Array.isArray( response.users ) === false ) {
+					panel._directory.notice( Nino.adminUi.api.errorText( status, response, '/_admin/users/error/load' ) );
+					return done( null );
+				}
+
+				panel._take( response );
+				panel._draw();
+
+				const row = panel._find( key );
+
+				if( row !== null )
+					return done( row );
+
+				const known = panel._lookup( key );
+
+				done( null );
+
+				// What the record holds is dropped: it is not unsaved input any more, and closing it asks nothing
+				Nino.admin.dirty.snapshot( 'users' );
+				panel._record.close();
+				panel._directory.notice( known !== null && known.canChange === false ? word('/_admin/users/label/beyond') : word('/_admin/users/record/missing') );
 			} );
 		},
 

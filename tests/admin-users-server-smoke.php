@@ -263,6 +263,20 @@ $restore( $worldA );
 
 $code = static fn( array $answer ): ?string => is_array( $answer['body'] ) === true ? ( $answer['body']['code'] ?? null ) : null;
 
+/**
+ *	The stamp users/list gives an account, as the form of it is drawn from
+ */
+$userStamp = static function( string $mail ) use ( $send ): ?string {
+
+	foreach( $send( 'dev', 'users/list', [] )['body']['users'] ?? [] as $user ) {
+
+		if( $user['mail'] === $mail )
+			return is_string( $user['stamp'] ?? null ) === true ? $user['stamp'] : null;
+	}
+
+	return null;
+};
+
 // --- The order of refusals, every account action and every role action -------------------------
 
 echo "The order of refusals - through the dispatcher, from disk\n";
@@ -561,7 +575,7 @@ $answer = $send( 'man', 'users/save', $full );
 $log = FaultFs::$log;
 FaultFs::off();
 
-check( 'a save of address, password, role and name answers 200 with all four', $answer['status'] === 200 && $answer['body'] === [ 'mail' => 'ed2.new@example.com', 'role' => 'spare', 'name' => 'New Name' ] );
+check( 'a save of address, password, role and name answers 200 with all four, and the stamp of the account as it was written', $answer['status'] === 200 && array_diff_key( $answer['body'], [ 'stamp' => 1 ] ) === [ 'mail' => 'ed2.new@example.com', 'role' => 'spare', 'name' => 'New Name' ] && ( $answer['body']['stamp'] ?? null ) === $userStamp( 'ed2.new@example.com' ) );
 check( '...and replaces config.php exactly once', $replaces( $log ) === 1 );
 
 $stored = $read( '/config.php' )['/nino/auth/user'];
@@ -588,7 +602,7 @@ check( '...and leaves config.php byte for byte as it was', $disk()['/config.php'
 
 $answer = $send( 'man', 'users/save', $full );
 $stored = $read( '/config.php' )['/nino/auth/user'];
-check( 'the same request sent once more answers 200', $answer['status'] === 200 && $answer['body'] === [ 'mail' => 'ed2.new@example.com', 'role' => 'spare', 'name' => 'New Name' ] );
+check( 'the same request sent once more answers 200', $answer['status'] === 200 && array_diff_key( $answer['body'], [ 'stamp' => 1 ] ) === [ 'mail' => 'ed2.new@example.com', 'role' => 'spare', 'name' => 'New Name' ] && ( $answer['body']['stamp'] ?? null ) === $userStamp( 'ed2.new@example.com' ) );
 check( '...with everything stored', isset( $stored['ed2@example.com'] ) === false && ( $stored['ed2.new@example.com']['role'] ?? '' ) === 'spare' && ( $stored['ed2.new@example.com']['name'] ?? '' ) === 'New Name'
 	&& password_verify( $password, (string) ( $stored['ed2.new@example.com']['pw'] ?? '' ) ) === true );
 
@@ -598,6 +612,145 @@ $recordBefore = $read( '/config.php' )['/nino/auth/user']['ed2@example.com'];
 $answer = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Only A Name' ] );
 $recordAfter = $read( '/config.php' )['/nino/auth/user']['ed2@example.com'];
 check( 'a save of the name alone changes the name and nothing else of the record', $answer['status'] === 200 && $recordAfter === $recordBefore + [ 'name' => 'Only A Name' ] );
+
+// --- An account carries the stamp of its state ---------------------------------------------------
+
+echo "\nA form of an account posts back the state it was read at\n";
+
+$restore( $worldA );
+
+$stamp = $userStamp( 'ed2@example.com' );
+$stamps = [];
+
+foreach( array_keys( $accounts ) as $local )
+	$stamps[] = $userStamp( $local. '@example.com' );
+
+check( 'users/list gives every account a stamp, a text that is another for another account and the same for the same account read twice', is_string( $stamp ) === true && $stamp !== '' && $stamp === $userStamp( 'ed2@example.com' ) && count( array_unique( $stamps ) ) === count( $stamps ) && in_array( null, $stamps, true ) === false );
+check( '...for the one account a user without the right to manage sees as well, and for no other', ( function() use ( $send ): bool {
+	$own = $send( 'ed', 'users/list', [] )['body']['users'] ?? [];
+	return count( $own ) === 1 && is_string( $own[0]['stamp'] ?? null ) === true;
+} )() === true );
+check( '...and it holds no password hash, whatever the account is given', is_string( $stamp ) === true && str_contains( $stamp, '$2y$' ) === false && str_contains( $stamp, (string) ( $read( '/config.php' )['/nino/auth/user']['ed2@example.com']['pw'] ?? '?' ) ) === false );
+
+// What is the state of the account and what is not: its address, its name and its role are; its password, whether it is active and its sessions are not
+$send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'pw' => $password ] );
+check( 'the stamp of an account is the same after its password was set', $userStamp( 'ed2@example.com' ) === $stamp );
+$send( 'man', 'users/status', [ 'username' => 'ed2@example.com', 'active' => false ] );
+check( '...after the account was deactivated: a save writes neither', $userStamp( 'ed2@example.com' ) === $stamp );
+$send( 'man', 'users/logoutall', [ 'username' => 'ed2@example.com' ] );
+check( '...and after its sessions were ended', $userStamp( 'ed2@example.com' ) === $stamp );
+
+foreach( [ 'a name' => [ 'name' => 'Stamped' ], 'a role' => [ 'role' => 'spare' ], 'an address' => [ 'mail' => 'ed2.moved@example.com' ] ] as $what => $change ) {
+	$restore( $worldA );
+	$answer = $send( 'man', 'users/save', $change + [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com' ] );
+	$moved = $change['mail'] ?? 'ed2@example.com';
+	check( 'the stamp of an account is another once '. $what. ' was changed, and the answer of the save names it', $answer['status'] === 200 && $userStamp( $moved ) !== $stamp && $userStamp( $moved ) === ( $answer['body']['stamp'] ?? null ) );
+}
+
+// The form read the state, another tab changed the account, the form saves: a conflict, and nothing is written
+$restore( $worldA );
+$stamp = $userStamp( 'ed2@example.com' );
+$send( 'dev', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by A' ] );
+$disked = $disk();
+
+foreach( [
+	'a name'					=> [ 'name' => 'Name by B' ],
+	'an address'			=> [ 'mail' => 'ed2.by-b@example.com' ],
+	'a role'					=> [ 'role' => 'spare' ],
+	'a password'			=> [ 'pw' => $password ],
+	'all of them'			=> [ 'name' => 'Name by B', 'mail' => 'ed2.by-b@example.com', 'role' => 'spare', 'pw' => $password ],
+] as $what => $change ) {
+	$answer = $send( 'man', 'users/save', $change + [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'stamp' => $stamp ] );
+	check( 'a save of '. $what. ' from the form read before another save is a 409 "users_conflict" naming the account, and nothing is written'. ( $what === 'a name' ? ', not the name of the first' : '' ), $answer['status'] === 409 && $code( $answer ) === 'users_conflict' && ( $answer['body']['params'] ?? null ) === [ 'ed2@example.com' ] && $disk() === $disked );
+}
+
+$stored = $read( '/config.php' )['/nino/auth/user']['ed2@example.com'];
+check( '...the name the first save wrote is still the account\'s', ( $stored['name'] ?? '' ) === 'Name by A' );
+
+// What the change runs into is asked after the stamp: the stale form is told that it is stale, not what is wrong with what it posts
+foreach( [
+	'an address that is in use'		=> [ 'mail' => 'ed@example.com' ],
+	'a role that is too wide'			=> [ 'role' => 'developer' ],
+] as $what => $change ) {
+	$answer = $send( 'man', 'users/save', $change + [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'stamp' => $stamp ] );
+	check( 'a stale save of '. $what. ' is a 409 "users_conflict", before what the change runs into', $answer['status'] === 409 && $code( $answer ) === 'users_conflict' && $disk() === $disked );
+	$answer = $send( 'man', 'users/save', $change + [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com' ] );
+	check( '...and the same save with no stamp is refused for what it runs into, as it is without one', $answer['status'] >= 400 && $answer['status'] !== 409 && $disk() === $disked );
+}
+
+// The form that went on from the state the account has: written, and the stamp of the answer is the state it left
+$stamp = $userStamp( 'ed2@example.com' );
+$answer = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by B', 'stamp' => $stamp ] );
+check( 'a save of the state that stands is written, and its answer names the stamp the list gives next', $answer['status'] === 200 && ( $answer['body']['name'] ?? '' ) === 'Name by B' && is_string( $answer['body']['stamp'] ?? null ) === true && $answer['body']['stamp'] !== $stamp && $answer['body']['stamp'] === $userStamp( 'ed2@example.com' ) );
+$twice = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by B, twice', 'stamp' => $answer['body']['stamp'] ] );
+check( 'the form that saved goes on with the stamp of the answer, with no read in between: it is no conflict with itself', $twice['status'] === 200 && ( $read( '/config.php' )['/nino/auth/user']['ed2@example.com']['name'] ?? '' ) === 'Name by B, twice' );
+
+$renamed = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2.renamed@example.com', 'stamp' => $twice['body']['stamp'] ] );
+$named = $send( 'man', 'users/save', [ 'username' => 'ed2.renamed@example.com', 'mail' => 'ed2.renamed@example.com', 'name' => 'Renamed, then named', 'stamp' => $renamed['body']['stamp'] ?? '' ] );
+check( 'a save that renamed the account gives the form the stamp of the account at its new address, and the next save of the form is written', $renamed['status'] === 200 && $named['status'] === 200 && ( $read( '/config.php' )['/nino/auth/user']['ed2.renamed@example.com']['name'] ?? '' ) === 'Renamed, then named' );
+
+// A save that changes nothing is no conflict for the state that stands, and answers the same stamp
+$restore( $worldA );
+$stamp = $userStamp( 'ed2@example.com' );
+$answer = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'stamp' => $stamp ] );
+check( 'a save that writes what stands answers 200 with the same stamp', $answer['status'] === 200 && $answer['body']['stamp'] === $stamp );
+
+// With no stamp - a script, a feature - the account is written as it is posted
+$send( 'dev', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by A' ] );
+$answer = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by B' ] );
+check( 'a save with no stamp is written whatever the state of the account is', $answer['status'] === 200 && ( $read( '/config.php' )['/nino/auth/user']['ed2@example.com']['name'] ?? '' ) === 'Name by B' );
+
+// What is not a stamp: refused, nothing written
+$restore( $worldA );
+$disked = $disk();
+
+foreach( [ 'a number' => 5, 'an array' => [ 'x' ], 'null' => null, 'a boolean' => true ] as $kind => $invalid ) {
+	$answer = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Stamped with '. $kind, 'stamp' => $invalid ] );
+	check( 'a save with a stamp that is '. $kind. ' is a 400 "users_invalid_stamp" at the field stamp, nothing written', $answer['status'] === 400 && $code( $answer ) === 'users_invalid_stamp' && ( $answer['body']['field'] ?? '' ) === 'stamp' && $disk() === $disked );
+}
+
+// An account that is gone is the 404 it is without a stamp, and is not made anew
+$stamp = $userStamp( 'ed2@example.com' );
+$send( 'dev', 'users/delete', [ 'username' => 'ed2@example.com' ] );
+$disked = $disk();
+$answer = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Saved late', 'stamp' => $stamp ] );
+check( 'a save of an account that is gone, with its stamp, is a 404 "users_unknown", and the account is not made anew', $answer['status'] === 404 && $code( $answer ) === 'users_unknown' && $disk() === $disked && isset( $read( '/config.php' )['/nino/auth/user']['ed2@example.com'] ) === false );
+
+// An account deleted and made anew with another role is another state
+$restore( $worldA );
+$stamp = $userStamp( 'ed2@example.com' );
+$send( 'dev', 'users/delete', [ 'username' => 'ed2@example.com' ] );
+$send( 'dev', 'users/create', [ 'mail' => 'ed2@example.com', 'pw' => $password, 'role' => 'spare', 'name' => '' ] );
+$disked = $disk();
+$answer = $send( 'man', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Saved late', 'stamp' => $stamp ] );
+check( 'a save from the form of an account that was deleted and made anew with another role is a 409 "users_conflict"', $answer['status'] === 409 && $code( $answer ) === 'users_conflict' && $disk() === $disked );
+
+// An account beyond the signed-in one is the 403 it is without a stamp, whatever the stamp says: a conflict tells nothing of an account the signed-in one may not see into
+$restore( $worldA );
+$stamp = $userStamp( 'dev2@example.com' );
+$disked = $disk();
+
+foreach( [ 'the stamp that stands' => $stamp, 'a stamp that does not' => 'not-the-stamp' ] as $which => $given ) {
+	$answer = $send( 'man', 'users/save', [ 'username' => 'dev2@example.com', 'mail' => 'dev2@example.com', 'name' => 'Beyond', 'stamp' => $given ] );
+	check( 'a manager without full access saving an account that holds more, with '. $which. ', is a 403 "users_account_beyond"', $answer['status'] === 403 && $code( $answer ) === 'users_account_beyond' && $disk() === $disked );
+}
+
+$send( 'dev', 'users/save', [ 'username' => 'dev2@example.com', 'mail' => 'dev2@example.com', 'name' => 'Changed by the full access' ] );
+$answer = $send( 'man', 'users/save', [ 'username' => 'dev2@example.com', 'mail' => 'dev2@example.com', 'name' => 'Beyond', 'stamp' => $stamp ] );
+check( '...also once the account was changed since: the 403, not a 409', $answer['status'] === 403 && $code( $answer ) === 'users_account_beyond' );
+
+$answer = $send( 'ed', 'users/save', [ 'username' => 'dev2@example.com', 'mail' => 'dev2@example.com', 'name' => 'Beyond', 'stamp' => 'not-the-stamp' ] );
+check( 'an account with no right to manage users is told 403 "not_allowed" for another account, before its stamp is looked at', $answer['status'] === 403 && $code( $answer ) === 'not_allowed' );
+
+// The own account carries a stamp as well
+$restore( $worldA );
+$stamp = $userStamp( 'ed@example.com' );
+$send( 'man', 'users/save', [ 'username' => 'ed@example.com', 'mail' => 'ed@example.com', 'name' => 'Named by the manager' ] );
+$disked = $disk();
+$answer = $send( 'ed', 'users/save', [ 'username' => 'ed@example.com', 'mail' => 'ed@example.com', 'name' => 'Named by Ed', 'currentPassword' => PW, 'stamp' => $stamp ] );
+check( 'an account saving its own name from a form read before a manager named it is a 409 "users_conflict"', $answer['status'] === 409 && $code( $answer ) === 'users_conflict' && $disk() === $disked );
+$answer = $send( 'ed', 'users/save', [ 'username' => 'ed@example.com', 'mail' => 'ed@example.com', 'name' => 'Named by Ed', 'currentPassword' => PW, 'stamp' => $userStamp( 'ed@example.com' ) ] );
+check( '...and from the state that stands it is written', $answer['status'] === 200 && ( $read( '/config.php' )['/nino/auth/user']['ed@example.com']['name'] ?? '' ) === 'Named by Ed' );
 
 // --- Counters follow a rename -------------------------------------------------------------------
 
@@ -1093,6 +1246,32 @@ foreach( [
 	$answer = $handle( $stale, $action, $data );
 	check( $label. ' by a request that booted before the name was set: 200, and the change is made with the name that was set', $answer === [ 200, null ] && $done( $user( 'ed2@example.com' ) ) === true && ( $user( 'ed2@example.com' )['name'] ?? '' ) === 'Set Meanwhile' );
 }
+
+// The stamp of a form is compared with the account as config.php holds it under the lock: a request that booted while the account stood as the form read it, and decides
+// after another request changed or removed it, is a conflict, or the 404 of an account that is gone
+$restore( $worldA );
+$stamp = $userStamp( 'ed2@example.com' );
+$stale = $bootRequest( 'man' );
+$send( 'dev', 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by A' ] );
+$before = $disk();
+$answer = $handle( $stale, 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by B', 'stamp' => $stamp ] );
+check( 'a save with a stamp by a request that booted before the account was named: 409 "users_conflict", and nothing is written', $answer === [ 409, 'users_conflict' ] && $disk() === $before && ( $user( 'ed2@example.com' )['name'] ?? '' ) === 'Name by A' );
+
+$restore( $worldA );
+$stamp = $userStamp( 'ed2@example.com' );
+$stale = $bootRequest( 'man' );
+$send( 'dev', 'users/delete', [ 'username' => 'ed2@example.com' ] );
+$before = $disk();
+$answer = $handle( $stale, 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by B', 'stamp' => $stamp ] );
+check( 'a save with a stamp by a request that booted before the account was deleted: 404 "users_unknown", nothing is written and the account is not made anew', $answer === [ 404, 'users_unknown' ] && $disk() === $before && $user( 'ed2@example.com' ) === [] );
+
+$restore( $worldA );
+$stamp = $userStamp( 'ed2@example.com' );
+$stale = $bootRequest( 'man' );
+$send( 'dev', 'users/role', [ 'username' => 'ed2@example.com', 'role' => 'wide' ] );
+$before = $disk();
+$answer = $handle( $stale, 'users/save', [ 'username' => 'ed2@example.com', 'mail' => 'ed2@example.com', 'name' => 'Name by B', 'stamp' => $stamp ] );
+check( 'a save with a stamp by a request that booted before the account was given a role the manager does not hold: 403 "users_account_beyond", not a 409', $answer === [ 403, 'users_account_beyond' ] && $disk() === $before );
 
 // Three requests: the second gives an account full access, the third takes it from the first, the first - a request that booted before - saves the account that was given it
 $restore( $worldA );

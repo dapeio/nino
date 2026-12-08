@@ -699,6 +699,169 @@ console.log('Admin Users');
 	check( '...a Discard of it takes the record away, and the shell holds nothing unsaved', w.record() === null && w.h.dirty.isDirty( [ 'users' ] ) === false );
 }
 
+// --- an account that was changed since the form was drawn is a conflict ---------------------------------------------------------------
+
+{
+	const CONFLICT = '/_admin/common/conflict/';
+	const RELOAD = CONFLICT+ 'reload', OVERWRITE = CONFLICT+ 'overwrite';
+
+	// The list as the server gives it: every account has the stamp of its state
+	const stamped = users => users.map( user => Object.assign( user, { stamp : 'stamp/'+ user.mail } ) );
+
+	// The record of b@example.com with its name typed, saved - and the server's answer is a conflict
+	const stale = ( code = 'users_conflict' ) => {
+		const w = world();
+		w.open( listing( stamped( accounts() ) ) );
+		const asked = [];
+		const conflict = w.h.ui.conflict;
+		w.h.ui.conflict = function( options ) { asked.push( options ); return conflict.call( this, options ) };
+		const d = w.openRow('b@example.com');
+		w.type( w.field( d, 'name' ), 'Bea' );
+		w.save( d );
+		const sent = w.last();
+		w.answer( 409, { error : 'changed', code : code, params : [ 'b@example.com' ] } );
+		return { w, d, sent, asked, question : w.asking() };
+	};
+	const fresh = () => { const l = listing( stamped( accounts() ) ); const one = l.users.find( user => user.mail === 'b@example.com' ); one.name = 'Fresh name'; one.stamp = 'fresh/b@example.com'; return l };
+
+	// The save carries the state the form was drawn from; the form of a new account carries none, and an account the list gave no stamp is sent as it is
+	{
+		const { w, d, sent, question, asked } = stale();
+
+		check( 'a save of an account sends the stamp of the account the form was drawn from', sent.action === 'users/save' && sent.payload.stamp === 'stamp/b@example.com' && sent.payload.username === 'b@example.com' && sent.payload.name === 'Bea' );
+
+		// The refusal is the question of the workbench, asked on the record: the sentence of the code names the account, and the answers are Reload, Cancel and Overwrite
+		check( 'a conflict is the question of the workbench, asked on the record: the sentence of the code names the account, and the answers are Reload, Cancel and Overwrite',
+			question !== null && w.titleOf( question ) === text( CONFLICT+ 'title' ) && asked.length === 1 && asked[0].message === w.h.ui.format( text('/_admin/error/users_conflict'), 'b@example.com' ) && asked[0].nested === true && text('/_admin/error/users_conflict') !== ''
+			&& tag( question, 'button' ).map( b => b.textContent ).join() === [ text( RELOAD ), text( CANCEL ), text( OVERWRITE ) ].join() );
+		check( '...the form keeps what was typed, is unsaved input, and shows no error: the line says what is true of unsaved input', w.dialog() === question && w.lineOf( d ).dataset.state !== 'error' && errorsOf( d ).length === 0 && w.field( d, 'name' ).value === 'Bea' && w.h.dirty.isDirty( [ 'users' ] ) === true );
+
+		// Cancel: nothing is sent, the form is as it was, and the same save asks the same question
+		const before = w.requests.length;
+		fire( w.button( question, CANCEL ), 'click' );
+		check( 'Cancel sends nothing and leaves the record with its input', w.requests.length === before && w.asking() === null && w.dialog() === d && w.field( d, 'name' ).value === 'Bea' && w.h.dirty.isDirty( [ 'users' ] ) === true );
+		w.save( d );
+		check( '...and a second save sends the same stamp and is refused the same way', w.requests.length === before + 1 && w.last().payload.stamp === 'stamp/b@example.com' );
+		w.answer( 409, { error : 'changed', code : 'users_conflict', params : [ 'b@example.com' ] } );
+		check( '...with the question asked a second time', w.asking() !== null && asked.length === 2 );
+
+		// Overwrite: the same save, without the stamp - the person said that what is there is written over
+		const wrote = w.requests.length;
+		fire( w.button( w.asking(), OVERWRITE ), 'click' );
+		check( 'Overwrite sends the same save once more, with no stamp and nothing else changed', w.requests.length === wrote + 1 && w.last().action === 'users/save' && 'stamp' in w.last().payload === false
+			&& JSON.stringify( Object.assign( {}, w.last().payload, { stamp : undefined } ) ) === JSON.stringify( Object.assign( {}, sent.payload, { stamp : undefined } ) ) );
+		w.answer( 200, { mail : 'b@example.com', role : 'editor', name : 'Bea', stamp : 'written/b@example.com' } );
+		check( '...and the answer is that of a save: said as a toast, the record stays and holds nothing unsaved', w.toasts.at(-1) === text('/_admin/common/msg/saved') && w.dialog() === d && w.h.dirty.isDirty( [ 'users' ] ) === false && w.field( d, 'name' ).value === 'Bea' );
+
+		// The form holds the state it wrote: the next save sends that stamp, whatever a list says, and the one after it the stamp of that answer
+		const next = w.requests.length;
+		w.save( d );
+		check( 'a save of what was written sends nothing', w.requests.length === next );
+		w.type( w.field( d, 'name' ), 'Bea B' );
+		w.save( d );
+		check( 'the next save of the same form carries the stamp of what the last one wrote, and not the one the form was drawn from', w.requests.length === next + 1 && w.last().payload.stamp === 'written/b@example.com' );
+		w.answer( 200, { mail : 'b@example.com', role : 'editor', name : 'Bea B', stamp : 'second/b@example.com' } );
+		w.type( w.field( d, 'name' ), 'Bea C' );
+		w.save( d );
+		check( '...and so does the one after it: saving twice in a row from one tab never asks', w.last().payload.stamp === 'second/b@example.com' && w.asking() === null );
+		w.answer( 200, { mail : 'b@example.com', role : 'editor', name : 'Bea C', stamp : 'third/b@example.com' } );
+		check( '...and says nothing but that it is saved', w.asking() === null && w.toasts.at(-1) === text('/_admin/common/msg/saved') && errorsOf( d ).length === 0 );
+	}
+
+	// Reload: the list is read, the record shows the account as it is stored, what was typed here is dropped, and the form holds the new stamp
+	{
+		const { w, d, question } = stale();
+		const before = w.requests.length;
+		fire( w.button( question, RELOAD ), 'click' );
+		check( 'Reload asks the server for the list and sends no save', w.requests.length === before + 1 && w.last().action === 'users/list' && w.asking() === null );
+		w.answer( 200, fresh() );
+		check( '...the record shows the account as it is stored: its name under the address and in the field, what was typed gone, nothing unsaved', w.dialog() === d && w.subtitleOf( d ) === 'Fresh name' && w.field( d, 'name' ).value === 'Fresh name' && w.h.dirty.isDirty( [ 'users' ] ) === false );
+		check( '...and so does the table', flat( w.cells('b@example.com')[1] ) === 'Fresh name' );
+		w.type( w.field( d, 'name' ), 'Typed after the reload' );
+		w.save( d );
+		check( '...the next save of that form carries the stamp of the account it shows', w.last().action === 'users/save' && w.last().payload.stamp === 'fresh/b@example.com' );
+	}
+
+	// Reload of an account that is gone: nothing is shown, the record is let go and the table says so
+	{
+		const { w, question } = stale();
+		fire( w.button( question, RELOAD ), 'click' );
+		w.answer( 200, listing( stamped( accounts().filter( user => user.mail !== 'b@example.com' ) ) ) );
+		check( 'Reload of an account that is gone closes the record, and the table says that it is not there', w.record() === null && w.asking() === null && w.notice().includes( text('/_admin/users/record/missing') ) && w.row('b@example.com') === undefined );
+	}
+
+	// Reload where the list cannot be read: the record is as it was, and the table says why
+	{
+		const { w, d, question } = stale();
+		fire( w.button( question, RELOAD ), 'click' );
+		w.answer( 500, { error : 'down' } );
+		check( 'Reload that cannot read the list leaves the record with what was typed, and says so over the table', w.dialog() === d && w.field( d, 'name' ).value === 'Bea' && w.notice().length === 1 && w.asking() === null );
+	}
+
+	// What else the server refuses is no question
+	{
+		const { w, d, question, asked } = stale( 'users_unknown' );
+		check( 'a refusal of another code is said in the line of the record and is no question', question === null && asked.length === 0 && w.dialog() === d && w.lineOf( d ).dataset.state === 'error' );
+	}
+
+	// A list without stamps, and the form that makes an account, send none
+	{
+		const w = world();
+		w.open();
+		const d = w.openRow('b@example.com');
+		w.type( w.field( d, 'name' ), 'Bea' );
+		w.save( d );
+		check( 'an account the list gave no stamp is saved without one', w.last().action === 'users/save' && 'stamp' in w.last().payload === false );
+
+		const v = world();
+		v.open( listing( stamped( accounts() ) ) );
+		fire( v.newButton(), 'click' );
+		const e = v.dialog();
+		v.type( v.field( e, 'mail' ), 'new@example.com' );
+		v.type( v.field( e, 'pw' ), PASSWORD );
+		fire( v.button( e, CREATE ), 'click' );
+		check( 'the form that makes an account sends no stamp', v.last().action === 'users/create' && 'stamp' in v.last().payload === false );
+	}
+
+	// A record that is closed and reopened from the table, with no list read between, holds the stamp of what the last save wrote
+	{
+		const w = world();
+		w.open( listing( stamped( accounts() ) ) );
+		const d = w.openRow('b@example.com');
+		w.type( w.field( d, 'name' ), 'Bea' );
+		w.save( d );
+		w.answer( 200, { mail : 'b@example.com', role : 'editor', name : 'Bea', stamp : 'written/b@example.com' } );
+		w.close( d );
+		const e = w.openRow('b@example.com');
+		w.type( w.field( e, 'name' ), 'Bea second' );
+		const sent = w.requests.length;
+		w.save( e );
+		check( 'a record opened from the table after a save, with no list read between, sends the stamp of what the save wrote, and nothing is asked', w.requests.length === sent + 1 && w.last().action === 'users/save' && w.last().payload.stamp === 'written/b@example.com' && w.asking() === null );
+	}
+
+	// Reload of an account that the signed-in one may not change: the table says that it is beyond reach, not that it is gone
+	{
+		const { w, question } = stale();
+		fire( w.button( question, RELOAD ), 'click' );
+		const l = listing( stamped( accounts() ) );
+		l.users.find( user => user.mail === 'b@example.com' ).canChange = false;
+		w.answer( 200, l );
+		check( 'Reload of an account that is beyond reach closes the record and the table says so, not that the account is missing', w.record() === null && w.notice().includes( text('/_admin/users/label/beyond') ) && w.notice().includes( text('/_admin/users/record/missing') ) === false );
+	}
+
+	// The list read while the form stands is not the state the form was drawn from
+	{
+		const w = world();
+		w.open( listing( stamped( accounts() ) ) );
+		const d = w.openRow('b@example.com');
+		w.panel._load( true );
+		w.answer( 200, fresh() );
+		w.type( w.field( d, 'role' ), 'dev' );
+		w.save( d );
+		check( 'a list that is read while the form stands changes nothing of the stamp the form sends: it is the one the form was drawn from', w.last().action === 'users/save' && w.last().payload.stamp === 'stamp/b@example.com' );
+	}
+}
+
 // --- the own account: the current password -----------------------------------------------------------------------------------------
 
 {

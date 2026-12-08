@@ -400,7 +400,8 @@ namespace Nino\Modules\Users {
 		 *	regardless of canManage - harmless to a non-manager since they
 		 *	only ever see their own row. Per account whether it is active, until
 		 *	when it is locked out (see \Nino\Auth::lockedAccounts()) and when it
-		 *	last logged in, as dates. Never a password hash
+		 *	last logged in, as dates. Every account carries its 'stamp' (see stamp()): the form of an account
+		 *	posts it back with its save. Never a password hash
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -431,6 +432,7 @@ namespace Nino\Modules\Users {
 					'role' 		=> (string) ( $user['role'] ?? '' ),
 					'name' 		=> is_array( $user ) === true && is_string( $user['name'] ?? null ) === true ? $user['name'] : '',
 					'status' 	=> ( $user['status'] ?? 0 ) === \Nino\Auth::STATUS_ACTIVE ? 'active' : 'disabled',
+					'stamp' 	=> (string) self::stamp( $appData, (string) $mail ),
 					'locked' 	=> isset( $locked[$mail] ) === true ? date( 'Y-m-d H:i', $locked[$mail] ) : '',
 					'lastLogin' => $lastLogin > 0 ? date( 'Y-m-d H:i', $lastLogin ) : '',
 					// The permissions the account holds beside its role - not
@@ -585,6 +587,28 @@ namespace Nino\Modules\Users {
 		}
 
 		/**
+		 *	The state of an account as a save of its form can change it, as one opaque string: its address, its name and its role. A form of the
+		 *	account posts back the stamp it was read with, and an account that was changed since - or renamed, or deleted and made anew - has another
+		 *	one. The password is not in it (a form shows none and a save sets one only where it is typed: a password that somebody else sets does not make
+		 *	the form stale, or every save would ask after every change of a password for no reason), nor is whether the account is active or locked (a save writes neither: Deactivate and Activate are actions of their
+		 *	own that send nothing of the form)
+		 *
+		 *	@param		array 		$appData			App data, or the copy the accounts are decided against
+		 *	@param		string		$username			The account
+		 *
+		 *	@return 	string|null								Null for an account that is not there
+		 */
+		public static function stamp( array $appData, string $username ): ?string {
+
+			$user = \Nino\Auth::getUser( $appData, $username );
+
+			if( $user === false )
+				return null;
+
+			return hash( 'sha256', serialize( [ $username, (string) ( $user['role'] ?? '' ), is_string( $user['name'] ?? null ) === true ? $user['name'] : '' ] ) );
+		}
+
+		/**
 		 *	Update a user's mail, password, name and - for a manager - role, in one
 		 *	save: one write of config.php, after every check. The answers come in
 		 *	the order every action on an account gives them: the right, what is
@@ -593,7 +617,11 @@ namespace Nino\Modules\Users {
 		 *	beyond()), and last what the change itself runs into. The role counts only
 		 *	when it differs from the stored one, and the checks of apiSetRole() - not
 		 *	your own, one that exists, not the last full access, not wider than
-		 *	yours - run for a change only
+		 *	yours - run for a change only.
+		 *	The save of a form carries the 'stamp' the list gave the account (see stamp()): under the lock, once the account is known to be there and within
+		 *	reach and before anything is held against what is stored, an account that was changed since is refused with 409 (users_conflict) and nothing is
+		 *	written; an account that is gone is the 404 it is without a stamp, and a stamp that is no string is refused with 400 (users_invalid_stamp). A request with no
+		 *	stamp is written as it is posted. The answer names the 'stamp' of the account as it was written, computed under the lock
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -627,6 +655,12 @@ namespace Nino\Modules\Users {
 
 			if( $postedRole !== null && is_string( $postedRole ) === false ) {
 				\Nino\Http::fail( $request, 400, 'unknown role', 'users_unknown_role', [], 'role' );
+				return;
+			}
+
+			// As posted, whatever it is: a stamp that is no text is no state
+			if( array_key_exists( 'stamp', $data ) === true && is_string( $data['stamp'] ) === false ) {
+				\Nino\Http::fail( $request, 400, 'invalid stamp', 'users_invalid_stamp', [], 'stamp' );
 				return;
 			}
 
@@ -701,6 +735,15 @@ namespace Nino\Modules\Users {
 				if( self::refuseTarget( $fresh, $request, $username ) === true )
 					return;
 
+				// The state the form was drawn from is the state the account has under the lock - asked once the account is known to be there and within reach, so that
+				// a conflict tells nothing of an account the signed-in one may not see into, and before anything is held against what is stored. Two admins saved the
+				// name of one account from two tabs, the second from the form it read before the first save: 200 for both, and the first name was gone with no question
+				// (measured in Chromium on the base)
+				if( array_key_exists( 'stamp', $data ) === true && hash_equals( (string) self::stamp( $fresh, $username ), $data['stamp'] ) === false ) {
+					\Nino\Http::fail( $request, 409, 'the account "'. $username. '" was changed since the form was read', 'users_conflict', [ $username ] );
+					return;
+				}
+
 				// What is a change is asked of the account as config.php holds it, and the
 				// current password was confirmed against the hash this request found: a password
 				// set meanwhile is a password that was not confirmed, and not a guess to count. A hash
@@ -742,7 +785,7 @@ namespace Nino\Modules\Users {
 
 			$saved = \Nino\Auth::getUser( $appData, $mail );
 
-			\Nino\Http::ok( $request, [ 'mail' => $mail, 'role' => $saved === false ? '' : (string) ( $saved['role'] ?? '' ) ] + ( $postedName === null ? [] : [ 'name' => $saved === false ? '' : (string) ( $saved['name'] ?? '' ) ] ) );
+			\Nino\Http::ok( $request, [ 'mail' => $mail, 'role' => $saved === false ? '' : (string) ( $saved['role'] ?? '' ) ] + ( $postedName === null ? [] : [ 'name' => $saved === false ? '' : (string) ( $saved['name'] ?? '' ) ] ) + [ 'stamp' => (string) self::stamp( $appData, $mail ) ] );
 		}
 
 		/**

@@ -2203,7 +2203,7 @@ check( 'log() names the direction of the switch', \Nino\Modules\Users\Admin::log
 // One save: address, password and role. Nothing is written unless all of it is allowed
 \Nino\Auth::insertUser( $appData, 'onesave@example.com', 'one save password', [] );
 [ $status, $body ] = callUsers( $appData, 'apiSave', [ 'username' => 'onesave@example.com', 'mail' => 'onesave2@example.com', 'pw' => 'a changed password', 'role' => 'editor' ] );
-check( 'a manager changes address, password and role in one save', $status === 200 && $body === [ 'mail' => 'onesave2@example.com', 'role' => 'editor' ] );
+check( 'a manager changes address, password and role in one save, and the answer names the stamp of the account as it was written', $status === 200 && array_diff_key( $body, [ 'stamp' => 1 ] ) === [ 'mail' => 'onesave2@example.com', 'role' => 'editor' ] && is_string( $body['stamp'] ?? null ) === true && $body['stamp'] === \Nino\Modules\Users\Admin::stamp( $appData, 'onesave2@example.com' ) );
 $saved = \Nino\Auth::getUser( $appData, 'onesave2@example.com' );
 check( '...and all three are stored', $saved !== false && $saved['role'] === 'editor' && password_verify( 'a changed password', $saved['pw'] ) === true && \Nino\Auth::getUser( $appData, 'onesave@example.com' ) === false );
 check( 'log() puts the role into the line', \Nino\Modules\Users\Admin::log( 'users/save', [ 'username' => 'a@example.com', 'mail' => 'b@example.com', 'role' => 'editor' ] ) === 'Edit User a@example.com -> b@example.com Role editor' );

@@ -88,6 +88,8 @@ return [
 	'[[/_admin/error/roles_conflict]]'	=> 'Die Rolle „%s“ wurde seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert.',
 	'[[/_admin/error/roles_conflict_gone]]'	=> 'Die Rolle „%s“ wurde seit dem Öffnen in einem anderen Tab oder von einer anderen Person gelöscht.',
 	'[[/_admin/error/roles_invalid_stamp]]'	=> 'Der gelesene Stand der Rolle ist ungültig.',
+	'[[/_admin/error/users_conflict]]'	=> 'Das Konto „%s“ wurde seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert.',
+	'[[/_admin/error/users_invalid_stamp]]'	=> 'Der gelesene Stand des Kontos ist ungültig.',
 	'[[/_admin/users/label/deactivate]]'	=> 'Konto deaktivieren',
 	'[[/_admin/users/label/activate]]'	=> 'Konto aktivieren',
 	'[[/_admin/users/confirm/deactivate]]'	=> 'Dieses Konto wirklich deaktivieren? Es kann sich dann nicht mehr anmelden, und alle seine Sitzungen werden beendet.',
