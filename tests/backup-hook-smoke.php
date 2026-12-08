@@ -2132,6 +2132,65 @@ try { $db->exec( "COMMIT" ); echo "committed\n"; } catch( Throwable $e ) { echo 
 	@unlink( $useData. '/crm.sqlite' );
 }
 
+// --- What a callback that threw said, in the log of errors after the restore ---------------------------------------
+
+echo "\nThe log of errors after a restore whose callback threw\n";
+
+/*
+ *	A restore puts the log of the month back from the archive, so a line written before that is gone with the log it was written to. The child is a
+ *	request with the log of errors on and the handler of the kernel bound, as the workbench has it: the archive holds the log of the month, a
+ *	callback throws, and what stands in the log after the restore is read from the file
+ */
+$logChild = ninoSandboxDir( $appData ). '/log-child.php';
+
+file_put_contents( $logChild, <<<'PHP'
+<?php
+declare(strict_types=1);
+define( 'NINO_FEATURES_DIR', $argv[2] );
+require $argv[1]. '/tests/harness.php';
+error_reporting( E_ALL );
+\Nino\Backup::$second = PHP_INT_MAX;
+$appData = ninoSandbox( 'backup-hook-log' );
+$sandbox = ninoSandboxDir( $appData );
+mkdir( $sandbox. '/private/assets', 0755, true );
+mkdir( $sandbox. '/public', 0755, true );
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/error/display' => false, '/nino/error/log' => true, '/nino/locales/native' => $appData['/nino/locales/native'], '/nino/locales/available' => $appData['/nino/locales/available'] ] );
+$appData['/nino/error/log'] = true;
+$appData['/nino/error/display'] = false;
+ninoUser( $appData, 'dev@example.com' );
+\Nino\Modules::callModules( $appData, 'init' );
+file_put_contents( $sandbox. '/private/assets/a.css', 'archived a' );
+set_error_handler( [ \Nino\Runtime::class, 'handleError' ] );
+$copy = $appData;
+( new \ReflectionProperty( \Nino\Runtime::class, '_currentInstance' ) )->setValue( null, $copy );
+trigger_error( 'a notice before the backup, so that the log of the month is in the archive', E_USER_NOTICE );
+$messages = static function() use ( $sandbox ): array {
+
+	clearstatcache();
+	$found = glob( $sandbox. '/private/data/logs.*' ) ?: [];
+
+	return $found === [] ? [] : array_map( static fn( array $entry ): string => (string) $entry['message'], array_values( (array) include $found[0] ) );
+};
+$id = \Nino\Modules\Backups::now( $appData );
+$archived = $messages();
+file_put_contents( $sandbox. '/private/assets/a.css', 'changed a' );
+\Nino\Callbacks::registerCallback( $appData, '/nino/admin/restore', static function(): void {
+	throw new \RuntimeException( "a feature that cannot\nput its data back" );
+} );
+$notice = null;
+$result = \Nino\Modules\Backups\Admin::restore( $appData, (string) $id, $notice );
+$after = $messages();
+echo "\nLOGGED ". json_encode( [ $result[2] ?? $result, array_slice( $after, 0, count( $archived ) ) === $archived, array_slice( $after, count( $archived ) ) ] ). "\n";
+\Nino\Filesystem::removeDir( $sandbox );
+PHP );
+
+$logOut = (string) shell_exec( 'timeout 60 '. escapeshellarg( PHP_BINARY ). ' '. escapeshellarg( $logChild ). ' '. escapeshellarg( dirname( __DIR__ ) ). ' '. escapeshellarg( NINO_FEATURES_DIR ). ' 2>&1' );
+$logged = preg_match( '/^LOGGED (.*)$/m', $logOut, $found ) === 1 ? (array) json_decode( $found[1], true ) : [];
+
+check( 'a restore whose callback throws: it ends in part with the code of that, and the log of the month is the archive\'s, put back whole', ( $logged[0] ?? '' ) === 'backups_restore_callback' && ( $logged[1] ?? false ) === true );
+check( '...and the line with what the callback said, on one line, stands once in the log of errors after the restore',
+	count( array_keys( (array) ( $logged[2] ?? [] ), 'Backup: the feature "unknown" threw RuntimeException while it restored its data: a feature that cannot put its data back', true ) ) === 1 );
+
 echo "\nWhat was tried\n\n";
 
 foreach( $tried as $label => $came )

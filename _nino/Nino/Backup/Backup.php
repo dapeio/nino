@@ -1156,8 +1156,9 @@ namespace Nino {
 		 *	Call the callbacks of '/nino/admin/restore' the way \Nino\Callbacks::doCallbacks() does - in their order, a value a callback returns
 		 *	replacing the arguments of the next - with one difference: a callback that throws, an error as well, does not end the restore. A restore
 		 *	is never kept from happening by a callback, and config.php is replaced by the time they run, so a restore that ended here would leave the
-		 *	project half in the archive's state. The callbacks that follow run, what the failing one said goes to the log, and the key of what it
-		 *	belongs to is answered: the feature that owns the callback, else the class that does. What ends the request as \Nino\Runtime::fail()
+		 *	project half in the archive's state. The callbacks that follow run, what the failing one said is handed back, and the key of what it
+		 *	belongs to is answered: the feature that owns the callback, else the class that does. What it said is not written to the log here: the
+		 *	restore puts the log of the month back from the archive after the callbacks, and a line written at that point would go with the log it was written to. What ends the request as \Nino\Runtime::fail()
 		 *	does (\Nino\Failure) is thrown on at once, as everywhere (AGENTS.md, failure behavior), and so does an exit()
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -1165,15 +1166,17 @@ namespace Nino {
 		 *	@param		array 		$watch				Archive names, eg. 'data/crm.sqlite', of the staged files that a failing callback is asked about: which of them it took out of the staging
 		 *	@param		array 		&$took				(reference) Set: the names of $watch that a callback that then threw took out of the staging
 		 *	@param		array 		&$strays			(reference) Set: the keys of the callbacks that threw and that no feature owns (a function, a closure, a class of the kernel or of app/)
+		 *	@param		array 		&$said				(reference) Map: for the key of each callback that threw, a list of what it said as the log has it - the class that was thrown and the message, one line, one entry for each throw
 		 *
 		 *	@return 	array										The keys of the features whose callbacks threw, once each, in the order they failed
 		 */
-		public static function restoreCallbacks( array &$appData, array &$args, array $watch = [], array &$took = [], array &$strays = [] ): array {
+		public static function restoreCallbacks( array &$appData, array &$args, array $watch = [], array &$took = [], array &$strays = [], array &$said = [] ): array {
 
 			$features = \Nino\Features::all( $appData );
 			$failed 	= [];
 			$took			= [];
 			$strays		= [];
+			$said			= [];
 
 			foreach( \Nino\Callbacks::registered( $appData, self::RESTORE_HOOK ) as $callback ) {
 
@@ -1194,7 +1197,7 @@ namespace Nino {
 						$strays[$key] = $key;
 
 					// What the callback said is for the log, which is private: the answer of the restore names the feature and no path
-					trigger_error( 'Backup: the feature "'. $key. '" threw '. get_class( $thrown ). ' while it restored its data: '. str_replace( [ "\r", "\n" ], ' ', $thrown->getMessage() ), E_USER_WARNING );
+					$said[$key][] = get_class( $thrown ). ' while it restored its data: '. str_replace( [ "\r", "\n" ], ' ', $thrown->getMessage() );
 
 					$failed[$key] = $key;
 

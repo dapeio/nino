@@ -1520,7 +1520,8 @@ namespace Nino\Modules\Backups {
 			$listed			 = \Nino\Backup::handedOver( $appData, $staging, $copies );
 			$took				 = [];
 			$strays			 = [];
-			$thrown 		 = \Nino\Backup::restoreCallbacks( $appData, $restoreArgs, array_keys( array_filter( $listed ) ), $took, $strays );
+			$said				 = [];
+			$thrown 		 = \Nino\Backup::restoreCallbacks( $appData, $restoreArgs, array_keys( array_filter( $listed ) ), $took, $strays, $said );
 
 			// The archive's own layout is flat - text/, elements/, templates/,
 			// assets/, images/, data/, blocks/, fonts/ - and they do not share
@@ -1779,6 +1780,11 @@ namespace Nino\Modules\Backups {
 
 			foreach( $held as $name )
 				trigger_error( 'Restore: '. self::_logged( $name ). ' was being written by another request for as long as the restore waits, and is as it was', E_USER_WARNING );
+
+			// What a callback that threw said is written here, after the copy: the log of the month is put back from the archive by it
+			foreach( $said as $key => $lines )
+				foreach( $lines as $line )
+					trigger_error( 'Backup: the feature "'. $key. '" threw '. $line, E_USER_WARNING );
 
 			foreach( $took as $name )
 				trigger_error( 'Restore: '. self::_logged( $name ). ' was taken out of the staging by a callback that then failed, and was not put back', E_USER_WARNING );
