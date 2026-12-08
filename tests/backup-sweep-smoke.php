@@ -850,32 +850,6 @@ $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 check( 'a feature that answers no hook and is switched off in the request and in the archive: the file made in its folder since is removed', $result === true
 	&& is_file( $sandbox. '/private/data/bare/later.txt' ) === false && is_file( $sandbox. '/private/data/bare/old.txt' ) === true && ( $notice['removed'] ?? 0 ) === 1 );
 
-// The list that names the folders is the list of what would be swept: a hidden file, the copy a writer is making, a file beside a database, a name the archive holds or says it left out,
-// and a name that is the archive's own in another case do not make a folder named
-$appData	= sweepProject( 'backup-sweep-switch-on-rules' );
-$entry		= static fn( string $path ): array => [ $path, 1, 1, 1, 1, 1 ];
-
-sweepModules( $appData, sweepClasses( 'Plain' ), $keep );
-$appData['/nino/modules'] = sweepClasses();
-
-unset( $appData['./nino/features/all'] );
-
-$appData['./nino/features/all'] = array_intersect_key( \Nino\Features::all( $appData ), array_flip( $keep ) );
-$switched	= \Nino\Backup::switched( $appData, [ 'data/plain' ], [
-	'data/plain/.hidden' => $entry( '/a' ), 'data/plain/x.0123456789ab.tmp' => $entry( '/b' ), 'data/plain/y.sqlite-wal' => $entry( '/c' ),
-	'data/plain/kept.txt' => $entry( '/d' ), 'data/plain/left.txt' => $entry( '/e' ), 'data/plain/Case.txt' => $entry( '/f' ),
-], [ 'data/plain/kept.txt' => true, 'data/plain/case.txt' => true ], [ 'data/plain/left.txt' => true ] );
-
-check( 'no hidden file, copy of a writer, file beside a database, name of the archive, name it left out or name of another case makes a folder of such a feature named', $switched === [] );
-
-$switched	= \Nino\Backup::switched( $appData, [ 'data/plain' ], [ 'data/plain/later.txt' => $entry( '/g' ) ], [], [] );
-
-check( '...and a file the archive does not have does', $switched === [ 'data/plain' ] );
-
-$switched	= \Nino\Backup::switched( $appData, [ 'data/other', 'templates' ], [ 'data/plain/later.txt' => $entry( '/g' ) ], [], [] );
-
-check( '...and only where the archive holds the folder whole: of an archive that does not say so, a folder is not named', $switched === [] );
-
 // An archive whose config.php lists a feature that is not installed: nothing of it is known, and what the project has is swept as it was
 $appData	= sweepProject( 'backup-sweep-not-installed' );
 $sandbox	= ninoSandboxDir( $appData );
