@@ -2329,6 +2329,15 @@ $formPost = cacheRequest( '/.form', 'POST' );
 \Nino\Modules\Cache::callbackOutput( $appData, $formPost );
 check( 'a form submission does not drop the cache', cacheEntryCount( $appData ) === 1 );
 
+// Code that writes what the pages show outside the workbench drops the cache itself
+\Nino\Modules\Cache::_invalidate( $appData );
+$seed = cacheRequest( '/home' );
+\Nino\Modules\Cache::callbackOutput( $appData, $seed );
+$beforeDrop = cacheEntryCount( $appData );
+\Nino\Modules\Cache::drop( $appData );
+$visitor = cacheRequest( '/home' );
+check( 'drop() empties the cache: no page in it, and the next visitor is not answered from it', $beforeDrop === 1 && cacheEntryCount( $appData ) === 0 && \Nino\Modules\Cache::_prepare( $appData, $visitor ) === false );
+
 // --- keying ---------------------------------------------------------------
 
 \Nino\Modules\Cache::_invalidate( $appData );

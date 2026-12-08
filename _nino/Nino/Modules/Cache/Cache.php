@@ -147,6 +147,22 @@ namespace Nino\Modules {
 		}
 
 		/**
+		 *	Drop every stored page, and the trees of the templates with them (see
+		 *	\Nino\Html::dropTrees()). The cache drops itself after a post below
+		 *	/_admin that answered 200 (see callbackOutput()); code that changes
+		 *	what the pages show by another way - an endpoint of a feature outside
+		 *	the workbench that writes texts or elements - calls it after the write
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	void
+		 */
+		public static function drop( array &$appData ): void {
+
+			self::_invalidate( $appData );
+		}
+
+		/**
 		 *	Answer from the cache if there is a fresh copy, otherwise fall
 		 *	through and let the request render normally
 		 *
