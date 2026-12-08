@@ -314,7 +314,7 @@ The method reads the file as it stands at that moment, only takes over the speci
 
 - `.php` files are saved as `<?php return ...;` and read via `include`.
 - `.json` files are JSON-encoded and decoded; one that does not decode answers the default, like a file that is not there.
-- Read accesses are cached for the request and checked against a fingerprint of the file - modification time, change time, size and inode - so that a file another writer replaced is read anew.
+- Read accesses are cached based on modification time and file size.
 - Write operations first create a temporary file in the target directory and then replace the target via `rename()`.
 - Locks are sidecar files under `/data/.locks`; their name is derived from the target path.
 - Paths with `..` or a nul byte are rejected as an additional protective layer - by every door of `Filesystem`, not only by the two that read and write content: `path()` and `url()` answer `''`, `fileExists()`, `lockFile()`, `putFileContent()` and `mutate()` answer `false`, `getFileContent()` answers its default, and `forceDir()` creates nothing. `path()`, `url()` and `forceDir()` say so in the log, so a call site that forgot to validate its own input is findable; the reads, the writes, the existence check and the lock refuse as quietly as they would a missing file. The nul byte is the half that is not merely a second layer: PHP's own `mkdir()`, `fopen()`, `rename()` and `glob()` throw a `ValueError` for one, which the `@` in front of them does not suppress, so without this rule a nul byte where a `..` would have answered `false` was an uncaught 500.

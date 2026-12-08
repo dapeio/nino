@@ -27,18 +27,14 @@ namespace Nino {
 		 *	The content of a file, by its virtual project path: a .php file is
 		 *	included and answers what it returns, a .json file is decoded, any
 		 *	other file is its text. A file is read anew only when its
-		 *	modification time, change time, size or inode differs from the last
-		 *	read of this request; php's stat() has whole seconds, so two
-		 *	rewrites of the same length within one second by another process can
-		 *	leave a reader with the older one (the inode of the first is
-		 *	reused by the second). No lock is taken - a write replaces the file
-		 *	whole (see putFileContent()), so a reader sees all of the old one or
-		 *	all of the new one; a read that is followed by a write of the same
-		 *	file belongs in mutate().
+		 *	modification time or its size differs from the last read of this
+		 *	request. No lock is taken - a write replaces the file whole (see
+		 *	putFileContent()), so a reader sees all of the old one or all of the
+		 *	new one; a read that is followed by a write of the same file belongs
+		 *	in mutate().
 		 *
-		 *	$default is what a file that is not there - also one that is removed
-		 *	while it is read -, a path with '..' or a NUL byte in it, and a .json
-		 *	that does not decode answer.
+		 *	$default is what a file that is not there, a path with '..' or a NUL
+		 *	byte in it, and a .json that does not decode answer.
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$filename			A virtual path, eg. '/data/hello.php', '/text/en_US.php', '/features/Hello/templates/hello.tpl' (see path())
@@ -73,18 +69,11 @@ namespace Nino {
 			if( $stat === false )
 				return $default;
 
-			// mtime and ctime have 1-second resolution, so a rewrite of the same
-			// length in the same second leaves both as they were. A write
-			// replaces the file by renaming a new one over it (see _writeFile()),
-			// and the new file has an inode of its own: the inode tells a single
-			// such rewrite apart. Size and ctime stay for a file that is changed
-			// in place. Two rewrites of the same length in one second by another
-			// process are not seen: the file system hands the inode of the first
-			// file to the second (measured on ext4), and the second looks like the
-			// first as far as this fingerprint goes. A read-modify-write cannot
-			// miss one: mutate() drops the fingerprint under its lock before it
-			// reads.
-			$fingerprint = self::_fingerprint( $stat );
+			// mtime alone has 1-second resolution; comparing size as well
+			// catches most same-second rewrites. A read-modify-write cannot
+			// miss one: mutate() drops the fingerprint under its lock before
+			// it reads.
+			$fingerprint = [ 'mtime' => $stat['mtime'], 'size' => $stat['size'] ];
 
 			if( $appData['./nino/filesystem/cache'][$filename]['fstat'] !== $fingerprint ) {
 
@@ -96,55 +85,9 @@ namespace Nino {
 				// file meets the same throw, and the repaired file is read anew.
 				// Measured with a probe: good file, then a parse error, then two
 				// more reads of the same request.
-				//
-				// A file that is removed between the stat() above and the read
-				// below answers $default, as one that was not there at all: the
-				// include of a missing file raises a warning, and a warning php
-				// raised itself ends the request (\Nino\Runtime::handleError()).
-				// Measured with a second process that removed and linked three
-				// files in a loop and a reader under that handler: the include
-				// ended the reader, and a text file was answered as '' - a
-				// content - where only a .json fell back to $default. Only the
-				// warning of the open of a file that is gone is taken (see
-				// _swallowGone()); every other error, one of the included file's
-				// own code and the open of a file that is there but cannot be
-				// opened among them, goes to the handler of the request. The
-				// slot is left as it is for a file that is gone
-				$gone = false;
-
-				if( substr( $filename, -4 ) === '.php' ) {
-
-					// This request read the file before and the fingerprint says it is another file. OPcache goes by
-					// mtime alone: a file written by a writer that did not tell it, with the mtime of the file before,
-					// is answered from the compiled copy of that one. Measured with opcache.enable_cli: a file renamed
-					// over with the same length and the same mtime was included as it had been. Not for the first read
-					// of a request, which would compile every file on every request
-					if( $appData['./nino/filesystem/cache'][$filename]['fstat'] !== [] && function_exists( 'opcache_invalidate' ) === true )
-						@opcache_invalidate( $path, true );
-
-					self::_swallowGone( $path, $gone );
-
-					try {
-						$read = include $path;
-					}
-					finally {
-						restore_error_handler();
-					}
-				}
-				else {
-
-					self::_swallowGone( $path, $gone );
-
-					try {
-						$read = (string) @file_get_contents( $path );
-					}
-					finally {
-						restore_error_handler();
-					}
-				}
-
-				if( $gone === true )
-					return $default;
+				$read = ( substr( $filename, -4 ) === '.php' )
+					? include $path
+					: (string) @file_get_contents( $path );
 
 				if( substr( $filename, -5 ) === '.json' )
 					$read = json_decode( $read, true );
@@ -276,7 +219,7 @@ namespace Nino {
 			$stat = @stat( $path );
 
 			if( $stat !== false )
-				$appData['./nino/filesystem/cache'][$filename]['fstat'] = self::_fingerprint( $stat );
+				$appData['./nino/filesystem/cache'][$filename]['fstat'] = [ 'mtime' => $stat['mtime'], 'size' => $stat['size'] ];
 
 			return true;
 		}
@@ -439,7 +382,7 @@ namespace Nino {
 			$appData['./nino/filesystem/locks'][$lockKey] = $handle;
 
 			// What this request read of the file before it had the lock may be older than the file: another writer had the lock
-			// and changed it, and the fingerprint (mtime and ctime in seconds, size, inode) cannot tell a change that left the size and the second
+			// and changed it, and the fingerprint (mtime in seconds, size) cannot tell a change that left the size and the second
 			// as they were. The first read under the lock is a read of the disk, as mutate() makes it
 			$appData['./nino/filesystem/cache'][$filename]['fstat'] = [];
 
@@ -1188,50 +1131,12 @@ namespace Nino {
 			return str_contains( $filename, '..' ) === true || str_contains( $filename, "\0" ) === true;
 		}
 
-		// Installs an error handler for one read of $path (the caller restores
-		// it): the warnings of the open of a file that is gone are answered
-		// here and set $gone, every other error is handed to the handler that
-		// was there, or to php's own where there was none - whatever levels that
-		// handler was registered for, which php does not tell. Only a warning
-		// raised by the include or the file_get_contents() of this class for
-		// exactly $path counts: the included file's own code may fail to open
-		// a path that merely starts with it ('conf.php.local' beside 'conf.php').
-		// "Gone" is a file
-		// that is not there after the stat cache is dropped, or the open that
-		// says so itself - the file can be back by the time it is asked
-		private static function _swallowGone( string $path, bool &$gone ): void {
-
-			$previous = null;
-			$previous = set_error_handler( static function( int $no, string $message, string $file = '', int $line = 0 ) use ( &$previous, &$gone, $path ): bool {
-
-				if( $no === E_WARNING && $file === __FILE__ && ( str_contains( $message, '('. $path. '): Failed to open stream' ) === true || str_contains( $message, "Failed opening '". $path. "'" ) === true ) ) {
-
-					clearstatcache( true, $path );
-
-					if( $gone === true || is_file( $path ) === false || str_contains( $message, 'No such file or directory' ) === true ) {
-						$gone = true;
-						return true;
-					}
-				}
-
-				return $previous === null ? false : (bool) $previous( $no, $message, $file, $line );
-			} );
-		}
-
-		// What getFileContent() compares to tell a file it has read from one that
-		// was written since: where the file is, when it was changed and what
-		// it was before (see the comment there)
-		private static function _fingerprint( array $stat ): array {
-
-			return [ 'mtime' => $stat['mtime'], 'ctime' => $stat['ctime'], 'size' => $stat['size'], 'ino' => $stat['ino'] ];
-		}
-
 		private static function _prepareFileCache( array &$appData, string $filename ): bool {
 
 			if( self::_unusablePath( $filename ) === true )
 				return false;
 
-			// 'fstat' is the mtime/ctime/size/inode fingerprint getFileContent() decides
+			// 'fstat' is the mtime/size fingerprint getFileContent() decides
 			// staleness by; lock handles deliberately live outside this slot,
 			// see lockFile()
 			// Keyed on 'path', not on the slot as a whole: a caller that
