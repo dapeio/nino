@@ -14,9 +14,6 @@ namespace Nino {
 	// automatic .php/.json (de)serialization
 	class Filesystem {
 
-		// How often lockFile() opens and locks a lock file that was replaced while it waited, before it gives the lock up
-		private const int LOCK_ATTEMPTS = 50;
-
 
 		// './nino/uid' is what \Nino\init() derives from where _nino/ sits,
 		// the project root - this gives it the name the rest of this class
@@ -386,9 +383,9 @@ namespace Nino {
 		// side-car file in /data/.locks rather than on the file itself: the
 		// data file is replaced by rename() (see _writeFile()), and a lock
 		// held on the replaced inode stops serializing anything the moment
-		// that happens. The lock file is made where it is missing and is not
-		// written to; one that was removed is made anew by the next lock, which
-		// is why the handle is compared with the path below.
+		// that happens. The lock file is made where it is missing; dropping
+		// the page cache removes the lock files of its pages (see
+		// \Nino\Modules\Cache::_invalidate()).
 		// $wait false is for the caller that answers "busy" rather than queues:
 		// it gets false at once while another holds the lock
 		public static function lockFile( array &$appData, string $filename, bool $wait = true ): bool {
@@ -418,40 +415,18 @@ namespace Nino {
 
 			$lockPath	= self::path( $appData, '/data' ). '/.locks/'. sha1( $lockKey ). '.lock';
 
-			// A lock holds only while the file at the path is the file that was locked. Whoever removes a lock file (Modules\Cache::_invalidate(),
-			// a person, a restore) while one process holds the lock and another waits for it leaves the waiter with a lock on a file that is
-			// not there any more, and a process that comes after the removal opens - makes - a new file and locks that: both are in at once.
-			// So after every acquisition the handle (fstat) is compared with the path (stat) by device and inode, and a handle that is not the
-			// file there is closed and the file at the path is opened and locked anew. Measured with three processes (one holds, one waits, the file is
-			// removed, one comes) in 25 rounds: the waiter and the newcomer were in together in all 25 before this, in none after it.
-			// The bound only keeps a path that is replaced over and over from keeping a request here for good; past it the lock is not had
-			for( $attempt = 0; ; $attempt++ ) {
+			// See _writeFile()'s @fopen() - same reasoning: without it, a
+			// permission/quota failure here 500s before "could not be
+			// locked for writing" (mutate(), writeContentData(), Elements)
+			// ever gets a chance to run
+			$handle		= @fopen( $lockPath, 'c' );
 
-				if( $attempt === self::LOCK_ATTEMPTS )
-					return false;
+			if( $handle === false )
+				return false;
 
-				// See _writeFile()'s @fopen() - same reasoning: without it, a permission/quota failure here 500s before "could not be locked
-				// for writing" (mutate(), writeContentData(), Elements) ever gets a chance to run
-				$handle = @fopen( $lockPath, 'c' );
-
-				if( $handle === false )
-					return false;
-
-				if( flock( $handle, $wait === true ? LOCK_EX : LOCK_EX | LOCK_NB ) === false ) {
-					fclose( $handle );
-					return false;
-				}
-
-				// The stat cache of php holds the answer for a path it was asked about before: the path is asked about for the file that is there when it is asked
-				clearstatcache( true, $lockPath );
-
-				$held = fstat( $handle );
-				$path = @stat( $lockPath );
-
-				if( is_array( $held ) === true && is_array( $path ) === true && $held['ino'] === $path['ino'] && $held['dev'] === $path['dev'] )
-					break;
-
+			if( flock( $handle, $wait === true ? LOCK_EX : LOCK_EX | LOCK_NB ) === false ) {
 				fclose( $handle );
+				return false;
 			}
 
 			// Deliberately NOT in the file's cache slot: putFileContent() drops
