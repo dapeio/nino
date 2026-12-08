@@ -1349,6 +1349,141 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	}
 }
 
+// --- an answer that comes after the tab was left ------------------------------------------------------------------------------------------
+
+{
+	const REFUSED = { error : 'refused', code : 'users_last_admin_status' };
+	const THERE = [ [ 'users/status', DEACTIVATE, '/_admin/users/confirm/deactivate-title' ], [ 'users/logoutall', LOGOUT, '/_admin/users/confirm/logoutall-title' ], [ 'users/delete', DELETE, '/_admin/users/confirm/delete-title' ] ];
+
+	for( const [ action, label, confirmKey ] of THERE ) {
+		const w = world();
+		w.open();
+		const d = w.openRow('b@example.com');
+		fire( w.button( d, label ), 'click' );
+		w.answerAsk( confirmKey );
+		check( 'the action ('+ action+ ') is sent', w.last().action === action );
+		w.close( d );
+		const sentence = w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', w.h.ui.api.errorText( 409, REFUSED, '' ) );
+
+		// The record is closed and another tab of the pane is on show when the refusal arrives
+		w.h.box.location.hash = '#users/roles';
+		w.toasts.length = 0;
+		w.answer( 409, REFUSED );
+		check( 'a refusal of '+ action+ ' that arrives while another tab is on show puts the chip of the workbench on this tab, in the word of the panel, and is no toast', w.h.ui.tabBadge('users') === text('/_admin/users/badge/refused') && text('/_admin/users/badge/refused') !== '' && w.toasts.length === 0 );
+
+		w.h.box.location.hash = '#users';
+		w.panel.showCurrent();
+		w.answer( 200, listing() );
+		check( '...the tab, once it is on show, says what was refused over the table, naming the account and the reason, and the chip is gone', w.notice().join() === sentence && w.h.ui.tabBadge('users') === '' );
+
+		w.panel.showCurrent();
+		w.answer( 200, listing() );
+		check( '...and says it once: the list that is read next draws no sentence', w.notice().length === 0 );
+	}
+
+	// Two refusals while the tab is away are both said, each with its account, once - and an action that was done between them says nothing
+	{
+		const w = world();
+		w.open();
+		const first = w.openRow('b@example.com');
+		fire( w.button( first, DEACTIVATE ), 'click' );
+		w.answerAsk( '/_admin/users/confirm/deactivate-title' );
+		const one = w.last();
+		w.close( first );
+		const second = w.openRow('a@example.com');
+		fire( w.button( second, LOGOUT ), 'click' );
+		w.answerAsk( '/_admin/users/confirm/logoutall-title' );
+		const two = w.last();
+		w.close( second );
+		w.h.box.location.hash = '#users/roles';
+		one.callback( { status : 409, responseJSON : REFUSED } );
+		two.callback( { status : 200, responseJSON : { ok : true } } );
+		w.h.box.location.hash = '#users';
+		w.panel.showCurrent();
+		w.answer( 200, listing() );
+		check( 'a refusal and an action that was done while another tab was on show: the refusal is said, the action says nothing', w.notice().join() === w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', w.h.ui.api.errorText( 409, REFUSED, '' ) ) && w.h.ui.tabBadge('users') === '' );
+	}
+
+	{
+		const w = world();
+		w.open();
+		const sent = [];
+		for( const [ mail, label, confirmKey ] of [ [ 'b@example.com', DEACTIVATE, '/_admin/users/confirm/deactivate-title' ], [ 'a@example.com', LOGOUT, '/_admin/users/confirm/logoutall-title' ] ] ) {
+			const d = w.openRow( mail );
+			fire( w.button( d, label ), 'click' );
+			w.answerAsk( confirmKey );
+			sent.push( w.last() );
+			w.close( d );
+		}
+		w.h.box.location.hash = '#users/roles';
+		sent.forEach( request => request.callback( { status : 409, responseJSON : REFUSED } ) );
+		const said = mail => w.h.ui.format( text('/_admin/users/error/late'), mail, w.h.ui.api.errorText( 409, REFUSED, '' ) );
+		check( 'two refusals that arrive while another tab is on show keep the chip', w.h.ui.tabBadge('users') === text('/_admin/users/badge/refused') );
+		w.h.box.location.hash = '#users';
+		w.panel.showCurrent();
+		w.answer( 200, listing() );
+		check( '...and both are said over the table once the tab is on show, each with its account', w.notice().join() === said('b@example.com')+ ' '+ said('a@example.com') && w.h.ui.tabBadge('users') === '' );
+		w.panel.showCurrent();
+		w.answer( 200, listing() );
+		check( '...and neither is said a second time', w.notice().length === 0 );
+	}
+
+	// The tab is on show by an address that names an account: the record opens and what was refused stands over the table as well
+	{
+		const w = world();
+		w.open();
+		const d = w.openRow('b@example.com');
+		fire( w.button( d, DEACTIVATE ), 'click' );
+		w.answerAsk( '/_admin/users/confirm/deactivate-title' );
+		w.close( d );
+		w.h.box.location.hash = '#users/roles';
+		w.answer( 409, REFUSED );
+		w.h.box.location.hash = '#users/users/a%40example.com';
+		w.panel.showCurrent();
+		check( 'the tab that comes on show by the address of an account opens its record, takes the chip away and says what was refused over the table', w.record() !== null && w.titleOf( w.record() ) === 'a@example.com' && w.h.ui.tabBadge('users') === ''
+			&& w.notice().join() === w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', w.h.ui.api.errorText( 409, REFUSED, '' ) ) );
+	}
+
+	// The record is closed and the tab is on show: the refusal stands over the table at once, and there is no chip
+	for( const [ action, label, confirmKey ] of THERE ) {
+		const w = world();
+		w.open();
+		const d = w.openRow('b@example.com');
+		fire( w.button( d, label ), 'click' );
+		w.answerAsk( confirmKey );
+		w.close( d );
+		w.answer( 409, REFUSED );
+		check( 'a refusal of '+ action+ ' that arrives after the record was closed, with the tab on show, stands over the table with the account named, and the tab has no chip', w.notice().join() === w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', w.h.ui.api.errorText( 409, REFUSED, '' ) ) && w.h.ui.tabBadge('users') === '' && w.toasts.length === 0 );
+	}
+
+	// The record is open on the account: its line says it, as ever, and no chip is put on the tab
+	{
+		const w = world();
+		w.open();
+		const d = w.openRow('b@example.com');
+		fire( w.button( d, DEACTIVATE ), 'click' );
+		w.answerAsk( '/_admin/users/confirm/deactivate-title' );
+		w.answer( 409, REFUSED );
+		check( 'a refusal that arrives while the record shows the account is said in its line, and the tab has no chip and the table no sentence', w.lineOf( d ).dataset.state === 'error' && w.h.ui.tabBadge('users') === '' && w.notice().length === 0 );
+	}
+
+	// An action that was done while another tab is on show leaves nothing behind
+	for( const [ action, label, confirmKey, body ] of [ [ 'users/status', DEACTIVATE, '/_admin/users/confirm/deactivate-title', { status : 'disabled' } ], [ 'users/logoutall', LOGOUT, '/_admin/users/confirm/logoutall-title', { ok : true } ], [ 'users/delete', DELETE, '/_admin/users/confirm/delete-title', { ok : true } ] ] ) {
+		const w = world();
+		w.open();
+		const d = w.openRow('b@example.com');
+		fire( w.button( d, label ), 'click' );
+		w.answerAsk( confirmKey );
+		w.close( d );
+		w.h.box.location.hash = '#users/roles';
+		w.answer( 200, body );
+		w.h.box.location.hash = '#users';
+		w.panel.showCurrent();
+		w.answer( 200, listing() );
+		check( 'an action ('+ action+ ') that was done while another tab is on show leaves no chip and no sentence', w.h.ui.tabBadge('users') === '' && w.notice().length === 0 && w.last().action === 'users/list' );
+	}
+}
+
 // --- Save: the own account asks for a save with a confirmation ---------------------------------------------------------------------------
 
 {

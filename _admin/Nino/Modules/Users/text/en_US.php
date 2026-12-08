@@ -115,6 +115,7 @@ return [
 	'[[/_admin/users/badge/locked]]'	=> 'Locked until %s',
 	'[[/_admin/users/badge/lockedshort]]'	=> 'Locked',
 	'[[/_admin/users/error/late]]'	=> 'Not done for %s: %s',
+	'[[/_admin/users/badge/refused]]'	=> 'Refused',
 	'[[/_admin/users/badge/beyond]]'	=> 'More rights than you',
 	'[[/_admin/users/record/prev]]'	=> 'Previous user',
 	'[[/_admin/users/record/next]]'	=> 'Next user',

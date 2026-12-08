@@ -69,6 +69,8 @@
 		_state				: {},
 		// The line of the open record that says the state of the account, which an action that acts at once draws again
 		_stateLine		: null,
+		// What an action that acts at once was refused with while the tab was not on show, said over the table when it is on show
+		_unread				: [],
 
 		/**
 		 *	Load the accounts and draw the directory; an address that names a record opens it once the rows are in
@@ -98,7 +100,7 @@
 				return panel.init();
 
 			if( panel._follow() === true || panel._record.isOpen() === true )
-				return;
+				return panel._recall();
 
 			panel._load( true );
 		},
@@ -155,6 +157,7 @@
 
 				// An address that names an account, or the form of a new one, is followed once the rows are in
 				panel._follow();
+				panel._recall();
 			} );
 		},
 
@@ -1210,7 +1213,49 @@
 			if( panel._record.key() === mail )
 				return ctx.status.fail( sentence );
 
-			panel._directory.notice( Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence ) );
+			panel._late( mail, sentence );
+		},
+
+		/**
+		 *	Say over the table that an action was not done for an account. Measured in Chromium with the answer held back: a person who closes the record and
+		 *	goes to another tab of the pane (or another panel) before the refusal arrives saw nothing of it - the sentence stood over the table of a tab that was
+		 *	not shown, and the list that is read when the tab comes on show took it away - and took the action for done. The sentence is kept until the tab is
+		 *	on show, the tab carries the workbench's chip meanwhile, and the sentence is put over the table once the list is read
+		 *
+		 *	@param		{string}		mail					The account the action was for
+		 *	@param		{string}		sentence			What the server refused it with
+		 *
+		 *	@return		void
+		 */
+		_late : function( mail, sentence ) {
+
+			const panel = Nino.admin.users;
+			const said = Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence );
+
+			panel._directory.notice( said );
+
+			if( Nino.admin.router.current().panel === 'users' )
+				return;
+
+			panel._unread.push( said );
+			Nino.adminUi.tabBadge( 'users', word('/_admin/users/badge/refused'), 'error' );
+		},
+
+		/**
+		 *	The tab is shown: everything that was refused while it was not is said over the table, and the chip of the tab goes. A tab that is not shown keeps it
+		 *
+		 *	@return		void
+		 */
+		_recall : function() {
+
+			const panel = Nino.admin.users;
+
+			if( panel._unread.length === 0 || Nino.admin.router.current().panel !== 'users' )
+				return;
+
+			panel._directory.notice( panel._unread.join(' ') );
+			panel._unread = [];
+			Nino.adminUi.tabBadge( 'users', '' );
 		},
 
 		/**
@@ -1324,8 +1369,18 @@
 
 					panel._apiCall( 'delete', { username : current.mail }, function( status, response ) {
 
-						if( status !== 200 )
-							return done( false, { error : Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' ) } );
+						if( status !== 200 ) {
+
+							const sentence = Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' );
+
+							// The record was closed or went on to another account while the request was out: no line of a record is the account's, the refusal is said over the table
+							if( panel._record.key() !== current.mail ) {
+								panel._late( current.mail, sentence );
+								return done( null );
+							}
+
+							return done( false, { error : sentence } );
+						}
 
 						panel._users = panel._users.filter( function( one ) { return one !== current.entry } );
 						panel._rowsOf();

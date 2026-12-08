@@ -33,6 +33,9 @@
 		// The schema the form on screen was drawn from, which its numbers are checked against
 		_fields : [],
 
+		// Every sentence that lifting a lock was refused with while the tab was not on show, said under the list when it is on show
+		_unread : [],
+
 		/**
 		 *	Load the schema plus current values and render the form
 		 *
@@ -209,6 +212,13 @@
 				} ), { label : Nino.content.getText('/_admin/lockout/locked/title') } ) );
 
 			fieldset.appendChild( line );
+
+			// What was refused while the tab was not on show is said under the list that is drawn for it
+			if( Nino.admin.lockout._unread.length > 0 && Nino.admin.router.current().panel === 'lockout' ) {
+				status.fail( Nino.admin.lockout._unread.join(' ') );
+				Nino.admin.lockout._unread = [];
+				Nino.adminUi.tabBadge( 'lockout', '' );
+			}
 		},
 
 		/**
@@ -231,7 +241,19 @@
 
 					button.disabled = false;
 
-					status.error( code, response, '/_admin/lockout/error/unlock' );
+					if( Nino.admin.router.current().panel === 'lockout' ) {
+						status.error( code, response, '/_admin/lockout/error/unlock' );
+						return;
+					}
+
+					// Measured in Chromium with the answer held back: a person who goes to another tab of the pane (or another panel) before the refusal arrives saw
+					// nothing of it, the list that is read when the tab comes on show takes the line with it - and took the lock for lifted. The sentence names the
+					// account, is kept until the tab is on show and is said under the list that is drawn for it, and the tab carries the workbench's chip meanwhile
+					const said = Nino.adminUi.format( Nino.content.getText('/_admin/users/error/late'), mail, Nino.adminUi.api.errorText( code, response, '/_admin/lockout/error/unlock' ) );
+
+					status.fail( said );
+					Nino.admin.lockout._unread.push( said );
+					Nino.adminUi.tabBadge( 'lockout', Nino.content.getText('/_admin/users/badge/refused'), 'error' );
 
 					return;
 				}

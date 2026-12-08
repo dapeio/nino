@@ -38,8 +38,11 @@ mount.id = 'lockout-form';
 
 const requests = [];
 
+// The tab that is on show: the address the shell keeps, which the tab asks where it must say something that the person should see
+let onShow = 'lockout';
+
 const Nino = {
-	admin : {},
+	admin : { router : { current : function() { return { panel : onShow, parts : [], known : true } } } },
 	events : { bindCallback : function() {} },
 	http : { sendRequest : function( uri, method, callback, data ) {
 		requests.push( { action : data.action, payload : JSON.parse( data.data ), callback : callback } );
@@ -141,6 +144,51 @@ answer( 500, { error : 'could not lift the lock' } );
 check( 'a refused unlock keeps the row', rows().length === 1 && lockedText().includes( 'b@example.com' ) );
 check( '...and the button can be pressed', second.disabled === false );
 check( '...and the status line says what happened, with the status', statusText() === '(500) could not lift the lock' );
+
+// A refusal that arrives while the tab is not on show is not lost with the line that is drawn anew: the tab carries a chip, and the sentence names the account
+const fresh = findAll( rows()[0], function( el ) { return el.tagName === 'BUTTON' } )[0];
+toasts.length = 0;
+fire( fresh, 'click' );
+onShow = 'roles';
+answer( 500, { error : 'could not lift the lock' } );
+const refused = Nino.adminUi.format( text('/_admin/users/error/late'), 'b@example.com', '(500) could not lift the lock' );
+check( 'a refusal of a lift that arrives while another tab is on show puts the chip of the workbench on this tab, in the word of the panel', Nino.adminUi.tabBadge('lockout') === text('/_admin/users/badge/refused') && text('/_admin/users/badge/refused') !== '' && toasts.length === 0 );
+check( '...and keeps the row and its button', rows().length === 1 && fresh.disabled === false );
+requests.length = 0;
+onShow = 'lockout';
+tab.showCurrent();
+answer( 200, { fields : FIELDS, locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' } ] } );
+check( 'when the tab is on show the list is drawn from the server and says what was refused, naming the account, under the list', statusText() === refused && text('/_admin/users/error/late') !== '' );
+check( '...and the chip is gone', Nino.adminUi.tabBadge('lockout') === '' );
+tab.showCurrent();
+answer( 200, { fields : FIELDS, locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' } ] } );
+check( '...the sentence is said once: the next time the list is drawn it is not there', statusText() === '' );
+
+// Two refusals while the tab is away are both said, each with its account, once
+requests.length = 0;
+tab.showCurrent();
+answer( 200, { fields : FIELDS, locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' }, { mail : 'd@example.com', until : '2026-10-05 15:00' } ] } );
+onShow = 'roles';
+const pair2 = rows().map( function( row ) { return findAll( row, function( el ) { return el.tagName === 'BUTTON' } )[0] } );
+pair2.forEach( function( one ) { fire( one, 'click' ) } );
+const both = requests.slice( -2 );
+both.forEach( function( request ) { request.callback( { status : 500, responseJSON : { error : 'could not lift the lock' } } ) } );
+onShow = 'lockout';
+tab.showCurrent();
+answer( 200, { fields : FIELDS, locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' }, { mail : 'd@example.com', until : '2026-10-05 15:00' } ] } );
+const said2 = function( mail ) { return Nino.adminUi.format( text('/_admin/users/error/late'), mail, '(500) could not lift the lock' ) };
+check( 'two refusals that arrive while another tab is on show are both said under the list once the tab is on show, each with its account, and the chip is gone', statusText() === said2('b@example.com')+ ' '+ said2('d@example.com') && Nino.adminUi.tabBadge('lockout') === '' );
+tab.showCurrent();
+answer( 200, { fields : FIELDS, locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' } ] } );
+check( '...and neither is said a second time', statusText() === '' );
+
+// A lift that went through while another tab was on show says nothing and leaves no chip
+toasts.length = 0;
+fire( findAll( rows()[0], function( el ) { return el.tagName === 'BUTTON' } )[0], 'click' );
+onShow = 'users';
+answer( 200, { locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' } ] } );
+onShow = 'lockout';
+check( 'a lift that is done while another tab is on show leaves no chip and no sentence', Nino.adminUi.tabBadge('lockout') === '' && statusText() === '' );
 
 // Last one: the empty state takes the list's place
 fire( second, 'click' );
