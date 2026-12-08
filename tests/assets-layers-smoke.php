@@ -87,14 +87,20 @@ file_put_contents( $sandbox. '/_nino/Nino.css', $nino );
  *
  *	@param		array			&$appData
  *	@param		string		$target			Eg. '/.cache/one.css'
- *	@param		array			$sources		Virtual path => content, written where the path resolves to ('/_nino/Nino.css' is the kernel's)
+ *	@param		array			$sources		Virtual path => content, written where the path resolves to ('/_nino/Nino.css' is the kernel's, a path under /features/ the fixture's, both left as they are)
  *
  *	@return 	string
  */
 function layersBundle( array &$appData, string $target, array $sources ): string {
 
+	// A path under /features/ resolves to the fixture feature of the checkout (NINO_FEATURES_DIR): it is read where it stands and never
+	// written, so that a run leaves the checkout as it found it - a write of the same bytes still moved the time of the file there
 	foreach( $sources as $path => $content )
-		if( $path !== '/_nino/Nino.css' )
+		if( str_starts_with( $path, '/features/' ) ) {
+			if( $content !== (string) file_get_contents( \Nino\Filesystem::path( $appData, $path ) ) )
+				throw new LogicException( 'The fixture feature is not written: '. $path. ' is given with other bytes than it holds' );
+		}
+		elseif( $path !== '/_nino/Nino.css' )
 			\Nino\Filesystem::putFileContent( $appData, $path, $content );
 
 	$appData['/nino/html/assets'][$target] = array_keys( $sources );
