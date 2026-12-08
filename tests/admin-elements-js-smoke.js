@@ -1736,7 +1736,7 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 	check( '...where the uri is the name there are four more lines at most, and a table of fewer columns keeps them all', plain.directories.at(-1).columns.every( c => c.narrow !== false ) );
 }
 
-// --- a copy that counts as unsaved input only while its form is on screen ----------------------------------------------------
+// --- a copy counts as unsaved input as soon as its form is drawn, and only while its form is on screen ----------------------------------------------
 
 {
 	const make = () => {
@@ -1746,23 +1746,36 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 		return { w : w, d : d };
 	};
 	const a = make();
-	check( 'a copy is not unsaved input before the timer ran, and is after', a.w.h.dirty.isDirty( [ 'elements' ] ) === false && ( a.w.h.runTimers(), a.w.h.dirty.isDirty( [ 'elements' ] ) === true ) );
+	check( 'a copy is unsaved input as soon as its form is drawn - no timer is waited for - and the line says that it is a copy', a.w.h.dirty.isDirty( [ 'elements' ] ) === true && a.w.stateOf( a.d ).textContent.indexOf('Changed') !== -1 && a.w.lineOf( a.d ).textContent === text('/_admin/elements/msg/duplicated') );
+
+	fire( a.d, 'keydown', { key : 'Escape', preventDefault : () => {} } );
+	check( '...Escape asks about it', a.w.asking() !== null );
 
 	const closed = make();
 	closed.w.close( closed.d );
-	closed.w.h.runTimers();
-	check( 'the timer that runs after the record was closed does nothing', closed.w.dialog() === null && closed.w.h.dirty.isDirty( [ 'elements' ] ) === false );
+	check( 'the cross of a copy asks, and Discard closes the record with nothing left unsaved', closed.w.asking() !== null && ( closed.w.answerAsk('/_admin/common/label/discard'), closed.w.dialog() === null && closed.w.h.dirty.isDirty( [ 'elements' ] ) === false ) );
 
 	const stepped = make();
 	stepped.w.typed( '#elements/elements/roundtrip/saw' );
-	stepped.w.h.runTimers();
-	check( '...nor does one that runs after the record was shown another element', stepped.w.dialog() !== null && stepped.w.titleOf( stepped.w.dialog() ) === 'Säge' && stepped.w.h.dirty.isDirty( [ 'elements' ] ) === false );
+	check( 'an address that shows another element asks, and Discard shows it with nothing unsaved: what the copy counted does not go over', stepped.w.asking() !== null && ( stepped.w.answerAsk('/_admin/common/label/discard'), stepped.w.dialog() !== null && stepped.w.titleOf( stepped.w.dialog() ) === 'Säge' && stepped.w.h.dirty.isDirty( [ 'elements' ] ) === false ) );
+}
 
-	const other = make();
-	const first = other.w.panel._view;
-	other.w.panel._view = Object.assign( {}, first );
-	other.w.h.runTimers();
-	check( '...nor does one that runs when the record has become another form than the copy it was set for', other.w.h.dirty.isDirty( [ 'elements' ] ) === false );
+// --- the language moves under a record that holds input --------------------------------------------------------------------
+
+{
+	const w = world().start( 'roundtrip', ROWS() );
+	const d = w.openRow('hammer');
+	const lang = code => { w.h.admin.workLocale.current = code; w.panel._followLocale( code ) };
+
+	w.type( w.field( d, 'stock' ), '6' );
+	w.forget();
+	lang('en_US');
+	check( 'a move of the language under a record that holds input asks about it before the record is drawn in the other language', w.asking() !== null && w.field( d, 'stock' ).value === '6' && tag( d, 'legend' )[1].textContent !== 'Language: English (US)' );
+	w.answerAsk('/_admin/common/label/cancel');
+	check( '...Cancel keeps what was typed', w.asking() === null && w.field( d, 'stock' ).value === '6' );
+	lang('en_US');
+	w.answerAsk('/_admin/common/label/discard');
+	check( '...Discard draws the record in the other language, with nothing unsaved', tag( d, 'legend' )[1].textContent === 'Language: English (US)' && w.h.dirty.isDirty( [ 'elements' ] ) === false );
 }
 
 // --- a list that was asked before a write and comes after it ---------------------------------------------------------------------

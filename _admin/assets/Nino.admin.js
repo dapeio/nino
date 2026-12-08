@@ -8324,7 +8324,7 @@
 		 *	@param		{Function}	options.find				find( key ) - the row of that key, whether the directory shows it or not, or null
 		 *	@param		{Function}	options.title				title( row ) - the name of the entry; text
 		 *	@param		{Function}	[options.subtitle]	subtitle( row ) - the identifier under it; text
-		 *	@param		{Function}	options.body				body( row, ctx ) - the content: an element, a form's fields or lines to read. ctx is { form, bar, row, key, status, go( delta ), close(), touch() } - after a save the buttons that fit the entry - hidden( row ) of the actions and of danger - are asked of the row the save answered, and a button that has the focus and goes away gives it to the main button. touch() says that something was chosen that no field holds (a file) and is unsaved, touch( false ) that it was taken back
+		 *	@param		{Function}	options.body				body( row, ctx ) - the content: an element, a form's fields or lines to read. ctx is { form, bar, row, key, status, go( delta ), close( { ask } ), touch(), redraw( { body, ask } ) } - after a save the buttons that fit the entry - hidden( row ) of the actions and of danger - are asked of the row the save answered, and a button that has the focus and goes away gives it to the main button. touch() says that something was chosen that no field holds (a file) and is unsaved, touch( false ) that it was taken back; a touch() that body() says while it builds the entry counts: the entry stands as changed once it is drawn. redraw() draws the entry anew from find( key ) after an action of the bar changed it: its head and its buttons, with { body : true } the body too as a step draws it - the question about unsaved input first, unless { ask : false } drops it. It answers true where it drew, false where nothing was done (find() says null, a save runs, a dialog stands on the record, no entry is open), and a Promise of that where the question is asked. close( { ask : false } ) closes the record with no question, the way a deletion does, and answers whether it did
 		 *	@param		{boolean}		[options.readOnly]	The entry is read and not edited: no state in the bar, and no Close in it either - the cross and Escape close - so the bar has the destructive action at the left and at the right what can be done with the entry, and is not shown where the entry has no button at all
 		 *	@param		{Function}	[options.save]			save( row, ctx, done ) - done( ok, { row, error, conflict, made } ); the panel keeps its rows and draws the row anew (directory.update()) before it says ok. A save that failed after it had written part of the entry says the row as it is then - done( false, { row, error } ) - and the record takes it (its name, its buttons). done( false, { made : true, row, error } ) of a save that makes an entry: it wrote the entry and failed after it (see above). The entry was written
 		 *																			by another tab or person first: done( false, { conflict : true, error } ) asks the question of the guide on the record; ctx.overwrite is true for the save that answers Overwrite
@@ -8341,7 +8341,7 @@
 		 *	@param		{Function}	[options.onClose]		onClose() once the record is gone - by the cross, Escape, Back, an address, a deletion - after its state is reset and before the focus goes back to the row: where a panel lets go of what it kept for the body (an editor that listens on the document)
 		 *	@param		{Object}		options.labels			{ close, prev, next, position, save, saveNext, closeButton, deleted, saved, createTitle, createSave, createAnother, created } - the words; the shared fills where left out. createTitle and createSave are required with `create`, createAnother with `createAnother`; created is the toast after an entry was made (saved where left out)
 		 *
-		 *	@return		{Object}										{ open( key, { opener } ), follow(), close(), isOpen(), key(), refresh(), create( { opener } ), creating() } - create() and creating() only with `create`: create() opens the form of an entry that is being made, creating() says whether it is the one that is open; key() answers null while an entry is being made. follow() reads the address of the router itself: an address of this panel that names an entry opens
+		 *	@return		{Object}										{ open( key, { opener } ), follow(), close( { ask } ), redraw( { body, ask } ), isOpen(), key(), refresh(), create( { opener } ), creating() } - create() and creating() only with `create`: create() opens the form of an entry that is being made, creating() says whether it is the one that is open; key() answers null while an entry is being made. follow() reads the address of the router itself: an address of this panel that names an entry opens
 		 *																			it, one that names none closes the record, one that is another panel's is not its to answer (it answers false), so that a panel cannot mistake it
 		 */
 		record : function( options ) {
@@ -8450,6 +8450,15 @@
 				return above.length > 0;
 			};
 
+			// Whether a dialog stands on the record - a question of an action, a conflict, the shell's question about unsaved input: what the record does of its own waits for its answer
+			const covered = function() {
+
+				const stack = Nino.adminUi._choiceStack;
+				const at = dialog === null ? -1 : stack.indexOf( dialog.el );
+
+				return at !== -1 && stack.length > at + 1;
+			};
+
 			const place = function() {
 
 				if( current === null )
@@ -8538,7 +8547,7 @@
 
 			// What the form and the bar are given: one object for as long as an entry is shown, so that what the body keeps in it - a handle of a field - is what the save finds there
 			const context = function() {
-				const ctx = { form : form, bar : bar, row : current.row, key : current.key, status : bar === null ? null : bar.line, go : go, close : request, touch : touch };
+				const ctx = { form : form, bar : bar, row : current.row, key : current.key, status : bar === null ? null : bar.line, go : go, close : request, touch : touch, redraw : redraw };
 
 				if( maker === true )
 					ctx.creating = current.making === true;
@@ -8569,7 +8578,7 @@
 					anotherButton.hidden = making === false;
 
 				if( held !== null && held.hidden === true && bar !== null && bar.el.contains( held ) === true )
-					( bar.primary !== undefined && bar.primary.hidden !== true ? bar.primary : title ).focus();
+					( bar.primary !== undefined && bar.primary !== null && bar.primary.hidden !== true ? bar.primary : title ).focus();
 
 				// A record that is only read has a bar for its buttons alone - no state, no line -, so one that shows no button has no bar: an empty strip at the foot says nothing
 				if( readOnly === true && bar !== null )
@@ -8594,6 +8603,10 @@
 			const draw = function() {
 
 				const ctx = context();
+
+				// A body that says touch() while it is built has drawn an entry that is not what is stored: what it counts stays, what an earlier entry counted does not
+				touched = false;
+
 				const made = options.body( current.row, ctx );
 				const making = current.making === true;
 
@@ -8645,15 +8658,14 @@
 				// The page of the directory that holds the entry is the one behind the record: an entry that is being made is on none
 				if( making === false )
 					options.directory.reveal( current.key );
-				touched = false;
 				refreshNav();
 
 				// An entry that cannot be taken away - the panel says which - has no button for it, and a button that has no effect on an entry is not shown
 				paintActions();
 
-				// An entry that was just drawn has not been saved by anyone: the badge says nothing until something is typed
+				// An entry that was just drawn has not been saved by anyone: the badge says nothing until something is typed - or the body said touch()
 				if( bar !== null && bar.paint !== undefined )
-					bar.paint( { dirty : false, fresh : true } );
+					bar.paint( { dirty : touched, fresh : touched === false } );
 
 				if( registry() !== null )
 					registry().snapshot( dirtyName );
@@ -8767,6 +8779,74 @@
 				ask( function() {
 					if( show( options.keyOf( target ) ) === true )
 						address();
+				} );
+			}
+
+			// What names a field of the body across a drawing of it: its key, else its name, else its id
+			const fieldKey = function( one ) {
+
+				const named = [ one.dataset === undefined ? undefined : one.dataset.key, one.name, one.id ].find( function( part ) { return typeof part === 'string' && part !== '' } );
+
+				return named ?? '';
+			};
+
+			// The entry on screen as find( key ) says it at this moment, drawn anew - what an action of the bar did to it. Without `body` the head (title, identifier) and the buttons of the bar follow
+			// the row and the body and what is typed stay; with `body` the body is drawn as for a step. Whether it was drawn: false where nothing was done - no entry is open, one is being made,
+			// find() does not know it, a save runs, a dialog stands on the record. The address stays and no entry is added to the history
+			function paint( how ) {
+
+				if( dialog === null || current === null || current.making === true || busy === true || asking === true || covered() === true )
+					return false;
+
+				const row = options.find( current.key );
+
+				if( row === null )
+					return false;
+
+				// The head and the buttons: the focus stays where it is, and a button that goes away gives it to the main button
+				if( how.body !== true ) {
+
+					if( shown !== null )
+						shown.row = row;
+
+					adopt( row );
+					refreshNav();
+
+					return true;
+				}
+
+				// The focus stays in a field of the body that is drawn anew: by the field of the same key, else by the stop of the same place, else at the head; outside the body it is not touched
+				const held = dc.activeElement ?? null;
+				const inside = held !== null && content.contains( held ) === true;
+				const named = inside === true ? fieldKey( held ) : '';
+				const stopAt = inside === true ? stops().indexOf( held ) : -1;
+
+				current = { key : current.key, row : row };
+				draw();
+
+				if( inside === true ) {
+
+					// The field of the same key; else the stop of the same place in the order of the body, as a step keeps it (the editable part of a rich text field has no key); else the head
+					const found = named === '' || form === null ? undefined : Array.from( form.querySelectorAll('input, textarea, select, [contenteditable="true"]') ).find( function( one ) { return fieldKey( one ) === named && one.disabled !== true } );
+
+					( found ?? ( stopAt === -1 ? undefined : stops()[stopAt] ) ?? title ).focus();
+				}
+
+				return true;
+			}
+
+			// Draw the entry anew - the head and the buttons of the bar; with { body : true } the body too, as a step draws it. The input in the body is asked about first, as for a step,
+			// unless { ask : false } says it is dropped. Answers true where it was drawn and false where nothing was (see paint()); where a question is asked the answer is a Promise
+			// of that - true after Save or Discard, false after Cancel. The question is the question of a step: the one kind of "no" is the answer of the person
+			function redraw( how ) {
+
+				how = how ?? {};
+
+				if( how.body !== true || how.ask === false || dirty() === false || dialog === null || covered() === true || busy === true || asking === true )
+					return paint( how );
+
+				return new Promise( function( resolve ) {
+					ask( function() { resolve( paint( how ) ) }, function() { resolve( false ) } );
 				} );
 			}
 
@@ -8986,8 +9066,21 @@
 					dialog.close( 'close' );
 			}
 
-			function request() {
-				ask( function() { leave( 'own' ) } );
+			// The cross, Escape and close() ask about unsaved input. close( { ask : false } ) drops it - what was typed, what touch() counted - and goes the way a deletion goes: onClose(), the
+			// entry of the history that the record added taken back, the focus on the row. Whether it closed: false where a save runs or a dialog stands on the record
+			function request( how ) {
+
+				if( how === undefined || how === null || how.ask !== false ) {
+					ask( function() { leave( 'own' ) } );
+					return;
+				}
+
+				if( dialog === null || busy === true || covered() === true )
+					return false;
+
+				leave( 'own' );
+
+				return true;
 			}
 
 			// The entry of the history that the browser is on is a record's of this panel: it is taken off the history by the history, and the step that comes of it is the record's own.
@@ -9520,6 +9613,7 @@
 				open : openByPerson,
 				follow : follow,
 				close : request,
+				redraw : redraw,
 				isOpen : function() { return dialog !== null },
 				key : function() { return current === null ? null : current.key },
 				refresh : function() { if( current !== null ) refreshNav() },

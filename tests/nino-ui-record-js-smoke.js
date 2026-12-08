@@ -2554,4 +2554,364 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	check( 'a Reload that finds nothing leaves the record as it is and ends the question of the shell', s.record.isOpen() === true && tag( s.first(), 'input' )[0].value === 'Mine' && s.h.dirty._asking === false );
 }
 
-done();
+
+// --- the record draws itself anew after an action; a touch of the body counts; it closes where its panel says so, without a question ------
+
+/**
+ *	A record whose actions change the entry and whose body keeps its ctx. "off" in the name is the state the actions toggle; `st.quiet` draws a body with no field, `st.touchKeys` the keys whose body counts a touch while it is built
+ */
+function redrawSetup( extra ) {
+
+	const st = { ctx : null, bodies : 0, closed : 0, gone : false, quiet : false, touchKeys : [], pending : null };
+	const off = row => row.name.indexOf('off') !== -1;
+	const toggle = ( s, row, name ) => { s.rows()[s.rows().findIndex( one => one.key === row.key )] = Object.assign( {}, row, { name : name } ); s.directory.update( s.rows(), row.key ) };
+
+	const s = setup( true, Object.assign( {
+		find : key => st.gone === true ? null : ( s.rows().find( row => row.key === key ) ?? null ),
+		actions : [
+			{ label : 'Mute', hidden : off, run : row => toggle( s, row, row.name+ ' off' ) },
+			{ label : 'Unmute', hidden : row => off( row ) === false, run : row => toggle( s, row, row.name.replace( ' off', '' ) ) },
+		],
+		body : function( row, ctx ) {
+			st.ctx = ctx;
+			st.bodies++;
+
+			if( st.touchKeys.indexOf( row.key ) !== -1 )
+				ctx.touch();
+
+			const wrap = element('div');
+			if( st.lead === true )
+				wrap.appendChild( s.h.ui.textField( { label : 'Lead', value : '', key : 'lead' } ) );
+			if( st.rich === true ) {
+				const edit = element('div');
+				edit.setAttribute( 'tabindex', '0' );
+				edit.setAttribute( 'contenteditable', 'true' );
+				wrap.appendChild( edit );
+			}
+
+			wrap.appendChild( st.quiet === true ? s.h.ui.readLine( { label : 'Name', value : row.name } ) : s.h.ui.textField( st.idOnly === true ? { label : 'Name', value : row.name, id : 'name-field' } : { label : 'Name', value : row.name, key : 'name' } ) );
+			if( st.lock === true )
+				tag( wrap, 'input' ).forEach( one => { one.disabled = true } );
+
+			return wrap;
+		},
+		onClose : () => { st.closed++ },
+	}, extra ?? {} ) );
+
+	// A save that is answered at once, or - after st.hold() - when the test calls st.pending()
+	const answer = ( finished, row, ctx ) => {
+		const renamed = Object.assign( {}, row, { name : tag( ctx.form, 'input' )[0].value } );
+		s.rows()[s.rows().findIndex( one => one.key === row.key )] = renamed;
+		s.directory.update( s.rows(), row.key );
+		finished( true, { row : renamed } );
+	};
+
+	s.calls.answer = answer;
+	st.hold = () => { s.calls.answer = ( finished, row, ctx ) => { st.pending = () => { st.pending = null; s.calls.answer = answer; answer( finished, row, ctx ) } } };
+
+	return { s, st, open : () => s.h.dialogs.filter( d => d.open === true ).length, state : d => byClass( d, 'nino-admin-actionbar-state' )[0].textContent };
+}
+
+async function redrawPins() {
+
+	// the head and the buttons follow the entry, what is typed stays
+	{
+		const { s, st, open } = redrawSetup();
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+		const entries = s.h.entries.length;
+		const bodies = st.bodies;
+
+		tag( d, 'input' )[0].focus();
+		typeInto( d, 'typed' );
+		fire( buttonOf( d, 'Mute' ), 'click' );
+
+		check( 'an action that changes the entry leaves the record as it was: title, buttons and body are the old ones', titleOf( d ) === 'Item 3' && buttonOf( d, 'Mute' ).hidden !== true && buttonOf( d, 'Unmute' ).hidden === true );
+		check( 'ctx.redraw() draws the head and the buttons from find( key ), and answers true', st.ctx.redraw() === true && titleOf( d ) === 'Item 3 off' && buttonOf( d, 'Mute' ).hidden === true && buttonOf( d, 'Unmute' ).hidden !== true );
+		check( '...the body is not drawn, what was typed stays and is still unsaved input, and the focus is in the field where it was', st.bodies === bodies && tag( d, 'input' )[0].value === 'typed' && s.h.dirty.isDirty( [ 'submissions' ] ) === true && tag( d, 'input' )[0].focused === true );
+		check( '...the address is the entry\'s, no entry is added to the history, nothing is asked and onClose is not called', s.h.hash() === '#submissions/submissions/r03' && s.h.entries.length === entries && open() === 1 && st.closed === 0 );
+
+		fire( buttonOf( d, 'Unmute' ), 'click' );
+		check( 'record.redraw() of the handle is the same call for the open record', s.record.redraw() === true && titleOf( d ) === 'Item 3' && buttonOf( d, 'Mute' ).hidden !== true && buttonOf( d, 'Unmute' ).hidden === true );
+
+		// The button that has the focus goes away: the main button has it
+		buttonOf( d, 'Mute' ).focus();
+		fire( buttonOf( d, 'Mute' ), 'click' );
+		s.record.redraw();
+		check( 'a button of the bar that goes away gives the focus to the main button', buttonOf( d, 'Mute' ).hidden === true && buttonOf( d, 'Save' ).focused === true );
+
+		// The entry is not among the rows the directory shows
+		s.directory.setRows( s.rows().filter( row => row.key !== 'r03' ), { keep : true } );
+		fire( buttonOf( d, 'Unmute' ), 'click' );
+		check( 'an entry that the directory does not show is drawn all the same, from find()', st.ctx.redraw() === true && titleOf( d ) === 'Item 3' );
+	}
+
+	{
+		// Where nothing is done the answer is false
+		const { s, st, open } = redrawSetup();
+
+		check( 'no record is open: false', s.record.redraw() === false );
+
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+		const ctx = st.ctx;
+		fire( buttonOf( d, 'Mute' ), 'click' );
+		const bodies = st.bodies;
+
+		st.gone = true;
+		check( 'find() says null: false, and nothing is drawn', ctx.redraw() === false && s.record.redraw( { body : true } ) === false && titleOf( d ) === 'Item 3' && buttonOf( d, 'Mute' ).hidden !== true && st.bodies === bodies );
+		st.gone = false;
+
+		s.h.ui.confirm( 'big', { title : 'Reply', message : 'Send?', yes : 'Send', no : 'Cancel', nested : true, opener : buttonOf( d, 'Mute' ), onChoose : () => {} } );
+		check( 'a dialog stands on the record: false, and nothing is drawn', ctx.redraw() === false && ctx.redraw( { body : true, ask : false } ) === false && titleOf( d ) === 'Item 3' && st.bodies === bodies );
+		escape( s.dialog() );
+		check( '...the question gone, the record draws itself', open() === 1 && ctx.redraw() === true && titleOf( d ) === 'Item 3 off' );
+
+		// A save that runs
+		typeInto( d, 'Saving' );
+		st.hold();
+		fire( buttonOf( d, 'Save' ), 'click' );
+		fire( buttonOf( d, 'Unmute' ), 'click' );
+		check( 'a save runs: false, and nothing is drawn', st.pending !== null && ctx.redraw() === false && s.record.redraw( { body : true, ask : false } ) === false && titleOf( d ) === 'Item 3 off' && st.bodies === bodies );
+		st.pending();
+		check( '...the save answered, the record draws itself', ctx.redraw() === true );
+
+		// A record that is closed
+		fire( buttonOf( d, 'Close' ), 'click' );
+		check( 'the ctx of a record that is closed: false', ctx.redraw() === false && ctx.redraw( { body : true } ) === false );
+
+		// A form that makes an entry is no entry
+		const m = setup( true, { create : { blank : () => ( { key : 'new', name : '' } ) }, labels : MAKER_LABELS, find : key => key === null ? { key : 'new', name : '' } : ( ROWS.find( row => row.key === key ) ?? null ) } );
+		m.record.create();
+		check( 'the form of an entry that is being made has no entry to draw: false', m.record.redraw() === false && m.record.redraw( { body : true } ) === false );
+	}
+
+	// the body is drawn anew, as for a step
+	{
+		const { s, st, open } = redrawSetup();
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+		const entries = s.h.entries.length;
+
+		tag( d, 'input' )[0].focus();
+		typeInto( d, 'typed' );
+		const before = st.bodies;
+		const answer = st.ctx.redraw( { body : true } );
+
+		check( 'redraw( { body : true } ) over input asks as a step does: the question stands, nothing is drawn, the answer is a Promise', typeof answer.then === 'function' && open() === 2 && st.bodies === before && tag( s.first(), 'input' )[0].value === 'typed' );
+		fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
+		check( '...Cancel keeps the record as it was, and the Promise says false', await answer === false && open() === 1 && st.bodies === before && tag( d, 'input' )[0].value === 'typed' && s.h.dirty.isDirty( [ 'submissions' ] ) === true );
+
+		const second = st.ctx.redraw( { body : true } );
+		fire( buttonOf( s.dialog(), '/_admin/common/label/discard' ), 'click' );
+		check( '...Discard draws the body anew, and the Promise says true', await second === true && open() === 1 && st.bodies === before + 1 && tag( d, 'input' )[0].value === 'Item 3' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
+		check( '...the focus is in the field of the same key of the new body, the address and the history are the same, onClose is not called', tag( d, 'input' )[0].focused === true && s.h.hash() === '#submissions/submissions/r03' && s.h.entries.length === entries && st.closed === 0 );
+
+		typeInto( d, 'for Save' );
+		const saved = st.ctx.redraw( { body : true } );
+		fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
+		check( '...Save saves the input, then draws the body anew: true', await saved === true && s.calls.save.length === 1 && s.calls.save[0].value === 'for Save' && tag( d, 'input' )[0].value === 'for Save' && titleOf( d ) === 'for Save' );
+	}
+
+	{
+		const { s, st, open } = redrawSetup();
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+		const entries = s.h.entries.length;
+
+		const clean = st.ctx.redraw( { body : true } );
+		check( 'a body drawn anew where nothing was typed asks nothing and answers true at once', clean === true && open() === 1 && st.bodies === 2 );
+
+		tag( d, 'input' )[0].focus();
+		typeInto( d, 'typed' );
+		const field = tag( d, 'input' )[0];
+		check( 'redraw( { body : true, ask : false } ) draws the body anew without a question, and answers true', st.ctx.redraw( { body : true, ask : false } ) === true && open() === 1 && st.bodies === 3 );
+		check( '...what was typed is gone and does not count, the body is a new one with the focus in the field of the same key', tag( d, 'input' )[0] !== field && tag( d, 'input' )[0].value === 'Item 3' && s.h.dirty.isDirty( [ 'submissions' ] ) === false && tag( d, 'input' )[0].focused === true );
+		check( '...the address and the history are the same', s.h.hash() === '#submissions/submissions/r03' && s.h.entries.length === entries && st.closed === 0 );
+
+		// A field that is named by its id alone is found by it
+		st.idOnly = true;
+		st.ctx.redraw( { body : true, ask : false } );
+		tag( d, 'input' )[0].focus();
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'a field with no key and no name is found by its id in the new body', tag( d, 'input' )[0].id === 'name-field' && tag( d, 'input' )[0].focused === true );
+		// The field of the key comes first, the stop of the same place after it: a field that stands elsewhere in the new body keeps the focus by its key, and by its id
+		st.lead = true;
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'a field named by its id alone that stands at another place in the new body keeps the focus by its id', tag( d, 'input' )[1].id === 'name-field' && tag( d, 'input' )[1].focused === true && tag( d, 'input' )[0].focused !== true );
+		st.idOnly = false;
+		st.lead = false;
+		st.ctx.redraw( { body : true, ask : false } );
+		tag( d, 'input' )[0].focus();
+		st.lead = true;
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'a field of the same key that stands at another place in the new body keeps the focus, and not the stop of its old place', tag( d, 'input' )[1].value === 'Item 3' && tag( d, 'input' )[1].focused === true && tag( d, 'input' )[0].focused !== true );
+		st.lead = false;
+		st.ctx.redraw( { body : true, ask : false } );
+
+		// A body that has no such field: the focus goes to the head
+		tag( d, 'input' )[0].focus();
+		st.quiet = true;
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'a new body that has no field of that key gives the focus to the head', tag( d, 'input' ).length === 0 && byClass( d, 'nino-admin-dialog-title' )[0].focused === true );
+
+		// The focus is not in the body: it stays where it is
+		st.quiet = false;
+		buttonOf( d, 'Mute' ).focus();
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'a focus outside the body stays where it is', buttonOf( d, 'Mute' ).focused === true );
+	}
+
+	// touch() while the body is built
+	{
+		const { s, st, open, state } = redrawSetup();
+		st.touchKeys = [ 'r04' ];
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+
+		check( 'an entry whose body does not say touch() is not unsaved input', s.h.dirty.isDirty( [ 'submissions' ] ) === false && state( d ) === '' );
+
+		fire( buttonOf( d, 'Next' ), 'click' );
+		check( 'a body that says touch() while it is built leaves the entry unsaved input, and the badge says Changed', titleOf( d ) === 'Item 4' && s.h.dirty.isDirty( [ 'submissions' ] ) === true && state( d ).indexOf( 'changed' ) !== -1 );
+
+		escape( d );
+		check( '...and leaving it is asked', open() === 2 );
+		fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
+
+		st.ctx.touch( false );
+		fire( buttonOf( d, 'Next' ), 'click' );
+		check( '...what the body counted does not go over to the next entry', titleOf( d ) === 'Item 5' && s.h.dirty.isDirty( [ 'submissions' ] ) === false && state( d ) === '' );
+
+		// The body is drawn anew and says touch() once more
+		st.touchKeys = [ 'r05' ];
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'a body drawn anew counts its touch as well', s.h.dirty.isDirty( [ 'submissions' ] ) === true && state( d ).indexOf( 'changed' ) !== -1 );
+	}
+
+	// closed without a question
+	{
+		const { s, st, open } = redrawSetup();
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+
+		typeInto( d, 'typed' );
+		st.ctx.close();
+		check( 'close() over input asks as before', open() === 2 && s.dialog() !== d );
+		fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
+		check( '...and Cancel keeps the record', open() === 1 && s.record.isOpen() === true && st.closed === 0 );
+
+		check( 'close( { ask : false } ) of the ctx closes the record that holds input, and answers true', st.ctx.close( { ask : false } ) === true && s.dialog() === null && s.record.isOpen() === false );
+		check( '...onClose is called once, the entry of the history that the record added is taken back, and the focus is on the row', st.closed === 1 && s.h.went.join() === '-1' && rowEl( s, 'r03' ).focused === true && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
+	}
+
+	{
+		const { s, st, open } = redrawSetup();
+		s.record.open( 'r04', {} );
+		st.ctx.touch();
+		check( 'a touch is unsaved input', s.h.dirty.isDirty( [ 'submissions' ] ) === true );
+		check( 'record.close( { ask : false } ) closes it with no question after touch(), and answers true', s.record.close( { ask : false } ) === true && open() === 0 && st.closed === 1 && s.h.went.join() === '-1' && rowEl( s, 'r04' ).focused === true );
+		check( '...nothing stays unsaved', s.h.dirty.isDirty( [ 'submissions' ] ) === false );
+
+		// Opened a second time: not unsaved
+		s.record.open( 'r04', {} );
+		check( '...and the record that is opened next is clean', s.h.dirty.isDirty( [ 'submissions' ] ) === false );
+		s.record.close( { ask : false } );
+	}
+
+	{
+		const { s, st, open } = redrawSetup();
+		s.record.open( 'r03', {} );
+
+		check( 'close( { ask : false } ) of a record that is closed: false', ( s.record.close( { ask : false } ), s.record.close( { ask : false } ) ) === false );
+
+		s.record.open( 'r03', {} );
+		typeInto( s.dialog(), 'Saving' );
+		st.hold();
+		fire( buttonOf( s.dialog(), 'Save' ), 'click' );
+		check( 'a save runs: close( { ask : false } ) is false and the record stays', st.pending !== null && st.ctx.close( { ask : false } ) === false && s.record.isOpen() === true && st.closed === 1 );
+		st.pending();
+
+		s.h.ui.confirm( 'big', { title : 'Reply', message : 'Send?', yes : 'Send', no : 'Cancel', nested : true, opener : buttonOf( s.dialog(), 'Mute' ), onChoose : () => {} } );
+		check( 'a dialog stands on the record: close( { ask : false } ) is false and the record stays', s.record.close( { ask : false } ) === false && s.record.isOpen() === true && open() === 2 );
+		escape( s.dialog() );
+		check( '...the question gone, it closes', s.record.close( { ask : false } ) === true && open() === 0 );
+	}
+
+	// What a redraw takes from find(), and what it leaves right
+	{
+		const { s, st, open } = redrawSetup();
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+
+		fire( buttonOf( d, 'Mute' ), 'click' );
+		check( 'a body drawn anew is the entry as find() says it: its field and its title are the row of find()', st.ctx.redraw( { body : true } ) === true && tag( d, 'input' )[0].value === 'Item 3 off' && titleOf( d ) === 'Item 3 off' && st.ctx.row.name === 'Item 3 off' );
+
+		fire( buttonOf( d, 'Unmute' ), 'click' );
+		st.ctx.redraw();
+		check( 'ctx.row after the head is drawn anew is the new row', st.ctx.row.name === 'Item 3' && st.ctx.key === 'r03' );
+
+		check( 'the place and the steps follow the rows after the head is drawn anew', countOf( d ) === '3 of 60' && ( s.directory.setRows( s.rows().filter( row => row.key !== 'r01' ), { keep : true } ), st.ctx.redraw() === true && countOf( d ) === '2 of 59' ) );
+
+		// Input and a dialog on the record: no second question
+		typeInto( d, 'typed' );
+		s.h.ui.confirm( 'big', { title : 'Reply', message : 'Send?', yes : 'Send', no : 'Cancel', nested : true, opener : buttonOf( d, 'Mute' ), onChoose : () => {} } );
+		check( 'input and a dialog on the record: redraw( { body : true } ) is false and asks nothing more', st.ctx.redraw( { body : true } ) === false && open() === 2 && tag( d, 'input' )[0].value === 'typed' );
+		escape( s.dialog() );
+
+		// A locked field of the same key does not take the focus
+		tag( d, 'input' )[0].focus();
+		st.lock = true;
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'a field of the same key that is locked in the new body does not take the focus: the head has it', tag( d, 'input' )[0].disabled === true && tag( d, 'input' )[0].focused !== true && byClass( d, 'nino-admin-dialog-title' )[0].focused === true );
+		st.lock = false;
+	}
+
+	{
+		// A field with no key: the stop of the same place in the new body has the focus
+		const { s, st } = redrawSetup();
+		st.rich = true;
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+		const edit = () => findAll( d, el => el.attributes['contenteditable'] === 'true' )[0];
+
+		edit().focus();
+		st.ctx.redraw( { body : true, ask : false } );
+		check( 'the editable part of a rich text field has no key: the stop of the same place in the new body has the focus', edit().focused === true );
+	}
+
+	{
+		// A record that is only read, with an action that has no main button
+		const off = row => row.name.indexOf('off') !== -1;
+		let ctx = null;
+		const s = setup( false, { actions : [ { label : 'Mute', hidden : off, run : ( row ) => { s.rows()[s.rows().findIndex( one => one.key === row.key )] = Object.assign( {}, row, { name : row.name+ ' off' } ) } } ], body : ( row, c ) => { ctx = c; return element('div') } } );
+		s.record.open( 'r03', {} );
+		const d = s.dialog();
+
+		buttonOf( d, 'Mute' ).focus();
+		fire( buttonOf( d, 'Mute' ), 'click' );
+		let answer;
+
+		try {
+			answer = ctx.redraw();
+		}
+		catch( error ) {
+			answer = error.message;
+		}
+
+		check( 'a record that is only read, with no main button, draws itself anew when the button that has the focus goes: the head has the focus', answer === true && buttonOf( d, 'Mute' ).hidden === true && byClass( d, 'nino-admin-dialog-title' )[0].focused === true );
+	}
+
+	// record.open( key ) over an open record changes to that entry without a question
+	{
+		const { s, open } = redrawSetup();
+		s.record.open( 'r03', {} );
+		const entries = s.h.entries.length;
+
+		typeInto( s.dialog(), 'typed' );
+		check( 'open( other key ) over an open record holds input', s.h.dirty.isDirty( [ 'submissions' ] ) === true );
+		check( '...it shows that entry and asks nothing: the input is gone', s.record.open( 'r05', {} ) === true && open() === 1 && titleOf( s.dialog() ) === 'Item 5' && tag( s.dialog(), 'input' )[0].value === 'Item 5' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
+		check( '...the address is written over, no entry is added to the history', s.h.hash() === '#submissions/submissions/r05' && s.h.entries.length === entries );
+	}
+}
+
+redrawPins().catch( error => check( 'the pins of redraw ran: '+ error.stack, false ) ).then( done );

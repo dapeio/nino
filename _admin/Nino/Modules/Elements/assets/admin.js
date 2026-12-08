@@ -2709,10 +2709,12 @@
 				elements._readStamps( view );
 
 			// A copy nobody has saved is the one state "unsaved" is for, and so are the languages of a copy that were refused
-			if( creating === true && row['.copy'] === true )
-				elements._unsaved( view, ctx, Nino.content.getText('/_admin/elements/msg/duplicated') );
+			if( creating === true && row['.copy'] === true ) {
+				ctx.touch();
+				ctx.status.dirty( Nino.content.getText('/_admin/elements/msg/duplicated') );
+			}
 			else if( creating === false && Object.keys( row['.owed'] ?? {} ).length > 0 )
-				elements._unsaved( view, ctx, null );
+				ctx.touch();
 
 			return wrap;
 		},
@@ -2845,33 +2847,6 @@
 
 			if( view.creating === false && ( view.pending === true || typeof view.stampError === 'string' ) )
 				elements._busy( view );
-		},
-
-		/**
-		 *	The record counts as holding unsaved input although what it was drawn with is what its fields hold: the record has taken the
-		 *	fields as saved by the time its body returns, so it is told afterwards. The timer is harmless when it runs late: it acts only
-		 *	while the record is still open on this very form - not closed, not stepped on, not another form
-		 *
-		 *	@param		{Object}				view
-		 *	@param		{Object}				ctx
-		 *	@param		{string|null}		line					What the bar says, where it says something
-		 *
-		 *	@return		void
-		 */
-		_unsaved : function( view, ctx, line ) {
-
-			const elements = Nino.admin.elements;
-
-			wn.setTimeout( function() {
-
-				if( elements._view !== view || elements._record.isOpen() === false || elements._record.creating() !== view.creating || elements._record.key() !== view.key )
-					return;
-
-				ctx.touch();
-
-				if( line !== null )
-					ctx.status.dirty( line );
-			}, 0 );
 		},
 
 		/**
@@ -3887,28 +3862,18 @@
 			if( elements._ctx === null || elements._view === null )
 				return;
 
-			// Reload of a question of a conflict has said that what this tab typed is dropped: the record asks nothing more
-			const entry = drop === true && typeof Nino.admin.dirty === 'object' ? Nino.admin.dirty.entry('elements') : null;
-			const asked = entry === null ? null : entry.isDirty;
-
-			if( entry !== null )
-				entry.isDirty = function() { return false };
-
-			try {
-				if( key !== null && elements._directory.rows().some( function( row ) { return row['.uri'] === key } ) === true )
-					return elements._ctx.go( 0 );
-
-				elements._view.draw();
-
-				if( drop === true )
-					elements._ctx.touch( false );
-
-				Nino.admin.dirty.snapshot( 'elements' );
+			// The record draws the entry anew itself; "Reload" of a conflict has said that what this tab typed is dropped, so it asks nothing
+			if( key !== null && elements._directory.rows().some( function( row ) { return row['.uri'] === key } ) === true ) {
+				elements._record.redraw( { body : true, ask : drop !== true } );
+				return;
 			}
-			finally {
-				if( entry !== null )
-					entry.isDirty = asked;
-			}
+
+			elements._view.draw();
+
+			if( drop === true )
+				elements._ctx.touch( false );
+
+			Nino.admin.dirty.snapshot( 'elements' );
 		},
 
 
