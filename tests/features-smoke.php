@@ -1663,7 +1663,6 @@ $bc['/nino/http/routes']['POST://probe/guarded'] = [ 'uri' => '/probe/guarded', 
 ninoUser( $bc, 'admin@example.com' );
 ninoUser( $bc, 'editor@example.com', [] );
 $bcPage = ninoSandboxDir( $bc ). '/private/data/cache/'. sha1( '/|de_DE' ). '.php';
-$bcMark = static fn(): string => trim( (string) @file_get_contents( ninoSandboxDir( $bc ). '/private/data/.cache-generation' ) );
 // The state an update leaves: an older version of the texts and a page that the cache holds
 $bcOlder = static function() use ( &$bc ): void {
 	$bc['/nino/install/texts'] = '0.0.1';
@@ -1677,21 +1676,17 @@ $bcPost = static function( string $mail ) use ( &$bc ): int {
 };
 
 $bcOlder();
-$bcBefore = $bcMark();
 check( 'a feature endpoint behind guardPerm() answers 200 on the request that merges the words, and the cache holds no page then',
 	$bcPost( 'admin@example.com' ) === 200 && is_file( $bcPage ) === false );
-check( '...with a mark of a new generation, which the cache of a visitor reads', $bcMark() !== '' && $bcMark() !== $bcBefore );
 
 $bcOlder();
 \Nino\Filesystem::putFileContent( $bc, '/text/de_DE.php', [] );
-$bcBefore = $bcMark();
 check( 'the same request of an account that lacks the right answers 403, and the merge it ran has dropped the pages as well',
-	$bcPost( 'editor@example.com' ) === 403 && is_file( $bcPage ) === false && $bcMark() !== $bcBefore );
+	$bcPost( 'editor@example.com' ) === 403 && is_file( $bcPage ) === false );
 
 $bcOlder();
-$bcBefore = $bcMark();
-check( 'a merge that finds no word to add leaves the page and the mark as they are',
-	$bcPost( 'admin@example.com' ) === 200 && is_file( $bcPage ) === true && $bcMark() === $bcBefore );
+check( 'a merge that finds no word to add leaves the page as it is',
+	$bcPost( 'admin@example.com' ) === 200 && is_file( $bcPage ) === true );
 \Nino\Filesystem::removeDir( ninoSandboxDir( $bc ) );
 
 echo "\n";

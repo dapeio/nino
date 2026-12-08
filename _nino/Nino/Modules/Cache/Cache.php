@@ -73,11 +73,6 @@ namespace Nino\Modules {
 		// dropped wholesale by _invalidate()
 		private const string DIR = '/data/cache';
 
-		// The mark of the last drop, beside the pages and not in their folder: _invalidate() writes a new one before it removes
-		// anything, and a page is stored only if the mark it was rendered under is still the one there (see callbackOutput()).
-		// A dot segment, like the lock files beside it: a backup leaves it out
-		private const string GENERATION = '/data/.cache-generation';
-
 		private const int DEFAULT_TTL = 3600;
 
 		// Stand-ins for the two per-request values, long and unguessable enough
@@ -98,8 +93,6 @@ namespace Nino\Modules {
 		 *	@return 	void
 		 */
 		public static function init( array &$appData ): void {
-
-			self::_begin( $appData );
 
 			// Priority 9, ie. after \Nino\Csrf (1) and Modules\Jstext (0): a hit
 			// is answered from inside this callback and never reaches the render,
@@ -203,56 +196,8 @@ namespace Nino\Modules {
 			if( self::_servable( $appData, $request ) === false )
 				return false;
 
-			if( self::_answer( $appData, $request ) === true )
-				return true;
-
-			return false;
-		}
-
-		/**
-		 *	Record the mark of the last drop where the request starts: a page is stored only if no drop has run since (see callbackOutput()).
-		 *	Called from init(), the first thing of the cache that a request reaches, so that what the render reads after it - the
-		 *	routes, the fills, the templates - is not older than the mark. What the kernel read before the modules started (config.php)
-		 *	is older, and a drop between that read and this one is not seen. One small read of a file, and none where the cache is off
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *
-		 *	@return 	void
-		 */
-		public static function _begin( array &$appData ): void {
-
-			if( ( $appData['/nino/cache/status'] ?? false ) === true )
-				$appData['./nino/cache/generation'] = self::_generation( $appData );
-		}
-
-		/**
-		 *	Shape $request into the stored page of this uri, if there is a fresh one that fits this request - the half of _prepare()
-		 *	that reads the entry
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		array 		&$request			(reference) Current request
-		 *
-		 *	@return 	bool										Whether a stored page was applied
-		 */
-		private static function _answer( array &$appData, array &$request ): bool {
-
 			$path		= self::DIR. '/'. self::_key( $request ). '.php';
-
-			// The file itself and not Filesystem::getFileContent(), which asks stat() and then includes without a guard: a drop that removes
-			// the page between the two raises a warning from the include, and a warning php raised itself ends the request
-			// (\Nino\Runtime::handleError()). Here the @ makes a page that is gone a miss. Measured with writers and readers of one page
-			// against a dropper, 150 drops: without it the readers ended in that warning; the key is a sha1, so there is no path to refuse.
-			// The stat comes first all the same: OPcache answers an include of a removed file from its compiled copy, so a page that a
-			// drop removed would be served until the copy is evicted (measured with opcache.enable_cli: a hit with the old body 3 s
-			// after the drop). The drop and the removals below tell OPcache as well (see _forget())
-			$file		= \Nino\Filesystem::path( $appData, $path );
-
-			clearstatcache( true, $file );
-
-			if( is_file( $file ) === false )
-				return false;
-
-			$entry	= @include $file;
+			$entry	= \Nino\Filesystem::getFileContent( $appData, $path, false );
 
 			if( is_array( $entry ) === false || is_string( $entry['body'] ?? null ) === false )
 				return false;
@@ -262,14 +207,14 @@ namespace Nino\Modules {
 			// It is drawn again. The entry goes right away, like one past its lifetime below: a page that is not stored a second
 			// time - its route is gone, or it is not servable any more - would leave it lying until the whole cache is dropped
 			if( ( $entry['assets'] ?? null ) !== $appData['./nino/cache/assets'] ) {
-				self::_forget( \Nino\Filesystem::path( $appData, $path ) );
+				@unlink( \Nino\Filesystem::path( $appData, $path ) );
 				return false;
 			}
 
 			// An entry past its lifetime goes now rather than being read and
 			// rejected on every request until something drops the whole cache
 			if( ( $entry['expires'] ?? 0 ) < time() ) {
-				self::_forget( \Nino\Filesystem::path( $appData, $path ) );
+				@unlink( \Nino\Filesystem::path( $appData, $path ) );
 				return false;
 			}
 
@@ -363,72 +308,19 @@ namespace Nino\Modules {
 			if( $expires <= time() )
 				return;
 
-			// A page rendered before the cache was dropped holds what the drop was made to remove: an edit in the workbench writes, and
-			// drops the cache after it, and a render that read the old data and finishes after the drop would store it for the whole
-			// lifetime. The mark read when the render began (see _prepare()) is compared with the one that is there at the store; without a mark of the
-			// render's own (the output of a request that did not come through _prepare()) the one of this moment is the start
-			$generation	= $appData['./nino/cache/generation'] ?? self::_generation( $appData );
-
-			if( self::_generation( $appData ) !== $generation )
-				return;
-
 			// Says so on the way out as well as on a hit: without both, whether
 			// the cache is doing anything is only visible by timing the request
 			$request['/nino/http/response']['header']['X-Nino-Cache'] = 'miss';
 
 			$policy = $request['/nino/http/response']['header']['Content-Security-Policy'] ?? '';
-			$path		= self::DIR. '/'. self::_key( $request ). '.php';
 
-			if( \Nino\Filesystem::putFileContent( $appData, $path, [
+			\Nino\Filesystem::putFileContent( $appData, self::DIR. '/'. self::_key( $request ). '.php', [
 				'expires'	=> $expires,
 				'locale'	=> (string) ( $request['/nino/http/response']['locale'] ?? '' ),
 				'assets'	=> $appData['./nino/cache/assets'] ?? self::_assets( $appData ),
 				'body' 		=> self::_stamp( $appData, $body, true ),
 				'csp' 		=> is_string( $policy ) === true ? self::_stamp( $appData, $policy, true ) : '',
-			] ) === false )
-				return;
-
-			// The comparison above and this write are two steps, and a drop can run between them: it writes its mark first and removes the folder
-			// after, so a page written after the folder was listed is not removed by it - and the mark it wrote is there to be seen. The mark
-			// is read once more after the write, and a page that was written across a drop is removed. Either the drop's removal takes
-			// the page or this read sees the drop's mark: the mark is written before the removal starts, the page is written before this read.
-			// At worst a page that a request stored anew after the drop goes with it, which is a miss. Measured with a render held
-			// by signal files while another process dropped the cache (tests/cache-generation-smoke.php)
-			if( self::_generation( $appData ) !== $generation )
-				self::_forget( \Nino\Filesystem::path( $appData, $path ) );
-		}
-
-		/**
-		 *	Remove a stored page, and its compiled copy where OPcache keeps one: the include of a file that is gone is answered from the
-		 *	copy while it lives
-		 *
-		 *	@param		string		$file					The absolute path of the page
-		 *
-		 *	@return 	void
-		 */
-		private static function _forget( string $file ): void {
-
-			if( function_exists( 'opcache_invalidate' ) === true )
-				@opcache_invalidate( $file, true );
-
-			@unlink( $file );
-		}
-
-		/**
-		 *	The mark of the last drop of the cache: a read of the file itself, not through the cache of the
-		 *	file system of this request, which would answer with what the request read first
-		 *
-		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *
-		 *	@return 	string									The mark, empty where the cache was never dropped
-		 */
-		private static function _generation( array &$appData ): string {
-
-			$path = \Nino\Filesystem::path( $appData, self::GENERATION );
-
-			clearstatcache( true, $path );
-
-			return trim( (string) @file_get_contents( $path ) );
+			] );
 		}
 
 		/**
@@ -620,24 +512,6 @@ namespace Nino\Modules {
 
 			$dir = \Nino\Filesystem::path( $appData, self::DIR );
 
-			// A new mark before anything is removed: a page whose render began under the old one is not stored once this has run (see
-			// callbackOutput()). Random and not a count, so that a restore of the data tree that brings back an older mark cannot make a
-			// page rendered before the drop look current. A mark that cannot be written leaves the drop as it was
-			// Said only where the cache is on: a drop runs on every write of the workbench, and where nothing is stored there is nothing it could miss
-			// The request that drops the cache has what it wrote behind it: where no other drop came since it took its mark (see _begin()), it
-			// takes the new one, so that a page it renders after its own drop is stored. Read and written under the lock of the mark (the
-			// write lets it go): a drop of another process in between would otherwise be taken for its own
-			$locked	= \Nino\Filesystem::lockFile( $appData, self::GENERATION );
-			$before	= self::_generation( $appData );
-			$mark		= bin2hex( random_bytes( 8 ) );
-			$marked	= \Nino\Filesystem::putFileContent( $appData, self::GENERATION, $mark, $locked ) !== false;
-
-			if( $marked === true && $locked === true && ( $appData['./nino/cache/generation'] ?? null ) === $before )
-				$appData['./nino/cache/generation'] = $mark;
-
-			if( $marked === false && ( $appData['/nino/cache/status'] ?? false ) === true )
-				trigger_error( 'The cache could not be marked as dropped; a page that is being rendered may be stored after the drop', E_USER_WARNING );
-
 			// The lock side-car every write creates belongs to the entry (see
 			// Filesystem::lockFile), and nothing else ever removes one - so
 			// /data/.locks kept an empty file per page ever cached, for good.
@@ -650,10 +524,6 @@ namespace Nino\Modules {
 			$locks = \Nino\Filesystem::path( $appData, '/data' ). '/.locks';
 
 			foreach( glob( $dir. '/*.php' ) ?: [] as $entry ) {
-
-				// The compiled copy of the page goes with it (see _forget())
-				if( function_exists( 'opcache_invalidate' ) === true )
-					@opcache_invalidate( $entry, true );
 
 				@unlink( $locks. '/'. sha1( self::DIR. '/'. basename( $entry ) ). '.lock' );
 			}
