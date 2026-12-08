@@ -113,7 +113,6 @@ return [
 	'[[/_admin/users/badge/locked]]'	=> 'Gesperrt bis %s',
 	'[[/_admin/users/badge/lockedshort]]'	=> 'Gesperrt',
 	'[[/_admin/users/error/late]]'	=> 'Für %s nicht ausgeführt: %s',
-	'[[/_admin/users/error/gone]]'	=> 'Dieses Konto gibt es nicht mehr. Was Du eingegeben hast, wurde nicht gespeichert.',
 	'[[/_admin/users/badge/beyond]]'	=> 'Mehr Rechte als Du',
 	'[[/_admin/users/record/prev]]'	=> 'Voriger Nutzer',
 	'[[/_admin/users/record/next]]'	=> 'Nächster Nutzer',

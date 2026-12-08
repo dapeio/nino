@@ -33,10 +33,6 @@
 		// The schema the form on screen was drawn from, which its numbers are checked against
 		_fields : [],
 
-		// The line under the list of the locked accounts that is on screen. The list is drawn anew with every answer, so an answer that comes after another one
-		// says its sentence in this line and not in the one of the list it was asked in, which has left the page
-		_status : null,
-
 		/**
 		 *	Load the schema plus current values and render the form
 		 *
@@ -194,8 +190,6 @@
 			const line = dc.createElement('p');
 			const status = Nino.adminUi.status( line );
 
-			Nino.admin.lockout._status = status;
-
 			if( locked.length === 0 )
 				fieldset.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/lockout/locked/empty') ) );
 			else
@@ -204,7 +198,7 @@
 					// An account that holds what the signed-in one does not is not theirs
 					// to open (see Users\Admin::beyond()): listed, with no button
 					const until = Nino.adminUi.format( Nino.content.getText('/_admin/lockout/locked/until'), account.until );
-					const unlock = account.canChange === false ? null : Nino.adminUi.button( Nino.content.getText('/_admin/lockout/label/unlock'), function() { Nino.admin.lockout._unlock( account.mail, unlock ) }, { kind : 'secondary', small : true } );
+					const unlock = account.canChange === false ? null : Nino.adminUi.button( Nino.content.getText('/_admin/lockout/label/unlock'), function() { Nino.admin.lockout._unlock( account.mail, unlock, status ) }, { kind : 'secondary', small : true } );
 
 					return {
 						key			: account.mail,
@@ -219,14 +213,15 @@
 
 		/**
 		 *	Lift one account's lock, then show what the server says is still
-		 *	locked. A refusal keeps the row and says why, naming the account, in the line under the list as it is drawn when the answer comes
+		 *	locked. A refusal keeps the row and says why
 		 *
 		 *	@param		{string}		mail
 		 *	@param		{Element}		button				The row's button, off while the request is on its way
+		 *	@param		{Object}		status				The line under the list (see Nino.adminUi.status())
 		 *
 		 *	@return		void
 		 */
-		_unlock : function( mail, button ) {
+		_unlock : function( mail, button, status ) {
 
 			button.disabled = true;
 
@@ -236,8 +231,7 @@
 
 					button.disabled = false;
 
-					// The line that is on screen: a lift asked at the same time as another one is answered after the list was drawn anew, and its own line and button are gone with it
-					Nino.admin.lockout._status.fail( Nino.adminUi.format( Nino.content.getText('/_admin/users/error/late'), mail, Nino.adminUi.api.errorText( code, response, '/_admin/lockout/error/unlock' ) ) );
+					status.error( code, response, '/_admin/lockout/error/unlock' );
 
 					return;
 				}

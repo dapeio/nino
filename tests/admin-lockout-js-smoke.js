@@ -140,7 +140,7 @@ fire( second, 'click' );
 answer( 500, { error : 'could not lift the lock' } );
 check( 'a refused unlock keeps the row', rows().length === 1 && lockedText().includes( 'b@example.com' ) );
 check( '...and the button can be pressed', second.disabled === false );
-check( '...and the status line says what happened, with the status, naming the account', statusText() === Nino.adminUi.format( text('/_admin/users/error/late'), 'b@example.com', '(500) could not lift the lock' ) );
+check( '...and the status line says what happened, with the status', statusText() === '(500) could not lift the lock' );
 
 // Last one: the empty state takes the list's place
 fire( second, 'click' );
@@ -184,8 +184,7 @@ answer( 200, { ok : true } );
 answer( 200, { fields : FIELDS, locked : [] } );
 check( 'a save draws the form again from what the server holds and says it as a toast', toasts.length === 1 && toasts[0] === text('/_admin/common/msg/saved') );
 
-// Two lifts asked one after the other: the answer of the first draws the list anew, and the refusal of the second says its sentence in the line of the list that is on screen
-// - the line that stood under the list it was asked in is not in the page any more, and a sentence said there is said to nobody
+// Two lifts asked one after the other: the answer of the first draws the list anew, and the second one is refused
 tab.showCurrent();
 answer( 200, { fields : FIELDS, locked : [ { mail : 'p@example.com', until : '2026-10-05 16:00' }, { mail : 'q@example.com', until : '2026-10-05 16:00' } ] } );
 toasts.length = 0;
@@ -197,7 +196,6 @@ check( 'two lifts asked at once are two requests', requests.length === before + 
 requests[before].callback( { status : 200, responseJSON : { locked : [ { mail : 'q@example.com', until : '2026-10-05 16:00' } ] } } );
 const gone = { error : 'unknown user', code : 'users_unknown' };
 requests[before + 1].callback( { status : 404, responseJSON : gone } );
-check( 'the refusal of the lift that is answered second says its sentence, naming the account, in the line under the list that is drawn', statusText() === Nino.adminUi.format( text('/_admin/users/error/late'), 'q@example.com', Nino.adminUi.api.errorText( 404, gone, '/_admin/lockout/error/unlock' ) ) && statusText() !== '' );
 check( '...and the account that was refused keeps its row and its button, which can be pressed', rows().length === 1 && lockedText().includes( 'q@example.com' ) && findAll( rows()[0], function( el ) { return el.tagName === 'BUTTON' } )[0].disabled !== true );
 check( '...and the focus stays where the first answer put it: on the row, not on the page', findAll( lockedBox(), function( el ) { return el.focused === true } ).length === 1 );
 

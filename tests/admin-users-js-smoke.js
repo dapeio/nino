@@ -774,11 +774,10 @@ console.log('Admin Users');
 	w.save( d );
 	w.answer( 500, null );
 	check( '...an answer with no reason falls back to the shared sentence of the panel', w.lineOf( d ).textContent === '(500) '+ text('/_admin/users/error/save') );
-	check( '...and none of the refusals changed what the table says of the account but the badge of the one that is beyond the signed-in one', flat( w.cells('b@example.com')[1] ) === 'Bo' && w.toasts.length === 0
-		&& byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === text('/_admin/users/badge/beyond') );
+	check( '...and none of the refusals changed what the table says of the account', flat( w.cells('b@example.com')[1] ) === 'Bo' && w.toasts.length === 0 );
 }
 
-// --- a refusal that says the accounts the panel holds are out of date --------------------------------------------------------------
+// --- a refusal that says an account is gone ----------------------------------------------------------------------------------------
 
 {
 	// Another request deleted the account after the list was read: the server answers 404 users_unknown, with no field
@@ -787,10 +786,9 @@ console.log('Admin Users');
 	const d = w.openRow('b@example.com');
 	w.type( w.field( d, 'name' ), 'Changed' );
 	w.save( d );
-	const requested = w.requests.length;
 	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
 	check( 'a save of an account that is gone says so in the line of the record and marks no field', w.lineOf( d ).textContent === text('/_admin/error/users_unknown') && errorsOf( d ).length === 0 && w.record() === d && w.toasts.length === 0 );
-	check( '...and the account leaves the table, with nothing more asked of the server', w.ids().join() === 'me@example.com,a@example.com' && requested === w.requests.length );
+	check( '...and what was typed in the record stays in it, unsaved', w.field( d, 'name' ).value === 'Changed' && w.h.dirty.isDirty( [ 'users' ] ) === true );
 }
 
 for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
@@ -802,7 +800,6 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	w.save( d );
 	w.answer( 403, { error : 'beyond', code : code, params : [ '/_admin/text/manage' ] } );
 	check( code+ ': a save of an account that went beyond reach says so in the line, with the permission, and marks no field', w.lineOf( d ).textContent === text('/_admin/error/'+ code).replace( '%s', '/_admin/text/manage' ) && errorsOf( d ).length === 0 && w.record() === d );
-	check( code+ ': ...and its row stands in the table as beyond reach: the badge, and no button that opens it', byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === text('/_admin/users/badge/beyond') && w.buttons('b@example.com').length === 0 );
 }
 
 // --- the address of an account is changed ------------------------------------------------------------------------------------------
@@ -895,7 +892,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 }
 
 {
-	// Another request deleted the role after the list was read: the form that is drawn after the refusal does not offer it
+	// Another request deleted the role after the list was read
 	const w = world();
 	w.open( listing( undefined, { roles : ROLES.concat( [ { id : 'temp', label : 'Temp', canGrant : true } ] ) } ) );
 	fire( w.newButton(), 'click' );
@@ -907,10 +904,6 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	check( 'a new account with a role is sent with that role', w.last().action === 'users/create' && w.last().payload.role === 'temp' );
 	w.answer( 400, { error : 'unknown role', code : 'users_unknown_role', field : 'role' } );
 	check( '...a role that is gone stands at the role field and in the line', w.field( d, 'role' ).attributes['aria-invalid'] === 'true' && w.lineOf( d ).textContent === text('/_admin/error/users_unknown_role') );
-	fire( w.cross( d ), 'click' );
-	w.answerAsk( '/_admin/common/label/discard' );
-	const e = w.openRow('b@example.com');
-	check( '...and the record drawn after it does not offer the role', e !== null && w.field( e, 'role' ).children.map( option => option.value ).join() === 'dev,editor' );
 }
 
 {
@@ -1132,90 +1125,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	const d = w.openRow('a@example.com');
 	fire( w.button( d, ACTIVATE ), 'click' );
 	w.answer( 403, { error : 'beyond', code : 'users_account_beyond', params : [ '/*' ] } );
-	check( 'an activation that is refused says so in the line and leaves the account deactivated', w.lineOf( d ).dataset.state === 'error' && w.shown( d, ACTIVATE ) === true && w.shown( d, DEACTIVATE ) === false && byClass( w.cells('a@example.com')[3], 'nino-admin-badge' ).length === 3 );
-	check( '...and the account, beyond reach since, has the badge that says so and no button that opens it', byClass( w.cells('a@example.com')[3], 'nino-admin-badge' ).at(-1).textContent === text('/_admin/users/badge/beyond') && w.buttons('a@example.com').length === 0 );
-}
-
-{
-	// Another request deleted the account after the list was read
-	const w = world();
-	w.open();
-	const d = w.openRow('b@example.com');
-	const toggle = w.button( d, DEACTIVATE );
-	fire( toggle, 'click' );
-	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
-	// A button that is switched off loses the focus to the page in a browser (measured in Chromium); the stand-in does not, so the pin does it
-	toggle.blur();
-	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	check( 'a deactivation of an account that is gone closes the record, the account leaves the table, the table says the sentence, and nothing more is asked of the server', w.record() === null && w.asking() === null && w.ids().join() === 'me@example.com,a@example.com' && w.last().action === 'users/status'
-		&& w.notice().join() === text('/_admin/error/users_unknown') && w.toasts.length === 0 );
-	check( '...and the focus is on the row that took its place', w.focused() === w.row('a@example.com') );
-}
-
-{
-	// The other actions of the record say the same of an account that is gone: Activate and Log out everywhere
-	for( const [ label, act ] of [ [ 'an activation', w => { fire( w.button( w.record(), ACTIVATE ), 'click' ) } ], [ 'a logout everywhere', w => { fire( w.button( w.record(), LOGOUT ), 'click' ); w.answerAsk( '/_admin/users/confirm/logoutall-title' ) } ] ] ) {
-		const w = world();
-		w.open();
-		w.openRow( label === 'an activation' ? 'a@example.com' : 'b@example.com' );
-		const mail = w.titleOf( w.record() );
-		act( w );
-		w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-		check( label+ ' of an account that is gone closes the record, the account leaves the table and the table says the sentence', w.record() === null && w.asking() === null && w.ids().indexOf( mail ) === -1 && w.notice().join() === text('/_admin/error/users_unknown') && w.toasts.length === 0 );
-	}
-}
-
-{
-	// An account that was reported gone does not keep its address from another account: the account renamed to it is saved as any other
-	const w = world();
-	w.open();
-	w.openRow('b@example.com');
-	fire( w.button( w.record(), DEACTIVATE ), 'click' );
-	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
-	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	const d = w.openRow('a@example.com');
-	w.type( w.field( d, 'mail' ), 'b@example.com' );
-	w.save( d );
-	w.answer( 200, { mail : 'b@example.com', role : 'editor', name : '' } );
-	w.type( w.field( d, 'name' ), 'Next' );
-	const sent = w.requests.length;
-	w.save( d );
-	check( 'an account renamed to the address of one that was reported gone is saved: the request goes out, and the record stays open', w.requests.length === sent + 1 && w.last().action === 'users/save' && w.last().payload.username === 'b@example.com' && w.record() === d );
-}
-
-{
-	// ...and so is an account made under it, when the list could not be read after it was made
-	const w = world();
-	w.open();
-	w.openRow('b@example.com');
-	fire( w.button( w.record(), DEACTIVATE ), 'click' );
-	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
-	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	fire( w.newButton(), 'click', { currentTarget : w.newButton() } );
-	const d = w.record();
-	w.type( w.field( d, 'mail' ), 'b@example.com' );
-	w.type( w.field( d, 'pw' ), PASSWORD );
-	fire( w.button( d, CREATE ), 'click' );
-	w.answer( 200, { mail : 'b@example.com', role : 'editor', name : '' } );
-	w.answer( 500, { error : 'failed' } );
-	w.type( w.field( d, 'name' ), 'Next' );
-	const sent = w.requests.length;
-	w.save( d );
-	check( 'an account made under the address of one that was reported gone is saved: the request goes out, and the record stays open', w.requests.length === sent + 1 && w.last().action === 'users/save' && w.last().payload.username === 'b@example.com' && w.record() === d );
-}
-
-{
-	// The account is gone and the record is on another account when the answer comes: the table says the sentence naming the account, and a toast says it too - the record of the
-	// other account stands over the table
-	const w = world();
-	w.open();
-	const d = w.openRow('b@example.com');
-	fire( w.button( d, DEACTIVATE ), 'click' );
-	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
-	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' ), 'click' );
-	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	const said = w.h.ui.format( text('/_admin/users/error/late'), 'b@example.com', text('/_admin/error/users_unknown') );
-	check( 'a refusal as gone that arrives after the record stepped on is said over the table naming the account, and in the line of the record that is open, with no toast under it, and that record is left alone', w.titleOf( d ) === 'a@example.com' && w.notice().join() === said && w.toasts.length === 0 && w.record() === d && w.lineOf( d ).textContent === said );
+	check( 'an activation that is refused says so in the line and leaves the account deactivated', w.lineOf( d ).dataset.state === 'error' && w.shown( d, ACTIVATE ) === true && w.shown( d, DEACTIVATE ) === false );
 }
 
 {
@@ -1335,10 +1245,10 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	fire( w.button( d, DELETE ), 'click' );
 	w.answerAsk( '/_admin/users/confirm/delete-title' );
 	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	check( 'a delete of an account that is gone says so in the line of the record, and the account leaves the table', w.lineOf( d ).textContent === text('/_admin/error/users_unknown') && w.record() === d && w.ids().join() === 'me@example.com,a@example.com' && w.toasts.length === 0 );
+	check( 'a delete of an account that is gone says so in the line of the record, which stays open', w.lineOf( d ).textContent === text('/_admin/error/users_unknown') && w.record() === d && w.toasts.length === 0 );
 }
 
-// --- an account that a refusal marked as beyond reach is back within it ----------------------------------------------------------------
+// --- an account that a refusal said was beyond reach is saved as any other ------------------------------------------------------------
 
 {
 	// The server took a save of the account that an earlier refusal said was beyond reach: the panel takes the answer in as it takes any other
@@ -1350,7 +1260,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	w.answer( 403, { error : 'beyond', code : 'users_account_beyond', params : [ '/*' ] } );
 	w.type( w.field( d, 'name' ), 'Renamed' );
 	w.save( d );
-	check( 'a save of an account that was marked as beyond reach is sent as it is for any other', w.last().action === 'users/save' && w.last().payload.username === 'b@example.com' && w.last().payload.name === 'Renamed' );
+	check( 'a save of an account that a refusal said was beyond reach is sent as it is for any other', w.last().action === 'users/save' && w.last().payload.username === 'b@example.com' && w.last().payload.name === 'Renamed' );
 	w.answer( 200, { mail : 'b@example.com', role : 'editor', name : 'Renamed' } );
 	check( '...and when the server took it, the refusal is gone from the line, the name stands in the table, and the account has no badge and has its button back', w.lineOf( d ).dataset.state !== 'error' && flat( w.cells('b@example.com')[1] ) === 'Renamed'
 		&& byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).length === 0 && w.buttons('b@example.com').length > 0 );
@@ -1364,7 +1274,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	fire( w.button( d, LOGOUT ), 'click' );
 	w.answerAsk( '/_admin/users/confirm/logoutall-title' );
 	w.answer( 403, { error : 'beyond', code : 'users_account_beyond', params : [ '/*' ] } );
-	check( 'a refusal of an account that is beyond reach marks it in the table', byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).length === 1 && w.lineOf( d ).dataset.state === 'error' );
+	check( 'a refusal of an account that is beyond reach says so in the line', w.lineOf( d ).dataset.state === 'error' );
 	fire( w.button( d, DEACTIVATE ), 'click' );
 	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
 	w.answer( 200, { status : 'disabled' } );
@@ -1404,21 +1314,17 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 }
 
 {
-	// What the record shows of its place and its steps is counted anew once the account has left the table
+	// The steps of the record
 	const w = world();
 	w.open();
 	const d = w.openRow('b@example.com');
 	const next = tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' );
 	const previous = tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Previous user' );
 	check( 'an account in the middle of the table has a step to either side', next.hidden !== true && previous.hidden !== true );
-	w.type( w.field( d, 'name' ), 'Changed' );
-	w.save( d );
-	w.answer( 404, { error : 'unknown user', code : 'users_unknown' } );
-	check( '...and once it has left the table, the record that shows it has no step on either side', next.hidden === true && previous.hidden === true );
 }
 
 {
-	// A save that gives a role which another request deleted: the forms drawn after the refusal do not offer it, and an account that holds it keeps its label
+	// A save that gives a role which another request deleted
 	const w = world();
 	w.open( listing( undefined, { roles : ROLES.concat( [ { id : 'temp', label : 'Temp', canGrant : true } ] ) } ) );
 	const d = w.openRow('b@example.com');
@@ -1427,10 +1333,6 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	check( 'a save that changes the role sends it', w.last().action === 'users/save' && w.last().payload.role === 'temp' );
 	w.answer( 400, { error : 'unknown role', code : 'users_unknown_role', field : 'role' } );
 	check( '...a role that is gone stands at the role field', w.field( d, 'role' ).attributes['aria-invalid'] === 'true' );
-	w.close( d );
-	w.answerAsk( '/_admin/common/label/discard' );
-	const e = w.openRow('a@example.com');
-	check( '...and the record drawn after it does not offer the role', e !== null && w.field( e, 'role' ).children.map( option => option.value ).join() === 'dev,editor' );
 }
 
 {
@@ -1473,21 +1375,6 @@ const badgesOf = ( w, mail ) => byClass( w.cells( mail )[3], 'nino-admin-badge' 
 }
 
 {
-	// A logout everywhere of an account that an earlier refusal marked as beyond reach, and that the server did
-	const w = world();
-	w.open();
-	const d = w.openRow('b@example.com');
-	fire( w.button( d, LOGOUT ), 'click' );
-	w.answerAsk( '/_admin/users/confirm/logoutall-title' );
-	w.answer( 403, { error : 'beyond', code : 'users_account_beyond', params : [ '/*' ] } );
-	check( 'a logout everywhere that is refused as beyond reach marks the account', badgesOf( w, 'b@example.com' ).length === 1 && w.lineOf( d ).dataset.state === 'error' );
-	fire( w.button( d, LOGOUT ), 'click' );
-	w.answerAsk( '/_admin/users/confirm/logoutall-title' );
-	w.answer( 200, { ok : true } );
-	check( '...and one that the server did afterwards shows the account as it is: no badge, its button, and the refusal gone from the line', badgesOf( w, 'b@example.com' ).length === 0 && w.buttons('b@example.com').length > 0 && w.lineOf( d ).dataset.state !== 'error' && w.toasts.at(-1) === text('/_admin/users/msg/loggedout') );
-}
-
-{
 	// A late refusal as beyond reach for an account that a newer list says is within reach
 	const w = world();
 	w.open();
@@ -1523,7 +1410,7 @@ const badgesOf = ( w, mail ) => byClass( w.cells( mail )[3], 'nino-admin-badge' 
 	}
 }
 
-// --- the roles a refusal said are gone --------------------------------------------------------------------------------------------------
+// --- a role the server refused as unknown ------------------------------------------------------------------------------------------------
 
 {
 	const TEMP = { id : 'temp', label : 'Temp', canGrant : true };
@@ -1541,9 +1428,7 @@ const badgesOf = ( w, mail ) => byClass( w.cells( mail )[3], 'nino-admin-badge' 
 	w.close( d );
 	w.answerAsk( '/_admin/common/label/discard' );
 	fire( w.newButton(), 'click' );
-	const e = w.record();
-	check( '...and after the server said it is gone, on the first one that is left', w.field( e, 'role' ).value === 'dev' && w.field( e, 'role' ).children.map( option => option.value ).join() === 'dev,editor' );
-	w.close( e );
+	w.close( w.record() );
 
 	// The list read a second time says what roles there are: one that it holds is offered
 	w.leaveAndReturn();

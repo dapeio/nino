@@ -52,15 +52,6 @@
 		// What the last list answered: the accounts as the server sent them, the roles and whether the signed-in account may manage users
 		_users				: [],
 		_roles				: [],
-		// The roles a refusal said are gone since the list was read: no form drawn after it offers them
-		_gone				: [],
-
-		// The entries of the accounts a refusal said are gone: a save of the record that holds one says so at once. An entry is an object of one answer of the list, so
-		// an account that was renamed to its address, or made under it, is another entry and is saved as any other
-		_lost				: new WeakSet(),
-
-		// The line of the bar of the record that is open, for a sentence that is about another account
-		_status			: null,
 		_canManage		: false,
 		// ...and as rows: what the directory shows of an account, what the record reads
 		_rows					: [],
@@ -180,7 +171,6 @@
 
 			panel._users = response.users;
 			panel._roles = Array.isArray( response.roles ) === true ? response.roles : [];
-			panel._gone = [];
 			panel._canManage = response.canManage === true;
 			panel._rowsOf();
 
@@ -288,7 +278,7 @@
 		 */
 		_blank : function() {
 
-			const first = Nino.admin.users._roles.find( function( role ) { return role.canGrant !== false && Nino.admin.users._gone.indexOf( role.id ) === -1 } );
+			const first = Nino.admin.users._roles.find( function( role ) { return role.canGrant !== false } );
 
 			return Nino.admin.users._row( { mail : '', name : '', role : first ? first.id : '', perms : [], status : 'active', locked : '', lastLogin : '', isSelf : false, canChange : true } );
 		},
@@ -330,7 +320,7 @@
 
 			// Only a role the signed-in account may hand out (see Roles::notHeld()),
 			// and the one the account holds, which has to stay an option
-			const offered = Nino.admin.users._roles.filter( function( r ) { return ( r.canGrant !== false && Nino.admin.users._gone.indexOf( r.id ) === -1 ) || r.id === current } );
+			const offered = Nino.admin.users._roles.filter( function( r ) { return r.canGrant !== false || r.id === current } );
 			const options = offered.map( function( role ) { return { value : role.id, label : role.label } } );
 
 			if( offered.some( function( r ) { return r.id === current } ) === false ) {
@@ -551,51 +541,6 @@
 				Nino.adminUi.fieldError( input.closest('label'), input, 'users-error-'+ input.id, sentence );
 
 			return sentence;
-		},
-
-		/**
-		 *	Take in what a refusal says about the accounts the panel holds, which another request changed after the list was read: an account that is gone leaves the table,
-		 *	one that holds what the signed-in one does not stands in it as beyond reach, a role that is gone is offered by no form that is drawn after it. Only the entry the
-		 *	request was made for is touched: a list that was read since holds other entries, and what it says of the account is newer than this answer. The entry is marked in
-		 *	place, so that the record that holds it finds it when a later request of the account goes through. The record that asked stays as it is, with the sentence in its
-		 *	line; its place and its steps count the rows as they are then. An account that is gone is the exception: its entry is kept in _lost, and a save of it says the
-		 *	sentence with no request (see _save()); an action of the record says it where it is seen (see _refusal())
-		 *
-		 *	@param		{Object|null}		entry					The account the request was for, as the panel held it when the request was made
-		 *	@param		{*}									response
-		 *	@param		{string}					[role]				The role the request gave
-		 *
-		 *	@return		void
-		 */
-		_outdated : function( entry, response, role ) {
-
-			const panel = Nino.admin.users;
-			const code = response !== null && typeof response === 'object' ? response.code : undefined;
-			const held = entry !== null && entry !== undefined && panel._users.indexOf( entry ) !== -1;
-
-			if( code === 'users_unknown_role' ) {
-
-				if( typeof role === 'string' && role !== '' && panel._gone.indexOf( role ) === -1 )
-					panel._gone.push( role );
-
-				return;
-			}
-
-			if( held === false )
-				return;
-
-			if( code === 'users_unknown' ) {
-				panel._users = panel._users.filter( function( one ) { return one !== entry } );
-				panel._lost.add( entry );
-			}
-			else if( code === 'users_account_beyond' || code === 'users_account_beyond_scoped' )
-				entry.canChange = false;
-			else
-				return;
-
-			panel._rowsOf();
-			panel._draw();
-			panel._record.refresh();
 		},
 
 		/**
@@ -969,7 +914,6 @@
 			const body = Nino.adminUi.el( 'div', 'nino-admin-dialog-fields' );
 
 			panel._directory.notice('');
-			panel._status = ctx.status;
 
 			if( ctx.creating === true ) {
 
@@ -1040,17 +984,6 @@
 
 			const current = panel._find( row.key ) ?? row;
 
-			// An account that a refusal said is gone has nothing to save into, whatever the record holds: it says so with no request, also for the question about unsaved input
-			if( panel._lost.has( current.entry ) === true ) {
-
-				const error = word('/_admin/users/error/gone');
-
-				done( false, { error : error } );
-				panel._tell( current.mail, error );
-
-				return;
-			}
-
 			const form = ctx.form;
 			const field = function( name ) { return form.querySelector( '[data-field="'+ name+ '"]' ) };
 			const mailInput = field('mail');
@@ -1091,19 +1024,12 @@
 
 			panel._apiCall( 'save', payload, function( status, response ) {
 
-				if( status !== 200 || response === null || typeof response !== 'object' || typeof response.mail !== 'string' ) {
-
-					const sentence = panel._refused( form, status, response, '/_admin/users/error/save' );
-
-					panel._outdated( current.entry, response, payload.role );
-
-					return done( false, { error : sentence } );
-				}
+				if( status !== 200 || response === null || typeof response !== 'object' || typeof response.mail !== 'string' )
+					return done( false, { error : panel._refused( form, status, response, '/_admin/users/error/save' ) } );
 
 				Nino.adminUi.clearFieldErrors( form );
 
-				// An answer of the server that it was done says the account is within reach, whatever an earlier refusal marked
-				const user = Object.assign( {}, current.entry, { mail : response.mail, canChange : true } );
+				const user = Object.assign( {}, current.entry, { mail : response.mail } );
 
 				if( typeof response.name === 'string' ) {
 					user.name = response.name;
@@ -1166,14 +1092,8 @@
 
 			panel._apiCall( 'create', { mail : mailInput.value.trim(), name : nameInput.value.trim(), pw : pwInput.value, role : role.value }, function( status, response ) {
 
-				if( status !== 200 || response === null || typeof response !== 'object' || typeof response.mail !== 'string' ) {
-
-					const sentence = panel._refused( form, status, response, '/_admin/users/error/create' );
-
-					panel._outdated( null, response, role.value );
-
-					return done( false, { error : sentence } );
-				}
+				if( status !== 200 || response === null || typeof response !== 'object' || typeof response.mail !== 'string' )
+					return done( false, { error : panel._refused( form, status, response, '/_admin/users/error/create' ) } );
 
 				// A password is not kept: it was sent, and the form that held it is drawn anew for the account
 				pwInput.value = '';
@@ -1206,99 +1126,30 @@
 		},
 
 		/**
-		 *	Say that an account is gone where it is read. The record has put the sentence over the table, and the table says it as a live region. A record that stands open - the
-		 *	one of another account, which a typed address or a step opened - is modal over the table, and nothing outside it is read while it is: the sentence is said in the line
-		 *	of that record, with the account named. Else, where the table is hidden - the person went to another panel - or does not hold the sentence - the record that is drawn
-		 *	next clears what stands over the table - the sentence is a toast (measured in Chromium). Where the table shows the sentence it is not said twice
-		 *
-		 *	@param		{string}		mail					The account that is gone
-		 *	@param		{string}		sentence			What is said of it, with no account named
-		 *
-		 *	@return		void
-		 */
-		_tell : function( mail, sentence ) {
-
-			const panel = Nino.admin.users;
-
-			if( panel._record.isOpen() === true && panel._status !== null )
-				return panel._status.fail( Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence ) );
-
-			const table = dc.getElementById('users-directory');
-			const note = table === null ? null : table.querySelector('.nino-admin-notice');
-			let seen = note !== null && note.textContent === sentence;
-
-			for( let up = table; up !== null && up !== undefined; up = up.parentNode )
-				if( up.hidden === true )
-					seen = false;
-
-			if( seen === false )
-				Nino.adminUi.say( sentence, { kind : 'info' } );
-		},
-
-		/**
 		 *	Say a refusal of an action that acts at once, where the person looks: in the line of the record while the record still shows that account, else over the table
-		 *	with the account named - the record has gone on to another one by then, and an error is a toast only where the account is gone. An account that is gone closes
-		 *	its record, as a save does: with the sentence over the table, and a record that holds typed input asks about it first
+		 *	with the account named - the record has gone on to another one by then, and an error is never a toast
 		 *
 		 *	@param		{Object}		ctx
 		 *	@param		{string}		mail					The account the action was for
-		 *	@param		{Object}		entry					The account as the panel held it when the action was asked for
 		 *	@param		{number}		status
 		 *	@param		{*}					response
 		 *
 		 *	@return		void
 		 */
-		_refusal : function( ctx, mail, entry, status, response ) {
+		_refusal : function( ctx, mail, status, response ) {
 
 			const panel = Nino.admin.users;
 			const sentence = Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' );
 
-			const gone = response !== null && typeof response === 'object' && response.code === 'users_unknown';
+			if( panel._record.key() === mail )
+				return ctx.status.fail( sentence );
 
-			// Where the focus goes when the record closes for an account that is gone: the row that takes its place, else the one before it
-			const keys = panel._accountDirectory().rows().map( function( row ) { return row.key } );
-			const at = keys.indexOf( mail );
-			const next = at === -1 ? null : ( keys[at + 1] ?? keys[at - 1] ?? null );
-
-			panel._outdated( entry, response );
-
-			if( panel._record.key() === mail ) {
-
-				ctx.status.fail( sentence );
-
-				if( gone === true ) {
-
-					const typed = typeof Nino.admin.dirty === 'object' && Nino.admin.dirty.isDirty( [ 'users' ] ) === true;
-
-					// A record that holds typed input saves, as the question about it would have it done: the save of an account that is gone says so with no request, and the
-					// record closes with the sentence said after it closed. Else it closes by itself
-					if( typed === true )
-						Nino.admin.dirty.entry('users').save( function() {} );
-					else {
-						panel._directory.notice( sentence );
-						panel._record.close();
-						panel._tell( mail, sentence );
-					}
-
-					if( panel._record.isOpen() === false && next !== null )
-						panel._directory.focusRow( next );
-				}
-
-				return;
-			}
-
-			const late = Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence );
-
-			panel._directory.notice( late );
-
-			if( gone === true )
-				panel._tell( mail, sentence );
+			panel._directory.notice( Nino.adminUi.format( word('/_admin/users/error/late'), mail, sentence ) );
 		},
 
 		/**
 		 *	Deactivate or activate the account the record shows - a deactivation after confirmation, since it ends every session the account holds. It acts at once, and
-		 *	the record stays as it is with what was typed in it: only the state line, the two buttons and the row of the table are drawn anew. An account that is gone closes
-		 *	the record (see _refusal())
+		 *	the record stays as it is with what was typed in it: only the state line, the two buttons and the row of the table are drawn anew
 		 *
 		 *	@param		{Object}		row
 		 *	@param		{Object}		ctx
@@ -1320,25 +1171,14 @@
 
 					button.disabled = false;
 
-					if( status !== 200 || response === null || typeof response !== 'object' ) {
-
-						// The button lost the focus to the page when it was switched off (measured in Chromium): the record that still shows the account gives it back
-						if( panel._record.key() === current.mail )
-							button.focus();
-
-						return panel._refusal( ctx, current.mail, current.entry, status, response );
-					}
+					if( status !== 200 || response === null || typeof response !== 'object' )
+						return panel._refusal( ctx, current.mail, status, response );
 
 					const live = panel._lookup( current.mail );
 
 					if( live !== null ) {
 
 						const user = Object.assign( {}, live.entry, { status : response.status } );
-
-						// The server did it for the account the request was made for: that account is within reach. An entry that a list read since replaced says what it says
-						if( live.entry === current.entry )
-							user.canChange = true;
-
 
 						panel._users = panel._users.map( function( one ) { return one === live.entry ? user : one } );
 						// The row keeps its identity: the record holds it, and asks it whether a button fits the account
@@ -1418,14 +1258,8 @@
 
 					panel._apiCall( 'delete', { username : current.mail }, function( status, response ) {
 
-						if( status !== 200 ) {
-
-							const sentence = Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' );
-
-							panel._outdated( current.entry, response );
-
-							return done( false, { error : sentence } );
-						}
+						if( status !== 200 )
+							return done( false, { error : Nino.adminUi.api.errorText( status, response, '/_admin/users/error/save' ) } );
 
 						panel._users = panel._users.filter( function( one ) { return one !== current.entry } );
 						panel._rowsOf();
@@ -1468,24 +1302,12 @@
 						panel._apiCall( 'logoutall', { username : current.mail }, function( status, response ) {
 
 							if( status !== 200 || response === null || typeof response !== 'object' )
-								return panel._refusal( ctx, current.mail, current.entry, status, response );
+								return panel._refusal( ctx, current.mail, status, response );
 
 							// Logging out yourself invalidates the current session - reload straight to the login form
 							if( response.loggedOutSelf === true ) {
 								wn.location.replace( '[[/nino/dir]]/_admin' );
 								return;
-							}
-
-							// The server did it for the account the request was made for: an account marked as beyond reach since is within it
-							if( current.entry.canChange === false && panel._users.indexOf( current.entry ) !== -1 ) {
-
-								current.entry.canChange = true;
-								panel._rowsOf();
-								panel._draw();
-								panel._record.refresh();
-
-								if( panel._record.key() === current.mail && ctx.status.state === 'error' )
-									ctx.status.idle();
 							}
 
 							Nino.adminUi.say( word('/_admin/users/msg/loggedout') );
