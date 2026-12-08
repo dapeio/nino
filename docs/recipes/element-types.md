@@ -388,6 +388,12 @@ that writes another element has that write's `writing()` while it runs, and is t
 its own when it is over; a callback that throws ends its write all the same. A write
 nobody listens to builds none of this.
 
+An element a callback of the type reads with `getElement()` while it runs is read
+from the type file before the write, and the request keeps that reading: the
+`/nino/elements/committed` hooks of the write and the element that
+`insertElement()` or `updateElement()` answers show it as it was before the write.
+A callback that needs the values being written reads `new` of `writing()`.
+
 `refuse()` records a field and a sentence and answers `false`, so the veto is one
 line: `return \Nino\Elements::refuse( $appData, 'until', $sentence );`. The
 field is the key of the model as the model spells it, or `.uri` for the element's
