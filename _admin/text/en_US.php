@@ -106,6 +106,7 @@ return [
 	// and reload button, the colour field's error and verdict, the strip's default
 	// (see Nino.adminUi.split(), color(), steps() and tree())
 	'[[/_admin/common/label/default]]'	=> 'Default',
+	'[[/_admin/common/label/reset-default]]'	=> 'Reset %s to the default',
 	'[[/_admin/common/split/view]]'	=> 'View',
 	'[[/_admin/common/split/settings]]'	=> 'Settings',
 	'[[/_admin/common/split/preview]]'	=> 'Preview',

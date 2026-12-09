@@ -4657,6 +4657,54 @@
 		},
 
 		/**
+		 *	The way back of one value: a small icon button (undo-2) that sets a
+		 *	value of a draft back to its default - or to what holds where it has
+		 *	no value of its own, a suggestion, the value of the narrower width.
+		 *	It stands at the right end of the row that holds the name of the
+		 *	value, behind a badge or a measured value there; a value with no row
+		 *	of its own has it at the end of the row of its control. A panel builds
+		 *	no other way back of a value: no word button, no icon button of its own.
+		 *
+		 *	It asks nothing: the draft is saved or discarded as a whole, so a press
+		 *	calls onReset() and the draft holds the default. What sets a value back
+		 *	and saves at once is an action with a question (confirm()), not this.
+		 *
+		 *	The caller sets button.disabled where there is nothing to set back.
+		 *	A disabled button is invisible, out of the tab order and still in its
+		 *	place, so that the row does not jump when a value is set. A press moves
+		 *	the focus to the control of the value, since the button is mostly
+		 *	disabled by then and the focus must not be lost with it.
+		 *
+		 *	@param		{string}		name						What the press does, with the name of the value: the text
+		 *																		/_admin/common/label/reset-default filled with the label of the
+		 *																		field, or the panel's own words where the value goes back to
+		 *																		something other than its default. A call without one throws
+		 *																		a TypeError, as iconButton() does
+		 *	@param		{Function}	onReset					Called on a press, with the click event
+		 *	@param		{Object}		[options]				{ id, className, disabled, focus } - focus is the control
+		 *																		of the value, an element or a function that returns it
+		 *
+		 *	@return		{Element}
+		 */
+		resetButton : function( name, onReset, options ) {
+
+			options = options || {};
+
+			const className = options.className ? 'nino-admin-reset '+ options.className : 'nino-admin-reset';
+
+			return Nino.adminUi.iconButton( 'undo-2', name, function( event ) {
+
+				if( typeof onReset === 'function' )
+					onReset( event );
+
+				const target = typeof options.focus === 'function' ? options.focus() : options.focus;
+
+				if( target && typeof target.focus === 'function' )
+					target.focus();
+			}, { small : true, className : className, disabled : options.disabled, id : options.id } );
+		},
+
+		/**
 		 *	A row of buttons where exactly one is active - tabs over a pair of
 		 *	panels, a light/dark switch over a preview, anything that is one
 		 *	choice made by pressing rather than by opening a list.

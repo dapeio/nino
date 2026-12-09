@@ -1076,6 +1076,23 @@ when `small`) with the focus ring of every button, and `danger` gives it the col
 const up = Nino.adminUi.iconButton( 'arrow-up', Nino.content.getText('/_admin/catalog/label/up'), function() { move( index, -1 ) }, { disabled : index === 0 } );
 ```
 
+The way back of one value of a draft is `resetButton( name, onReset, { id, className, disabled, focus } )`: an
+`iconButton()` of the icon `undo-2`, small and as quiet as the (?), that a panel puts at the right end of the row
+that holds the name of the value. `name` is the words of the press with the name of the value, as `iconButton()` has
+it: `Nino.adminUi.format( Nino.adminUi.text('/_admin/common/label/reset-default'), label )` for "Reset <field> to the
+default". A press calls `onReset()` and asks nothing - the draft is saved or discarded as a whole - and then puts the
+focus in `focus`, the control of the value (an element, or a function that gives it). Where there is nothing to set
+back the panel sets `button.disabled`: the button is invisible and out of the tab order and keeps its place. A
+`<label>` that a panel builds itself and that holds the button names its field with `for`: a label without a target
+stands for the first control in it, which would be the button, and a press on the name would reset the value. The
+fields of `Nino.adminUi` name theirs.
+
+```js
+// labelText is the name of the value as a string; nameRow is the element that holds the words of the name (not the <label> around the field)
+const back = Nino.adminUi.resetButton( Nino.adminUi.format( Nino.adminUi.text('/_admin/common/label/reset-default'), labelText ), function() { setValue( DEFAULT ) }, { focus : input, disabled : value === DEFAULT } );
+nameRow.appendChild( back );
+```
+
 The names of the set are `align-center`, `align-center-horizontal`, `align-center-vertical`, `align-end-horizontal`, `align-end-vertical`, `align-horizontal-space-between`, `align-justify`, `align-left`, `align-right`, `align-start-horizontal`, `align-start-vertical`, `arrow-down`, `arrow-left`, `arrow-left-right`, `arrow-right`, `arrow-up`, `brackets`, `calendar`, `calendar-plus`, `check`, `chevron-down`, `chevron-left`, `chevron-right`, `chevron-up`, `chevrons-left`, `chevrons-right`, `circle-help`, `clock`, `code`, `columns-3`, `contact`, `cookie`, `copy`, `database`, `ellipsis`, `external-link`, `eye`, `eye-off`, `gauge`, `hand`, `heading`, `image`, `images`, `list`, `lock`, `mail`, `menu`, `monitor`, `mouse-pointer-click`, `move-horizontal`, `newspaper`, `panel-bottom`, `panel-top`, `panels-top-left`, `pencil`, `play`, `plus`, `rectangle-horizontal`, `redo-2`, `refresh-cw`, `repeat`, `rows-2`, `rss`, `search`, `settings-2`, `share-2`, `sliders-horizontal`, `smartphone`, `square`, `square-split-horizontal`, `stretch-horizontal`, `stretch-vertical`, `sun-moon`, `table`, `tablet`, `text`, `text-cursor-input`, `timer`, `trash-2`, `triangle-alert`, `undo-2` and `x`: Lucide 0.577.0, spelled as Lucide
 spells them, in the `ICONS` table of `_admin/assets/Nino.admin.js`; `\Nino\Components::ICONS`
 is the same list for the schema of a component, and a test holds the two together. Another icon is

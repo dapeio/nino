@@ -1722,7 +1722,7 @@ a {
 	vertical-align: middle;
 }
 
-:where(.nino-admin) :is(.nino-admin-help-button, .nino-admin-fills-button) {
+:where(.nino-admin) :is(.nino-admin-help-button, .nino-admin-fills-button, .nino-admin-reset) {
 	margin-inline-start: var(--nino-admin-space-1);
 	vertical-align: middle;
 	background: transparent;
@@ -1732,6 +1732,12 @@ a {
 
 :where(.nino-admin) .nino-admin-help > .nino-admin-help-button {
 	margin-inline-start: 0;
+}
+
+/* Nothing to set back (Nino.adminUi.resetButton()): the button is invisible and out of the tab
+   order and keeps its place, so that the row of the name does not jump when a value is set */
+:where(.nino-admin) .nino-admin-reset:disabled {
+	visibility: hidden;
 }
 
 /* The sentence is in the page always: out of the eye's way and in the way of a screen reader (the

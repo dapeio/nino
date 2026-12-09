@@ -19,7 +19,7 @@
 'use strict';
 
 const vm = require('vm');
-const { check, done, load, element, fire } = require( './harness.js' );
+const { check, done, fills, load, element, fire, source } = require( './harness.js' );
 
 const warnings = [];
 
@@ -150,6 +150,87 @@ check( 'it can be disabled and given an id', function() {
 	return button.disabled === true && button.id === 'gone';
 }() );
 
+// --- resetButton() ------------------------------------------------------------
+
+console.log( '\nNino.adminUi.resetButton - the way back of one value\n' );
+
+let reset = 0;
+let resetEvent = null;
+const control = element('input');
+const back = adminUi.resetButton( 'Reset Width to the default', function( event ) { reset++; resetEvent = event }, { focus : control } );
+
+check( 'a reset button is a small icon button of the reset class, drawing undo-2', back.tagName === 'BUTTON' && [ 'nino-admin-btn-icon', 'nino-admin-btn-icon--small', 'nino-admin-reset' ].every( function( name ) { return classes( back ).indexOf( name ) !== -1 } )
+	&& back.children.length === 1 && back.children[0].tagName === 'SVG' && back.textContent === '' && classes( back ).indexOf( 'nino-admin-btn-danger' ) === -1 );
+// The drawing is the one of undo-2 (and no other: redo-2 is its mirror, an unknown name draws nothing)
+const drawing = function( svg ) { return JSON.stringify( svg.children.map( function( part ) { return [ part.tagName, part.attributes ] } ) ) };
+check( '...and the icon drawn is undo-2 itself', drawing( back.children[0] ) === drawing( adminUi.icon( 'undo-2' ) ) && drawing( back.children[0] ) !== '[]' && drawing( back.children[0] ) !== drawing( adminUi.icon( 'redo-2' ) ) );
+check( '...its name is the aria-label and the title', back.getAttribute('aria-label') === 'Reset Width to the default' && back.title === 'Reset Width to the default' );
+check( '...it is enabled, has no id and has the type button', back.disabled === false && back.id === '' && back.type === 'button' );
+
+fire( back, 'click' );
+
+check( 'a press calls onReset once, with the event', reset === 1 && !!resetEvent && resetEvent.type === 'click' );
+check( '...and puts the focus in the control of the value', control.focused === true );
+
+const field = element('input');
+let calls = 0;
+const byFunction = adminUi.resetButton( 'Reset Gap', function() { calls++ }, { focus : function() { return field } } );
+fire( byFunction, 'click' );
+check( 'focus may be a function that gives the control: it is asked at the press', calls === 1 && field.focused === true && control.focused === false );
+
+// The panel's onReset may build the control anew (a box that is rebuilt): the focus goes to the one that stands after it ran
+let rebuilt = null;
+const holder = element('div');
+const afterBuild = adminUi.resetButton( 'Reset Gap', function() { rebuilt = element('input'); holder.appendChild( rebuilt ) }, { focus : function() { return rebuilt } } );
+fire( afterBuild, 'click' );
+check( '...and it is asked after onReset has run, so a control that onReset builds gets the focus', rebuilt !== null && rebuilt.focused === true );
+
+const noControl = adminUi.resetButton( 'Reset Gap', function() { calls++ } );
+fire( noControl, 'click' );
+check( 'with no focus option a press calls onReset and nothing else', calls === 2 );
+check( '...and a focus that gives nothing is no error', function() {
+	fire( adminUi.resetButton( 'Reset Gap', function() { calls++ }, { focus : function() { return null } } ), 'click' );
+	return calls === 3;
+}() );
+
+const extra = adminUi.resetButton( 'Reset Gap', null, { id : 'gap-reset', className : 'mine' } );
+check( 'id and className land on the button, beside the reset class', extra.id === 'gap-reset' && classes( extra ).indexOf( 'mine' ) !== -1 && classes( extra ).indexOf( 'nino-admin-reset' ) !== -1 );
+check( '...a press with no onReset is no error', thrown( function() { fire( extra, 'click' ) } ) === null );
+
+// A disabled button gets no click in a page - the browser sees to that, the DOM of the suite does not - so what is pinned is the state
+let blocked = 0;
+const idle = adminUi.resetButton( 'Reset Gap', function() { blocked++ }, { disabled : true, focus : control } );
+check( 'a disabled option makes a disabled button, and building it calls nothing', idle.disabled === true && blocked === 0 );
+idle.disabled = false;
+check( '...and the panel sets it free by button.disabled', idle.disabled === false );
+
+check( 'one made without a name is refused, whatever the name is that is none', [ undefined, null, '', '   ', 4 ].every( function( name ) { return thrown( function() { adminUi.resetButton( name, function() {} ) } ) === 'TypeError' } ) );
+
+[ 'de_DE', 'en_US' ].forEach( function( locale ) {
+	const words = fills( '_admin/text/'+ locale+ '.php' );
+	const word = words['/_admin/common/label/reset-default'];
+	check( 'the words of the name, '+ locale+ ', say it once with the name of the value', typeof word === 'string' && word.split('%s').length === 2 && word.trim() !== '' );
+} );
+
+// The example of the panel recipe runs as it stands and puts the button at the end of the row of the name
+const recipe = source('docs/recipes/admin-panel.md');
+const example = recipe.split('```js\n').slice( 1 ).map( function( block ) { return block.slice( 0, block.indexOf('\n```') ) } ).filter( function( block ) { return block.indexOf('Nino.adminUi.resetButton(') !== -1 } )[0] ?? '';
+const english = fills('_admin/text/en_US.php');
+sandbox.Nino.content = { getText : function( key ) { return english[key] ?? '' } };
+const nameRow = element('div');
+const exampleInput = element('input');
+nameRow.appendChild( element('span') );
+const exampleContext = vm.createContext( Object.assign( Object.create( sandbox ), { labelText : 'Width', nameRow : nameRow, input : exampleInput, value : 1200, DEFAULT : 1000, setValue : function() {} } ) );
+let exampleError = null;
+try {
+	vm.runInContext( example, exampleContext );
+} catch( error ) {
+	exampleError = error.message;
+}
+const exampleButton = nameRow.children[nameRow.children.length - 1];
+check( 'the example of the recipe runs, and its button stands last in the row of the name, named with the name of the value'+ ( exampleError === null ? '' : ' - '+ exampleError ),
+	exampleError === null && exampleButton.tagName === 'BUTTON' && classes( exampleButton ).indexOf( 'nino-admin-reset' ) !== -1 && exampleButton.getAttribute('aria-label').indexOf( 'Width' ) !== -1 && exampleButton.getAttribute('aria-label').indexOf( '[object' ) === -1 && exampleButton.disabled === false );
+
 // --- the styles ---------------------------------------------------------------
 
 const css = require('fs').readFileSync( require('path').join( __dirname, '..', '_admin/assets/style.css' ), 'utf8' );
@@ -160,6 +241,10 @@ function rule( selector ) {
 }
 
 check( 'the icon button is a target of 28px and the small one of 24px', /width: var\(--nino-admin-control-icon\)/.test( rule( ':where(.nino-admin) .nino-admin-btn-icon' ) ) && /min-height: var\(--nino-admin-control-icon\)/.test( rule( ':where(.nino-admin) .nino-admin-btn-icon' ) ) && /width: var\(--nino-admin-control-icon-small\)/.test( rule( ':where(.nino-admin) .nino-admin-btn-icon--small' ) ) && /min-height: var\(--nino-admin-control-icon-small\)/.test( rule( ':where(.nino-admin) .nino-admin-btn-icon--small' ) ) );
+const quiet = rule( ':where(.nino-admin) :is(.nino-admin-help-button, .nino-admin-fills-button, .nino-admin-reset)' );
+check( 'a reset button is as quiet as the (?) of a field: it stands in the rule of the (?) and the "[ ]", which is transparent, has no shadow and is blue', /background: transparent;/.test( quiet ) && /box-shadow: none;/.test( quiet ) && /color: var\(--editor-blue\)/.test( quiet ) );
+check( '...and no other rule gives it a ground or a shadow', ( css.match( /[^{}]*nino-admin-reset[^{]*\{[^}]*\}/g ) || [] ).filter( function( text ) { return text.indexOf( 'nino-admin-help-button' ) === -1 } ).every( function( text ) { return !/background|box-shadow/.test( text ) } ) );
+check( '...and a disabled one is invisible, not gone: the row of the name does not jump', /visibility: hidden/.test( rule( ':where(.nino-admin) .nino-admin-reset:disabled' ) ) && !/display:\s*none/.test( rule( ':where(.nino-admin) .nino-admin-reset:disabled' ) ) );
 check( 'it has the focus ring of every button', /button[^{]*:focus-visible\s*\{[^}]*outline: 2px solid/.test( css ) );
 
 done();

@@ -107,6 +107,7 @@ return [
 	// Neuladen der geteilten Ansicht, Fehler und Urteil des Farbfelds, die
 	// Vorgabe der Stufenwahl (siehe Nino.adminUi.split(), color(), steps() und tree())
 	'[[/_admin/common/label/default]]'	=> 'Standard',
+	'[[/_admin/common/label/reset-default]]'	=> '%s auf den Standardwert zurücksetzen',
 	'[[/_admin/common/split/view]]'	=> 'Ansicht',
 	'[[/_admin/common/split/settings]]'	=> 'Einstellungen',
 	'[[/_admin/common/split/preview]]'	=> 'Vorschau',
