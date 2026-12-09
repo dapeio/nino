@@ -386,6 +386,23 @@ foreach( [ '120%', '2rem', '0', '1.5', '200ms', '.15s', 'uppercase' ] as $value 
 
 check( '...and a value for it is one of the forms of a value - and nothing that could end a rule, open a comment or a tag, load a file or call'. ( $badStrange === [] ? '' : ' - wrong: '. implode( ' | ', $badStrange ) ), $badStrange === [] );
 
+// A part of a group the project does not declare, whose part.json names no component, is held to the group as its one component: .<group>, .<group>-*, --<group>-*
+$bare = static fn( string $group, string $contract, string $css ): ?array => \Nino\Packages::check( $app, 'theme', [ 'parts/'. $group. '/part.json' => json_encode( [ 'contract' => $contract ] ), 'parts/'. $group. '/part.css' => $css ] + $good );
+$refused = static fn( string $css, string $group = 'strange' ): bool => ( $bare( $group, $group. '@^1.0', $css )['code'] ?? '' ) === 'css';
+check( 'a part of a group the project does not have, with no component named, is taken with the class of the group, the classes that start with it and the tokens that start with it',
+	$bare( 'strange', 'strange@^1.0', ".strange { gap: 0; }\n" ) === null
+	&& $bare( 'strange', 'strange@^1.0', ".strange-x { gap: 0; }\n.strange--tone:not( .strange-x ) { gap: 1px; }\n" ) === null
+	&& $bare( 'strange', 'strange@^1.0', ".strange { --strange-gap: 2px; gap: var(--strange-gap); }\n" ) === null );
+check( '...and nothing else: not an element, the universal selector, a class of another component or of another group, a token of another name or of the page, and the rules of a part stay',
+	$refused( "body { gap: 0; }\n" ) && $refused( "* { gap: 0; }\n" ) && $refused( "html body a { gap: 0; }\n" ) && $refused( ".section-wrap { display: none; }\n" ) && $refused( ".crown-wrap { gap: 0; }\n" )
+	&& $refused( ".strange { --crown-gap: 2px; }\n" ) && $refused( ".strange { gap: var(--crown-gap); }\n" ) && $refused( ":root { --page-size: 1px; }\n" ) && $refused( ".strangely { gap: 0; }\n" )
+	&& $refused( ".strange { color: red !important; }\n" ) && $refused( ".strange { background: url(x.png); }\n" ) && $refused( ".strange { gap: 0;\n" )
+	&& ( $bare( 'strange', 'nope', ".strange { gap: 0; }\n" )['code'] ?? '' ) === 'part-contract' );
+check( '...and a group whose name is a component of the register, or begins one or with one, does not stand for its own component: its part takes no class of that name',
+	$refused( ".crown-wrap { gap: 0; }\n", 'crown-wrap' ) && $refused( ".crown-wrap-x { gap: 0; }\n", 'crown-wrap-x' ) && $refused( ".crown-wrap-inner { gap: 0; }\n", 'crown-wrap' ) );
+check( '...and the part of a group the project has keeps being held to the classes of the components of the group',
+	( $bare( 'lever', 'kit@^1.0', ".crown-wrap { gap: 0; }\n" )['code'] ?? '' ) === 'css' && $bare( 'lever', 'kit@^1.0', ".lever { gap: 0; }\n" ) === null && ( $bare( 'lever', 'kit@^1.0', ".lever { gap: var(--strange-gap); }\n" )['code'] ?? '' ) === 'css' );
+
 $css = static fn( string $text ): array => [ 'theme.css' => $text ] + $good;
 $fine = ":root { --lever-radius: 2px; }\n/* a comment may say url( and @import and !important */\n.lever { border-radius: var(--lever-radius); }\n.crown-wrap--sticky .crown-logo { opacity: .9; }\n@media (min-width: 768px) { .lever--size-l { padding: 1rem; } }\n";
 

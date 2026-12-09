@@ -1220,6 +1220,16 @@ namespace Nino {
 			$claimed = array_values( array_unique( array_filter( $claimed, static fn( string $name ): bool => strlen( $name ) <= \Nino\Components::NAME_LENGTH && preg_match( \Nino\Components::NAME, $name ) === 1 ) ) );
 			$components = $declared !== null ? $declared['components'] : $claimed;
 
+			// A group the project does not declare, whose part.json names no component, has none to hold the css against, and the empty list refused every class of
+			// it: a preview of the lab answered 400 and a save 409 until the part was removed (measured with the lab of a project whose countdown feature is switched
+			// off, a part.css with `.countdown { gap: 0; }` and with `--countdown-gap` set and read). The feature may come later, and the part is for its group, so
+			// the group stands for its own component: the classes .<group> and .<group>-*, the tokens --<group>-*, and every check runs with that list. A group whose
+			// components are named otherwise (the group `text` has html, spacer and text) does not follow the rule here, and its part is refused as before; so is a
+			// group whose name would reach a component the register holds already (the group `section` and the component `section-wrap`)
+			if( $declared === null && $claimed === [] && preg_match( \Nino\Components::NAME, $group ) === 1 && strlen( $group ) <= \Nino\Components::NAME_LENGTH
+				&& array_filter( array_keys( \Nino\Components::components( $appData ) ), static fn( string $held ): bool => $held === $group || str_starts_with( $held, $group. '-' ) === true || str_starts_with( $group, $held. '-' ) === true ) === [] )
+				$components = [ $group ];
+
 			// A group the project does not have has no components yet, and the part says which are its own: not one that the register holds already, whichever
 			// group it belongs to - the part would read the tokens of that group's component
 			if( $declared === null && $claimed !== [] ) {
