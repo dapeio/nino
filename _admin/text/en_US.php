@@ -95,6 +95,7 @@ return [
 	'[[/_admin/common/table/sort-default]]'	=> 'Original order',
 	'[[/_admin/common/table/sort-up]]'	=> '%s, ascending',
 	'[[/_admin/common/table/sort-down]]'	=> '%s, descending',
+	'[[/_admin/common/table/view]]'	=> 'View',
 	'[[/_admin/common/record/position]]'	=> '%s of %s',
 	'[[/_admin/common/record/prev]]'	=> 'Previous entry',
 	'[[/_admin/common/record/next]]'	=> 'Next entry',

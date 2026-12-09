@@ -30,7 +30,7 @@ const hasClass = ( el, name ) => String( el.className ).split(/\s+/).indexOf( na
 const tag = ( root, name ) => findAll( root, el => el.tagName === name.toUpperCase() );
 const byClass = ( root, name ) => findAll( root, el => hasClass( el, name ) );
 
-function world( extra ) {
+function world( extra, window ) {
 
 	const page = element('div');
 	const doc = documentOf( page );
@@ -42,7 +42,7 @@ function world( extra ) {
 	const sandbox = { console : console, document : doc, Nino : Nino };
 
 	Object.assign( sandbox, extra ?? {} );
-	sandbox.window = { Nino : Nino, matchMedia : function() { return { matches : false } } };
+	sandbox.window = Object.assign( { Nino : Nino, matchMedia : function() { return { matches : false } } }, window ?? {} );
 	load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 
 	return { ui : Nino.adminUi, page : page, doc : doc };
@@ -328,9 +328,9 @@ const COLUMNS = [
 
 // --- the directory ----------------------------------------------------------------
 
-function directoryOver( extra ) {
+function directoryOver( extra, windowExtra ) {
 
-	const w = world();
+	const w = world( undefined, windowExtra );
 	const mount = element('div');
 	const states = [];
 	const options = Object.assign( {
@@ -697,5 +697,348 @@ function cardsOver( extra ) {
 	check( '...and a loading without a word of the caller says the one of the workbench', byClass( words.mount, 'nino-admin-loading' )[0].textContent === '/_admin/common/table/loading' );
 }
 
+
+// --- without `views` nothing changes: the tree, and what a directory tells -----------------------------------------------------------
+
+/**
+ *	The tree of an element stand-in as text: the tag, the id and the classes in the order they are written, the attributes and the data of it, the properties a page would show as
+ *	attributes, the events it listens for and its text, one line for each element, the children indented. Two trees are the same where their texts are
+ */
+function treeOf( node, depth ) {
+
+	const pad = '  '.repeat( depth ?? 0 );
+
+	if( node.tagName === '#TEXT' )
+		return pad+ JSON.stringify( node.textContent );
+
+	const bits = [ node.tagName.toLowerCase() ];
+
+	if( node.id !== '' )
+		bits.push( '#'+ node.id );
+
+	if( String( node.className ) !== '' )
+		bits.push( '.'+ String( node.className ).split(/\s+/).join('.') );
+
+	Object.keys( node.attributes ).sort().forEach( name => bits.push( '['+ name+ '='+ node.attributes[name]+ ']' ) );
+	Object.keys( node.dataset ).sort().forEach( name => bits.push( '{'+ name+ '='+ node.dataset[name]+ '}' ) );
+
+	[ 'type', 'title', 'placeholder', 'href', 'src', 'value' ].forEach( name => { if( node[name] !== undefined && node[name] !== '' ) bits.push( name+ ':'+ JSON.stringify( node[name] ) ) } );
+	[ 'checked', 'disabled', 'hidden' ].forEach( name => { if( node[name] === true ) bits.push( name ) } );
+
+	if( node.tabIndex !== 0 )
+		bits.push( 'tabIndex:'+ node.tabIndex );
+
+	Object.keys( node.style ).filter( name => typeof node.style[name] !== 'function' ).sort().forEach( name => bits.push( 'style:'+ name+ '='+ node.style[name] ) );
+	Object.keys( node.listeners ).sort().filter( name => node.listeners[name].length > 0 ).forEach( name => bits.push( 'on:'+ name+ 'x'+ node.listeners[name].length ) );
+
+	if( node.children.length === 0 && node.textContent !== '' )
+		bits.push( JSON.stringify( node.textContent ) );
+
+	return [ pad+ bits.join(' ') ].concat( node.children.map( child => treeOf( child, ( depth ?? 0 ) + 1 ) ) ).join('\n');
+}
+
+/**
+ *	The scenes of a directory and a table that have no `views`: drawn, then moved by a sort, a page, a select and the search, the tree after each and the keys of every state told.
+ *	Each scene is the text of its trees; tests/fixtures/directory-tree.txt holds the sha256 of each, as the building blocks drew them before `views` was an option
+ *	(`node tests/nino-ui-directory-js-smoke.js --record` rewrites it, and a person who finds a scene different draws the text of it and reads the first line that differs)
+ *
+ *	@return		{Object}		scene => text
+ */
+function scenes() {
+
+	const out = {};
+	const keys = states => states.map( state => Object.keys( state ).join() ).filter( ( one, at, all ) => all.indexOf( one ) === at ).join( ' | ' );
+
+	{
+		const { mount, directory, states } = directoryOver();
+		const trees = [ treeOf( mount ) ];
+
+		fire( tag( sorter( mount, 'name' ), 'button' )[0], 'click' );
+		trees.push( treeOf( mount ) );
+		fire( byClass( mount, 'nino-admin-table-step' )[1], 'click' );
+		trees.push( treeOf( mount ) );
+		const selects = tag( byClass( mount, 'nino-admin-table-toolbar' )[0], 'select' );
+		selects[0].value = 'b';
+		fire( selects[0], 'change' );
+		trees.push( treeOf( mount ) );
+		const search = tag( byClass( mount, 'nino-admin-table-toolbar' )[0], 'input' )[0];
+		search.value = 'item 12';
+		fire( search, 'input' );
+		trees.push( treeOf( mount ) );
+		directory.update( ROWS, 'r12' );
+		trees.push( treeOf( mount ) );
+		out['directory drawn, sorted, paged, narrowed, searched and updated'] = trees.join('\n');
+		out['directory states told'] = keys( states )+ '\nstate() '+ Object.keys( directory.state() ).join();
+	}
+
+	{
+		const w = world();
+		const mount = element('div');
+		const states = [];
+		const handle = w.ui.directory( { mount : mount, columns : [ { key : 'name', label : 'Name' }, { key : 'size', label : 'Size', type : 'integer' } ], rowKey : 'key', onState : s => states.push( s ),
+			labels : { search : 'Search', empty : 'None yet.', noMatch : 'No match.' }, actions : row => [ w.ui.button( 'Edit', null, { small : true } ) ], onOpen : () => {} } );
+		const trees = [ treeOf( mount ) ];
+
+		handle.setRows( ROWS );
+		trees.push( treeOf( mount ) );
+		handle.setRows( [] );
+		trees.push( treeOf( mount ) );
+		out['directory loading, with rows, actions and a row that opens, and with none'] = trees.join('\n');
+		out['directory without a category states told'] = keys( states )+ '\nstate() '+ Object.keys( handle.state() ).join();
+	}
+
+	{
+		const w = world();
+		const mount = element('div');
+		const states = [];
+		const handle = w.ui.table( { mount : mount, columns : [ { key : 'name', label : 'Name' }, { key : 'size', label : 'Size', type : 'integer' } ], rows : ROWS, rowKey : 'key', cards : true, search : true, onState : s => states.push( s ),
+			labels : { search : 'Search', empty : 'None yet.' }, select : { actions : [ { key : 'x', label : 'Do', run : () => {} } ] } } );
+		const trees = [ treeOf( mount ) ];
+
+		fire( byClass( mount, 'nino-admin-table-step' )[1], 'click' );
+		trees.push( treeOf( mount ) );
+		out['table of cards with a choice of rows, and its second page'] = trees.join('\n');
+		out['table states told'] = keys( states )+ '\nstate() '+ Object.keys( handle.state() ).join();
+	}
+
+	return out;
+}
+
+const hashes = function() {
+
+	const found = scenes();
+	const text = Object.keys( found ).map( name => name+ '\t'+ require('crypto').createHash('sha256').update( found[name] ).digest('hex') ).join('\n')+ '\n';
+
+	return text;
+};
+
+if( process.argv.includes('--record') === true ) {
+	require('fs').writeFileSync( require('path').join( __dirname, 'fixtures', 'directory-tree.txt' ), hashes() );
+	console.log( 'tests/fixtures/directory-tree.txt written' );
+	done();
+	process.exit();
+}
+
+{
+	const held = source('tests/fixtures/directory-tree.txt').split('\n').filter( line => line !== '' );
+	const now = hashes().split('\n').filter( line => line !== '' );
+	const differ = now.filter( line => held.indexOf( line ) === -1 ).map( line => line.split('\t')[0] );
+
+	check( 'a directory and a table with no `views` draw the tree they drew before the option was, as drawn, sorted, paged, narrowed, searched and updated, and tell and answer the same keys of their state'
+		+ ( differ.length === 0 ? '' : ' - differs: '+ differ.join('; ') ), held.length === 6 && differ.length === 0 );
+}
+
+
+// --- the views of a directory: the rows as a table or as tiles -----------------------------------------------------------------------
+
+const VIEWS = [ { key : 'table', label : 'Table', icon : 'table' }, { key : '3', label : 'Three columns', icon : 'columns-3' }, { key : '4', label : 'Four columns', icon : 'panels-top-left' } ];
+const switcherOf = mount => byClass( mount, 'nino-admin-views' )[0];
+const pressed = mount => switcherOf( mount ).children.filter( button => button.attributes['aria-pressed'] === 'true' ).map( button => button.attributes['aria-label'] );
+const tilesOf = mount => byClass( mount, 'nino-admin-tiles' )[0];
+const tileKeys = mount => tilesOf( mount ).children.map( li => li.dataset.row );
+const picked = ( mount, name ) => switcherOf( mount ).children.find( button => button.attributes['aria-label'] === name );
+
+// A sessionStorage that holds what it is given, as a page's does
+const storage = () => { const held = {}; return { held, getItem : key => held[key] ?? null, setItem : ( key, value ) => { held[key] = String( value ) } } };
+
+function withViews( extra, windowExtra ) {
+
+	const drawn = [];
+	const over = directoryOver( Object.assign( {
+		views : { id : 'files', list : VIEWS, tile : ( row, li, key ) => { drawn.push( [ row.key, key ] ); li.appendChild( element('span') ).textContent = row.name } },
+		select : { actions : [ { key : 'x', label : 'Do', run : () => {} } ] },
+		actions : row => [],
+	}, extra ?? {} ), windowExtra );
+
+	return Object.assign( over, { drawn } );
+}
+
+{
+	const { mount, directory, states } = withViews();
+	const bar = byClass( mount, 'nino-admin-table-toolbar' )[0];
+	const group = switcherOf( mount );
+
+	check( 'the views are a row of buttons at the end of the toolbar, after the search and the selects and the button of the filters, in one group that is named',
+		bar.children[bar.children.length - 1] === group && group.attributes.role === 'group' && group.attributes['aria-label'] === '/_admin/common/table/view' && bar.children.indexOf( tag( bar, 'input' )[0] ) < bar.children.indexOf( group ) );
+	check( '...one button for each view, a real button that is named by its label - for a screen reader and as its tooltip - and shows its icon and no word',
+		group.children.length === 3 && group.children.every( ( button, at ) => button.tagName === 'BUTTON' && button.type === 'button' && button.attributes['aria-label'] === VIEWS[at].label && button.title === VIEWS[at].label && button.textContent === '' && tag( button, 'svg' ).length === 1 ) );
+	const gridded = withViews( { views : { id : 'grid-icons', list : [ { key : 'table', label : 'Table', icon : 'table' }, { key : '3', label : 'Three', icon : 'layout-grid' }, { key : '4', label : 'Four', icon : 'grid-3x3' } ], tile : () => {} } } );
+	const gridButtons = byClass( gridded.mount, 'nino-admin-views' )[0].children;
+	check( '...the icons of the two shapes of tiles, layout-grid and grid-3x3, are drawn: four squares for the first, a frame with two lines each way for the second',
+		tag( gridButtons[1], 'svg' )[0].children.length === 4 && tag( gridButtons[1], 'svg' )[0].children.every( el => el.tagName === 'RECT' ) && tag( gridButtons[2], 'svg' )[0].children.length === 5 && tag( gridButtons[2], 'svg' )[0].children.filter( el => el.tagName === 'PATH' ).length === 4 );
+	check( '...exactly one of them pressed (aria-pressed), the table where the caller names none, and each of them is a stop of the Tab key - an ordinary button, no tab',
+		pressed( mount ).join() === 'Table' && group.children.every( button => button.attributes['aria-pressed'] !== undefined && button.attributes['aria-selected'] === undefined && button.tabIndex === 0 && button.disabled === false ) );
+	check( '...and the table is drawn as it is without views: its rows, its boxes and its paging of 25 - and the list of tiles is there, hidden',
+		shown( mount ).length === 25 && tilesOf( mount ) !== undefined && hasClass( tilesOf( mount ), 'nino-admin-hidden' ) === true && tilesOf( mount ).children.length === 0 && hasClass( byClass( mount, 'nino-admin-table-scroll' )[0], 'nino-admin-hidden' ) === false );
+	check( '...the state has the view, last of what the table has, and what the directory adds comes after it', directory.state().view === 'table' && Object.keys( directory.state() ).join() === 'query,sort,page,pageSize,view,category,filters' );
+
+	const size = byClass( mount, 'nino-admin-table-size' )[0];
+	size.value = '50';
+	fire( size, 'change' );
+	check( 'the table pages by its sizes: 25, 50 and 100 for a table of pictures', size.children.map( o => o.value ).join() === '25,50,100' && shown( mount ).length === 50 );
+
+	fire( picked( mount, 'Three columns' ), 'click' );
+	check( 'a press on a view draws it: the rows of the page - 24 - as the items of a list that has the class of the view, each with the key of its row, and no table',
+		tilesOf( mount ).className === 'nino-admin-tiles nino-admin-tiles--3' && tileKeys( mount ).length === 24 && tileKeys( mount )[0] === 'r01' && tileKeys( mount )[23] === 'r24'
+		&& tilesOf( mount ).children.every( li => li.tagName === 'LI' ) && shown( mount ).length === 0 && hasClass( byClass( mount, 'nino-admin-table-scroll' )[0], 'nino-admin-hidden' ) === true && hasClass( tilesOf( mount ), 'nino-admin-hidden' ) === false );
+	check( '...tile( row, li, key ) draws what a tile holds in its item, with the key of the view it is for',
+		tilesOf( mount ).children[0].children[0].textContent === 'Item 1' );
+	check( '...the button of the view is pressed and the others are not, and the state is told with the view, the first page and the size of the page of tiles',
+		pressed( mount ).join() === 'Three columns' && picked( mount, 'Table' ).attributes['aria-pressed'] === 'false' && states[states.length - 1].view === '3' && states[states.length - 1].page === 1 && states[states.length - 1].pageSize === 24 );
+	check( '...the pager offers the sizes of tiles - 24, 48, 96 - and says where it is among the rows, as for a table',
+		size.children.map( o => o.value ).join() === '24,48,96' && size.value === '24' && byClass( mount, 'nino-admin-table-range' )[0].textContent !== '0' );
+	check( '...a tile has no box to choose it by and no bar of the choice, and the choice of rows there was is given up with the table',
+		tag( tilesOf( mount ), 'input' ).length === 0 && shown( mount ).length === 0 && directory.selected().length === 0 && hasClass( byClass( mount, 'nino-admin-table-selection' )[0], 'nino-admin-hidden' ) === true );
+
+	fire( byClass( mount, 'nino-admin-table-step' )[1], 'click' );
+	check( 'the next page of tiles is the next 24 rows, and the last is what is left', tileKeys( mount )[0] === 'r25' && tileKeys( mount ).length === 24 && directory.state().page === 2
+		&& ( fire( byClass( mount, 'nino-admin-table-step' )[1], 'click' ), tileKeys( mount ).length === 12 && tileKeys( mount )[0] === 'r49' ) );
+	size.value = '48';
+	fire( size, 'change' );
+	check( '...48 and 96 are chosen from the select, and the page restarts', tileKeys( mount ).length === 48 && directory.state().page === 1 && directory.state().pageSize === 48 );
+
+	fire( byClass( mount, 'nino-admin-table-step' )[1], 'click' );
+	const told = states.length;
+	fire( picked( mount, 'Three columns' ), 'click' );
+	check( 'a press on the view that is shown changes nothing: the page stays, and nothing is told', directory.state().page === 2 && tileKeys( mount )[0] === 'r49' && states.length === told );
+
+	fire( picked( mount, 'Four columns' ), 'click' );
+	check( 'another view of tiles is another class of the list, with the size of a page the tiles had, and the first page; the key is told to tile()',
+		tilesOf( mount ).className === 'nino-admin-tiles nino-admin-tiles--4' && tileKeys( mount ).length === 48 && pressed( mount ).join() === 'Four columns' && directory.state().page === 1 && tileKeys( mount )[0] === 'r01' );
+
+	fire( picked( mount, 'Table' ), 'click' );
+	check( 'back to the table: its rows with their boxes, the size it was left at - 50 - and the first page', shown( mount ).length === 50 && directory.state().pageSize === 50 && directory.state().page === 1
+		&& hasClass( tilesOf( mount ), 'nino-admin-hidden' ) === true && tilesOf( mount ).children.length === 0 && byClass( mount, 'nino-admin-table-check' ).length > 20 && size.children.map( o => o.value ).join() === '25,50,100' );
+}
+
+{
+	const { mount, directory, drawn } = withViews();
+	const asked = drawn.length;
+
+	fire( picked( mount, 'Three columns' ), 'click' );
+	check( 'tile() is asked for each row of the page, once, with the key of the view it draws for - and for none while the table is shown', asked === 0 && drawn.length === 24 && drawn.every( ( one, at ) => one[0] === 'r'+ String( at + 1 ).padStart( 2, '0' ) && one[1] === '3' ) );
+
+	const bar = byClass( mount, 'nino-admin-table-toolbar' )[0];
+	const selects = tag( bar, 'select' );
+	selects[0].value = 'b';
+	fire( selects[0], 'change' );
+	check( 'the category narrows the tiles, as it narrows the table: the rows of the group, from the first page', tileKeys( mount ).length === 20 && tileKeys( mount ).every( key => ROWS.find( row => row.key === key ).group === 'b' ) );
+	selects[1].value = 'off';
+	fire( selects[1], 'change' );
+	check( '...and a filter narrows what is left', tileKeys( mount ).length === 5 && directory.rows().length === 5 );
+	const search = tag( bar, 'input' )[0];
+	search.value = 'item 12';
+	fire( search, 'input' );
+	check( '...and the search', tileKeys( mount ).join() === 'r12' );
+	search.value = 'nothing like it';
+	fire( search, 'input' );
+	check( 'a search that finds nothing says so and shows no tiles; the view stays the one that is pressed, with its buttons in the bar',
+		tileKeys( mount ).length === 0 && hasClass( tilesOf( mount ), 'nino-admin-hidden' ) === true && byClass( mount, 'nino-admin-empty' ).length > 0 && pressed( mount ).join() === 'Three columns' );
+	search.value = '';
+	fire( search, 'input' );
+
+	// An entry that was changed: its tile is drawn anew and marked
+	selects[0].value = '';
+	fire( selects[0], 'change' );
+	selects[1].value = '';
+	fire( selects[1], 'change' );
+	drawn.length = 0;
+	directory.update( ROWS.map( row => row.key === 'r07' ? Object.assign( {}, row, { name : 'Seven' } ) : row ), 'r07' );
+	const seven = tilesOf( mount ).children.find( li => li.dataset.row === 'r07' );
+	check( 'update() draws the rows anew where the person is, and marks the tile of the entry that was changed', seven.children[0].textContent === 'Seven' && hasClass( seven, 'is-fresh' ) === true && directory.state().page === 1 && drawn.length === 24 );
+
+	check( 'focusRow() gives a tile the focus - a tile holds what the caller drew in it, so it takes the focus without being a stop of the Tab key', directory.focusRow( 'r09' ) === true
+		&& tilesOf( mount ).children.find( li => li.dataset.row === 'r09' ).focused === true && tilesOf( mount ).children.find( li => li.dataset.row === 'r09' ).tabIndex === -1 );
+	check( '...and one that is not on the page is brought there first, by reveal() too: the page of tiles that holds it', directory.focusRow( 'r50' ) === true && directory.state().page === 3
+		&& tilesOf( mount ).children.find( li => li.dataset.row === 'r50' ).focused === true && directory.reveal( 'r01' ) === true && directory.state().page === 1 && directory.reveal( 'nope' ) === false && directory.focusRow( 'nope' ) === false );
+}
+
+{
+	// What a person chose is kept for each id, and a state a caller gives goes before it
+	const held = storage();
+	const first = withViews( {}, { sessionStorage : held } );
+
+	fire( picked( first.mount, 'Four columns' ), 'click' );
+	check( 'the view a person chose is kept in the sessionStorage under the id of the views', held.held['nino-admin-view-files'] === '4' );
+
+	// A page that is loaded anew has the sessionStorage and no memory of the script: it finds the view there
+	const later = withViews( {}, { sessionStorage : held } );
+	check( '...a page that is loaded anew - the script has forgotten, the sessionStorage has not - starts in it too', later.directory.state().view === '4' && tilesOf( later.mount ).className === 'nino-admin-tiles nino-admin-tiles--4' );
+	// And a browser that has no sessionStorage keeps it in the page
+	const bare = withViews();
+	fire( picked( bare.mount, 'Three columns' ), 'click' );
+	const bareNext = bare.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', rows : ROWS, labels : { search : 's' }, views : { id : 'files', list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( '...and a page with no sessionStorage keeps it for the views of the same id while the script lives', bareNext.state().view === '3' );
+
+	const second = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', rows : ROWS, labels : { search : 's' }, views : { id : 'files', list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( '...and a directory with the same id - drawn anew, in this page or the next - starts in it, the first page of its tiles; the state is the view', second.state().view === '4' && second.state().pageSize === 24
+		&& tilesOf( second.el ).className === 'nino-admin-tiles nino-admin-tiles--4' && tilesOf( second.el ).children.length === 24 );
+	const other = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', rows : ROWS, labels : { search : 's' }, views : { id : 'other', value : '3', list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( '...another id has its own, and starts where the caller says', other.state().view === '3' && tilesOf( other.el ).className === 'nino-admin-tiles nino-admin-tiles--3' );
+	const nameless = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', rows : ROWS, labels : { search : 's' }, views : { list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( '...and views with no id keep nothing: they start on the table, and what is chosen in them is written nowhere', nameless.state().view === 'table' && ( fire( picked( nameless.el, 'Four columns' ), 'click' ), Object.keys( held.held ).join() === 'nino-admin-view-files' ) );
+
+	const given = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', rows : ROWS, labels : { search : 's' }, state : { view : '3', page : 2, pageSize : 48 }, views : { id : 'files', list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( 'a state that is given - a directory drawn anew with what it told - goes before what was kept: its view, its page and the size of the page it had',
+		given.state().view === '3' && given.state().page === 2 && given.state().pageSize === 48 && tileKeys( given.el ).join() === ROWS.slice( 48 ).map( row => row.key ).join() );
+	const given2 = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', labels : { search : 's' }, state : { view : '3' }, views : { id : 'files', list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( '...also while the rows are on their way: the state it tells is the view it was given, not the one that was kept', given2.state().view === '3' );
+	const strange = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', rows : ROWS, labels : { search : 's' }, state : { view : 'nothing' }, views : { id : 'nothing-kept', value : 'nothing', list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( 'a view that is none of the list - in the state, in the sessionStorage or as the value - is the table', strange.state().view === 'table' );
+
+	held.held['nino-admin-view-odd'] = 'gone';
+	const odd = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', rows : ROWS, labels : { search : 's' }, views : { id : 'odd', list : VIEWS.slice( 1 ), tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( '...and a list that has no table starts on its first view', odd.state().view === '3' );
+
+	// A drawing of the view while the rows are on their way: it stays
+	const loading = first.w.ui.directory( { mount : element('div'), columns : COLUMNS.slice( 0, 4 ), rowKey : 'key', labels : { search : 's', loading : 'Loading' }, views : { id : 'files', list : VIEWS, tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( 'a directory that has no rows yet is loading and has no buttons of views to press; its state already says the view', byClass( loading.el, 'nino-admin-views' ).length === 0 && loading.state().view === '4' );
+	loading.setRows( ROWS );
+	loading.loading('Loading');
+	loading.setRows( ROWS );
+	check( '...and a view that is chosen stays the one chosen when the rows are loaded once more', pressed( loading.el ).join() === 'Four columns' );
+}
+
+{
+	// A choice of rows over the table is given up when the table goes, and a list of one table is still a row of one button
+	const { mount, directory } = withViews();
+	const box = tag( findAll( mount, el => el.tagName === 'TR' && el.dataset.row === 'r03' )[0], 'input' )[0];
+	box.checked = true;
+	fire( box, 'click' );
+	const chosen = directory.selected().join();
+	fire( picked( mount, 'Three columns' ), 'click' );
+	fire( picked( mount, 'Table' ), 'click' );
+	check( 'a row chosen in the table is not chosen when the table comes back after tiles, which have no box: what is chosen is what is in view', chosen === 'r03' && directory.selected().length === 0 && byClass( mount, 'nino-admin-table-check' ).filter( one => one.checked === true ).length === 0 );
+
+	let thrown = [];
+
+	try { directoryOver( { views : { list : [ { key : 'a b', label : 'x', icon : 'table' } ], tile : () => {} } } ) } catch( error ) { thrown.push( error.name ) }
+	try { directoryOver( { views : { list : [ { key : 'table', label : 'Table', icon : 'table' }, { key : '3', label : 'Three', icon : 'columns-3' } ] } } ) } catch( error ) { thrown.push( error.name ) }
+	try { directoryOver( { views : { list : [ { key : 'table', label : '', icon : 'table' } ] } } ) } catch( error ) { thrown.push( error.name ) }
+	check( 'a view whose key is no word of letters, digits and hyphens, a view that is no table and has no tile(), and a button with no name are errors of the caller', thrown.join() === 'TypeError,TypeError,TypeError' );
+	check( 'a list of views that is empty, or no list, is no views: the directory is the table, with no buttons and no view in its state',
+		[ { list : [] }, { list : 'table' }, {} ].every( views => { const d = directoryOver( { views : views } ); return byClass( d.mount, 'nino-admin-views' ).length === 0 && 'view' in d.directory.state() === false && byClass( d.mount, 'nino-admin-tiles' ).length === 0 } ) );
+
+	const alone = element('div');
+	const plain = directoryOver().w.ui.table( { mount : alone, columns : COLUMNS.slice( 1, 2 ), rows : ROWS, rowKey : 'key', labels : {}, views : { list : [], tile : () => {} } } );
+	check( 'a table given an empty list of views is a table with none: no buttons, no list of tiles, no view in its state', byClass( alone, 'nino-admin-views' ).length === 0 && byClass( alone, 'nino-admin-tiles' ).length === 0 && 'view' in plain.state() === false );
+
+	const named = directoryOver( { labels : { search : 'Search items', view : 'Show as' }, views : { list : VIEWS.slice( 0, 2 ), label : 'Not this', tile : ( row, li ) => li.appendChild( element('span') ) } } );
+	check( 'the name of the group is the words of the caller: labels.view, then the label of the views, then the word of the workbench', switcherOf( named.mount ).attributes['aria-label'] === 'Show as'
+		&& switcherOf( directoryOver( { views : { list : VIEWS.slice( 0, 2 ), label : 'Layout', tile : () => {} } } ).mount ).attributes['aria-label'] === 'Layout' );
+}
+
+{
+	// The stylesheet: every class of the views has a rule, the shapes are the shapes of the Lab, and a phone has one column of tiles
+	const sheet = source('_admin/assets/style.css').replace( /\/\*[\s\S]*?\*\//g, '' );
+	const rule = selector => ( sheet.split('}').map( text => text.split('{') ).find( parts => parts.length === 2 && parts[0].trim() === selector ) ?? [ '', '' ] )[1];
+	const phone = sheet.slice( sheet.indexOf( '@media (max-width: 40rem) {', sheet.indexOf( '.nino-admin-tiles--4' ) ) );
+
+	check( 'the stylesheet has a rule for the row of views, its buttons, the list of tiles and the picture of a tile', [ ':where(.nino-admin) .nino-admin-views', ':where(.nino-admin) .nino-admin-views-button', ':where(.nino-admin) .nino-admin-tiles', ':where(.nino-admin) .nino-admin-tiles-picture' ].every( selector => rule( selector ) !== '' ) );
+	check( '...--3 is three columns with a picture of 16 : 9 and --4 four columns with one of 3 : 2', /repeat\(3, minmax\(0, 1fr\)\)/.test( rule(':where(.nino-admin) .nino-admin-tiles--3') ) && /--nino-admin-tile-ratio:\s*16 \/ 9/.test( rule(':where(.nino-admin) .nino-admin-tiles--3') )
+		&& /repeat\(4, minmax\(0, 1fr\)\)/.test( rule(':where(.nino-admin) .nino-admin-tiles--4') ) && /--nino-admin-tile-ratio:\s*3 \/ 2/.test( rule(':where(.nino-admin) .nino-admin-tiles--4') ) && /aspect-ratio:\s*var\(--nino-admin-tile-ratio/.test( rule(':where(.nino-admin) .nino-admin-tiles-picture') ) );
+	check( '...and under 40 rem every shape is one column', /nino-admin-tiles--3,\s*:where\(\.nino-admin\) \.nino-admin-tiles--4\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/.test( phone ) );
+	check( '...the buttons of the views stand with the button of the filters, after the search, on a phone', /\[data-collapsible="true"\] > \.nino-admin-views\s*\{[^}]*order:\s*2/.test( sheet ) );
+}
 
 done();

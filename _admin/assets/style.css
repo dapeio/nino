@@ -3217,6 +3217,47 @@ a {
 	max-width: none;
 }
 
+/* table( { views } ): the shapes the rows can be shown in are a row of icon buttons at the end of the toolbar, after the search - one segment with a frame, as the steps are, the one
+   that is shown filled the way an active step is (aria-pressed says it as well). The buttons have no frame of their own; the ring of the keyboard is drawn inside, where the clipped edge cannot cut it */
+:where(.nino-admin) .nino-admin-views {
+	display: inline-flex;
+	flex: 0 0 auto;
+	margin-left: auto;
+	border: 1px solid var(--editor-border);
+	border-radius: var(--editor-radius-sm);
+	background: var(--editor-bg-elevated);
+	overflow: hidden;
+}
+
+:where(.nino-admin) .nino-admin-views-button {
+	border-radius: 0;
+	box-shadow: none;
+}
+
+:where(.nino-admin) .nino-admin-views-button:not(.is-active) {
+	background: none;
+	color: var(--editor-text);
+}
+
+:where(.nino-admin) .nino-admin-views-button:not(:last-child) {
+	border-right: 1px solid var(--editor-separator);
+}
+
+:where(.nino-admin) .nino-admin-views-button.is-active {
+	background-color: var(--editor-blue);
+	color: var(--nino-admin-active-text);
+}
+
+:where(.nino-admin) .nino-admin-views-button:focus-visible {
+	outline: 2px solid var(--editor-blue);
+	outline-offset: -2px;
+}
+
+:where(.nino-admin) .nino-admin-views-button.is-active:focus-visible {
+	outline-color: var(--nino-admin-active-text);
+	outline-offset: -4px;
+}
+
 /* table( { select } ): the first column holds the box of a row and, in the head, the box of all the rows the search matches (none, some, all). The label is the target of
    24 px, the box is drawn in it; a chosen row has the tint of the accent, also under the sticky cell of its buttons. Over the table a bar says how many are chosen and has
    what can be done with them: on the ground of a card, with the line of the accent - the red and the blue of its buttons hold 4.5 : 1 there, not on a tint */
@@ -5095,6 +5136,17 @@ a {
 	border-radius: 0;
 }
 
+/* A surface that is given tools keeps the bar over its preview (split( { fill, tools } )): it keeps its height when the preview is high */
+.nino-admin .nino-admin-split--fill .nino-admin-split-bar {
+	flex: none;
+}
+
+/* The settings of a surface stand in a column with room around it and a line to the preview: an accordion in it is no box of its own, with no frame and no rounded edge */
+.nino-admin .nino-admin-split--fill .nino-admin-split-settings > .nino-admin-accordion {
+	border: 0;
+	border-radius: 0;
+}
+
 .nino-admin .nino-admin-split--fill .nino-admin-split-port {
 	position: relative;
 	flex: 1 1 auto;
@@ -5241,6 +5293,63 @@ a {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* The tiles of a directory with views (directory( { views } )): the rows of the page in a grid, each in an item the caller draws. The class after the first says the shape - three columns
+   with a picture of 16 : 9, four with one of 3 : 2 - and the ratio is a property that the picture of a tile (.nino-admin-tiles-picture) reads; under 40 rem every shape is one column */
+:where(.nino-admin) .nino-admin-tiles {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--nino-admin-space-5);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+:where(.nino-admin) .nino-admin-tiles > li {
+	min-width: 0;
+	margin: 0;
+}
+
+:where(.nino-admin) .nino-admin-tiles--3 {
+	--nino-admin-tile-ratio: 16 / 9;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+:where(.nino-admin) .nino-admin-tiles--4 {
+	--nino-admin-tile-ratio: 3 / 2;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* The picture of a tile: a frame of the ratio of the shape, which clips what the caller draws in it */
+:where(.nino-admin) .nino-admin-tiles-picture {
+	position: relative;
+	overflow: hidden;
+	aspect-ratio: var(--nino-admin-tile-ratio, 16 / 9);
+	border: 1px solid var(--editor-border);
+	border-radius: var(--editor-radius-sm);
+	background: var(--editor-bg);
+}
+
+/* The tile that was changed is the one drawn anew (update()): it shows for a moment, as a row of the table does */
+@media (prefers-reduced-motion: no-preference) {
+	:where(.nino-admin) .nino-admin-tiles > li.is-fresh {
+		border-radius: var(--editor-radius-sm);
+		animation: nino-admin-fresh 2.4s ease-out;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.nino-admin) .nino-admin-tiles > li.is-fresh {
+		box-shadow: inset 3px 0 0 var(--editor-blue);
+	}
+}
+
+@media (max-width: 40rem) {
+	:where(.nino-admin) .nino-admin-tiles--3,
+	:where(.nino-admin) .nino-admin-tiles--4 {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 /* The bar of every screen that has a state (Nino.adminUi.actionBar() with a status, and saveBar(), which is built on it): the state first,
@@ -6574,6 +6683,12 @@ a {
 		order: 1;
 	}
 
+	/* The buttons of the views stand with the button of the filters, after the search */
+	:where(.nino-admin) [data-collapsible="true"] > .nino-admin-views {
+		margin-left: 0;
+		order: 2;
+	}
+
 	:where(.nino-admin) [data-collapsible="true"] > .nino-admin-filterbar-select {
 		flex: 1 1 100%;
 		order: 3;
@@ -6668,6 +6783,16 @@ a {
 	box-shadow: 0 1px 0 rgba(15,23,42,.025);
 	backdrop-filter: blur(18px) saturate(170%);
 	-webkit-backdrop-filter: blur(18px) saturate(170%);
+}
+/*	The head over a work surface (a pane that holds a split( { fill } ) that is on the screen, --surface), where the pane has no padding of its own to bleed
+ *	through (from 64 rem, as the workspace pane has none): the row stands where it is, flush at the top, and keeps its height when the surface under it is high.
+ *	Under 64 rem the pane has its padding and the head bleeds through it to both edges, as any head does. Said in this layer
+ *	because the bleed above is, and a later layer wins whatever the selector (measured: without it the head stood 15 px above the pane) */
+@media (min-width: 64rem) {
+	#admin-content-wrap.nino-admin-pane--surface > [data-panel] > .admin-panel-head {
+		flex: none;
+		margin: 0;
+	}
 }
 /*	A notice above the panel (maintenance, say) leaves the pane's top padding
  *	to the notice's own margin - the head must not bleed up into it */

@@ -7,7 +7,7 @@ The words **MUST**, **MUST NOT** and **SHOULD** are normative, as in the [agent 
 ## Principles
 
 1. **One task, one block.** What the kernel has as a block (`Nino.adminUi.*`, a `.nino-admin-*` class) a panel does not build itself, not even "nearly the same". Where a block is missing it is added to the kernel, not to the panel.
-2. **Every view has the same build:** head, context bar, content, bar - or, for a work surface, context bar, surface, bar. Each part has one place for each thing - the way back at the top left, the main button at the bottom right, delete at the bottom left ([Anatomy](#anatomy-of-a-view)).
+2. **Every view has the same build:** head, context bar, content, bar - or, for a work surface, head or context bar, surface, bar. Each part has one place for each thing - the way back at the top left, the main button at the bottom right, delete at the bottom left ([Anatomy](#anatomy-of-a-view)).
 3. **One way of saving per view:** a form with Save in the bar, a work surface with its save bar, or an immediate action with its answer as a toast - never mixed ([Saving](#saving)).
 4. **Words from the list.** The same thing has the same name everywhere; a button says what it does; no raw key stands without a word before it ([Words](#words)).
 5. **Nothing is lost silently, nothing is asked twice.** Unsaved input reports to the shell; a question is asked by the table of levels; where there is an undo, it replaces the question ([Dialogs](#dialogs)).
@@ -15,7 +15,7 @@ The words **MUST**, **MUST NOT** and **SHOULD** are normative, as in the [agent 
 
 ## Anatomy of a view
 
-A view has one of two forms. A list or a form has a head and its content is one column; a work surface has no head and its content fills the height.
+A view has one of two forms. A list or a form has a head and its content is one column; a work surface fills the height, and has the head of its pane over it where it is a screen of a panel with tabs (Design, the Theme lab) - a surface that has none has the context bar over it.
 
 ```
 A view with a head
@@ -24,8 +24,14 @@ context bar ──── ‹ Back to …   [tools of the view]                  
 content          one column (at most 62 rem) or split()                 │
 bar ──────────── [Delete thing] [● Changed]   line  [Side] [Main]       ┤  actionBar() / listActions() / saveBar()
 
-A work surface
-context bar ──── Panel · ‹ Back to …  Name  code [icons]   [tools]  ?   ┐  contextBar( { panel, title, code, icons, tools } )
+A work surface with a head
+head ─────────── title · tabs (first level) ························ ? ┐  Nino.adminUi.panelHead()
+surface          [settings] │ Preview  [Shows] [Width]  [⟳]            ┤  split( { fill, tools } ), one scroll bar for each column
+                            │ [the preview]                             │
+bar ──────────── [● Changed] line   [Undo] [Redo] [Save]               ┘  saveBar()
+
+A level under such a surface, and a work surface with no head
+context bar ──── Panel · ‹ Back to …  Name  code [icons]   [tools]  ?   ┐  contextBar( { back, title, code, icons, tools } )
 surface          [outline] [settings] [preview]                         ┤  split( { fill, aside } ), one scroll bar for each column
 bar ──────────── [● Changed] line   [Undo] [Redo] [Save]               ┘  saveBar()
 ```
@@ -35,15 +41,15 @@ The bars lie over the edge of what scrolls: the context bar at the head of the p
 | Part | Rule | Block |
 |---|---|---|
 | Head | A list or form view has the head with the panel's title and the "?" of its manual - the Dashboard too. The tabs of the first level stand in the head and nowhere else. A count at a tab is a badge, not a part of the word. | `panelHead()`, `tabBadge()` |
-| Work surface | A work surface - a draft with a preview that is saved as a whole - has no head: it uses the whole height. The panel's name stands small in the context bar above the way back (`contextBar( { panel } )`, which then gives the head of the pane way: its heading stays for a screen reader) and stays the heading of the view, which the focus goes to (`panelLabel : false` leaves the small name out of the bar where the title says it - the head still gives way and the "?" still stands in the bar; a bar in a level that is hidden does not count, so the head is back with the list); the "?" of the manual is an icon button at the right of the context bar. The name of the thing, its quiet identifier (`code`) and the tools of the view stand in the context bar; `split( { fill : true } )` follows it directly - no gap, no frame - and reaches down to the bar. The page does not scroll: each column has a scroll bar of its own, and the preview's is the one of its page. What is rarely needed (the frame of a page, an identifier, markup) is behind an icon button beside the name (`icons`). The list of the same panel keeps its head. | `contextBar()`, `split( { fill } )` |
+| Work surface | A work surface - a draft with a preview that is saved as a whole - uses the whole height. **It may have a head**: the title of the panel large and its tabs beside it (`panelHead().tabs( strip )`, as in Design and the Theme lab), the "?" at the end; the surface stands directly under it, and the head stays flush at the top of the pane and keeps its height - from 64 rem the pane that holds a surface has no padding for it to bleed through, and under 64 rem the head bleeds through the padding to both edges as any head does. Over such a surface there is no context bar; the context bar belongs to the levels under it (a component, the forms of a block): the way back and the name of the thing. **A surface with no head** - a work surface of a panel that has no tabs - has the context bar in its place: the panel's name stands small in the context bar above the way back (`contextBar( { panel } )`, which then gives the head of the pane way: its heading stays for a screen reader) and stays the heading of the view, which the focus goes to (`panelLabel : false` leaves the small name out of the bar where the title says it - the head still gives way and the "?" still stands in the bar; a bar in a level that is hidden does not count, so the head is back with the list); the "?" of the manual is an icon button at the right of the context bar. The name of the thing, its quiet identifier (`code`) and the tools of the view stand in the context bar; `split( { fill : true } )` follows the head or the bar directly - no gap, no frame - and reaches down to the bar. The page does not scroll: each column has a scroll bar of its own, and the preview's is the one of its page. What is rarely needed (the frame of a page, an identifier, markup) is behind an icon button beside the name (`icons`). The list of the same panel keeps its head. | `panelHead()`, `contextBar()`, `split( { fill } )` |
 | Address | Every view has an address in the one form of [Addresses](#addresses): `#panel/tab/part`. Reloading and the browser's back button keep it. | `Nino.admin.router`, `levels()` |
 | Way back | Exactly ONE back link, at the left of the context bar: "Back to <name of the level above>" - one wording, the name from the head of the pane or given. A deeper level replaces the link; it does not put a second one under it. | `contextBar( { back } )`, `levels()` |
-| Tools of the view | The page a preview shows ("Shows"), its width (Mobile, Tablet, Desktop as one strip - `icons : true` draws a phone, a tablet and a monitor with the word as name and tooltip) and "Reload" are one group, `previewTools()`. On a work surface the group stands at the right of the context bar (`contextBar( { tools } )`); where the bar is narrower than 56 rem they fold into a menu behind ONE icon button, "Tools", that closes with Esc, a click beside it, the focus leaving it and a click into the preview. On a split view that is no surface they stand in the bar over the preview. Never in the content. | `previewTools()`, `contextBar( { tools } )`, `split()` |
+| Tools of the view | The page a preview shows ("Shows"), its width (Mobile, Tablet, Desktop as one strip - `icons : true` draws a phone, a tablet and a monitor with the word as name and tooltip) and "Reload" are one group, `previewTools()`. **On a work surface with a head** they stand in the bar over the preview, `split( { fill : true, tools } )`: the title "Preview", the group, and the button that loads the preview once more - the group leaves its own Reload out (`previewTools( { reload : false } )`) where the bar has one. The context bar is then left to the levels under the surface (the way back and the name), and its tools are what belongs to that level. A surface that is given no `tools` has no bar over its preview. **On a work surface with no head** the group stands at the right of the context bar (`contextBar( { tools } )`); where the bar is narrower than 56 rem they fold into a menu behind ONE icon button, "Tools", that closes with Esc, a click beside it, the focus leaving it and a click into the preview. On a split view that is no surface they stand in the bar over the preview. Never in the content. | `previewTools()`, `split( { tools } )`, `contextBar( { tools } )` |
 | Working language | The language in which content is shown and edited is chosen once for the whole workbench, in the account area of the rail. No panel has a language switch of its own. A view with values that depend on the language shows the working language as a quiet badge in the context bar as soon as it is not the native one. The interface language ("Interface language", the picker in the settings menu) and the working language ("Edit content in") have two different names and two places. The rail shows it as a select under the account's icons; folded and on a phone it stands in the settings menu beside the interface language, and only a project of more than one language has it. A change asks before it throws unsaved input of a view that follows the language away (Save, Discard, Cancel), and the open view draws again in the new language. A panel reads and sets it, and a view that depends on it follows it. | `Nino.admin.workLocale`, `Nino.adminUi.localeBadge()` |
 | Introduction | None. No open paragraph stands over a form or a list: what explains a view stands behind the "?" of its head, what explains a section behind the (?) of its title, what explains a field behind the (?) of its name. The one lead that is left is the sentence a step of the setup wizard says before its fields - the wizard has no head and no manual of its own - and `hint( text, 'lead' )` is for that alone. | `panelHead()`, `sectionHelp()`, `fieldHelp()` |
 | Section | A group of a form is a `fieldset > legend`. A section of a view without a form has a title of its own. Nothing is larger than the panel's title under it. A section that opens and closes is an accordion, and only that. | `fieldset`, `accordion()` |
 | Surface | A card is `.nino-admin-card` (a `fieldset` is one). A panel draws no frames, radii or shadows of its own. | `.nino-admin-card` |
-| Two columns | Settings at the left, a preview at the right: only `split()`. At 390 px its switch says "Settings | Preview" unless the view has a better fixed name. Settings that are wide forms (a block's fields) take `settingsWidth : 'wide'`: 480 px instead of 23 rem, half of the view at the most - it has an effect from a view of 46 rem on, where there is room, and is never narrower than without it. | `split()`, `previewFrame()` |
+| Two columns | Settings at the left, a preview at the right: only `split()`. On a work surface the settings column has room around it (its padding) and a line to the preview, and nothing else between the two: no frame, no rounded edge, no gap; an accordion in it is no box of its own, with no frame and no radius. At 390 px its switch says "Settings | Preview" unless the view has a better fixed name. Settings that are wide forms (a block's fields) take `settingsWidth : 'wide'`: 480 px where the default is 23 rem, half of the view at the most - it has an effect from a view of 46 rem on, where there is room, and is never narrower than without it. | `split()`, `previewFrame()` |
 | Three columns | A column that lists the parts of the draft (an outline) stands at the left edge of the surface: `split( { aside : { content, label, collapsed, rail } } )`. It folds: open it is a column on the white ground of the preview, folded a strip of 48 px that holds what the caller gives for it (the icons of the parts). The button at its top - the list icon and the double arrow of the rail's button - stays in both, says `aria-expanded`, is named by what the column holds ("Outline"), and keeps the focus. Whether it is folded is held for the session for each view. At 390 px it stands over the settings. A work surface of the outline and the preview alone has no settings (`settings` is left out): two columns, the preview taking all the rest, and the switch at 390 px is named by the outline. | `split( { aside } )` |
 | The page in the preview | A page that is shown in the preview of the workbench is marked (`previewFrame( { mark : 'loose' } )`): the header of Basis that stays at the top of a page scrolls away there, so it takes none of the room of the page that is worked on. The kernel writes the mark on the page from the first byte, for a request that holds a draft and asks for it; a public page is never marked. | `previewFrame( { mark } )` |
 
@@ -53,10 +59,14 @@ mount.appendChild( Nino.adminUi.contextBar( {
 	back  : { to : mount, onClick : function() { Nino.adminUi.backTo( 'routes-list', opener ) } },
 	tools : [ reload ],
 } ) );
-// A work surface with no head: the name of the panel stands small over the link, the tools of the preview at the right
-const tools = Nino.adminUi.previewTools( { pages, page, width : 'desktop', onPage, onWidth, onReload } );
+// A work surface with a head: the title and the tabs of the panel in the head, the tools of the preview in the bar over it
+Nino.adminUi.panelHead( mount ).tabs( strip.el );
+const tools = Nino.adminUi.previewTools( { pages, page, width : 'desktop', reload : false, onPage, onWidth } );
+mount.appendChild( Nino.adminUi.split( { id : 'theme-lab-split', fill : true, tools : tools.el, settings, preview : { src } } ).el );
+// A work surface with no head: the name of the panel stands small over the link, the tools of the preview at the right of the bar
+const bare = Nino.adminUi.previewTools( { pages, page, width : 'desktop', onPage, onWidth, onReload } );
 Nino.adminUi.contextBar( { panel : Nino.adminUi.panelName( mount ), title : theme.name, code : theme.key,
-	tools : [ keepButton, fileButton, tools.el ], within : mount } );
+	tools : [ keepButton, fileButton, bare.el ], within : mount } );
 mount.appendChild( Nino.adminUi.split( { id : 'theme-lab-split', fill : true, settings, preview : { src } } ).el );
 ```
 
@@ -105,7 +115,7 @@ A panel that manages things shows them in a **directory** and opens one of them 
 
 ### The five rules
 
-1. **The directory of a panel is a table** - the category to narrow to (where there are categories), the search, the selects that narrow (where there are), the table with the box to choose rows by, its cells and its buttons, and the paging - as soon as an entry shows more than a name and one detail. It shows the state of an entry that one would otherwise see only after opening it (empty, missing, too long, inactive). Where the panel is a list of groups that are only opened, it stays a [list](#lists-and-tables).
+1. **The directory of a panel is a table** - the category to narrow to (where there are categories), the search, the selects that narrow (where there are), the table with the box to choose rows by, its cells and its buttons, and the paging - as soon as an entry shows more than a name and one detail. It shows the state of an entry that one would otherwise see only after opening it (empty, missing, too long, inactive). Where the panel is a list of groups that are only opened, it stays a [list](#lists-and-tables). The one exception is a directory whose entries are known by their picture: it may offer [views](#views-of-a-directory), and the table is always one of them.
 2. **An entry that is a form is opened in the record**: the large dialog, the name of the entry as its title, the fields of the guide, the bar at its foot (delete at the left, Save at the right, "Save and continue" where there is a row), the step to the previous and the next entry in its head.
 3. **An entry that is a structure** - a tree, a list with rows of its own, an editor that fills the area, a draft with a preview - **stays a view of its own** over the whole area, with its way back and its bar ([Anatomy](#anatomy-of-a-view)).
 4. **A record has an address**, `#panel/tab/<entry>` ([Addresses](#addresses)): a reload opens the directory with the record; Back closes it. Unsaved input is asked about before it is lost.
@@ -123,7 +133,8 @@ A panel that manages things shows them in a **directory** and opens one of them 
 | `select` | `{ label, rowLabel( row ), actions : [ { key, label, danger, run( keys, opener ) } ] }` - the box in front of every row, the box of the head for the rows of the page, the bar over the table with the actions for what is chosen (what takes away in red). Left out, no box |
 | `actions( row )` | The small buttons at the end of a row: at most three in view, the first is what the keyboard opens the row by, the one that takes away is last |
 | `onOpen( row )` | A click, Enter or Space on the row. The row is the target; where it holds buttons it is no stop of the Tab key, and its first button is |
-| `state`, `onState( state )` | What the person chose (`{ query, sort, page, pageSize, category, filters }`), told with every choice and taken back by a directory that is drawn again |
+| `views` | `{ id, list : [ { key, label, icon } ], value, label, tile( row, li, key ) }` - the rows as a table or as tiles, chosen by a row of icon buttons ([views of a directory](#views-of-a-directory)). Left out, the directory is the table and has no `view` in its state |
+| `state`, `onState( state )` | What the person chose (`{ query, sort, page, pageSize, category, filters }`, and `view` where there are `views`), told with every choice and taken back by a directory that is drawn anew |
 | `searchText( row )` | More text of a row that the search reads beside the cells - a key, the label a value was collected under |
 
 The cells of a column are text unless the column says what it is (`cell`): `clamp` one line cut by an ellipsis with its text as tooltip (`max`: how wide it may get), `limit` a number against a limit - "812 / 800", over it marked by a badge with the word `over` -, `thumb` a picture of one size with the sign of "none" where there is none, `locales` the state of a value in each language as one badge each - "DE ✓", "EN –": a sign and not the colour says it, and it wraps where there are many -, `date` the moment as the workbench writes it, `badge` a word with a state, `text` the value as text, as a column with no kind has it; a kind that is none is an error of the caller. `fill` on a `clamp` column makes it take the room the other columns leave, so that its text ends in an ellipsis before the buttons of the row. The sign "›" that says that the row opens stands behind the name of the row on the line of its first line - also where the name is a `clamp` cell and where the cell holds the name with a second line (a key under it): what the cell holds is a box of the line and the sign is aligned at the top. A number column and its head stand at the right; a head of a column that cannot be sorted - a picture, the states of the languages, no label - is a word and no button. **A table that shows pictures pages by 25, every other by 50**; the range says "n-m of N".
@@ -154,6 +165,28 @@ The keyboard is the table's: the row is a stop of the Tab key where it holds no 
 The rows can be given with the call, `directory( { rows, ... } )`, which is a `setRows( rows )` straight after it: `rows : []` is a directory with nothing in it and says so (`labels.empty`); a call **without** `rows` says that it is loading (`labels.loading`, "Loading ..." by default) until `setRows()` or `fail()` comes - the two are not the same state.
 
 What the handle gives: `setRows( rows, { keep } )` the rows (all of them: the directory filters, sorts and pages in the browser; a panel whose rows would be many thousands reads them by the page - a `load` of a later patch, not built where nothing needs it), `update( rows, key )` the rows where the directory stands, the row of the key drawn anew and marked fresh, `rows()` the rows that are shown now - the search and the selects applied, the sort, **all pages** - which is the order a record walks, `state()`, `reveal( key )` brings the page of a row to the screen, `focusRow( key )` the focus to a row, `selected()`, `clearSelection()`, `notice( text )` one notice over the table (an entry that is not there), `loading( text )` the sentence "<Things> are loading ..." in place of the table, `fail( status, response, fallbackKey )` a load that failed in place of it.
+
+### Views of a directory
+
+A directory is a table, and the table is the rule ([rule 1](#the-five-rules)). A panel whose entries are known by what they look like - a theme, a block, a picture - may offer the rows as **tiles** as well, where the picture says more than the columns do. It does so with one option, `views`, and the table stays one of the views: a person who wants the columns has them one press away.
+
+```js
+Nino.adminUi.directory( { mount, columns, rowKey : 'key', labels, category, rows : blocks,
+	views : { id : 'theme-lab-blocks', value : '3', label : text.view,
+		list : [ { key : '3', label : text.tiles3, icon : 'layout-grid' }, { key : '4', label : text.tiles4, icon : 'grid-3x3' }, { key : 'table', label : text.table, icon : 'table' } ],
+		tile : function( row, li, key ) { li.appendChild( drawTile( row, key ) ) } } } );
+```
+
+| What | How it is |
+|---|---|
+| The buttons | One group of icon buttons at the end of the toolbar, after the search and the selects (under 40 rem after the button "Filters"). Each is a real button named by its `label` - the name a screen reader says and its tooltip - and shows its icon; the view that is shown is pressed (`aria-pressed`). The group is named by `views.label`, or `labels.view`, or the word of the workbench ("View"). They are ordinary buttons: each is a stop of the Tab key, and Enter and Space press it. The icons of the two shapes of tiles are `layout-grid` (`--3`) and `grid-3x3` (`--4`); the table is `table` |
+| `table` | The key `table` is the table, drawn as it is without `views`, with its sizes of page. It is the view that is chosen where `value` names none - or the first of the list where there is no `table` in it |
+| Any other key | The rows **of the page** as tiles: `ul.nino-admin-tiles.nino-admin-tiles--<key>` with an `li[data-row]` for each row, and `tile( row, li, key )` called for each, in which the caller draws what a tile holds. The key is one word of letters, digits and hyphens - it is a class. A view that is no table needs a `tile`: a call without one is an error |
+| Shapes | The stylesheet has two, for every view: `--3`, three columns with a picture of 16 : 9, and `--4`, four columns with one of 3 : 2. The picture of a tile is an element of the class `nino-admin-tiles-picture`, which takes the ratio of the shape. Under 40 rem every shape is one column. Another key is a list of one column, until the panel's stylesheet gives it its own shape |
+| Paging | The category, the search, the selects and the sort hold for the tiles as for the table. Tiles page by **24**, and the select of the size offers 24, 48 and 96; the table pages as it does without views. The size is kept for each of the two forms - the table and the tiles - and a change of the view goes to the first page |
+| What a tile has not | The box to choose rows by (`select`), the buttons of the row (`actions`) and the row that opens (`onOpen`) are the table's: a tile is what the caller draws in its item, and has the buttons the caller puts in it. The rows that were chosen in the table are given up with it when tiles are shown, as a search gives them up |
+| State | `state()` and `onState` have `view`, the key that is shown - only where the directory has `views`; without them the directory has no such key and draws exactly what it drew before the option was. What a person chose is kept for each `views.id` for the session, in the page and in the sessionStorage of the browser, as the fold of the side column of a view is; a `state` that the caller gives goes before it, and that before `value`. Views with no `id` keep nothing |
+| The handle | `update( rows, key )`, `reveal( key )` and `focusRow( key )` find the tile as they find the row: the tile of the entry that was changed is drawn anew and marked fresh, the page of tiles that holds an entry is brought to the screen, and a tile takes the focus (it is no stop of the Tab key of its own - what the caller drew in it is) |
 
 ### The record
 
@@ -629,12 +662,13 @@ A panel's stylesheet then holds only the arrangement of its own content (a grid,
 For every review of a view. A line marked **[T]** can be held as a structural test.
 
 **Build**
-- [ ] A list or form view: head with title and "?", tabs only in the head. A work surface: no head, the panel's name small in the context bar. An address for every level, in the form of [Addresses](#addresses) and written by the router; reloading keeps it. [T]
+- [ ] A list or form view: head with title and "?", tabs only in the head. A work surface: the head of its pane over it with the tools in the bar over the preview, or no head and the panel's name small in the context bar with the tools in it. An address for every level, in the form of [Addresses](#addresses) and written by the router; reloading keeps it. [T]
 - [ ] Exactly one back link, "Back to <name>", in the context bar.
 - [ ] At most one bar; exactly one main button, at the far right; "Delete <thing>" at the left. [T]
 
 **Lists**
 - [ ] A list, table or cards from the block; the row opens; actions small, the dangerous one last. The directory of a panel is `directory()`; what is a form opens in `record()`, with an address. [T]
+- [ ] A directory that offers tiles gives each view a name (the label of its button) and keeps the table among them; without `views` it has none of them. [T]
 - [ ] The empty state as a box; a load error in place of the list. [T]
 
 **Forms**
@@ -667,3 +701,6 @@ For every review of a view. A line marked **[T]** can be held as a structural te
 ## What the tests pin
 
 `tests/admin-guide-smoke.php` reads the sources of the workbench and holds what can be held by structure, never by words: every `--nino-admin-*` token that a stylesheet or script of `_admin` reads is declared, every `nino-admin-*` class that a script of `_admin` uses has a rule in `style.css`, and `style.css` names type and space only through the tokens, apart from the exceptions above; the login, the wizard and the recovery page are held to the forms, the dialogs and the bar of the blocks, and the stylesheet of the wizard to the tokens. A rule of this chapter that can be held by structure is added to that suite in the change that brings the block it needs.
+
+- [T] `tests/nino-ui-directory-js-smoke.js` holds the [views of a directory](#views-of-a-directory): a directory and a table without `views` draw the tree they drew before the option was and tell the same keys of their state; with `views` the buttons are a group of named, pressed-or-not buttons after the search, the tiles page by 24, 48 and 96, `state()` has `view` and the sessionStorage keeps it for each `id`, a tile is found by `update()`, `reveal()` and `focusRow()`, and every class has a rule.
+- [T] `tests/nino-ui-split-js-smoke.js` holds the work surface: `split( { fill : true, tools } )` keeps the bar over the preview and answers the place of the tools, a surface without `tools` has neither, and the stylesheet gives the bar its height, the settings column its room and no frame, and the head of a pane that holds a surface no bleed.

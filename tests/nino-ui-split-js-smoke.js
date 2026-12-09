@@ -341,6 +341,22 @@ check( 'the words can be said differently', switchButtons( worded )[0].textConte
 	check( 'fill makes the form of a work surface: a class for the stylesheet, and no bar over the preview - its tools stand in the context bar',
 		surface.el.className.split(' ').includes('nino-admin-split--fill') === true && byClass( surface.preview, 'nino-admin-split-bar' ).length === 0 && surface.tools === null && surface.frame.tagName === 'IFRAME' );
 
+	// A surface under the head of its pane has its tools over the preview: given tools, it keeps the bar the form has without fill
+	const tool = element('div');
+	const barred = build( { fill : true, tools : tool } );
+	check( 'a work surface that is given tools has the bar over its preview, as the view has with no fill: the title first, the tools beside it, the button that loads the preview once more',
+		byClass( barred.preview, 'nino-admin-split-bar' ).length === 1 && barred.preview.children[0] === byClass( barred.preview, 'nino-admin-split-bar' )[0]
+		&& byClass( barred.preview, 'nino-admin-split-bar' )[0].children.length === 3 && byClass( barred.preview, 'nino-admin-split-title' )[0].textContent === 'Preview' && byClass( barred.preview, 'nino-admin-split-bar' )[0].children[2].attributes['aria-label'] === 'Reload the preview' );
+	check( '...the place for the tools is the surface\'s own - tools - and holds what was given, and the surface is still a work surface with its frame',
+		barred.tools !== null && barred.tools === byClass( barred.preview, 'nino-admin-split-tools' )[0] && barred.tools.children[0] === tool && barred.el.className.split(' ').includes('nino-admin-split--fill') === true && barred.frame.tagName === 'IFRAME' );
+	const noTools = build( { fill : true, tools : null } );
+	check( '...and a surface that is given none has no bar and no place for tools, as it has none without the option',
+		byClass( noTools.preview, 'nino-admin-split-bar' ).length === 0 && noTools.tools === null );
+	const reloaded = [];
+	const reloadable = build( { fill : true, tools : element('div'), onReload : () => reloaded.push('reload') } );
+	fire( byClass( reloadable.preview, 'nino-admin-split-bar' )[0].children[2], 'click' );
+	check( '...the button of the bar of a surface loads the preview once more, as the button of the view with no fill does', reloaded.length === 1 );
+
 	shown( true );
 	check( 'a surface that is on the screen marks the pane it stands in, which the stylesheet takes the scroll of the page from', pane.classList.contains('nino-admin-pane--surface') === true );
 
@@ -440,6 +456,15 @@ const css = source( '_admin/assets/style.css' );
 	check( 'a block of a level that is hidden is not made a column by the rule that gives the surface its height', /pane--surface :has\(\.nino-admin-split--fill\):not\(\[hidden\]\)\s*\{/.test( sheet ) );
 	check( '...with no frame of the card and no gap between the columns',
 		/border:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-preview') ) && /gap:\s*0/.test( rule('.nino-admin .nino-admin-split--fill > .nino-admin-split-grid') ) );
+	check( 'the bar over the preview of a surface keeps its height where the preview is high, and an accordion in the settings of a surface has no frame and no rounded edge of its own',
+		/flex:\s*none/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-bar') ) && /border:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings > .nino-admin-accordion') ) && /border-radius:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings > .nino-admin-accordion') ) );
+	check( 'the settings of a surface have room around them and a line to the preview, which has none of its own - no frame and no rounded edge',
+		/padding:\s*var\(--nino-admin-space-6\) var\(--nino-admin-space-5\)/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings') ) && /border-right:\s*1px solid/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings') )
+		&& /border-radius:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-preview') ) );
+	const headRule = /@media \(min-width:\s*64rem\)\s*\{\s*#admin-content-wrap\.nino-admin-pane--surface > \[data-panel\] > \.admin-panel-head\s*\{([^}]*)\}/.exec( sheet );
+	check( 'the head of a pane that holds a surface stands flush at its top and keeps its height from 64 rem, where the pane has no padding to bleed through - and is the head of any pane under it, with the bleed',
+		headRule !== null && /margin:\s*0/.test( headRule[1] ) && /flex:\s*none/.test( headRule[1] ) && rule('#admin-content-wrap.nino-admin-pane--surface > [data-panel] > .admin-panel-head') === ''
+		&& sheet.indexOf( headRule[0] ) > sheet.indexOf('@layer nino.tool') );
 	check( 'the folded column is the strip of 48 px, a token, and the open one a column of a fixed width',
 		/--nino-admin-aside-rail:\s*48px/.test( sheet ) && /grid-template-columns:\s*var\(--nino-admin-aside-rail\)/.test( sheet ) && /grid-template-columns:\s*var\(--nino-admin-aside-width\)/.test( sheet ) );
 }

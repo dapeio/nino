@@ -60,6 +60,13 @@
 	const ASIDE_FOLDED = {};
 	const ASIDE_KEY = 'nino-admin-aside-';
 
+	// The view of a directory with views (directory( { views } )) that a person chose, for each views.id: held for the session in the same two places as the fold of the side column
+	const VIEW_CHOSEN = {};
+	const VIEW_KEY = 'nino-admin-view-';
+
+	// The rows a page of tiles holds - the sizes the pager offers for a view that is no table; the first is the one a view starts with
+	const TILE_SIZES = [ 24, 48, 96 ];
+
 	// How long the line of a saveBar() holds the sentence "unsaved changes" before it goes: the badge says the state from then on
 	const SAID_FOR = 4000;
 
@@ -143,10 +150,12 @@
 		eye : [ 'M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0', [ 'circle', { cx : '12', cy : '12', r : '3' } ] ],
 		'eye-off' : [ 'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49', 'M14.084 14.158a3 3 0 0 1-4.242-4.242', 'M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143', 'm2 2 20 20' ],
 		gauge : [ 'm12 14 4-4', 'M3.34 19a10 10 0 1 1 17.32 0' ],
+		'grid-3x3' : [ [ 'rect', { width : '18', height : '18', x : '3', y : '3', rx : '2' } ], 'M3 9h18', 'M3 15h18', 'M9 3v18', 'M15 3v18' ],
 		hand : [ 'M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2', 'M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2', 'M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8', 'M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15' ],
 		heading : [ 'M6 12h12', 'M6 20V4', 'M18 20V4' ],
 		image : [ [ 'rect', { width : '18', height : '18', x : '3', y : '3', rx : '2', ry : '2' } ], [ 'circle', { cx : '9', cy : '9', r : '2' } ], 'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21' ],
 		images : [ 'm22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16', 'M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2', [ 'circle', { cx : '13', cy : '7', r : '1', fill : 'currentColor' } ], [ 'rect', { x : '8', y : '2', width : '14', height : '14', rx : '2' } ] ],
+		'layout-grid' : [ [ 'rect', { width : '7', height : '7', x : '3', y : '3', rx : '1' } ], [ 'rect', { width : '7', height : '7', x : '14', y : '3', rx : '1' } ], [ 'rect', { width : '7', height : '7', x : '14', y : '14', rx : '1' } ], [ 'rect', { width : '7', height : '7', x : '3', y : '14', rx : '1' } ] ],
 		list : [ 'M3 5h.01', 'M3 12h.01', 'M3 19h.01', 'M8 5h13', 'M8 12h13', 'M8 19h13' ],
 		lock : [ [ 'rect', { width : '18', height : '11', x : '3', y : '11', rx : '2', ry : '2' } ], 'M7 11V7a5 5 0 0 1 10 0v4' ],
 		mail : [ 'm22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7', [ 'rect', { x : '2', y : '4', width : '20', height : '16', rx : '2' } ] ],
@@ -7029,6 +7038,13 @@
 		 *																					shown (the box is remembered by its row, and forgotten by a search, a sort, a page and new rows). label names
 		 *																					the head's checkbox. Without select the table has none of it
 		 *
+		 *	@param		{Object}		[options.views]				{ list : [ { key, label, icon } ], value, label, tile( row, li, key ), onChange( key ) } - the rows in more than one shape: a row of icon buttons after the search, one pressed
+																					(aria-pressed), each named by its `label` for a screen reader and as its tooltip; `label` of the row of buttons names the group. The key `table` is the table as it is drawn
+																					without `views`, any other key draws the rows of the page as tiles - ul.nino-admin-tiles.nino-admin-tiles--<key> > li[data-row] - and calls tile( row, li, key ) for each, where
+																					the caller draws what a tile holds (a tile has no box to choose by and no buttons of the table: the caller has the tile). `value` the key it starts on, `table` where the list
+																					has it, else the first; a state given with `state.view` goes before it. The tiles page by 24, 48 or 96 (24 to begin with), the table by the sizes it has; the table and the tiles each keep the size they were left at.
+																					A change of the view goes back to the first page and gives the choice of rows up. onChange( key ) is told after a change by hand. Without `views` the table has none of this,
+																					and state() has no `view`
 		 *	@param		{boolean}		[options.cards]				True for a table that is a stack of cards under 40 rem (the directory sets it): the cells are drawn as always and the stylesheet
 		 *																					makes each row a card - see the column options `primary` and `narrow` below. A card has no head: the table adds a select "Sort by"
 		 *																					(the sortable columns, ascending and descending) behind the button of the filters, and the box of the head stands in a strip over the cards.
@@ -7051,8 +7067,8 @@
 		 *	A cell of a number column and its head stand at the right (type integer or double); a column that cannot be sorted - no label, or sortable false, or a picture - has a head that is a word and no button
 		 *
 		 *	@return		{Object}													{ setRows, rows, refilter, state, reveal, focusRow, selected, clearSelection, destroy } - selected() the keys of the chosen rows, in the order of rows; rows() the rows the search and rowFilter
-		 *																					leave, in the order the sort gives them, all pages; state() { query, sort : { key, dir }, page, pageSize }; reveal( key ) shows the page the row is on; focusRow( key ) gives the row the focus
-		 *																					(on its page); setRows( rows, { keep : true } ) takes the rows without going back to page 1 and keeps the choice of the rows that are still there
+		 *																					leave, in the order the sort gives them, all pages; state() { query, sort : { key, dir }, page, pageSize } and, with `views`, { view } as well; reveal( key ) shows the page the row is on; focusRow( key ) gives the row the focus
+		 *																					(on its page - the tile of a view that is no table takes it as a row does); setRows( rows, { keep : true } ) takes the rows without going back to page 1 and keeps the choice of the rows that are still there
 		 */
 		table : function( options ) {
 
@@ -7061,12 +7077,35 @@
 			const labels 		= options.labels || {};
 			// A table of pictures is paged by 25: fifty of them are a long way down the page
 			const pictured	= columns.some( function( column ) { return column.cell === 'thumb' } );
-			const pageSizes = options.pageSizes || ( pictured === true ? [ 25, 50, 100 ] : [ 50, 100, 150 ] );
+			const tableSizes = options.pageSizes || ( pictured === true ? [ 25, 50, 100 ] : [ 50, 100, 150 ] );
 			const rowKey 		= options.rowKey || 'uri';
 			const start 		= typeof options.state === 'object' && options.state !== null ? options.state : {};
 
+			/*	The shapes of the rows (`views`): the list, the one that is shown, and the size of a page each of them was left at. A view that is no table is a page of tiles
+				the caller draws. A key is a class name (nino-admin-tiles--<key>), so it is one word of letters, digits and hyphens - the error of a caller that gives another	*/
+			const views = typeof options.views === 'object' && options.views !== null && Array.isArray( options.views.list ) === true && options.views.list.length > 0 ? options.views : null;
+
+			if( views !== null ) {
+
+				views.list.forEach( function( one ) {
+					if( typeof one !== 'object' || one === null || /^[a-z0-9][a-z0-9-]*$/i.test( String( one.key ) ) === false )
+						throw new TypeError( 'Nino.adminUi.table(): a view needs a key of letters, digits and hyphens' );
+				} );
+
+				if( views.list.some( function( one ) { return one.key !== 'table' } ) === true && typeof views.tile !== 'function' )
+					throw new TypeError( 'Nino.adminUi.table(): a view that is no table needs tile( row, li )' );
+			}
+
+			const viewKeys = views === null ? [] : views.list.map( function( one ) { return String( one.key ) } );
+			let viewKey = views === null ? 'table' : ( viewKeys.indexOf( start.view ) !== -1 ? start.view : ( viewKeys.indexOf( views.value ) !== -1 ? views.value : ( viewKeys.indexOf('table') !== -1 ? 'table' : viewKeys[0] ) ) );
+			const sizesOf = function( key ) { return key === 'table' ? tableSizes : TILE_SIZES };
+			const sizeLeft = {};
+			// Each form of the rows - the table, the tiles - is left at the size of page its person chose; the shapes of tiles share it
+			const formOf = function( key ) { return key === 'table' ? 'table' : 'tiles' };
+			let pageSizes = sizesOf( viewKey );
+
 			let rows 			= options.rows || [];
-			let pageSize 	= pageSizes.indexOf( start.pageSize ) !== -1 ? start.pageSize : ( options.pageSize || pageSizes[0] );
+			let pageSize 	= pageSizes.indexOf( start.pageSize ) !== -1 ? start.pageSize : ( viewKey === 'table' && options.pageSize ? options.pageSize : pageSizes[0] );
 			let page 			= Number.isInteger( start.page ) === true && start.page > 0 ? start.page : 1;
 			let sortKey 	= typeof start.sort === 'object' && start.sort !== null && columns.some( function( column ) { return column.key === start.sort.key } ) === true ? start.sort.key : '';
 			let sortDir 	= typeof start.sort === 'object' && start.sort !== null && start.sort.dir < 0 ? -1 : 1;
@@ -7180,6 +7219,26 @@
 			const sortValue = function() { return sortKey === '' ? '' : sortKey+ ( sortDir < 0 ? ':down' : ':up' ) };
 			let sortSelect = null;
 
+			/*	The row of buttons that picks the shape of the rows: after the search, at the end of the bar, one icon button for each view - the name is its label, which is the
+				tooltip and what a screen reader says -, the one that is shown pressed. Plain buttons: each is a stop of the Tab key, a key that presses one is the browser's	*/
+			let switcher = null;
+
+			if( views !== null ) {
+
+				const buttons = {};
+
+				switcher = Nino.adminUi.el( 'div', 'nino-admin-views' );
+				switcher.setAttribute( 'role', 'group' );
+				switcher.setAttribute( 'aria-label', labels.view ?? views.label ?? Nino.adminUi.text('/_admin/common/table/view') );
+
+				views.list.forEach( function( one ) {
+					buttons[one.key] = Nino.adminUi.iconButton( String( one.icon ?? '' ), String( one.label ?? '' ), null, { className : 'nino-admin-views-button' } );
+					switcher.appendChild( buttons[one.key] );
+				} );
+
+				Nino.adminUi.buttonRow( buttons, viewKey, function( key ) { showView( key ) } );
+			}
+
 			const made = Nino.adminUi.filterBar( {
 				filter : typeof options.filter === 'object' && options.filter !== null ? options.filter : null,
 				filters : ( Array.isArray( options.filters ) === true ? options.filters : [] ).concat( sorting === true ? [ {
@@ -7201,6 +7260,7 @@
 					},
 				} ] : [] ),
 				collapse : options.collapse ?? ( sorting === true ? { label : labels.filter ?? Nino.adminUi.text('/_admin/common/table/filters') } : undefined ),
+				items : switcher === null ? [] : [ switcher ],
 				search : {
 					className : 'nino-admin-table-search',
 					// A placeholder is not a name: it disappears on the first keystroke
@@ -7398,6 +7458,15 @@
 			scroller.appendChild( table );
 			mount.appendChild( scroller );
 
+			// The page of tiles of a view that is no table: drawn in place of the frame of the table, which it hides
+			let tiles = null;
+
+			if( views !== null ) {
+				tiles = dc.createElement('ul');
+				tiles.className = 'nino-admin-tiles';
+				mount.appendChild( tiles );
+			}
+
 			const empty = Nino.adminUi.emptyState( labels.empty || '' );
 			mount.appendChild( empty );
 
@@ -7411,13 +7480,20 @@
 			const sizeSelect = dc.createElement('select');
 			sizeSelect.className = 'nino-admin-table-size';
 			sizeSelect.setAttribute( 'aria-label', sizeLabel );
-			pageSizes.forEach( function( size ) {
-				const option = dc.createElement('option');
-				option.value = String( size );
-				option.textContent = String( size );
-				option.selected = ( size === pageSize );
-				sizeSelect.appendChild( option );
-			} );
+
+			// The sizes are those of the view that is shown: a view that is no table has its own
+			const fillSizes = function() {
+				sizeSelect.innerHTML = '';
+				pageSizes.forEach( function( size ) {
+					const option = dc.createElement('option');
+					option.value = String( size );
+					option.textContent = String( size );
+					option.selected = ( size === pageSize );
+					sizeSelect.appendChild( option );
+				} );
+			};
+
+			fillSizes();
 			sizeSelect.addEventListener( 'change', function() {
 				pageSize = parseInt( sizeSelect.value, 10 ) || pageSizes[0];
 				page = 1;
@@ -7489,7 +7565,29 @@
 					sortSelect.value = sortValue();
 
 				tbody.innerHTML = '';
-				view.rows.forEach( function( row ) {
+
+				// A view that is no table: the rows of the page are tiles, each drawn by the caller in the item that stands for the row; no table is drawn, so no box and no buttons of its own
+				const tiled = viewKey !== 'table';
+
+				if( views !== null ) {
+
+					tiles.innerHTML = '';
+					tiles.className = 'nino-admin-tiles nino-admin-tiles--'+ viewKey;
+
+					if( tiled === true )
+						view.rows.forEach( function( row ) {
+
+							const item = dc.createElement('li');
+
+							if( row[rowKey] !== undefined && row[rowKey] !== null )
+								item.dataset.row = String( row[rowKey] );
+
+							tiles.appendChild( item );
+							views.tile( row, item, viewKey );
+						} );
+				}
+
+				( tiled === true ? [] : view.rows ).forEach( function( row ) {
 
 					const tr = dc.createElement('tr');
 					if( cards === true )
@@ -7659,7 +7757,11 @@
 				// this component belongs to the design system, which uses
 				// nino-admin-* classes only and does not lean on a class of
 				// the nino.tool layer (see _admin/assets/style.css)
-				scroller.classList.toggle( 'nino-admin-hidden', view.total === 0 );
+				scroller.classList.toggle( 'nino-admin-hidden', view.total === 0 || tiled === true );
+
+				if( tiles !== null )
+					tiles.classList.toggle( 'nino-admin-hidden', view.total === 0 || tiled === false );
+
 				// The toolbar stays put when a search emptied the table -
 				// hiding it would trap the user with no way to clear the box
 				toolbar.classList.toggle( 'nino-admin-hidden', rows.length === 0 && query === '' && filtered === false );
@@ -7698,7 +7800,41 @@
 			}
 
 			function state() {
-				return { query : query, sort : { key : sortKey, dir : sortDir }, page : page, pageSize : pageSize };
+
+				const now = { query : query, sort : { key : sortKey, dir : sortDir }, page : page, pageSize : pageSize };
+
+				// The view is part of what a person chose to see, and of it only where there are views: a table without them tells exactly what it always told
+				if( views !== null )
+					now.view = viewKey;
+
+				return now;
+			}
+
+			// A change of the view: the sizes of its pages, the first page, and no choice of rows - the tiles have no boxes, and what is chosen is what is in view
+			function showView( key ) {
+
+				// A press on the view that is shown changes nothing: the page and the choice of rows stay
+				if( key === viewKey )
+					return;
+
+				sizeLeft[formOf( viewKey )] = pageSize;
+				viewKey = key;
+				pageSizes = sizesOf( key );
+				pageSize = pageSizes.indexOf( sizeLeft[formOf( key )] ) !== -1 ? sizeLeft[formOf( key )] : ( key === 'table' && options.pageSize ? options.pageSize : pageSizes[0] );
+				page = 1;
+
+				if( selecting === true ) {
+					chosen.clear();
+					anchor = null;
+				}
+
+				fillSizes();
+
+				if( typeof views.onChange === 'function' )
+					views.onChange( key );
+
+				draw();
+				told();
 			}
 
 			// The row of a key, if it is among the rows the search and the selects leave
@@ -7833,7 +7969,8 @@
 				},
 				focusRow : function( key ) {
 
-					const tr = Array.from( tbody.querySelectorAll('tr') ).find( function( one ) { return one.dataset.row === String( key ) } );
+					// A row of the table, or the tile of a view that is none
+					const tr = Array.from( tbody.querySelectorAll('tr') ).concat( tiles === null ? [] : Array.from( tiles.children ) ).find( function( one ) { return one.dataset.row === String( key ) } );
 
 					if( tr === undefined )
 						return false;
@@ -8131,13 +8268,17 @@
 		 *	@param		{Object}		options.labels			{ search, empty, noMatch, filter, loading, range, prev, next, pageSize, sortBy, sortNone, sortUp, sortDown } - the words; the last four are the select of a card, "%s" in the two of the direction is the name of the column
 		 *	@param		{Object}		[options.category]	{ id, label, value, options : [ { value, label } ], match( row, value ) } - the first select, left of the search; its first option is "all" - and match() is asked with the value of that option too, which is '' unless the caller gives another: it answers true for it
 		 *	@param		{Array}			[options.filters]		[ { id, label, value, options, match( row, value ) } ] - the selects after the search, in the order given; the first option of each is "all"
-		 *	@param		{Object}		[options.state]			What the directory starts as, for one that is drawn again: { query, sort, page, pageSize, category, filters : { id : value } }
+		 *	@param		{Object}		[options.state]			What the directory starts as, for one that is drawn anew: { query, sort, page, pageSize, category, filters : { id : value } } and, with `views`, view
 		 *	@param		{Function}	[options.onState]		Called with state() when a person changed what they see
 		 *	@param		{Function}	[options.searchText]	See table()
 		 *	@param		{Function}	[options.actions]		See table(); the first is what a keyboard opens the row by
 		 *	@param		{number}		[options.actionsInline]	See table()
 		 *	@param		{Object}		[options.select]		See table()
 		 *	@param		{Function}	[options.onOpen]		onOpen( row ) - a click on the row, Enter or Space on it
+		 *	@param		{Object}		[options.views]			{ id, list : [ { key, label, icon } ], value, label, tile( row, li, key ) } - the rows as a table or as tiles, chosen by a row of icon buttons after the search (see table()): the key
+		 *																			`table` is the table, any other key draws the rows of the page as tiles, 24 to a page, and asks tile() to draw what each holds - the box to choose by (`select`), `actions` and
+		 *																			`onOpen` are the table's, and a tile has none of them: the caller draws what it needs in it. Category, search, selects and the order of the rows hold for both. What a
+		 *																			person chose is kept for each `id` for the session, and is told with the state as `view`. A directory without `views` has no `view` in its state and is drawn as it always was
 		 *
 		 *	@return		{Object}										{ el, setRows( rows, { keep } ), update( rows, key ), rows(), state(), reveal( key ), focusRow( key ), selected(), clearSelection(),
 		 *																			notice( text ), loading( text ), fail( status, response, fallbackKey ), destroy() }
@@ -8151,6 +8292,32 @@
 
 			// What the selects hold: the person's choice, which outlives every drawing of the table
 			const choice = { category : '', filters : {} };
+
+			// The shapes the rows can be shown in (`views`): the choice of one is kept for the session under the id of the views, in the memory of the page and in the sessionStorage of the browser -
+			// as the fold of the side column of a split view is. A state a caller gives goes before it, and that before the value the caller starts with; table() takes a key that is none of the list for the table
+			const views = typeof options.views === 'object' && options.views !== null && Array.isArray( options.views.list ) === true && options.views.list.length > 0 ? options.views : null;
+			const viewsId = views !== null && typeof views.id === 'string' && views.id !== '' ? views.id : null;
+
+			if( views !== null ) {
+
+				const keys = views.list.map( function( one ) { return String( one.key ) } );
+				const kept = function() {
+
+					if( viewsId === null )
+						return undefined;
+
+					if( Object.hasOwn( VIEW_CHOSEN, viewsId ) === true )
+						return VIEW_CHOSEN[viewsId];
+
+					try {
+						return wn.sessionStorage.getItem( VIEW_KEY+ viewsId ) ?? undefined;
+					} catch( e ) {
+						return undefined;
+					}
+				};
+
+				choice.view = [ start.view, kept(), views.value, 'table' ].find( function( key ) { return keys.indexOf( key ) !== -1 } ) ?? keys[0];
+			}
 
 			if( options.category !== undefined && options.category !== null )
 				choice.category = String( start.category ?? options.category.value ?? first( options.category.options ) );
@@ -8173,7 +8340,13 @@
 			let seen = start;
 
 			const state = function() {
-				return Object.assign( table === null ? { query : seen.query ?? '', sort : seen.sort, page : seen.page, pageSize : seen.pageSize } : table.state(), { category : choice.category, filters : Object.assign( {}, choice.filters ) } );
+
+				const now = table === null ? { query : seen.query ?? '', sort : seen.sort, page : seen.page, pageSize : seen.pageSize } : table.state();
+
+				if( table === null && views !== null )
+					now.view = choice.view;
+
+				return Object.assign( now, { category : choice.category, filters : Object.assign( {}, choice.filters ) } );
 			};
 
 			const report = function() {
@@ -8218,6 +8391,27 @@
 					onState : report,
 				};
 
+				if( views !== null )
+					made.views = {
+						list : views.list,
+						value : choice.view,
+						label : views.label,
+						tile : views.tile,
+						onChange : function( key ) {
+
+							choice.view = key;
+
+							if( viewsId === null )
+								return;
+
+							VIEW_CHOSEN[viewsId] = key;
+
+							try {
+								wn.sessionStorage.setItem( VIEW_KEY+ viewsId, key );
+							} catch( e ) {}
+						},
+					};
+
 				if( options.category !== undefined && options.category !== null )
 					made.filter = { id : options.category.id, label : options.category.label, options : options.category.options, value : choice.category, onChange : function( value ) { choice.category = value; changed() } };
 
@@ -8253,7 +8447,8 @@
 					else
 						table.setRows( rows, { keep : true } );
 
-					const tr = Array.from( holder.querySelectorAll('tr') ).find( function( one ) { return one.dataset.row === String( key ) } );
+					// A row of the table, or the tile of a view that is none
+					const tr = Array.from( holder.querySelectorAll( views === null ? 'tr' : 'tr, li' ) ).find( function( one ) { return one.dataset.row === String( key ) } );
 
 					if( tr !== undefined )
 						tr.classList.add('is-fresh');
@@ -10771,9 +10966,11 @@
 		 *
 		 *	With fill the view is a work surface: it fills the height between the context bar and the bar at
 		 *	the foot of the page, which the page does not scroll beyond - each column has a scroll bar of its own, and the
-		 *	preview's is the one of its page. It stands directly under the context bar, has no frame and no gap, and has no bar
-		 *	over the preview: the tools of the preview stand in the context bar (previewTools()). Without it the view is a
-		 *	block in the page
+		 *	preview's is the one of its page. It stands directly under the context bar - or under the head of the pane, where the panel
+		 *	has a title and tabs over its surface -, has no frame and no gap, and has no bar over the preview unless it is given
+		 *	`tools`: then the bar stands over the preview as it does without fill (the title, the tools, the reload button), and
+		 *	the context bar is left to the levels of the panel. Without tools the tools of the preview stand in the context bar
+		 *	(previewTools()). Without fill the view is a block in the page
 		 *
 		 *	With aside a third column stands at the left edge, which folds: open it is a column of a fixed width on the
 		 *	ground of the preview, folded a strip of 48 px that holds what the caller gives for it (rail - icons, say). The
@@ -10790,13 +10987,13 @@
 		 *														- preview     { src, title, width } for a page, an Element for a preview the caller draws; width is the layout width of the page in px, 1 to 10000
 		 *														- view        'settings' (the default) or 'preview', which one the narrow view starts on
 		 *														- sandbox     the iframe's sandbox attribute, as a string
-		 *														- tools       an Element for the bar over the preview, beside its title (split.tools is the place, where it is made later)
+		 *														- tools       an Element for the bar over the preview, beside its title (split.tools is the place, where it is made later); a work surface that is given one keeps the bar
 		 *														- text        { settings, preview, reload, view } to say the four words differently
 		 *														- onView      called with the view after a switch
 		 *														- onReload    called when the preview is asked to load once more, by the button or by reload()
 		 *														- onLoad      called with the frame when the page in it has loaded
 		 *
-		 *	@return		{Object}										{ el, settings (null without settings), preview, frame, tools, aside, view(), show( view ), reload( [src] ), width( [px] ), words( { settings, preview } ) } - aside is { el, body, rail, toggle, collapsed(), collapse( on ) } or null; width( px ) lays the page out at px and scales it into the pane, width( null ) takes it back to the pane's own width, width() answers the one that is set (null for none); a number that is not 1 to 10000 is none. With no preview given the view is the settings alone: no switch, no bar, and preview, frame and tools are null. tools is null for a work surface as well
+		 *	@return		{Object}										{ el, settings (null without settings), preview, frame, tools, aside, view(), show( view ), reload( [src] ), width( [px] ), words( { settings, preview } ) } - aside is { el, body, rail, toggle, collapsed(), collapse( on ) } or null; width( px ) lays the page out at px and scales it into the pane, width( null ) takes it back to the pane's own width, width() answers the one that is set (null for none); a number that is not 1 to 10000 is none. With no preview given the view is the settings alone: no switch, no bar, and preview, frame and tools are null. tools is null for a work surface that was given none, as well
 		 */
 		split : function( options ) {
 
@@ -10924,8 +11121,11 @@
 			bar.appendChild( tools );
 			bar.appendChild( refresh );
 
-			// A work surface has no bar over the preview: the tools stand in the context bar
-			if( fill === false )
+			// A work surface has no bar over the preview unless it is given tools: the tools of a surface with no head of its own stand in the context bar, those of a surface under a head
+			// of the pane (a title and its tabs) stand here, over the preview
+			const barred = fill === false || isElement( options.tools ) === true;
+
+			if( barred === true )
 				pane.appendChild( bar );
 
 			if( isPage === true ) {
@@ -11176,7 +11376,7 @@
 				settings : bare === true ? null : settings,
 				preview : solo === true ? null : pane,
 				frame : frame,
-				tools : solo === true || fill === true ? null : tools,
+				tools : solo === true || barred === false ? null : tools,
 				aside : aside,
 
 				// The words of the switch and of the bar, said after the build - the frame is not touched

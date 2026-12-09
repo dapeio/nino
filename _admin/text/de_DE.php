@@ -96,6 +96,7 @@ return [
 	'[[/_admin/common/table/sort-default]]'	=> 'Ursprüngliche Reihenfolge',
 	'[[/_admin/common/table/sort-up]]'	=> '%s, aufsteigend',
 	'[[/_admin/common/table/sort-down]]'	=> '%s, absteigend',
+	'[[/_admin/common/table/view]]'	=> 'Ansicht',
 	'[[/_admin/common/record/position]]'	=> '%s von %s',
 	'[[/_admin/common/record/prev]]'	=> 'Vorheriger Eintrag',
 	'[[/_admin/common/record/next]]'	=> 'Nächster Eintrag',
