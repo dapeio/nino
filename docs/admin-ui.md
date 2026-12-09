@@ -55,9 +55,9 @@ mount.appendChild( Nino.adminUi.contextBar( {
 } ) );
 // A work surface with no head: the name of the panel stands small over the link, the tools of the preview at the right
 const tools = Nino.adminUi.previewTools( { pages, page, width : 'desktop', onPage, onWidth, onReload } );
-Nino.adminUi.contextBar( { panel : 'Themes', title : theme.name, code : theme.key, back : { to : 'Themes', onClick : leave },
-	icons : [ { icon : 'panels-top-left', name : frameName, onClick : openFrame } ], tools : tools.el } );
-mount.appendChild( Nino.adminUi.split( { id : 'themes-split', fill : true, settings, preview : { src } } ).el );
+Nino.adminUi.contextBar( { panel : Nino.adminUi.panelName( mount ), title : theme.name, code : theme.key,
+	tools : [ keepButton, fileButton, tools.el ], within : mount } );
+mount.appendChild( Nino.adminUi.split( { id : 'theme-lab-split', fill : true, settings, preview : { src } } ).el );
 ```
 
 ## Addresses
@@ -613,7 +613,7 @@ A panel (script, template, stylesheet - the kernel's or a feature's) MUST NOT:
 3. write a bar (`.nino-admin-actionbar`, `-savebar`, `-contextbar`) by hand, or show more than one bar per view;
 4. rebuild list rows, cards, badges, tabs, switches, error, success, empty and hint lines with classes of its own;
 5. restyle a `nino-admin-*` class in its stylesheet (other than spacing and arrangement in its own root element), write a fixed colour, size, radius or shadow, or read a token that `style.css` does not declare;
-6. write a rule without its own root element (`#themes-app ...`) - a dialog gets its size from the size class of the kernel, not from an unscoped panel rule;
+6. write a rule without its own root element (`#theme-lab-list ...`) - a dialog gets its size from the size class of the kernel, not from an unscoped panel rule;
 7. give a thing of the list of words a name of its own, or write a sentence in a script;
 8. use the browser's checking (`required` without `novalidate`), a placeholder as a label, a help text under a field, or a language switch of its own for content;
 9. write success as a `hint` into the content, or change the view after saving;
