@@ -938,6 +938,8 @@ stand in 100-399, cookies and consent in 400-499, contact, forms and mail in
 500-599, statistics in 600-699, embedded content in 700-799, other features in
 800-899, the closing section at 900.
 
+The same holds for the elements of any other type that a unit brings (a map of the type's uri to a file, with a `model` where the unit creates the type): an element an editor deletes for good, in every language, is put on the list `/nino/elements/removed`, and no switching on, update or **Apply content again** makes it - for a feature that is on and for one that is off, once it has been switched on at least once. Creating an element under the name takes it off the list. A feature needs no listener on `/nino/elements/committed` of its own to remember what was deleted of its unit; `\Nino\Features::unitElementIds()` answers which names the units bring to a type.
+
 ## Settings
 
 A setting is a form control the Features panel renders and the kernel validates. The

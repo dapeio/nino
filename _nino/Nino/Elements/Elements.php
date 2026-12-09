@@ -32,9 +32,10 @@ namespace Nino {
 		 */
 		public const string SCOPE = '/_admin/elements/';
 
-		// config.php's list of the elements a module that lets others contribute
-		// to its types has seen deleted for good - [ '<type>' => [ '<id>', ... ] ]
-		// - which seed() never creates again. See Modules\Legal::callbackCommitted()
+		// config.php's list of the elements deleted for good - [ '<type>' => [ '<id>', ... ] ]
+		// - which seed() skips: the elements the install unit of a feature
+		// brings (written by _keepRemoved(), whether the feature is on or off) and the sections of
+		// the two pages of Modules\Legal (written by Modules\Legal::callbackCommitted())
 		public const string REMOVED = '/nino/elements/removed';
 
 		// The one type of elements the kernel brings, for a reference that no project has a type for: the demo of a group (a piece of a
@@ -873,9 +874,79 @@ namespace Nino {
 				'previousUri'	=> null,
 				'locale'			=> $locale,
 			];
+			self::_keepRemoved( $appData, $change );
 			\Nino\Callbacks::doCallbacks( $appData, '/nino/elements/committed', $change );
 
 			return true;
+		}
+
+		/**
+		 *	The list REMOVED for the elements the install unit of a feature brings, whether that feature is on or off: the
+		 *	name of an element that is deleted for good - in every language - goes on it, so that seed() does not create
+		 *	the element with the next switching on, update or re-apply of the unit; an element that is created under a
+		 *	name on the list takes it off. A feature needs no listener of its own for that. Called right before
+		 *	'/nino/elements/committed', so a listener that keeps the same entry (a package's, Modules\Legal's) finds it
+		 *	kept, and the list holds a name once
+		 *
+		 *	Nothing is written for another type than one a unit brings, for a feature without a record (Features::unitElementIds()),
+		 *	for one language only, and for the two types Modules\Legal keeps its list for. The list is read under the lock of
+		 *	config.php, as Modules\Legal::callbackCommitted() reads it, so that two requests that delete at the same time keep
+		 *	both names
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$change				The change about to be committed
+		 *
+		 *	@return 	void
+		 */
+		static private function _keepRemoved( array &$appData, array $change ): void {
+
+			$operation = (string) $change['operation'];
+
+			if( $operation === 'update' || ( $operation === 'delete' && $change['locale'] !== '*' ) )
+				return;
+
+			$type	= trim( (string) $change['type'], '/' );
+			$id		= self::getElementUriFromUri( (string) $change['uri'] );
+
+			if( $id === '' || in_array( $type, array_column( \Nino\Modules\Legal::PAGES, 'type' ), true ) === true )
+				return;
+
+			// A new element matters where it was removed before only: the list is read from the boot copy first, which is cheap
+			if( $operation === 'insert' && in_array( $id, array_map( 'strval', (array) ( $appData[self::REMOVED][$type] ?? [] ) ), true ) === false )
+				return;
+
+			if( in_array( $id, \Nino\Features::unitElementIds( $appData, $type ), true ) === false )
+				return;
+
+			if( \Nino\Filesystem::lockFile( $appData, '/config.php' ) === false )
+				return;
+
+			try {
+
+				$removed = \Nino\AppData::stored( $appData, self::REMOVED, [] );
+				$removed = is_array( $removed ) === true ? $removed : [];
+				$list		 = array_values( array_map( 'strval', (array) ( $removed[$type] ?? [] ) ) );
+				$listed	 = in_array( $id, $list, true );
+
+				if( ( $operation === 'delete' ) === $listed )
+					return;
+
+				$list = $operation === 'delete' ? array_merge( $list, [ $id ] ) : array_values( array_diff( $list, [ $id ] ) );
+
+				if( $list === [] )
+					unset( $removed[$type] );
+				else
+					$removed[$type] = $list;
+
+				if( $removed === [] )
+					unset( $appData[self::REMOVED] );
+				else
+					$appData[self::REMOVED] = $removed;
+
+				\Nino\AppData::writeContentData( $appData, [ self::REMOVED ] );
+			} finally {
+				\Nino\Filesystem::unlockFile( $appData, '/config.php' );
+			}
 		}
 
 
@@ -2170,8 +2241,8 @@ namespace Nino {
 		 *	  and the defaults of the fields in '*' - then its elements
 		 *	- an element in none of the type's buckets and not on the type's
 		 *	  tombstone list (REMOVED, [ '<type>' => [ '<id>' ]
-		 *	  ], written by a module that lets others contribute to its type
-		 *	  when somebody deletes one of its elements for good; deleting a whole
+		 *	  ], written by _keepRemoved() when somebody deletes an element of a
+		 *	  feature's unit for good, and by Modules\Legal for its pages; deleting a whole
 		 *	  type in the Elements panel leaves '<type>' => [] there, which this
 		 *	  method does not read - a deleted type is put in place again by the
 		 *	  next seed, and a caller that wants it left alone reads that list
@@ -3503,6 +3574,7 @@ namespace Nino {
 				'previousUri'	=> $uri !== $resultData['.uri'] ? $uri : null,
 				'locale'			=> $resultData['.locale'],
 			];
+			self::_keepRemoved( $appData, $change );
 			\Nino\Callbacks::doCallbacks( $appData, '/nino/elements/committed', $change );
 
 			return \Nino\Elements::getElement( $appData, $resultData['.uri'], $resultData['.locale'] );

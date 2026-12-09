@@ -2831,6 +2831,60 @@ namespace Nino {
 		}
 
 		/**
+		 *	The names of the elements the install units of features bring to one element type: the 'elements' key of each
+		 *	manifest, the file read the way applyUnit() reads it, every bucket but 'model' and 'title' naming its elements
+		 *
+		 *	Which features count is the point. Every feature that has a record - the version activate() wrote - is read,
+		 *	whether it is switched on or off, because what an editor deleted of its unit stays deleted while the feature is
+		 *	off and is switched on later. A directory without a record is not read: nothing of it was ever applied, so a
+		 *	name it brings may be the project's own content, and the first activation has to bring it (measured: a section
+		 *	made by hand under a name of a feature never switched on). $on narrows the answer to the features that are on
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The type, with or without the leading slash
+		 *	@param		bool			$on						Only the features that are switched on, record or not
+		 *
+		 *	@return 	array										The names, each once, in the order of the features; empty where no unit brings the type
+		 */
+		public static function unitElementIds( array &$appData, string $type, bool $on = false ): array {
+
+			$type	= trim( $type, '/' );
+			$ids	= [];
+
+			if( $type === '' )
+				return [];
+
+			foreach( self::all( $appData ) as $feature ) {
+
+				if( ( $on === true ? $feature['active'] === true : $feature['installed'] !== null ) === false )
+					continue;
+
+				$unitDir	= (string) $feature['dir']. '/install';
+				$manifest	= self::readUnitManifest( $unitDir ) ?? [];
+
+				foreach( (array) ( $manifest['elements'] ?? [] ) as $typeUri => $file ) {
+
+					if( is_string( $typeUri ) === false || trim( $typeUri, '/' ) !== $type || is_string( $file ) === false || $file === '' || str_contains( $file, '..' ) === true
+						|| str_contains( $file, "\0" ) === true || str_starts_with( $file, '/' ) === true || is_file( $unitDir. '/'. $file ) === false )
+						continue;
+
+					$data = include $unitDir. '/'. $file;
+
+					if( is_array( $data ) === false )
+						continue;
+
+					foreach( $data as $bucket => $elements )
+						if( $bucket !== 'model' && $bucket !== 'title' && is_array( $elements ) === true )
+							foreach( array_keys( $elements ) as $id )
+								if( $id !== '*' )
+									$ids[(string) $id] = true;
+				}
+			}
+
+			return array_map( 'strval', array_keys( $ids ) );
+		}
+
+		/**
 		 *	Apply one unit's manifest.php: merge its routes into $routes
 		 *	(skipping any locale-gated route whose locale is not available),
 		 *	copy its files, templates and element types (same locale gating),

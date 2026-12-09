@@ -1313,11 +1313,11 @@ namespace Nino\Modules {
 		 */
 		private static function _ownedSection( array &$appData, string $type, string $id ): bool {
 
-			foreach( self::_unitElements( $appData, true ) as $unitElements )
+			foreach( self::_unitElements( $appData, false ) as $unitElements )
 				if( $unitElements['type'] === $type && isset( self::_sectionIds( $unitElements['data'] )[$id] ) === true )
 					return true;
 
-			return false;
+			return in_array( $id, \Nino\Features::unitElementIds( $appData, $type, true ), true );
 		}
 	}
 
