@@ -55,7 +55,7 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 	const w = build();
 
 	check( 'the bar is an action bar of the system: the state, the status line, the buttons of the caller, then Restore and Save', w.bar.el.className.split(' ').includes('nino-admin-actionbar') === true
-		&& w.bar.el.children[0] === w.bar.state && w.bar.el.children[1] === w.bar.line.element && names( w.bar ).join() === '↶,Restore the last state,Save' );
+		&& w.bar.el.children[0] === w.bar.state && w.bar.el.children[1] === w.bar.line.element && names( w.bar ).join() === '↶,Restore last backup,Save' );
 	check( '...the status line is a status that is announced, the state a word and a mark', w.bar.line.element.getAttribute('role') === 'status' && w.bar.line.element.getAttribute('aria-live') === 'polite' && w.bar.state.textContent === '✓ Saved' );
 	check( 'at the start there is nothing to save and no last state: Save is off and Restore is not on the screen', w.bar.save.disabled === true && w.bar.restore.hidden === true );
 	check( 'a button of the caller is a button with its name, and is the caller\'s to enable', w.bar.buttons.undo.getAttribute('aria-label') === 'Undo' && ( fire( w.bar.buttons.undo, 'click' ), w.pressed.join() === 'undo' ) );
@@ -69,7 +69,7 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 	const w = build();
 
 	w.bar.set( { dirty : true, restorable : true } );
-	check( 'Restore is on the screen once there is a last state, and waits while changes are unsaved, with the reason as its title', w.bar.restore.hidden === false && w.bar.restore.disabled === true && w.bar.restore.title === 'Save or discard the changes first.' );
+	check( 'Restore is on the screen once there is a last state, and waits while changes are unsaved, with the reason as its title', w.bar.restore.hidden === false && w.bar.restore.disabled === true && w.bar.restore.title === 'Save or discard your changes first.' );
 
 	w.bar.set( { dirty : false } );
 	fire( w.bar.restore, 'click' );

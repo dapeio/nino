@@ -108,7 +108,7 @@ const input = field.input;
 
 check( 'the text field holds what the field was given, the picker its colour, the surface shows it',
 	input.value === '#2563eb' && byClass( field.el, 'nino-admin-color-picker' ).value === '#2563eb' && byClass( field.el, 'nino-admin-color-swatch' ).style.backgroundColor === '#2563eb' );
-check( 'the picker is a colour input with a name that says what it picks', byClass( field.el, 'nino-admin-color-picker' ).type === 'color' && byClass( field.el, 'nino-admin-color-picker' ).getAttribute('aria-label') === 'Brand – Choose a colour' );
+check( 'the picker is a colour input with a name that says what it picks', byClass( field.el, 'nino-admin-color-picker' ).type === 'color' && byClass( field.el, 'nino-admin-color-picker' ).getAttribute('aria-label') === 'Brand – Choose a color' );
 check( 'the surface shows the second colour as text on the first, and is not read out', byClass( field.el, 'nino-admin-color-swatch' ).style.color === '#ffffff' && byClass( field.el, 'nino-admin-color-swatch' ).getAttribute('aria-hidden') === 'true' );
 check( 'the contrast is a number and a verdict, in words and with a mark, and is a live region',
 	said( field ).indexOf('5.16 : 1') !== -1 && said( field ).indexOf('enough (from 4.5 : 1)') !== -1 && line( field ).dataset.state === 'ok'
@@ -136,7 +136,7 @@ told.length = 0;
 type( field, '#12' );
 const error = byClass( field.el, 'nino-admin-field-error' );
 check( 'a code that is none says so at the field: marked invalid, the sentence pointed at',
-	input.getAttribute('aria-invalid') === 'true' && error !== undefined && error.textContent === 'Enter a colour as #rrggbb or #rgb.' && input.getAttribute('aria-describedby').split(' ').indexOf( error.id ) !== -1 );
+	input.getAttribute('aria-invalid') === 'true' && error !== undefined && error.textContent === 'Color is not valid: use #rrggbb or #rgb, e.g. #1a2b3c.' && input.getAttribute('aria-describedby').split(' ').indexOf( error.id ) !== -1 );
 check( '...and only the sentence describes the field: the line that was true of the code before is hidden and not named',
 	input.getAttribute('aria-describedby') === error.id && line( field ).hidden === true );
 check( '...the caller is told what stands there, not given a colour', told.join() === 'invalid:#12' && field.get() === null );
@@ -145,7 +145,7 @@ check( '...the picker keeps the last colour, it can show no other', byClass( fie
 
 const mandatory = build( undefined, { required : true } );
 type( mandatory, '' );
-check( 'an empty field is the required field\'s sentence, where the field is required', byClass( mandatory.el, 'nino-admin-field-error' ).textContent === 'This required field is empty.' && mandatory.input.getAttribute('aria-required') === 'true' );
+check( 'an empty field is the required field\'s sentence, where the field is required', byClass( mandatory.el, 'nino-admin-field-error' ).textContent === 'This field is required.' && mandatory.input.getAttribute('aria-required') === 'true' );
 
 told.length = 0;
 type( field, '' );
@@ -278,11 +278,11 @@ check( '...and a code that is a colour is read by it, in the forms it has', mode
 // --- the words ------------------------------------------------------------------------------------------------------------
 
 const german = build( world('de_DE'), { value : '#767676' } );
-check( 'the interface language\'s words, and its decimal mark', said( german ) === 'Kontrast 4,54 : 1 · reicht (ab 4,5 : 1)' );
+check( 'the interface language\'s words, and its decimal mark', said( german ) === 'Kontrast 4,54 : 1 · ausreichend (ab 4,5 : 1)' );
 type( german, '#777777' );
-check( 'the verdict that it is not enough is said in it as well', said( german ) === 'Kontrast 4,47 : 1 · reicht nicht (ab 4,5 : 1)' );
+check( 'the verdict that it is not enough is said in it as well', said( german ) === 'Kontrast 4,47 : 1 · nicht ausreichend (ab 4,5 : 1)' );
 type( german, 'x' );
-check( 'the error is said in it as well', byClass( german.el, 'nino-admin-field-error' ).textContent === 'Gib eine Farbe als #rrggbb oder #rgb ein.' );
+check( 'the error is said in it as well', byClass( german.el, 'nino-admin-field-error' ).textContent === 'Farbe ist ungültig: erwartet wird #rrggbb oder #rgb, z. B. #1a2b3c.' );
 
 const worded = build( undefined, { text : { invalid : 'No colour', pick : 'Pick', contrast : 'Ratio %s', enough : 'ok at %s', short : 'low at %s' } } );
 type( worded, '#777777' );

@@ -251,7 +251,7 @@ check( 'a restore of a backup from another version says where it comes from, in 
 	&& dialogText( dialogs[1] ) === text('/_admin/backups/msg/restored').replace( '%s', when('2024-05-03') ) + ' '+ text('/_admin/error/backups_restored_other_version').replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' ) );
 fire( dialogButtons( dialogs[1] )[0], 'click' );
 check( '...and then does', reloaded === 1 );
-check( '...from the words of the Backups module, which has them for the code', text('/_admin/error/backups_restored_other_version') === 'The backup comes from Nino %s; this is %s.' );
+check( '...from the words of the Backups module, which has them for the code', text('/_admin/error/backups_restored_other_version') === 'The backup comes from Nino %s; this is Nino %s.' );
 
 /*	"Back up now": one more archive on request. It is on the list screen
 	whatever the list holds, off while it runs, and says what it made once

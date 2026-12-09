@@ -2155,7 +2155,7 @@ function saved( status, response, send ) {
 ```
 
 **`Nino.adminUi.saveBar( options )`** is the bar at the foot of the screen: the state ("● Changed" or "✓ Saved"),
-the status line, the buttons of the panel (undo, redo - `buttons`), "Restore the last state" and Save. The panel says
+the status line, the buttons of the panel (undo, redo - `buttons`), "Restore last backup" and Save. The panel says
 what is the case with `set( { dirty, blocked, restorable } )` and the bar draws it: Save is on where there is a
 change and nothing keeps it back, `blocked` is a sentence the line says as an error while it holds, and Restore is
 on the screen once there is a last state and waits while changes are unsaved. Save is pressed once at a time; the

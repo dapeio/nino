@@ -17,17 +17,17 @@
 		de : {
 			'/_admin/page/title'				: 'Admin',
 			'/_admin/page/language-other'	: 'English',
-			'/_admin/page/error/failed'	: 'Die Anfrage ist fehlgeschlagen (Status %s).',
-			'/_admin/locked/title'			: 'Noch nicht eingerichtet.',
-			'/_admin/locked/text'				: 'In diesem Projekt ist der Assistent noch nie gelaufen, und sein Ordner _admin/install/ gehört nicht zu diesem Release. Stelle ihn aus dem Nino-Release wieder her, um das Projekt einzurichten.',
+			'/_admin/page/error/failed'	: 'Die Anfrage hat nicht geklappt (Status %s).',
+			'/_admin/locked/title'			: 'Noch nicht eingerichtet',
+			'/_admin/locked/text'				: 'Der Einrichtungsassistent ist in diesem Projekt noch nie gelaufen, und sein Ordner _admin/install/ fehlt in diesem Release. Stelle den Ordner aus dem Nino-Release wieder her, um das Projekt einzurichten.',
 		},
 
 		en : {
 			'/_admin/page/title'				: 'Admin',
 			'/_admin/page/language-other'	: 'Deutsch',
 			'/_admin/page/error/failed'	: 'The request failed (status %s).',
-			'/_admin/locked/title'			: 'Not set up yet.',
-			'/_admin/locked/text'				: 'This project has never run the setup wizard, and the wizard’s folder _admin/install/ is not part of this delivery. Restore it from the release to set the project up.',
+			'/_admin/locked/title'			: 'Not set up yet',
+			'/_admin/locked/text'				: 'The setup wizard has never run in this project, and its folder _admin/install/ isn’t part of this release. Restore the folder from the Nino release to set up the project.',
 		},
 	} );
 

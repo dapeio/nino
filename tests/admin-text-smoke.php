@@ -2042,7 +2042,7 @@ check( '...a language the module has no file for is said in English, and a local
 	&& \Nino\Modules\Dashboard\Admin::sentence( $appData, $notice, '../text/de_DE' ) === $english );
 check( '...and a notice no file has a text for is the empty string', \Nino\Modules\Dashboard\Admin::sentence( $appData, [ 'text' => '/_admin/dashboard/notice/none', 'values' => [ 'x' ] ], 'en_US' ) === ''
 	&& \Nino\Modules\Dashboard\Admin::sentence( $appData, [], 'en_US' ) === '' );
-check( '...a value that holds a %s itself is set as it stands, never read as a place', str_contains( \Nino\Modules\Dashboard\Admin::sentence( $appData, [ 'text' => '/_admin/dashboard/notice/untranslated', 'values' => [ '%s', '100%' ] ], 'en_US' ), '(%s) in 100%.' ) );
+check( '...a value that holds a %s itself is set as it stands, never read as a place', str_contains( \Nino\Modules\Dashboard\Admin::sentence( $appData, [ 'text' => '/_admin/dashboard/notice/untranslated', 'values' => [ '%s', '100%' ] ], 'en_US' ), ': %s in 100%.' ) );
 
 \Nino\Filesystem::mutate( $appData, '/text/de_DE.php', fn( array $texts ): array => array_diff_key( $texts, [ '[[/notice-test/gap]]' => 1, '[[/notice-test/gap2]]' => 1 ] ) );
 

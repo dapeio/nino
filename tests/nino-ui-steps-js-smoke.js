@@ -109,7 +109,7 @@ german.window = german;
 german.Nino = { content : { getText : function( key ) { return fills( '_admin/text/de_DE.php' )[key] ?? '' } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( german ) );
 check( 'the word is the interface language\'s',
-	findAll( german.Nino.adminUi.steps( { label : 'x', steps : [ 0, 1 ], standard : 0 } ).el, function( el ) { return el.className === 'nino-admin-sr-only' } )[0].textContent === ' (Vorgabe)' );
+	findAll( german.Nino.adminUi.steps( { label : 'x', steps : [ 0, 1 ], standard : 0 } ).el, function( el ) { return el.className === 'nino-admin-sr-only' } )[0].textContent === ' (Standard)' );
 
 // --- named steps ------------------------------------------------------------------------
 
