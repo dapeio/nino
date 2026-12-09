@@ -134,7 +134,7 @@ answer( 200, { locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' }
 check( 'the focus goes to the button of the row that took the place of the one that left', findAll( rows()[0], function( el ) { return el.tagName === 'BUTTON' } )[0].focused === true );
 check( 'the answer redraws the list from what the server still holds', rows().length === 1
 	&& findAll( rows()[0], function( el ) { return el.textContent === 'b@example.com' } ).length === 1 );
-check( '...and says which lock was lifted as a toast, in no line', toasts.length === 1 && toasts[0] === 'The lock on a@example.com has been lifted.' && statusText() === '' );
+check( '...and says which lock was lifted as a toast, in no line', toasts.length === 1 && toasts[0] === 'The lock on a@example.com was lifted.' && statusText() === '' );
 check( 'the number form was not rebuilt: what was typed is still there', mount.querySelector('[data-key="/nino/auth/maxtries"]') === maxtries && maxtries.value === '9' );
 
 // A refusal keeps the row and says why

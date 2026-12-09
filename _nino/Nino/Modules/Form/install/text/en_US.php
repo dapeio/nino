@@ -1,9 +1,9 @@
 <?php return [
 
 	'[[/module/form/info/required]]' => 'Please fill in all required fields.',
-	'[[/module/form/info/email]]' => 'Please enter a valid email address.',
+	'[[/module/form/info/email]]' => 'The email address isn’t valid.',
 	'[[/module/form/info/invalid]]' => 'Please check your entries.',
-	'[[/module/form/info/error]]' => 'Your message could not be sent. Please try again later.',
+	'[[/module/form/info/error]]' => 'Your message couldn’t be sent. Please try again later.',
 	'[[/module/form/info/success]]' => 'Thank you – your message has been sent.',
 
 	'[[/module/form/subject/owner]]' => 'Online form | [[/project/website/general/url]]',

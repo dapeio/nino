@@ -1122,14 +1122,14 @@ const DELETE = '/_admin/routes/label/delete';
 
 	// The words, in both languages
 	const de = fills('_admin/Nino/Modules/Routes/text/de_DE.php');
-	check( 'the question and the sentences of the three codes are worded as agreed, in English', text('/_admin/routes/confirm/leaves') === 'Save the page “%s” at “%s”?'
-		&& text('/_admin/error/routes_leaves_home') === 'The site has no start page afterwards: the address “/” answers “not found”.'
-		&& text('/_admin/error/routes_leaves_not_found') === 'No page answers an address that does not exist afterwards.'
-		&& text('/_admin/error/routes_leaves_both') === 'The site has neither a start page nor a page for addresses that do not exist afterwards: the address “/” and every other unknown address answer with an empty “not found”.' );
-	check( '...and in German', de['/_admin/routes/confirm/leaves'] === 'Die Seite „%s“ unter „%s“ speichern?'
-		&& de['/_admin/error/routes_leaves_home'] === 'Die Website hat danach keine Startseite: Die Adresse „/“ antwortet mit „nicht gefunden“.'
-		&& de['/_admin/error/routes_leaves_not_found'] === 'Danach beantwortet keine Seite eine Adresse, die es nicht gibt.'
-		&& de['/_admin/error/routes_leaves_both'] === 'Danach hat die Website weder eine Startseite noch eine Seite für Adressen, die es nicht gibt: Die Adresse „/“ und jede andere unbekannte Adresse werden mit einem leeren „nicht gefunden“ beantwortet.'
+	check( 'the question and the sentences of the three codes are worded as agreed, in English', text('/_admin/routes/confirm/leaves') === 'Save page “%s” at “%s”?'
+		&& text('/_admin/error/routes_leaves_home') === 'The site will have no start page. The address “/” will respond with “not found”.'
+		&& text('/_admin/error/routes_leaves_not_found') === 'No page will be shown for unknown addresses.'
+		&& text('/_admin/error/routes_leaves_both') === 'The site will have neither a start page nor a page for unknown addresses. The address “/” and every unknown address will respond with an empty “not found”.' );
+	check( '...and in German', de['/_admin/routes/confirm/leaves'] === 'Seite „%s“ unter „%s“ speichern?'
+		&& de['/_admin/error/routes_leaves_home'] === 'Danach hat die Website keine Startseite mehr. Die Adresse „/“ meldet dann „nicht gefunden“.'
+		&& de['/_admin/error/routes_leaves_not_found'] === 'Danach gibt es keine Seite mehr für unbekannte Adressen.'
+		&& de['/_admin/error/routes_leaves_both'] === 'Danach hat die Website weder eine Startseite noch eine Seite für unbekannte Adressen. Die Adresse „/“ und jede unbekannte Adresse melden dann nur ein leeres „nicht gefunden“.'
 		&& de['/_admin/routes/confirm/leaves-title'] === 'Seite speichern' && text('/_admin/routes/confirm/leaves-title') === 'Save page' );
 
 	// A confirmed save the server refuses for another reason is an error like any other
@@ -1361,10 +1361,10 @@ const DELETE = '/_admin/routes/label/delete';
 	}
 
 	// The words, in both languages
-	check( 'the sentences of the three codes are worded as agreed, in English', text('/_admin/error/routes_conflict') === 'The page “%s” was changed by another tab or another person since you opened it.'
-		&& text('/_admin/error/routes_conflict_gone') === 'The page “%s” was removed by another tab or another person since you opened it.' && text('/_admin/error/routes_invalid_stamp') === 'The state of the page that was read is not valid.' );
-	check( '...and in German', moduleDe['/_admin/error/routes_conflict'] === 'Die Seite „%s“ wurde seit dem Öffnen in einem anderen Tab oder von einer anderen Person geändert.'
-		&& moduleDe['/_admin/error/routes_conflict_gone'] === 'Die Seite „%s“ wurde seit dem Öffnen in einem anderen Tab oder von einer anderen Person entfernt.' && moduleDe['/_admin/error/routes_invalid_stamp'] === 'Der gelesene Stand der Seite ist ungültig.' );
+	check( 'the sentences of the three codes are worded as agreed, in English', text('/_admin/error/routes_conflict') === 'The page “%s” was changed in another tab or by someone else since you opened it.'
+		&& text('/_admin/error/routes_conflict_gone') === 'The page “%s” was deleted in another tab or by someone else since you opened it.' && text('/_admin/error/routes_invalid_stamp') === 'The version stamp of the page isn’t valid.' );
+	check( '...and in German', moduleDe['/_admin/error/routes_conflict'] === 'Die Seite „%s“ wurde inzwischen in einem anderen Tab oder von einer anderen Person geändert.'
+		&& moduleDe['/_admin/error/routes_conflict_gone'] === 'Die Seite „%s“ wurde inzwischen in einem anderen Tab oder von einer anderen Person gelöscht.' && moduleDe['/_admin/error/routes_invalid_stamp'] === 'Die Versionskennung der Seite ist ungültig.' );
 }
 
 // --- the address a window beside the workbench goes to, the language, a body that picks its template -------------------------------

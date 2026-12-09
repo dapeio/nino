@@ -551,7 +551,7 @@ console.log('Admin Users');
 	const w = world( '#users/users/nobody%40example.com' );
 	w.panel.showCurrent();
 	w.answer( 200, listing() );
-	check( 'an address that names no account says so over the directory, in the words of the panel, and the address is the directory\'s', w.record() === null && w.notice().join() === 'This user does not exist (any more).' && w.h.hash() === '#users' );
+	check( 'an address that names no account says so over the directory, in the words of the panel, and the address is the directory\'s', w.record() === null && w.notice().join() === 'This user doesn’t exist anymore.' && w.h.hash() === '#users' );
 }
 
 // --- the address of a new account ----------------------------------------------------------------------------------------------

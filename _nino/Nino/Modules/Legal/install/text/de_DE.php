@@ -15,11 +15,11 @@ return [
 
 	'[[/_admin/elements/field/legal/title]]'	=> 'Überschrift',
 	'[[/_admin/elements/field/legal/text]]'	=> 'Text',
-	'[[/_admin/elements/field/legal/order]]'	=> 'Position (kleinere zuerst, leer ans Ende)',
+	'[[/_admin/elements/field/legal/order]]'	=> 'Position (kleinere Zahlen zuerst, ohne Angabe am Ende)',
 	'[[/_admin/elements/field/legal/hidden]]'	=> 'Auf der Website ausblenden',
 	'[[/_admin/elements/field/privacy/title]]'	=> 'Überschrift',
 	'[[/_admin/elements/field/privacy/text]]'	=> 'Text',
-	'[[/_admin/elements/field/privacy/order]]'	=> 'Position (kleinere zuerst, leer ans Ende)',
+	'[[/_admin/elements/field/privacy/order]]'	=> 'Position (kleinere Zahlen zuerst, ohne Angabe am Ende)',
 	'[[/_admin/elements/field/privacy/hidden]]'	=> 'Auf der Website ausblenden',
 
 	'[[/_admin/elements/type/legal/title]]'	=> 'Impressum',

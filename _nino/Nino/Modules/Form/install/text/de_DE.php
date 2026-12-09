@@ -1,9 +1,9 @@
 <?php return [
 
 	'[[/module/form/info/required]]' => 'Bitte fülle alle Pflichtfelder aus.',
-	'[[/module/form/info/email]]' => 'Bitte gib eine gültige E-Mail-Adresse ein.',
+	'[[/module/form/info/email]]' => 'Die E-Mail-Adresse ist ungültig.',
 	'[[/module/form/info/invalid]]' => 'Bitte prüfe Deine Eingaben.',
-	'[[/module/form/info/error]]' => 'Deine Nachricht konnte nicht versendet werden. Bitte probiere es später noch einmal.',
+	'[[/module/form/info/error]]' => 'Deine Nachricht konnte nicht gesendet werden. Versuch es bitte später noch einmal.',
 	'[[/module/form/info/success]]' => 'Vielen Dank – Deine Nachricht wurde versandt.',
 
 	'[[/module/form/subject/owner]]' => 'Onlineformular | [[/project/website/general/url]]',

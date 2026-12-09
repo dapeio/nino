@@ -15,11 +15,11 @@ return [
 
 	'[[/_admin/elements/field/legal/title]]'	=> 'Heading',
 	'[[/_admin/elements/field/legal/text]]'	=> 'Text',
-	'[[/_admin/elements/field/legal/order]]'	=> 'Position (lower first, empty last)',
+	'[[/_admin/elements/field/legal/order]]'	=> 'Position (lower numbers first, empty goes last)',
 	'[[/_admin/elements/field/legal/hidden]]'	=> 'Hide on the website',
 	'[[/_admin/elements/field/privacy/title]]'	=> 'Heading',
 	'[[/_admin/elements/field/privacy/text]]'	=> 'Text',
-	'[[/_admin/elements/field/privacy/order]]'	=> 'Position (lower first, empty last)',
+	'[[/_admin/elements/field/privacy/order]]'	=> 'Position (lower numbers first, empty goes last)',
 	'[[/_admin/elements/field/privacy/hidden]]'	=> 'Hide on the website',
 
 	'[[/_admin/elements/type/legal/title]]'	=> 'Imprint',

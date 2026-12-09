@@ -225,7 +225,7 @@ $bannered = $outputRequest();
 $bannerBody = $bannered['/nino/http/response']['body'];
 check( 'a signed-in account gets the banner once, right after the opening <body> - in the flow, not fixed', substr_count( $bannerBody, 'role="status"' ) === 1
 	&& str_contains( $bannerBody, '<body class="home"><div role="status"' ) === true && str_contains( $bannerBody, 'position:fixed' ) === false && str_contains( $bannerBody, 'position:relative' ) === true && preg_match( '/z-index:\d+/', $bannerBody ) === 1 && str_contains( $bannerBody, '<main>page</main>' ) === true );
-check( '...in the current language, with the words of the module\'s own text file', str_contains( $bannerBody, 'Die Wartung ist aktiv – Besucher sehen die Wartungsseite.' ) === true );
+check( '...in the current language, with the words of the module\'s own text file', str_contains( $bannerBody, 'Der Wartungsmodus ist eingeschaltet. Besucher sehen die Wartungsseite.' ) === true );
 check( '...and with the account\'s permission, a link built from the project directory', str_contains( $bannerBody, '<a href="/shop/_admin#maintenance"' ) === true && str_contains( $bannerBody, '>Zur Wartung</a>' ) === true && str_contains( $bannerBody, '[[' ) === false );
 
 \Nino\Locales::useLocale( $bannerApp, 'fr_FR' );
@@ -238,7 +238,7 @@ $noLink = $bannerApp;
 $noLink['./nino/auth/current'] = [ 'mail' => 'editor@example.com', 'perms' => [ '/_admin/text/manage' ] ];
 $editorBanner = $outputRequest();
 \Nino\Modules\Maintenance::callbackOutput( $noLink, $editorBanner );
-check( 'an account without the maintenance permission gets the banner and no link', str_contains( $editorBanner['/nino/http/response']['body'], 'Die Wartung ist aktiv' ) === true
+check( 'an account without the maintenance permission gets the banner and no link', str_contains( $editorBanner['/nino/http/response']['body'], 'Der Wartungsmodus ist eingeschaltet' ) === true
 	&& str_contains( $editorBanner['/nino/http/response']['body'], '<a ' ) === false );
 
 $untouched = [];
