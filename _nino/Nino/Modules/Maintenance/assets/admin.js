@@ -7,7 +7,7 @@
  *													still sees the site behind its (?). See Admin/Admin.php
  *													beside it for the two actions this renders and posts to. While the
  *													switch is on, the notice every screen of the
- *													workbench carries is drawn from here too (_banner()).
+ *													workbench carries in its rail is drawn from here too (_banner()).
  *
  *	@package								Dape/Nino
  *	@author									David Perchermeier <mail@dape.io>
@@ -123,12 +123,15 @@
 		},
 
 		/**
-		 *	The notice that the site shows the maintenance page, at the top of
-		 *	the workbench's content column - above every panel, not in this
-		 *	one's pane, since it is for whoever is working anywhere in it.
-		 *	One at most, put there or taken away as the state says. Drawn for
-		 *	the accounts that have the panel - the status answer is theirs -
-		 *	which is the audience of the dashboard tile as well
+		 *	The notice that the site shows the maintenance page, in the slot of
+		 *	the rail under the logo (#admin-rail-notice, see page-index.tpl) -
+		 *	beside every panel, not in this one's pane, since it is for whoever
+		 *	is working anywhere in it. A link to this panel: the icon and the
+		 *	short sentence, which a folded rail reduces to the icon and keeps as
+		 *	the name of the link; the full sentence is its title. One at most,
+		 *	put there or taken away as the state says. Drawn for the accounts
+		 *	that have the panel - the status answer is theirs - which is the
+		 *	audience of the dashboard tile as well
 		 *
 		 *	@param		{boolean}		on
 		 *
@@ -149,23 +152,29 @@
 				return;
 			}
 
-			const column = dc.getElementById('admin-content-wrap');
+			const slot = dc.getElementById('admin-rail-notice');
 
-			if( before !== null || column === null )
+			if( before !== null || slot === null )
 				return;
 
-			const notice = Nino.adminUi.notice( Nino.content.getText('/_admin/maintenance/banner/text'), {
-				href	: Nino.admin.router.href( 'maintenance', [] ),
-				label	: Nino.content.getText('/_admin/maintenance/banner/link'),
-			} );
+			const notice = dc.createElement('a');
 			notice.id = 'maintenance-banner';
+			notice.className = 'nino-admin-rail-notice-link';
+			notice.href = Nino.admin.router.href( 'maintenance', [] );
+			notice.title = Nino.content.getText('/_admin/maintenance/banner/text');
 
-			const heading = column.querySelector(':scope > h1');
+			const icon = dc.createElement('span');
+			icon.className = 'nino-admin-nav-icon';
+			icon.setAttribute( 'aria-hidden', 'true' );
+			icon.appendChild( Nino.adminUi.icon( 'triangle-alert' ) );
 
-			if( heading !== null )
-				heading.insertAdjacentElement( 'afterend', notice );
-			else
-				column.insertBefore( notice, column.firstChild );
+			const label = dc.createElement('span');
+			label.className = 'nino-admin-nav-label';
+			label.textContent = Nino.content.getText('/_admin/maintenance/banner/short');
+
+			notice.appendChild( icon );
+			notice.appendChild( label );
+			slot.appendChild( notice );
 		},
 
 		/**

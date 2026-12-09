@@ -6823,6 +6823,70 @@ a {
 		flex-shrink: 0;
 	}
 }
+/*	The notice that the site shows its maintenance page (see the Maintenance
+ *	module's script): a link to the panel in the slot under the brand, in the
+ *	warning colours of the notice above a panel - an amber bar and a tint, and
+ *	the sentence as well, the colour is never the only signal. A site online
+ *	leaves the slot empty and the slot takes no room. On the top bar below 64rem
+ *	the head wraps only while the slot holds the notice, which is then a row of
+ *	its own under the brand and the account (with the slot empty the head is
+ *	one row, as it is without this block); folded, it is the icon alone in a
+ *	square, and the sentence is still its name (the label is read out, see .nino-admin-nav-label) */
+#admin-rail-notice:empty {
+	display: none;
+}
+#admin-rail-notice {
+	flex: 1 0 100%;
+	order: 3;
+	min-width: 0;
+}
+#admin-rail-notice > .nino-admin-rail-notice-link {
+	display: flex;
+	align-items: center;
+	gap: var(--nino-admin-space-3);
+	min-height: var(--nino-admin-control-icon-small);
+	padding: var(--nino-admin-space-3) var(--nino-admin-space-4);
+	border: 1px solid color-mix(in srgb, var(--editor-orange) 45%, transparent);
+	border-inline-start: 4px solid var(--editor-orange);
+	border-radius: var(--editor-radius);
+	background: color-mix(in srgb, var(--editor-orange) 10%, var(--editor-bg-elevated));
+	color: var(--editor-text);
+	font-size: var(--nino-admin-text-sm);
+	font-weight: var(--nino-admin-weight-strong);
+	line-height: 1.3;
+	text-decoration: none;
+}
+#admin-rail-notice > .nino-admin-rail-notice-link:hover .nino-admin-nav-label {
+	text-decoration: underline;
+}
+#admin-rail-notice > .nino-admin-rail-notice-link > .nino-admin-nav-icon {
+	display: inline-grid;
+	color: var(--editor-orange-ink);
+}
+@media (max-width: 63.999rem) {
+	#admin-page-wrap .nino-admin-rail-head:has(> #admin-rail-notice:not(:empty)) {
+		flex-wrap: wrap;
+		row-gap: var(--nino-admin-space-4);
+	}
+}
+@media (min-width: 64rem) {
+	#admin-page-wrap .nino-admin-rail-head > #admin-rail-notice {
+		order: 0;
+		flex: 0 0 auto;
+		margin-top: var(--nino-admin-space-4);
+	}
+	/* The fold button is fixed to the column under the brand mark: the notice stands under it */
+	#admin-page-wrap.nino-admin-shell--folded .nino-admin-rail-head > #admin-rail-notice {
+		margin-top: calc(var(--nino-admin-space-8) + var(--nino-admin-space-5));
+	}
+	#admin-page-wrap.nino-admin-shell--folded #admin-rail-notice > .nino-admin-rail-notice-link {
+		justify-content: center;
+		width: 2.25rem;
+		height: 2.25rem;
+		padding: 0;
+		border-inline-start-width: 1px;
+	}
+}
 #admin-user-email {
 	min-width: 0;
 	overflow: hidden;

@@ -14,6 +14,8 @@
 						<span class="nino-admin-brand-copy"><strong>Nino</strong><small>Admin</small></span>
 						<button type="button" id="admin-rail-toggle" class="nino-admin-rail-toggle" aria-label="[[/_admin/user/rail]]" title="[[/_admin/user/rail]]" aria-pressed="false"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg></button>
 					</div>
+					<!-- Where the Maintenance module puts the notice that the site shows its maintenance page, under the brand: empty, and taking no room, while it does not -->
+					<div id="admin-rail-notice"></div>
 					<div id="admin-user" class="nino-admin-rail-user">
 						<span id="admin-user-email">[[/nino/auth/user]]</span>
 						<a id="admin-user-follow" class="nino-admin-linkbutton" href="[[/nino/dir]]/_admin/?follow" target="nino-follow" rel="opener" title="[[/_admin/follow/hint/open]]" aria-label="[[/_admin/follow/label/open]]"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg></a>

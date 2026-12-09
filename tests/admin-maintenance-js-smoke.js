@@ -7,7 +7,7 @@
  *
  *														The notice is for whoever works anywhere in the
  *														workbench, so it is not in the panel's own pane - it is
- *														in the content column above every panel - and it has to
+ *														a link in the slot of the rail under the brand - and it has to
  *														follow the state the server reports: there after the
  *														page loads or a save that switched maintenance on, gone
  *														after one that switched it off, and never twice.
@@ -54,12 +54,21 @@ function column() {
 	return col;
 }
 
+/** The slot of the rail under the brand, as page-index.tpl has it: empty */
+function slot() {
+	const el = element('div');
+	el.id = 'admin-rail-notice';
+	return el;
+}
+
 let content = column();
+let rail 		= slot();
 let form 		= null;
 const requests = [];
 
 function present( withForm ) {
 	content = column();
+	rail = slot();
 	form = null;
 	if( withForm === true ) {
 		form = element('div');
@@ -80,11 +89,15 @@ const sandbox = {
 	console : console,
 	document : {
 		createElement : element,
+		// An icon is an svg: the namespace is not drawn
+		createElementNS : function( space, tag ) { return element( tag ) },
 		createTextNode : function( value ) { return { nodeType : 3, textContent : String( value ), children : [] } },
 		getElementById : function( id ) {
 			if( id === 'admin-content-wrap' )
 				return content;
-			return byId( content, id );
+			if( id === 'admin-rail-notice' )
+				return rail;
+			return byId( rail, id ) ?? byId( content, id );
 		},
 		documentElement : null,
 		body : null,
@@ -134,7 +147,7 @@ console.log('Admin Maintenance');
 
 present( false );
 panel.init();
-check( 'an account without the panel has no form on the page: nothing is requested and nothing drawn', requests.length === 0 && banners( content ).length === 0 );
+check( 'an account without the panel has no form on the page: nothing is requested and nothing drawn', requests.length === 0 && banners( rail ).length === 0 );
 
 // --- the page loads ----------------------------------------------------------
 
@@ -143,7 +156,7 @@ panel.init();
 check( 'the panel asks for the state', requests.length === 1 && requests[0].action === 'maintenance/status' );
 answer( 200, { status : false, retry : 3600 } );
 check( 'no paragraph that explains stands under the title of a section or under a field: it is behind a (?)', findAll( content, function( el ) { return el.tagName === 'FIELDSET' } ).every( function( set ) { return set.children.every( function( child ) { return String( child.className ).indexOf('nino-admin-hint') === -1 || String( child.className ).indexOf('nino-admin-status') !== -1 } ) } ) );
-check( 'a site that is online has no notice', banners( content ).length === 0 );
+check( 'a site that is online has no notice', banners( rail ).length === 0 );
 check( 'the pane opens on its form: no sentence stands over it, and what the switch does and who still sees the site is its help, with no note that stays under it', form.children.length === 1 && form.children[0].tagName === 'FORM'
 	&& switchOptions.help === text('/_admin/maintenance/hint/status')+ ' '+ text('/_admin/maintenance/hint/signedin') && switchOptions.note === undefined );
 const bar = findAll( form, function( el ) { return el.classList.contains('nino-admin-actionbar') } );
@@ -154,15 +167,16 @@ present( true );
 requests.length = 0;
 panel.init();
 answer( 200, { status : true, retry : 3600 } );
-let drawn = banners( content );
+let drawn = banners( rail );
 check( 'a site that shows its maintenance page gets one notice', drawn.length === 1 );
-check( '...in the workbench\'s content column, right after the heading - above every panel, not in the form\'s pane', content.children[1] === drawn[0] && content.children[0].tagName === 'H1' && drawn[0].parentNode === content );
-check( '...a status notice of the design system, saying so in the interface language', drawn[0].className === 'nino-admin-notice' && drawn[0].attributes.role === 'status'
-	&& drawn[0].textContent === text('/_admin/maintenance/banner/text') && text('/_admin/maintenance/banner/text') !== '' );
+check( '...in the slot of the rail under the brand, a link to the panel: not in the content column above a panel, and not in the form\'s pane', drawn[0].parentNode === rail && drawn[0].tagName === 'A' && banners( content ).length === 0 && content.children.length === 3 );
 
-const anchors = findAll( drawn[0], function( el ) { return el.tagName === 'A' } );
-check( '...with a link to the panel, labelled in the interface language', anchors.length === 1 && anchors[0].href === '#maintenance'
-	&& anchors[0].textContent === text('/_admin/maintenance/banner/link') && text('/_admin/maintenance/banner/link') !== '' );
+check( '...which names the panel and says in the interface language that maintenance is on, with the whole sentence as its title', drawn[0].href === '#maintenance' && drawn[0].title === text('/_admin/maintenance/banner/text') && text('/_admin/maintenance/banner/text') !== '' );
+
+const labels = findAll( drawn[0], function( el ) { return el.classList.contains('nino-admin-nav-label') } );
+const icons = findAll( drawn[0], function( el ) { return el.classList.contains('nino-admin-nav-icon') } );
+check( '...the short sentence in the label of a nav link - the name of the link on a folded rail, which shows the icon alone - and an icon that is decoration', labels.length === 1 && labels[0].textContent === text('/_admin/maintenance/banner/short') && text('/_admin/maintenance/banner/short') !== ''
+	&& icons.length === 1 && icons[0].attributes['aria-hidden'] === 'true' && icons[0].children.length === 1 );
 
 // --- a save --------------------------------------------------------------------
 
@@ -170,22 +184,22 @@ requests.length = 0;
 panel._save();
 check( 'a save posts the switch and the seconds', requests.length === 1 && requests[0].action === 'maintenance/set' && requests[0].payload.retry === '3600' && requests[0].payload.status === true );
 answer( 200, { status : true, retry : 3600 } );
-check( 'a save that leaves maintenance on keeps one notice, not two', banners( content ).length === 1 );
+check( 'a save that leaves maintenance on keeps one notice, not two', banners( rail ).length === 1 );
 
 requests.length = 0;
 panel._save();
 answer( 200, { status : false, retry : 3600 } );
-check( 'a save that answers false takes the notice away, and nothing else of the column', banners( content ).length === 0 && content.children.length === 3 && content.children[0].tagName === 'H1' );
+check( 'a save that answers false takes the notice away, and nothing else of the rail or of the column', banners( rail ).length === 0 && rail.children.length === 0 && content.children.length === 3 && content.children[0].tagName === 'H1' );
 
 requests.length = 0;
 panel._save();
 answer( 200, { status : true, retry : 7200 } );
-check( 'and one that answers true puts it back', banners( content ).length === 1 );
+check( 'and one that answers true puts it back', banners( rail ).length === 1 );
 
 requests.length = 0;
 panel._save();
 answer( 500, { error : 'could not write' } );
-check( 'a save that failed changes nothing about it, and says why in the line of the bar', banners( content ).length === 1
+check( 'a save that failed changes nothing about it, and says why in the line of the bar', banners( rail ).length === 1
 	&& findAll( content, function( el ) { return el.id === 'maintenance-form-msg' } )[0].dataset.state === 'error' );
 
 // --- asking again --------------------------------------------------------------
@@ -193,11 +207,11 @@ check( 'a save that failed changes nothing about it, and says why in the line of
 requests.length = 0;
 panel.init();
 answer( 200, { status : true, retry : 3600 } );
-check( 'asking again does not draw a second notice', banners( content ).length === 1 );
+check( 'asking again does not draw a second notice', banners( rail ).length === 1 );
 requests.length = 0;
 panel.init();
 answer( 200, { status : false, retry : 3600 } );
-check( 'and an answer that says online removes it', banners( content ).length === 0 );
+check( 'and an answer that says online removes it', banners( rail ).length === 0 );
 
 // --- a refusal -----------------------------------------------------------------
 
@@ -205,7 +219,7 @@ present( true );
 requests.length = 0;
 panel.init();
 answer( 403, { error : 'no' } );
-check( 'a refused status request draws no notice - the state is not known', banners( content ).length === 0 );
+check( 'a refused status request draws no notice - the state is not known', banners( rail ).length === 0 );
 
 // --- the bounds ---------------------------------------------------------------
 
@@ -265,7 +279,7 @@ present( true );
 requests.length = 0;
 panel.init();
 answer( 200, { status : true, retry : 3600 } );
-check( 'a shell that has no mode is told nothing, and the notice is drawn all the same', banners( content ).length === 1 );
+check( 'a shell that has no mode is told nothing, and the notice is drawn all the same', banners( rail ).length === 1 );
 
 // A feature that switched the mode on the server says so through said(): the
 // notice and the shell follow
@@ -277,16 +291,17 @@ panel.init();
 answer( 200, { status : false, retry : 3600 } );
 requests.length = 0;
 panel.said( true );
-check( 'a feature that switched the maintenance page on says so, and the notice is drawn and the shell told, with no request', banners( content ).length === 1 && told[told.length - 1] === true && requests.length === 0 );
+check( 'a feature that switched the maintenance page on says so, and the notice is drawn and the shell told, with no request', banners( rail ).length === 1 && told[told.length - 1] === true && requests.length === 0 );
 panel.said( false );
-check( '...and when it switched it off the notice goes and the shell is told', banners( content ).length === 0 && told[told.length - 1] === false );
+check( '...and when it switched it off the notice goes and the shell is told', banners( rail ).length === 0 && told[told.length - 1] === false );
 delete Nino.admin.mode;
 
 // --- the words ---------------------------------------------------------------
 
-check( 'both interface languages have the two words', [ moduleEn, moduleDe ].every( function( map ) {
-	return map['/_admin/maintenance/banner/text'] !== undefined && map['/_admin/maintenance/banner/text'] !== ''
-		&& map['/_admin/maintenance/banner/link'] !== undefined && map['/_admin/maintenance/banner/link'] !== '';
+check( 'both interface languages have the three words', [ moduleEn, moduleDe ].every( function( map ) {
+	return [ 'text', 'short', 'link' ].every( function( name ) {
+		return map['/_admin/maintenance/banner/'+ name] !== undefined && map['/_admin/maintenance/banner/'+ name] !== '';
+	} );
 } ) );
 
 done();

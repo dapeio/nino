@@ -14,6 +14,7 @@ return [
 	'[[/_admin/maintenance/hint/signedin]]'	=> 'While you’re signed in, you still see the site as usual. To check what visitors see, open it in another browser or log out.',
 	'[[/_admin/dashboard/label/maintenance]]'	=> 'Maintenance on',
 	'[[/_admin/maintenance/banner/text]]'	=> 'Maintenance is on – visitors see the maintenance page.',
+	'[[/_admin/maintenance/banner/short]]'	=> 'Maintenance is on',
 	'[[/_admin/maintenance/banner/link]]'	=> 'Go to Maintenance',
 
 	// The manual the "?" of the panel opens (see \Nino\Admin\Admin::manual()): the line of each handle its manual() names

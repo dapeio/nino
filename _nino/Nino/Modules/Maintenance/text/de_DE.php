@@ -14,6 +14,7 @@ return [
 	'[[/_admin/maintenance/hint/signedin]]'	=> 'Wer angemeldet ist, sieht die Website weiterhin wie gewohnt. Um zu prüfen, was Besucher sehen, öffne sie in einem anderen Browser oder melde Dich ab.',
 	'[[/_admin/dashboard/label/maintenance]]'	=> 'Wartungsmodus aktiv',
 	'[[/_admin/maintenance/banner/text]]'	=> 'Der Wartungsmodus ist eingeschaltet. Besucher sehen die Wartungsseite.',
+	'[[/_admin/maintenance/banner/short]]'	=> 'Wartungsmodus eingeschaltet',
 	'[[/_admin/maintenance/banner/link]]'	=> 'Zur Wartung',
 
 	// The manual the "?" of the panel opens (see \Nino\Admin\Admin::manual()): the line of each handle its manual() names
