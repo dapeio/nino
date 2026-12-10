@@ -151,17 +151,14 @@ namespace Nino {
 
 		// The tokens of the page - the first :root rule of Nino.css - by name: the kind, the words, and the value Nino.css gives the token before
 		// the factor of the brand (--brand-scale-text, --brand-scale-space) is put on it. A token cannot be worked out of itself, so that the
-		// value is held here, and written() writes it out. A suite holds Nino.css and this list to each other
+		// value is held here, and written() writes it out. Space 2 to 6 are no tokens: Nino.css works them out of space 1 and the multiplier
+		// --page-space-spread. A suite holds Nino.css and this list to each other
 		public const array PAGE = [
 			'--page-size'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Schriftgröße der Seite', 'en_US' => 'Size of the page' ], 'value' => '100%' ],
 			'--page-width'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Breite der Seite', 'en_US' => 'Width of the page' ], 'value' => '72rem' ],
 			'--page-gutter'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Rand der Seite', 'en_US' => 'Gutter of the page' ], 'value' => 'var(--page-space-3)' ],
 			'--page-space-1'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 1', 'en_US' => 'Space 1' ], 'value' => '.25rem' ],
-			'--page-space-2'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 2', 'en_US' => 'Space 2' ], 'value' => '.5rem' ],
-			'--page-space-3'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 3', 'en_US' => 'Space 3' ], 'value' => '1rem' ],
-			'--page-space-4'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 4', 'en_US' => 'Space 4' ], 'value' => '1.5rem' ],
-			'--page-space-5'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 5', 'en_US' => 'Space 5' ], 'value' => '2.5rem' ],
-			'--page-space-6'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 6', 'en_US' => 'Space 6' ], 'value' => '4rem' ],
+			'--page-space-spread'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Multiplikator', 'en_US' => 'Multiplier' ], 'value' => '1', 'min' => .25, 'max' => 2, 'step' => .05 ],
 			'--page-text-1'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 1', 'en_US' => 'Text size 1' ], 'value' => '.875rem' ],
 			'--page-text-2'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 2', 'en_US' => 'Text size 2' ], 'value' => '1rem' ],
 			'--page-text-3'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 3', 'en_US' => 'Text size 3' ], 'value' => '1.125rem' ],

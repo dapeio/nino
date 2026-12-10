@@ -10,7 +10,8 @@ declare(strict_types=1);
  *													 token of a group as the register gives it (with its default) and on a token of the page, whose factor of the brand
  *													 is written once
  *												B. \Nino\Components::PAGE and the first :root rule of Nino.css hold each other: every token of the list is in the rule with
- *													 its value - with the factor of the brand put on a space and a text - and every token of the page in the rule is in the list
+ *													 its value - with the factor of the brand put on space 1 and a text - and every token of the page in the rule is in the list or is
+ *													 space 2 to 6, which the rule works out of space 1 and the multiplier
  *
  *	Usage: php tests/tokens-smoke.php
  */
@@ -204,25 +205,27 @@ check( 'a token as the register gives it - with the default of the first :root r
 
 $page = \Nino\Components::PAGE;
 
-check( 'the page has 22 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, no other has them',
-	count( $page ) === 22 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
-	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['min'] ) === true ) ) === [ '--page-leading', '--page-weight-title', '--page-weight-text' ]
-	&& array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' ) ) === [ '--page-leading', '--page-weight-title', '--page-weight-text' ]
+check( 'the page has 18 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, no other has them',
+	count( $page ) === 18 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['min'] ) === true ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text' ]
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text' ]
+	&& array_keys( $page )[4] === '--page-space-spread' && array_keys( $page )[3] === '--page-space-1' && array_intersect_key( $page, array_flip( [ '--page-space-2', '--page-space-3', '--page-space-4', '--page-space-5', '--page-space-6' ] ) ) === []
+	&& $page['--page-space-spread']['min'] === .25 && $page['--page-space-spread']['max'] === 2 && $page['--page-space-spread']['step'] === .05 && $page['--page-space-spread']['value'] === '1'
 	&& $page['--page-leading']['min'] === .8 && $page['--page-leading']['max'] === 2.4 && $page['--page-leading']['step'] === .05 && $page['--page-weight-title']['min'] === 100 && $page['--page-weight-text']['max'] === 900 && $page['--page-weight-text']['step'] === 100 );
 check( '...the value of a number of the list is a value of its own grid',
 	array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' && \Nino\Components::validValue( $token, $token['value'] ) !== true ) === [] );
 
 check( 'a share of a space or a text of the page has the factor of the brand once: calc( ( <value> ) * <N / 100> * var(--brand-scale-space or text) )',
-	\Nino\Components::written( $page['--page-space-3'], '150%' ) === 'calc( ( 1rem ) * 1.5 * var(--brand-scale-space) )'
+	\Nino\Components::written( $page['--page-space-1'], '150%' ) === 'calc( ( .25rem ) * 1.5 * var(--brand-scale-space) )'
 	&& \Nino\Components::written( $page['--page-space-1'], '100%' ) === 'calc( ( .25rem ) * 1 * var(--brand-scale-space) )'
 	&& \Nino\Components::written( $page['--page-text-6'], '110%' ) === 'calc( ( clamp( 2rem, 1.3rem + 3.2vw, 3.5rem ) ) * 1.1 * var(--brand-scale-text) )'
 	&& \Nino\Components::written( $page['--page-text-1'], '12.5%' ) === 'calc( ( .875rem ) * 0.125 * var(--brand-scale-text) )' );
 check( '...a fixed rem, px, ch, vw or vh of a space or a text of the page has it once as well, and em has none, a 0 is 0px',
-	\Nino\Components::written( $page['--page-space-5'], '3rem' ) === 'calc( 3rem * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-text-2'], '999px' ) === 'calc( 999px * var(--brand-scale-text) )'
-	&& \Nino\Components::written( $page['--page-space-2'], '0' ) === '0px' && \Nino\Components::written( $page['--page-text-2'], '2em' ) === '2em'
-	&& \Nino\Components::written( $page['--page-space-2'], '4vw' ) === 'calc( 4vw * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-text-2'], '70ch' ) === 'calc( 70ch * var(--brand-scale-text) )'
+	\Nino\Components::written( $page['--page-space-1'], '3rem' ) === 'calc( 3rem * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-text-2'], '999px' ) === 'calc( 999px * var(--brand-scale-text) )'
+	&& \Nino\Components::written( $page['--page-space-1'], '0' ) === '0px' && \Nino\Components::written( $page['--page-text-2'], '2em' ) === '2em'
+	&& \Nino\Components::written( $page['--page-space-1'], '4vw' ) === 'calc( 4vw * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-text-2'], '70ch' ) === 'calc( 70ch * var(--brand-scale-text) )'
 	&& \Nino\Components::written( $page['--page-gutter'], '10vh' ) === 'calc( 10vh * var(--brand-scale-space) )' );
-check( '...the gutter and the scroll pad read --page-space-3, which has the factor in it: a share of them is a share of that, and a length of their own gets it once',
+check( '...the gutter and the scroll pad read --page-space-3, which has the factor in it through space 1: a share of them is a share of that, and a length of their own gets it once',
 	\Nino\Components::written( $page['--page-gutter'], '150%' ) === 'calc( ( var(--page-space-3) ) * 1.5 )' && \Nino\Components::written( $page['--page-scroll-pad'], '120%' ) === 'calc( ( calc( 3rem + 2 * var(--page-space-3) ) ) * 1.2 )'
 	&& \Nino\Components::written( $page['--page-gutter'], '2rem' ) === 'calc( 2rem * var(--brand-scale-space) )' && \Nino\Components::written( $page['--page-scroll-pad'], '6rem' ) === 'calc( 6rem * var(--brand-scale-space) )' );
 
@@ -248,6 +251,10 @@ check( 'a length of the page has none: a share of the radius is calc( ( .375rem 
 check( 'the other kinds of the page are written as the kinds of a group are: a time, a number',
 	\Nino\Components::written( $page['--page-motion'], '200ms' ) === '200ms' && \Nino\Components::validValue( $page['--page-motion'], '1m' ) === false
 	&& \Nino\Components::written( $page['--page-weight-title'], '600' ) === '600' && \Nino\Components::validValue( $page['--page-weight-title'], '650' ) === false && \Nino\Components::validValue( $page['--page-leading'], '2.45' ) === false );
+check( 'the multiplier of the spaces is a number on the grid of .05 from .25 to 2, written as it is given with no factor of the brand: 1, 1.5, .5, 0.25 and 2 are values, .2, 2.05, 1.27, 0, -1 and a text are not',
+	array_filter( [ '1', '1.5', '.5', '0.25', '2', '1.05' ], static fn( string $value ): bool => \Nino\Components::validValue( $page['--page-space-spread'], $value ) !== true ) === []
+	&& array_filter( [ '.2', '2.05', '1.27', '0', '-1', '3', 'wide', '1.5rem', '150%' ], static fn( string $value ): bool => \Nino\Components::validValue( $page['--page-space-spread'], $value ) !== false ) === []
+	&& \Nino\Components::written( $page['--page-space-spread'], '1.5' ) === '1.5' && \Nino\Components::written( $page['--page-space-spread'], '.5' ) === '.5' && \Nino\Components::written( $page['--page-space-spread'], '2' ) === '2' );
 
 echo "\n";
 
@@ -266,8 +273,8 @@ $differing = [];
 
 foreach( \Nino\Components::PAGE as $name => $token ) {
 
-	// The six spaces and the six texts are written with the factor of the brand of their kind; the others - the gutter and the scroll pad, which read a space that has it - as they are
-	$expected = preg_match( '/^--page-(space|text)-\d$/D', $name, $kind ) === 1 ? 'calc( '. $token['value']. ' * var(--brand-scale-'. $kind[1]. ') )' : $token['value'];
+	// Space 1 and the six texts are written with the factor of the brand of their kind; the others - the gutter and the scroll pad, which read a space that has it - as they are
+	$expected = preg_match( '/^--page-(?:(space)-1|(text)-\d)$/D', $name, $kind ) === 1 ? 'calc( '. $token['value']. ' * var(--brand-scale-'. ( $kind[1] !== '' ? $kind[1] : $kind[2] ). ') )' : $token['value'];
 
 	if( isset( $root[$name] ) === false )
 		$missing[] = $name;
@@ -278,9 +285,22 @@ foreach( \Nino\Components::PAGE as $name => $token ) {
 check( 'every token of the list is in the first :root rule of Nino.css'. ( $missing === [] ? '' : ' - missing: '. implode( ', ', $missing ) ), $missing === [] );
 check( '...with the value the list gives it - the factor of the brand put on a space and a text'. ( $differing === [] ? '' : ' - '. implode( '; ', $differing ) ), $differing === [] );
 
-$unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && isset( \Nino\Components::PAGE[$name] ) === false ) );
+// Space 2 to 6 are no tokens: the rule works each out of space 1 and the multiplier, with the ratio 2 : 4 : 6 : 10 : 16 - the factor of the brand sits in space 1 alone
+$ratios = [ 2 => 1, 3 => 3, 4 => 5, 5 => 9, 6 => 15 ];
+$spaces = [];
 
-check( 'every token of the page in that rule is in the list'. ( $unknown === [] ? '' : ' - not in it: '. implode( ', ', $unknown ) ), $unknown === [] );
+foreach( $ratios as $step => $more )
+	if( ( $root['--page-space-'. $step] ?? '' ) !== 'calc( var(--page-space-1) * ( 1 + '. $more. ' * var(--page-space-spread) ) )' )
+		$spaces[] = '--page-space-'. $step. ': "'. ( $root['--page-space-'. $step] ?? 'missing' ). '"';
+
+check( 'space 2 to 6 are in the rule with the formula calc( var(--page-space-1) * ( 1 + <ratio - 1> * var(--page-space-spread) ) ), the ratio - 1 being 1, 3, 5, 9 and 15, and none of them is a token of the list'. ( $spaces === [] ? '' : ' - '. implode( '; ', $spaces ) ),
+	$spaces === [] && array_intersect_key( \Nino\Components::PAGE, array_flip( array_map( static fn( int $step ): string => '--page-space-'. $step, array_keys( $ratios ) ) ) ) === []
+	&& preg_match_all( '/--brand-scale-space/', implode( ' ', array_intersect_key( $root, array_flip( array_map( static fn( int $step ): string => '--page-space-'. $step, array_keys( $ratios ) ) ) ) ) ) === 0 );
+check( 'space 1 has the factor of the brand once, and the rule has the multiplier at 1', ( $root['--page-space-1'] ?? '' ) === 'calc( .25rem * var(--brand-scale-space) )' && ( $root['--page-space-spread'] ?? '' ) === '1' );
+
+$unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && isset( \Nino\Components::PAGE[$name] ) === false && preg_match( '/^--page-space-[2-6]$/D', $name ) !== 1 ) );
+
+check( 'every token of the page in that rule is in the list, but space 2 to 6'. ( $unknown === [] ? '' : ' - not in it: '. implode( ', ', $unknown ) ), $unknown === [] );
 check( '...what the rules of Nino.css set outside of it, --page-bleed and --page-motion under reduced motion, are no tokens of the list', isset( \Nino\Components::PAGE['--page-bleed'] ) === false && isset( $root['--page-bleed'] ) === false );
 
 ninoDone( $app );
