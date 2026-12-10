@@ -88,14 +88,18 @@ namespace Nino {
 		// for each recipient, in an hour
 		public const string CONFIRM = 'confirm';
 
-		// The caps of the kind CONFIRM, the tries an hour. A network may ask for twenty: a class or a workshop of a dozen people behind one
-		// router signs up within the hour, where the cap of the client (5 by default) stops a class of six, and a stranger without an account
-		// sends no more than twenty mails an hour from one network. A recipient may be written three
-		// times an hour from all networks together: a person who did not see the first mail tries twice more, and an address that is
-		// somebody else's is bothered three times at most, whoever is typing it. The counters have names of their own, no other counter of the
-		// toolset has them, and the cap of the client ('ratelimit') neither counts the kind nor keeps it out
-		public const int CONFIRM_NET_CAP = 20;
-		public const int CONFIRM_TO_CAP = 3;
+		// The caps of the kind CONFIRM, the tries an hour. A sign-up writes two mails of the kind to the same address: the link, then the confirmation
+		// once the link is followed. A network may ask for sixty: a class or a workshop of thirty people behind one router signs up within the hour,
+		// link and confirmation each, where the cap of the client (5 by default) stops a class of six, and a stranger without an account sends no more
+		// than sixty mails an hour from one network. A recipient may be written twenty times an hour from all networks together: ten sign-ups of one
+		// person to ten events, or a person who did not see the first mails and tries once more, and an address that is somebody else's is bothered twenty
+		// times at most, whoever is typing it. The counters have names of their own, no other counter of the toolset has them, and the cap of the
+		// client ('ratelimit') neither counts the kind nor keeps it out. Measured against the sign-up of CrmWorkshops, whose tries of the first
+		// step are half the cap of the network: with twenty and three the confirmation of a second sign-up of one address was refused
+		// The cap of a network is as large as the places of visitors in the outbox (MailQueue::MAX_CLIENT): one network can fill them within the hour,
+		// and each run of the delivery frees what it sends
+		public const int CONFIRM_NET_CAP = 60;
+		public const int CONFIRM_TO_CAP = 20;
 		private const string CONFIRM_NET_COUNTER = 'mailconfirm-net';
 		private const string CONFIRM_TO_COUNTER = 'mailconfirm-to';
 

@@ -45,6 +45,13 @@ $waiting = static function() use ( $path ): array {
 	$state = \Nino\MailQueue::decode( (string) @file_get_contents( $path( \Nino\MailQueue::WAITING ) ) );
 	return is_array( $state ) === true ? array_column( (array) ( $state['waiting'] ?? [] ), null, 'id' ) : [];
 };
+// The outbox holds MailQueue::MAX_CLIENT mails of visitors, as many as the cap of a network: a check past the cap empties the outbox first, as
+// the delivery does, and keeps the counters
+$empty = static function() use ( &$appData, $path ): void {
+	@unlink( $path( \Nino\MailQueue::WAITING ) );
+	@unlink( $path( \Nino\MailQueue::KEYS ) );
+	unset( $appData['./nino/filesystem/cache'] );
+};
 $reset = static function() use ( &$appData, $path ): void {
 	ninoCountersReset( $appData );
 	@unlink( $path( \Nino\MailQueue::WAITING ) );
@@ -62,25 +69,47 @@ echo "The caps of the kind\n";
 $reset();
 $answers = [];
 
-for( $i = 1; $i <= \Nino\Mail::CONFIRM_NET_CAP + 1; $i++ )
+for( $i = 1; $i <= \Nino\Mail::CONFIRM_NET_CAP; $i++ )
 	$answers[] = \Nino\Mail::queue( $appData, $mail( $i ), \Nino\Mail::CONFIRM );
 
-check( 'the caps are the ones the manual names: 20 an hour for a network, 3 for a recipient', \Nino\Mail::CONFIRM_NET_CAP === 20 && \Nino\Mail::CONFIRM_TO_CAP === 3 );
-check( 'twenty mails of the kind from one network are taken, each with an id', count( array_filter( array_slice( $answers, 0, 20 ) ) ) === 20 && count( $waiting() ) === 20 );
-check( 'the 21st from that network is refused as ratelimited, and rateLimited() says so', $answers[20] === '' && \Nino\Mail::queueRefused( $appData ) === 'ratelimited' && \Nino\Mail::rateLimited( $appData ) === true && count( $waiting() ) === 20 );
+$held = count( $waiting() );
+$empty();
+$answers[] = \Nino\Mail::queue( $appData, $mail( \Nino\Mail::CONFIRM_NET_CAP + 1 ), \Nino\Mail::CONFIRM );
+
+check( 'the caps are the ones the manual names: 60 an hour for a network, 20 for a recipient', \Nino\Mail::CONFIRM_NET_CAP === 60 && \Nino\Mail::CONFIRM_TO_CAP === 20 );
+check( 'sixty mails of the kind from one network are taken, each with an id', count( array_filter( array_slice( $answers, 0, 60 ) ) ) === 60 && $held === 60 );
+check( 'the 61st from that network is refused as ratelimited, and rateLimited() says so', $answers[60] === '' && \Nino\Mail::queueRefused( $appData ) === 'ratelimited' && \Nino\Mail::rateLimited( $appData ) === true && $waiting() === [] );
+
+// The two steps of a sign-up: thirty people behind one router each get the link, then the confirmation once they follow it - two mails of the kind
+// to each address from one network, the sixty the network may ask for in an hour
+$reset();
+$_SERVER['REMOTE_ADDR'] = '192.0.2.40';
+$links = [];
+$confirmations = [];
+
+for( $i = 1; $i <= 30; $i++ )
+	$links[] = \Nino\Mail::queue( $appData, $mail( $i ), \Nino\Mail::CONFIRM );
+
+for( $i = 1; $i <= 30; $i++ )
+	$confirmations[] = \Nino\Mail::queue( $appData, [ 'subject' => 'Confirmed' ] + $mail( $i ), \Nino\Mail::CONFIRM );
+
+check( 'thirty people of one network each get the link and then the confirmation: all sixty mails are taken', count( array_filter( $links ) ) === 30 && count( array_filter( $confirmations ) ) === 30 && count( $waiting() ) === 60 );
+$empty();
+check( '...and a 31st person of that network is refused the link as ratelimited', \Nino\Mail::queue( $appData, $mail( 31 ), \Nino\Mail::CONFIRM ) === '' && \Nino\Mail::queueRefused( $appData ) === 'ratelimited' && $waiting() === [] );
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 
 $reset();
 $_SERVER['REMOTE_ADDR'] = '198.51.100.1';
 $victim = [ 'to' => 'Victim@Example.org', 'subject' => 'Confirm', 'body' => '<p>Your link</p>', 'replyTo' => '' ];
 $one = [];
 
-foreach( [ '198.51.100.1', '198.51.100.2', '198.51.100.3', '198.51.100.4' ] as $address ) {
-	$_SERVER['REMOTE_ADDR'] = $address;
+for( $i = 1; $i <= \Nino\Mail::CONFIRM_TO_CAP + 1; $i++ ) {
+	$_SERVER['REMOTE_ADDR'] = '198.51.100.'. $i;
 	$one[] = \Nino\Mail::queue( $appData, $victim, \Nino\Mail::CONFIRM );
 	$reason = \Nino\Mail::queueRefused( $appData );
 }
 
-check( 'one address is taken three times an hour over all networks: the 4th, from a fourth network, is refused as ratelimited', $one[0] !== '' && $one[1] !== '' && $one[2] !== '' && $one[3] === '' && $reason === 'ratelimited' && \Nino\Mail::rateLimited( $appData ) === true && count( $waiting() ) === 3 );
+check( 'one address is taken twenty times an hour over all networks: the 21st, from a 21st network, is refused as ratelimited', count( array_filter( array_slice( $one, 0, 20 ) ) ) === 20 && $one[20] === '' && $reason === 'ratelimited' && \Nino\Mail::rateLimited( $appData ) === true && count( $waiting() ) === 20 );
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
 $upper = [ 'to' => 'VICTIM@EXAMPLE.ORG' ] + $victim;
 check( '...the recipient is the address in lower case: another way of writing it is the same one', \Nino\Mail::queue( $appData, $upper, \Nino\Mail::CONFIRM ) === '' && \Nino\Mail::queueRefused( $appData ) === 'ratelimited' );
@@ -92,6 +121,7 @@ $cap = \Nino\Mail::CONFIRM_NET_CAP;
 for( $i = 1; $i <= $cap; $i++ )
 	\Nino\Mail::queue( $appData, $mail( $i ), \Nino\Mail::CONFIRM );
 
+$empty();
 $before = $toTries( 'person1@example.com' );
 \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM );
 \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM );
@@ -121,7 +151,12 @@ $appData['/nino/mail/cap'] = 0;
 
 $reset();
 $appData['/nino/mail/cap'] = 0;
-check( 'a cap of the client of 0 (none) leaves the caps of the kind in force: the 4th mail to one address is refused', \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM ) !== '' && \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM ) !== '' && \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM ) !== '' && \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM ) === '' );
+$zero = [];
+
+for( $i = 1; $i <= \Nino\Mail::CONFIRM_TO_CAP + 1; $i++ )
+	$zero[] = \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM );
+
+check( 'a cap of the client of 0 (none) leaves the caps of the kind in force: the 21st mail to one address is refused', count( array_filter( array_slice( $zero, 0, 20 ) ) ) === 20 && $zero[20] === '' && \Nino\Mail::queueRefused( $appData ) === 'ratelimited' );
 
 echo "\n";
 echo "The address that counts\n";
@@ -140,10 +175,13 @@ check( '...the plain form of the address is taken', \Nino\Mail::queue( $appData,
 $reset();
 $names = [];
 
+for( $i = 1; $i <= \Nino\Mail::CONFIRM_TO_CAP - 3; $i++ )
+	\Nino\Mail::queue( $appData, [ 'to' => 'victim@example.org' ] + $mail( 1 ), \Nino\Mail::CONFIRM );
+
 foreach( [ 'Someone <victim@example.org>', 'Other <victim@example.org>', 'victim@example.org', 'Third <victim@example.org>' ] as $address )
 	$names[] = \Nino\Mail::queue( $appData, [ 'to' => $address ] + $mail( 1 ), \Nino\Mail::CONFIRM );
 
-check( 'the recipient is the checked address, not the text that was given: three spellings with a name are one recipient, and the 4th is refused', $names[0] !== '' && $names[1] !== '' && $names[2] !== '' && $names[3] === '' && $toTries( 'victim@example.org' ) === 4 );
+check( 'the recipient is the checked address, not the text that was given: after 17 plain tries, three spellings with a name and the plain one are one recipient, and the 21st is refused', $names[0] !== '' && $names[1] !== '' && $names[2] !== '' && $names[3] === '' && $toTries( 'victim@example.org' ) === 21 );
 
 $reset();
 \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM );
