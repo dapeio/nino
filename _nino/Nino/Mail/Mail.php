@@ -83,8 +83,8 @@ namespace Nino {
 		public const string OWNER = 'owner';
 
 		// The kind of a mail to the address the visitor gives in this request, or proves with a token of a link, for queue() alone: the
-		// confirmation of a sign-up. It is kept as a mail of the kind CLIENT, with the delivery and the places (MailQueue::MAX_CLIENT) of one,
-		// and is held to caps of its own, not to the cap of the client (see queue()): CONFIRM_NET_CAP for each network and CONFIRM_TO_CAP
+		// confirmation of a sign-up. It is kept as a mail of the kind CLIENT, marked as the kind CONFIRM, with the delivery of one and
+		// a share of its places: at most half of MailQueue::MAX_CLIENT (MailQueue::MAX_CONFIRM) wait at once. It is held to caps of its own, not to the cap of the client (see queue()): CONFIRM_NET_CAP for each network and CONFIRM_TO_CAP
 		// for each recipient, in an hour
 		public const string CONFIRM = 'confirm';
 
@@ -96,8 +96,9 @@ namespace Nino {
 		// times at most, whoever is typing it. The counters have names of their own, no other counter of the toolset has them, and the cap of the
 		// client ('ratelimit') neither counts the kind nor keeps it out. Measured against the sign-up of CrmWorkshops, whose tries of the first
 		// step are half the cap of the network: with twenty and three the confirmation of a second sign-up of one address was refused
-		// The cap of a network is as large as the places of visitors in the outbox (MailQueue::MAX_CLIENT): one network can fill them within the hour,
-		// and each run of the delivery frees what it sends
+		// The cap of a network is as large as the places of visitors in the outbox (MailQueue::MAX_CLIENT), and the places the kind may hold
+		// at once are half of them (MailQueue::MAX_CONFIRM): where the delivery stops, one network gets that half and then 'full', and the
+		// other half stays for the mails of other visitors; each run of the delivery frees what it sends
 		public const int CONFIRM_NET_CAP = 60;
 		public const int CONFIRM_TO_CAP = 20;
 		private const string CONFIRM_NET_COUNTER = 'mailconfirm-net';
@@ -269,7 +270,7 @@ namespace Nino {
 		 *	What the outbox does not take it refuses here, at the call, and says why in queueRefused(): a mail that is no
 		 *	mail ('invalid': an address that is none, a subject or a reply address that is too long, a key over 200 bytes,
 		 *	a kind that is none), one over MailQueue::MAX_BYTES ('size'), an outbox that holds MailQueue::MAX_WAITING mails
-		 *	already, or MailQueue::MAX_CLIENT of a visitor's ('full'), a key that belongs to another mail ('conflict'), a client over its cap ('ratelimited', and rateLimited() says so), a file that cannot be written
+		 *	already, or MailQueue::MAX_CLIENT of a visitor's, or MailQueue::MAX_CONFIRM of the kind CONFIRM ('full'), a key that belongs to another mail ('conflict'), a client over its cap ('ratelimited', and rateLimited() says so), a file that cannot be written
 		 *	('unwritable'). Nothing is queued and nothing is dropped silently. The mail is cleaned as send() cleans it - no
 		 *	line break, no nul byte in a subject - and checked again when it is delivered, since the file is one a person can edit.
 		 *	An address or a reply address with a control character in it, a reply address that is a list, and a text that is no
@@ -293,8 +294,10 @@ namespace Nino {
 		 *
 		 *	The kind CONFIRM is the confirmation of a sign-up, for the feature that sends it to the address the visitor writes in this very
 		 *	request, or to one a token of a link has proved to be theirs: never an address read from a stored row that another request wrote, never
-		 *	one of a third party. It goes the way of a mail of the kind CLIENT - the same checks, the same places of the visitors, the same file, the
-		 *	same delivery, and it is stored as a mail of that kind - but is counted by two caps of its own and not by the cap of the client: first
+		 *	one of a third party. It goes the way of a mail of the kind CLIENT - the same checks, the same file, the
+		 *	same delivery, and it is stored as a mail of that kind, marked - and the places of the visitors are shared: of MailQueue::MAX_CLIENT
+		 *	it holds at most MailQueue::MAX_CONFIRM, and over that it is 'full' from the look before the caps, which counts no try, so that one network cannot
+		 *	take every place of the visitors where the delivery stops. It is counted by two caps of its own and not by the cap of the client: first
 		 *	CONFIRM_NET_CAP tries an hour for the network of the client, then CONFIRM_TO_CAP an hour for the recipient over all networks (the address
 		 *	in lower case, nothing else of it changed). A try that the network refuses is not counted for the recipient. A mail over a cap is
 		 *	refused as 'ratelimited' and rateLimited() says so, as for CLIENT; a key that is known answers its id and counts nothing. An address with a quoted local part or a domain literal is 'invalid' for the kind. CONFIRM is a kind of queue() alone: sendSystem() refuses it, and send() and sendAll() have no
@@ -409,7 +412,13 @@ namespace Nino {
 			$kind			= $void === true || $confirm === true ? self::CLIENT : $kind;
 			$hash			= $key === '' ? '' : hash( 'sha256', $key );
 			$content	= $void === true ? hash_hmac( 'sha256', (string) json_encode( [ self::VOID, $checked['mail'] ] ), $secret ) : hash( 'sha256', (string) json_encode( [ $kind, $checked['mail'] ] ) );
-			$known		= \Nino\MailQueue::peek( $appData, $kind, $hash );
+
+			// The outbox is asked for the kind CONFIRM, which it keeps as CLIENT and takes only up to its share of the places (MailQueue::MAX_CONFIRM).
+			// The order of the three answers keeps the counters true, measured with the counters of a network that is refused: a key that
+			// is known answers its id first, even where the share is full; a 'full' comes before any counter below, so that a mail the outbox
+			// has no place for counts nothing for the network and nothing for the recipient; the caps come last
+			$placed		= $confirm === true ? self::CONFIRM : $kind;
+			$known		= \Nino\MailQueue::peek( $appData, $placed, $hash );
 
 			if( $known['id'] !== '' )
 				return $known['content'] === $content ? $known['id'] : self::_refused( $appData, 'conflict' );
@@ -447,7 +456,7 @@ namespace Nino {
 					return self::_refused( $appData, 'size' );
 			}
 
-			$added = \Nino\MailQueue::add( $appData, $checked['mail'], $kind, $hash, $content, $expires );
+			$added = \Nino\MailQueue::add( $appData, $checked['mail'], $placed, $hash, $content, $expires );
 
 			return $added['id'] !== '' ? $added['id'] : self::_refused( $appData, $added['refused'] );
 		}

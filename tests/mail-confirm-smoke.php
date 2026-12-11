@@ -6,7 +6,8 @@ declare(strict_types=1);
  *	mail-confirm-smoke.php	The kind \Nino\Mail::CONFIRM, the confirmation of a sign-up to the address the visitor gives: queue() takes it,
  *												stores it as a mail of the kind CLIENT, and holds it to two caps of its own - CONFIRM_NET_CAP an hour for the
  *												network of the client, then CONFIRM_TO_CAP an hour for the recipient over all networks - and not to the cap of
- *												the client, which neither counts it nor keeps it out. The caps are pinned by calls of the kernel and by requests
+ *												the client, which neither counts it nor keeps it out, and to a share of the places of the visitors in the outbox
+ *												(MailQueue::MAX_CONFIRM), over which it is 'full'. The caps are pinned by calls of the kernel and by requests
  *												of a site, six people behind one router signing up through a route of a fixture feature. The mails go to a
  *												transport of the test, and mail() is switched off.
  *
@@ -66,18 +67,25 @@ $toTries = static fn( string $address ): int => $tries( 'mailconfirm-to', $addre
 
 echo "The caps of the kind\n";
 
+// The outbox takes MailQueue::MAX_CONFIRM of the kind at once: the delivery empties it after each half of the sixty a network may ask for
 $reset();
 $answers = [];
+$held = 0;
 
-for( $i = 1; $i <= \Nino\Mail::CONFIRM_NET_CAP; $i++ )
+for( $i = 1; $i <= \Nino\Mail::CONFIRM_NET_CAP; $i++ ) {
+
 	$answers[] = \Nino\Mail::queue( $appData, $mail( $i ), \Nino\Mail::CONFIRM );
 
-$held = count( $waiting() );
-$empty();
+	if( $i % \Nino\MailQueue::MAX_CONFIRM === 0 ) {
+		$held += count( $waiting() );
+		$empty();
+	}
+}
+
 $answers[] = \Nino\Mail::queue( $appData, $mail( \Nino\Mail::CONFIRM_NET_CAP + 1 ), \Nino\Mail::CONFIRM );
 
 check( 'the caps are the ones the manual names: 60 an hour for a network, 20 for a recipient', \Nino\Mail::CONFIRM_NET_CAP === 60 && \Nino\Mail::CONFIRM_TO_CAP === 20 );
-check( 'sixty mails of the kind from one network are taken, each with an id', count( array_filter( array_slice( $answers, 0, 60 ) ) ) === 60 && $held === 60 );
+check( 'sixty mails of the kind from one network are taken, each with an id, thirty waiting at once and the next thirty after the delivery', count( array_filter( array_slice( $answers, 0, 60 ) ) ) === 60 && $held === 60 );
 check( 'the 61st from that network is refused as ratelimited, and rateLimited() says so', $answers[60] === '' && \Nino\Mail::queueRefused( $appData ) === 'ratelimited' && \Nino\Mail::rateLimited( $appData ) === true && $waiting() === [] );
 
 // The two steps of a sign-up: thirty people behind one router each get the link, then the confirmation once they follow it - two mails of the kind
@@ -90,10 +98,13 @@ $confirmations = [];
 for( $i = 1; $i <= 30; $i++ )
 	$links[] = \Nino\Mail::queue( $appData, $mail( $i ), \Nino\Mail::CONFIRM );
 
+$linksWaiting = count( $waiting() );
+$empty();
+
 for( $i = 1; $i <= 30; $i++ )
 	$confirmations[] = \Nino\Mail::queue( $appData, [ 'subject' => 'Confirmed' ] + $mail( $i ), \Nino\Mail::CONFIRM );
 
-check( 'thirty people of one network each get the link and then the confirmation: all sixty mails are taken', count( array_filter( $links ) ) === 30 && count( array_filter( $confirmations ) ) === 30 && count( $waiting() ) === 60 );
+check( 'thirty people of one network each get the link and then, after the delivery of the links, the confirmation: all sixty mails are taken', count( array_filter( $links ) ) === 30 && count( array_filter( $confirmations ) ) === 30 && $linksWaiting === 30 && count( $waiting() ) === 30 );
 $empty();
 check( '...and a 31st person of that network is refused the link as ratelimited', \Nino\Mail::queue( $appData, $mail( 31 ), \Nino\Mail::CONFIRM ) === '' && \Nino\Mail::queueRefused( $appData ) === 'ratelimited' && $waiting() === [] );
 $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
@@ -118,10 +129,14 @@ $reset();
 $_SERVER['REMOTE_ADDR'] = '203.0.113.9';
 $cap = \Nino\Mail::CONFIRM_NET_CAP;
 
-for( $i = 1; $i <= $cap; $i++ )
+for( $i = 1; $i <= $cap; $i++ ) {
+
 	\Nino\Mail::queue( $appData, $mail( $i ), \Nino\Mail::CONFIRM );
 
-$empty();
+	if( $i % \Nino\MailQueue::MAX_CONFIRM === 0 )
+		$empty();
+}
+
 $before = $toTries( 'person1@example.com' );
 \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM );
 \Nino\Mail::queue( $appData, $mail( 1 ), \Nino\Mail::CONFIRM );
@@ -232,6 +247,18 @@ final class ConfirmFixture {
 	}
 }
 
+// A route of a fixture feature: the contact form of a visitor, one mail of the kind CLIENT to the owner of the site
+final class ConfirmContactFixture {
+
+	public static function contact( array &$appData, array &$request ): void {
+
+		$id = \Nino\Mail::queue( $appData, [ 'to' => 'owner@example.com', 'subject' => 'Contact', 'body' => '<p>Hello</p>', 'replyTo' => '' ] );
+
+		$request['/nino/http/response']['statusCode'] = 303;
+		$request['/nino/http/response']['header']['Location'] = $id !== '' ? '/contact?state=sent' : '/contact?state='. \Nino\Mail::queueRefused( $appData );
+	}
+}
+
 $reset();
 $appData['/nino/mail/cap'] = 5;
 $site = $appData;
@@ -251,5 +278,139 @@ $_POST = [];
 $recipients = array_column( $waiting(), 'to' );
 sort( $recipients );
 check( 'six people from one network each sign up: all six answers lead to the page of the sent mail and all six confirmations are in the outbox', $locations === array_fill( 0, 6, '/signup?state=sent' ) && count( $recipients ) === 6 && $recipients === [ 'class1@example.com', 'class2@example.com', 'class3@example.com', 'class4@example.com', 'class5@example.com', 'class6@example.com' ] );
+
+echo "\n";
+echo "The share of the places of the visitors\n";
+
+// The delivery stands still in this part: no run of it, so what a network is let to queue waits. The kind may hold half of the places of the
+// visitors (MailQueue::MAX_CONFIRM) and the other half is for the mails of other visitors. Every mail is asked from a network of its own where
+// the cap of the client (5) or the caps of the kind would end the test before the share does
+$share = \Nino\MailQueue::MAX_CONFIRM;
+$from = static function( string $ip, callable $call ) {
+	$_SERVER['REMOTE_ADDR'] = $ip;
+	$answer = $call();
+	$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+	return $answer;
+};
+// The calls work on $appData itself: an arrow function would hand them a copy of it
+$confirm = static function( string $ip, int $i, string $key = '' ) use ( &$appData, $mail, $from ): string {
+	return $from( $ip, static function() use ( &$appData, $mail, $i, $key ): string {
+		return \Nino\Mail::queue( $appData, $mail( $i ), \Nino\Mail::CONFIRM, $key );
+	} );
+};
+$client = static function( string $ip, int $i ) use ( &$appData, $mail, $from ): string {
+	return $from( $ip, static function() use ( &$appData, $mail, $i ): string {
+		return \Nino\Mail::queue( $appData, $mail( $i ) );
+	} );
+};
+$appData['/nino/mail/cap'] = 5;
+
+check( 'the share of the kind is half of the places of the visitors', $share === 30 && $share === \Nino\MailQueue::MAX_CLIENT >> 1 );
+
+$reset();
+$answers = [];
+$why = [];
+
+for( $i = 1; $i <= \Nino\Mail::CONFIRM_NET_CAP; $i++ ) {
+
+	$answers[$i] = $confirm( '192.0.2.1', $i );
+	$why[$i] = \Nino\Mail::queueRefused( $appData );
+}
+
+check( 'sixty mails of the kind from one network with no delivery: thirty are taken, thirty are refused as full, and the counter of the network holds thirty', count( array_filter( $answers ) ) === 30 && count( array_filter( $why, static fn( string $reason ): bool => $reason === 'full' ) ) === 30 && count( $waiting() ) === 30 && $tries( 'mailconfirm-net', '192.0.2.1' ) === 30 );
+
+$other = $client( '198.51.100.7', 1001 );
+check( '...the next mail of a visitor of another network is taken', $other !== '' && count( $waiting() ) === 31 );
+
+$appData['/nino/mail/cap'] = 5;
+$site = $appData;
+$site['/nino/http/routes']['POST://contact'] = [ 'uri' => '/contact', 'csrf' => false ];
+\Nino\Callbacks::registerCallback( $site, '/nino/http/response/POST://contact', [ ConfirmContactFixture::class, 'contact' ] );
+$visit = ninoVisit( $site, '/contact', 'POST', [ 'REMOTE_ADDR' => '198.51.100.10' ] );
+\Nino\Http::response( $site, $visit );
+check( '...and so is the request of a site to a contact route: the answer is the page of the sent mail', ( $visit['/nino/http/response']['header']['Location'] ?? '' ) === '/contact?state=sent' && count( $waiting() ) === 32 );
+
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+$fresh = $confirm( '203.0.113.3', 2001 );
+check( 'a mail of the kind from a network that asked for none is refused as full while the share is taken, and neither counter of the kind was tried', $fresh === '' && \Nino\Mail::queueRefused( $appData ) === 'full' && \Nino\Mail::rateLimited( $appData ) === false && $tries( 'mailconfirm-net', '203.0.113.3' ) === 0 && $toTries( 'person2001@example.com' ) === 0 && count( $waiting() ) === 32 );
+
+$reset();
+$keyed = $confirm( '192.0.2.5', 1, 'signup/keyed' );
+
+for( $i = 2; $i <= $share; $i++ )
+	$confirm( '192.0.2.5', $i );
+
+$netBefore = $tries( 'mailconfirm-net', '192.0.2.5' );
+$second = $confirm( '192.0.2.5', 1, 'signup/keyed' );
+check( 'with the share taken, a key that is known answers its id before the share is asked, and counts nothing', $keyed !== '' && count( $waiting() ) === $share && $second === $keyed && $tries( 'mailconfirm-net', '192.0.2.5' ) === $netBefore && $toTries( 'person1@example.com' ) === 1 );
+check( '...and another mail under that key is a conflict, not full', $confirm( '192.0.2.5', 99, 'signup/keyed' ) === '' && \Nino\Mail::queueRefused( $appData ) === 'conflict' );
+
+$reset();
+
+for( $i = 1; $i <= 59; $i++ )
+	$client( '198.51.'. $i. '.2', 3000 + $i );
+
+$last = $confirm( '192.0.2.4', 1 );
+$next = $confirm( '192.0.2.4', 2 );
+check( 'the share is a ceiling and no reserve: after 59 mails of visitors one of the kind is taken and the next is refused as full', $last !== '' && $next === '' && \Nino\Mail::queueRefused( $appData ) === 'full' && count( $waiting() ) === 60 );
+
+$reset();
+
+for( $i = 1; $i <= $share; $i++ )
+	$confirm( '192.0.2.6', $i );
+
+for( $i = 1; $i <= 30; $i++ )
+	$client( '198.51.'. $i. '.3', 4000 + $i );
+
+check( 'thirty of the kind and thirty of visitors fill the places of the visitors: the next mail of a visitor is refused as full', $client( '198.51.200.3', 4100 ) === '' && \Nino\Mail::queueRefused( $appData ) === 'full' && count( $waiting() ) === 60 );
+
+$reset();
+
+for( $i = 1; $i <= $share; $i++ )
+	$confirm( '192.0.2.7', $i );
+
+$refusing = $appData;
+\Nino\Callbacks::registerCallback( $refusing, \Nino\Mail::TRANSPORT, static function( array &$appData, array &$mail ): void {
+	$mail['sent'] = false;
+} );
+$run = \Nino\Mail::deliverQueued( $refusing, 100 );
+$tried = count( array_filter( $waiting(), static fn( array $entry ): bool => $entry['tries'] === 1 ) );
+$over = $confirm( '192.0.2.8', 5000 );
+check( 'after a run in which the transport refused every mail, the mails are still marked: all thirty wait with one try and the next of the kind is refused as full', $tried === $share && count( array_filter( $waiting(), static fn( array $entry ): bool => ( $entry['confirm'] ?? false ) === true ) ) === $share && $over === '' && \Nino\Mail::queueRefused( $appData ) === 'full' );
+
+// The outbox asks for the share a second time under its lock, where a second request may have taken the last place since peek() looked
+$reset();
+
+for( $i = 1; $i <= $share; $i++ )
+	$confirm( '192.0.2.14', $i );
+
+$direct = \Nino\MailQueue::add( $appData, $mail( 8000 ), \Nino\Mail::CONFIRM, '', hash( 'sha256', 'direct' ) );
+check( 'the outbox itself refuses a mail of the kind over the share, where it is asked directly with thirty marked mails waiting', $direct === [ 'id' => '', 'refused' => 'full' ] && count( $waiting() ) === $share );
+
+$reset();
+$id = $confirm( '192.0.2.9', 1 );
+$plain = $client( '198.51.100.11', 2 );
+$entries = $waiting();
+$stored = (string) file_get_contents( $path( \Nino\MailQueue::WAITING ) );
+check( 'a mail of the kind is stored as kind client with a mark, and a mail of a visitor has no mark in its bytes', ( $entries[$id]['kind'] ?? '' ) === 'client' && ( $entries[$id]['confirm'] ?? null ) === true && array_key_exists( 'confirm', $entries[$plain] ?? [ 'confirm' => 1 ] ) === false && substr_count( $stored, 'confirm' ) === 1 );
+
+$reset();
+
+for( $i = 1; $i <= $share; $i++ )
+	$confirm( '192.0.2.12', $i );
+
+$delivered = \Nino\Mail::deliverQueued( $appData, 100 );
+check( 'after the delivery the places are free: thirty mails were delivered and a mail of the kind is taken after it', $delivered['delivered'] === $share && $confirm( '192.0.2.12', 6000 ) !== '' );
+
+$reset();
+$appData['/nino/mail/cap'] = 5;
+
+for( $i = 1; $i <= $share; $i++ )
+	$confirm( '192.0.2.13', $i );
+
+$void = $from( '198.51.100.12', static function() use ( &$appData, $mail ): string {
+	return \Nino\Mail::queue( $appData, $mail( 7000 ), \Nino\Mail::VOID );
+} );
+check( 'a mail to nobody is no mail of the kind: it is taken while the share of the kind is taken', $void !== '' );
 
 ninoDone( $appData );

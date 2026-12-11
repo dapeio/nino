@@ -26,8 +26,10 @@ namespace Nino {
 	 *	the file, which every writer takes (lockFile(), read, putFileContent(), the sequence mutate() is made of).
 	 *
 	 *	WAITING, '/data/mail-queue.php': { format, waiting: [ mail, ... ] }. A mail is { id, key, content, kind, to,
-	 *	subject, body, replyTo, queued, tries, next, error, claim, until, expires }, 'expires' - the second after which the
-	 *	mail is never delivered - only where the caller gave one (see \Nino\Mail::queue()). The file is removed when the last mail leaves
+	 *	subject, body, replyTo, queued, tries, next, error, claim, until, expires, confirm }, 'expires' - the second after which the
+	 *	mail is never delivered - only where the caller gave one (see \Nino\Mail::queue()), 'confirm' - true - only for a mail of the kind
+	 *	\Nino\Mail::CONFIRM, which is kept as a mail of the kind CLIENT and is told by this mark alone: a mail with no mark is no
+	 *	CONFIRM, and the places it takes are those of a visitor (see MAX_CONFIRM). The file is removed when the last mail leaves
 	 *	it, so that the check of every request - whether the file is there - is a question of one stat. A mail to nobody
 	 *	(\Nino\Mail::VOID) is a mail of the kind CLIENT here, whose 'to' is hyphens alone as long as the address was: the
 	 *	outbox knows no kind of its own for it, and the deliverer lets it go without a transport (see \Nino\Mail::queue()).
@@ -171,6 +173,11 @@ namespace Nino {
 		// How many of them mails of a visitor (CLIENT) may be: the rest of the places is the system's
 		public const int MAX_CLIENT = 60;
 
+		// How many of the places of the visitors the mails of the kind CONFIRM may hold at once, whatever network they come from: half
+		// of them. A network may ask for MAX_CLIENT of them within the hour (\Nino\Mail::CONFIRM_NET_CAP), and where the delivery
+		// stops it would take every place of the visitors; with this share the other half stays for the next mail of another visitor
+		public const int MAX_CONFIRM = self::MAX_CLIENT >> 1;
+
 		// How many mails of the owner (OWNER) may wait, whatever the others hold: a wave of 500 and a few more. Measured, the file of
 		// the outbox holds them as it holds 100 mails with no text
 		public const int MAX_OWNER = 600;
@@ -292,7 +299,7 @@ namespace Nino {
 		 *	place for a mail of this kind
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		string		$kind
+		 *	@param		string		$kind					One of \Nino\Mail::CLIENT, SYSTEM, TEST, OWNER, CONFIRM
 		 *	@param		string		$key					The hash of the key, '' for none
 		 *
 		 *	@return 	array										{ id, content, full }
@@ -310,7 +317,7 @@ namespace Nino {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		$mail					{ to, subject, body, replyTo }, cleaned and checked
-		 *	@param		string		$kind					One of \Nino\Mail::CLIENT, SYSTEM, TEST, OWNER
+		 *	@param		string		$kind					One of \Nino\Mail::CLIENT, SYSTEM, TEST, OWNER, CONFIRM: a mail of the kind CONFIRM is stored as one of the kind CLIENT, marked
 		 *	@param		string		$key					The hash of the key against a second queueing of the same mail, '' for none
 		 *	@param		string		$content			The hash of what the mail is, which a second mail with the same key has to equal
 		 *	@param		int				$expires			Seconds from now after which the mail is delivered by nobody, 0 for no expiry; no part of $content: the same mail with another expiry is the same mail
@@ -372,7 +379,7 @@ namespace Nino {
 					'id'			=> $id,
 					'key'			=> $key,
 					'content'	=> $content,
-					'kind'		=> $kind,
+					'kind'		=> $kind === \Nino\Mail::CONFIRM ? \Nino\Mail::CLIENT : $kind,
 					'to'			=> (string) $mail['to'],
 					'subject'	=> (string) $mail['subject'],
 					'body'		=> $kind === \Nino\Mail::OWNER ? '' : (string) $mail['body'],
@@ -384,6 +391,7 @@ namespace Nino {
 					'claim'		=> '',
 					'until'		=> 0,
 					'expires'	=> $expires > 0 ? $now + $expires : 0,
+					'confirm'	=> $kind === \Nino\Mail::CONFIRM,
 				];
 
 				$result = [ 'id' => $id, 'refused' => '' ];
@@ -959,10 +967,11 @@ namespace Nino {
 		/**
 		 *	Whether the outbox has no place for a mail of a kind: for a mail of the owner the MAX_OWNER places of its own are taken, which
 		 *	no other kind has a share in; for the others all of MAX_WAITING of the mails that are not the owner's are taken, or - for a
-		 *	mail of a visitor - the MAX_CLIENT that a visitor may have
+		 *	mail of a visitor - the MAX_CLIENT that a visitor may have; for a mail of the kind CONFIRM also the MAX_CONFIRM that
+		 *	its kind may hold of them
 		 *
 		 *	@param		array 		$waiting
-		 *	@param		string		$kind
+		 *	@param		string		$kind					One of \Nino\Mail::CLIENT, SYSTEM, TEST, OWNER, CONFIRM
 		 *
 		 *	@return 	bool
 		 */
@@ -976,7 +985,12 @@ namespace Nino {
 			if( count( $waiting ) - $owner >= self::MAX_WAITING )
 				return true;
 
-			return $kind === \Nino\Mail::CLIENT && count( array_filter( $waiting, static fn( array $entry ): bool => $entry['kind'] === \Nino\Mail::CLIENT ) ) >= self::MAX_CLIENT;
+			// The share of the kind CONFIRM is asked first: the mails of this kind that wait are the ones with the mark, and a mail that
+			// waits with no mark is a mail of a visitor. The places of the visitors are the same for both after it
+			if( $kind === \Nino\Mail::CONFIRM && count( array_filter( $waiting, static fn( array $entry ): bool => $entry['confirm'] === true ) ) >= self::MAX_CONFIRM )
+				return true;
+
+			return ( $kind === \Nino\Mail::CLIENT || $kind === \Nino\Mail::CONFIRM ) && count( array_filter( $waiting, static fn( array $entry ): bool => $entry['kind'] === \Nino\Mail::CLIENT ) ) >= self::MAX_CLIENT;
 		}
 
 		/**
@@ -1716,6 +1730,10 @@ namespace Nino {
 			if( array_key_exists( 'expires', $entry ) === true && ( is_int( $entry['expires'] ) === false || $entry['expires'] < 0 ) )
 				return null;
 
+			// The mark of the kind CONFIRM is there where the mail is one, and a mail of that kind is kept as a mail of the kind CLIENT
+			if( array_key_exists( 'confirm', $entry ) === true && ( $entry['confirm'] !== true || $entry['kind'] !== \Nino\Mail::CLIENT ) )
+				return null;
+
 			if( preg_match( '/^[0-9a-f]{16}$/', $entry['id'] ) !== 1
 				|| ( $entry['key'] !== '' && preg_match( '/^[0-9a-f]{64}$/', $entry['key'] ) !== 1 )
 				|| preg_match( '/^[0-9a-f]{64}$/', $entry['content'] ) !== 1
@@ -1741,6 +1759,7 @@ namespace Nino {
 				'claim'		=> $entry['claim'],
 				'until'		=> $entry['until'],
 				'expires'	=> $entry['expires'] ?? 0,
+				'confirm'	=> array_key_exists( 'confirm', $entry ),
 			];
 		}
 
@@ -1753,11 +1772,15 @@ namespace Nino {
 		 */
 		private static function _file( array $state ): array {
 
-			// A mail with no expiry has no field for it: the bytes of such a mail are the bytes of a mail of an outbox that knows none
+			// A mail with no expiry has no field for it, and a mail that is no CONFIRM has no mark: the bytes of such a mail are the bytes
+			// of a mail of an outbox that knows neither
 			$file = [ 'format' => 1, 'waiting' => array_values( array_map( static function( array $entry ): array {
 
 				if( $entry['expires'] === 0 )
 					unset( $entry['expires'] );
+
+				if( $entry['confirm'] === false )
+					unset( $entry['confirm'] );
 
 				return $entry;
 			}, $state['waiting'] ) ) ];

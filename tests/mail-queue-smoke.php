@@ -701,8 +701,8 @@ check( 'the files that hold the mails are php files of one statement that return
 
 // What the limits are
 $constants = ( new \ReflectionClass( \Nino\MailQueue::class ) )->getConstants();
-check( 'the limits are the ones the manual names', [ $constants['MAX_WAITING'], $constants['MAX_CLIENT'], $constants['MAX_BYTES'], $constants['MAX_AGE'], $constants['KEEP_FAILED'], $constants['MAX_FAILED'], $constants['BACKOFF'], $constants['LEASE'], $constants['BATCH'], $constants['CAP_WAIT'], $constants['KEY_MEMORY'], $constants['MAX_KEYS'] ]
-	=== [ 100, 60, 65536, 172800, 1209600, 500, [ 60, 300, 1800, 7200, 43200 ], 300, 5, 300, 600, 700 ] );
+check( 'the limits are the ones the manual names', [ $constants['MAX_WAITING'], $constants['MAX_CLIENT'], $constants['MAX_CONFIRM'], $constants['MAX_BYTES'], $constants['MAX_AGE'], $constants['KEEP_FAILED'], $constants['MAX_FAILED'], $constants['BACKOFF'], $constants['LEASE'], $constants['BATCH'], $constants['CAP_WAIT'], $constants['KEY_MEMORY'], $constants['MAX_KEYS'] ]
+	=== [ 100, 60, 30, 65536, 172800, 1209600, 500, [ 60, 300, 1800, 7200, 43200 ], 300, 5, 300, 600, 700 ] );
 check( 'the span the request of a site believes a note of the outbox over is the longest wait and a lease', \Nino\Http::MAIL_NOTE_SPAN === \Nino\MailQueue::SPAN && \Nino\MailQueue::SPAN === max( \Nino\MailQueue::BACKOFF ) + \Nino\MailQueue::LEASE );
 
 $reset();
