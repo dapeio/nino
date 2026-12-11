@@ -134,6 +134,7 @@ check( '...and a link is drawn for a #panel, labelled with the dashboard\'s own 
 	&& links( drawn[1] )[0].textContent === text('/_admin/dashboard/notice/open') && text('/_admin/dashboard/notice/open') === 'Open' );
 check( 'the notices stand above the tiles', wrap.children[0].className === 'nino-admin-notice' && wrap.children[1].className === 'nino-admin-notice'
 	&& wrap.children[2].id === 'admin-dashboard-tiles' );
+check( '...and the tiles carry the Dashboard\'s own class, not the one of the tiles of a directory', wrap.children[2].className === 'nino-admin-stats' );
 
 // The values are what a person or a file produced
 show( { tiles : [], notices : [ { text : '/_admin/dashboard/notice/mail', values : [ '<b>x</b>', '$&' ], link : '' } ] } );

@@ -3515,7 +3515,9 @@ a {
 
 /* --------------------------------------------------------------- Surfaces */
 
-:where(.nino-admin) .nino-admin-tiles {
+/* The numbers of the Dashboard, side by side. Its own name: the tiles of a directory (.nino-admin-tiles, below) are a rule of the same weight later in this file,
+   and a shared name gave the Dashboard their one column and no margin - measured in Chromium at 1280 px, eight tiles one under the other */
+:where(.nino-admin) .nino-admin-stats {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 	gap: var(--nino-admin-space-4);

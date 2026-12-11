@@ -747,6 +747,11 @@ check( 'the select chevron is one seam-free image rather than two touching gradi
 	shared.includes('--nino-admin-select-chevron: url("data:image/svg+xml') &&
 	/:where\(\.nino-admin\) select \{[^}]*background-image: var\(--nino-admin-select-chevron\)/s.test( shared ) );
 
+// The Dashboard's numbers and the tiles of a directory are two rules of the same weight: under one name the later one won and drew the Dashboard as one column
+check( 'the numbers of the Dashboard stand side by side under a name of their own, which no other rule of the system sets',
+	( sharedRules.match( /\.nino-admin-stats\b/g ) || [] ).length === 1
+	&& /:where\(\.nino-admin\) \.nino-admin-stats \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(150px, 1fr\)\);/s.test( sharedRules ) );
+
 check( 'the shared tile is a complete surface rather than a spacing-only refinement',
 	/:where\(\.nino-admin\) \.nino-admin-tile \{[^}]*display: flex;[^}]*border: 1px solid[^}]*background: var\(--editor-bg-elevated\);[^}]*color: var\(--editor-text\);/s.test( shared ) );
 

@@ -105,7 +105,7 @@
 
 			const tiles = dc.createElement('div');
 			tiles.id = 'admin-dashboard-tiles';
-			tiles.className = 'nino-admin-tiles';
+			tiles.className = 'nino-admin-stats';
 			// One tile per panel that reports a number (see the panel
 			// contract's summary() and Dashboard::apiSummary()) - only in the
 			// response at all if this admin holds that panel's permission,
