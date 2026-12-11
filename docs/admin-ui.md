@@ -92,10 +92,10 @@ The address of a view is the part after the `#`, and it is written in ONE form f
 
 | Task | The one way | Block |
 |---|---|---|
-| The directory of a panel - the things it manages, as soon as a row shows more than a name and one detail or has actions of its own (pages, elements, redirects, fonts) | A **table** in `.nino-admin-table-scroll`: a search field over the full width above it that searches in the browser ("Search <things>"), sortable columns, small buttons at the right of each row (open, duplicate, delete in red), page size and paging below, "New <thing>" at the bottom right of the bar. The whole set is loaded and filtered in the browser. Every panel draws it as the [standard directory](#directory-and-record) - the category, the search, the filters, the table with the box to choose rows by and the paging, in one call - and opens what is a form in the dialog of a record. Under 40 rem its rows are [cards](#the-rows-as-cards-under-40-rem). | `Nino.adminUi.directory()`, `Nino.adminUi.table()` |
+| The directory of a panel - the things it manages, as soon as a row shows more than a name and one detail or has actions of its own (pages, elements, redirects, fonts) | A **table** in `.nino-admin-table-scroll`: a search field over the full width above it that searches in the browser ("Search <things>"), sortable columns, small buttons at the right of each row (the [standard actions](#standard-actions) as icon buttons - edit, duplicate, up, down, delete in red; any other action as a short word), page size and paging below, "New <thing>" at the bottom right of the bar. The whole set is loaded and filtered in the browser. Every panel draws it as the [standard directory](#directory-and-record) - the category, the search, the filters, the table with the box to choose rows by and the paging, in one call - and opens what is a form in the dialog of a record. Under 40 rem its rows are [cards](#the-rows-as-cards-under-40-rem). | `Nino.adminUi.directory()`, `Nino.adminUi.table()` |
 | Groups and short directories that are only opened (text groups, navigations, roles) | A **list**: a row of 53 px (the dense row of 46 px where it has no second line), the name in the strong weight, a quiet second line, a badge after the name, at the right at most three small actions and a "›" where the row opens. The whole row is the target, a real `a` (with an address) or `button`. A group has a title over its list. No chain of brackets in the first line: "Logo (/logo, 500x100, no image)" becomes a name and a second line. | `Nino.adminUi.list( rows, options )` |
 | Column heads of a table | Words, never the help text of the field; the column of the actions has no head. | `table()` |
-| Entries whose look is the content (a theme, a block) | **Cards** with a preview picture, all of the same height; a head line (name and badges) without a wrap - the name has half of the line at least, the badges give way first -, no description where the picture shows it, at most three small buttons with short words in ONE line at the bottom that share the width of the card. Cards are used for nothing else. | `cards( items )`, `scaleFrame()` for the picture |
+| Entries whose look is the content (a theme, a block) | **Cards** with a preview picture, all of the same height; a head line (name and badges) without a wrap - the name has half of the line at least, the badges give way first -, no description where the picture shows it, at most three small buttons in ONE line at the bottom that share the width of the card - the [standard actions](#standard-actions) as icon buttons, any other action with a short word. Cards are used for nothing else. | `cards( items )`, `scaleFrame()` for the picture |
 | Entries that are only read | A dense list. | `.nino-admin-list-dense` |
 | Ordered rows in a draft | The row with icon buttons up, down and remove at the end. | `.nino-admin-move`, `iconButton()`, `tree()` |
 | Entries one under another with children - the components of a page, the outline of a template | A **tree**, the one form: a type icon before the kind (bold) and the content quietly after it, a guide line down every entry that holds others with a branch to each child, the chosen row a tint with a hairline of the accent colour and **no shadow**, the buttons of a row (insert, up, down, remove in red) only under the pointer, with the focus in the row and on the chosen row - on a touch screen on the chosen row alone -, a hint on a line of its own, a lock and the word on a locked row, the way to the chosen row as a line over the tree that chooses its rows, and a loop as its icon with its pattern "per element" on a dashed accent line, a field it reads as a tag that is never cut short. A panel draws no tree of its own. | `tree()`, `path : true` |
@@ -546,6 +546,28 @@ Colour never says something alone: red has a word, a badge has a sign (●, ✓)
 - **Dangerous is red - on the website itself too:** "Delete" in the bar of a block carries the danger colour like every `danger` button.
 - A navigation is a link (`a`), not a main button: "Edit" on a card is `secondary`.
 - In every row of buttons the order is: side ... main (at the right). The dangerous one stands for itself (at the left of a bar, last in a row).
+
+### Standard actions
+
+The standard actions of a row, a list entry or a card are drawn as icon buttons: the same icon, the same order, the same name in every table, list and card of the workbench - kernel, catalogue and CRM.
+
+| Action | Lucide icon | Where |
+|---|---|---|
+| Edit | `pencil` | row, list entry, card |
+| Duplicate | `copy` | row, list entry, card |
+| Move up | `arrow-up` | row of an ordered list |
+| Move down | `arrow-down` | row of an ordered list |
+| Delete, remove | `trash-2`, `danger` | row, list entry, card - always last |
+| Add | `plus` | toolbar or row of a list; the "New <thing>" button above a directory keeps its words |
+| Close | `x` | dialog, panel, tag |
+
+- In a row the order is: edit, duplicate, up, down, delete.
+- Rename has no icon of its own. It stands in the menu of the row - a table with more than `actionsInline` actions puts the rest behind "More actions" (`_rowActionsMenu()`; a list refuses a fourth) - or is part of edit.
+- The name of an icon button (`aria-label` and `title`) is the word of the action - the word the button with text carried: the fill in `/_admin/common/label/...` or the key of the panel. `iconButton( icon, name, onClick, { danger, small } )` sets both from `name` and throws without it.
+- Where equal rows stand under each other, the `aria-label` also names the entry ("Delete Contact page"). `iconButton()` and `button()` take one name for `aria-label` and `title`, with no option for a second one; a panel that wants the entry in the `aria-label` sets the attribute on the returned element (`setAttribute( 'aria-label', ... )`). A menu of a row names its items by the `aria-label` first, so such a name shows in the menu too.
+- The blocks: `iconButton()`; `rowActions( buttons )` for a list (at most three, a fourth throws, the dangerous one is moved last); `actions( row )` of `table()` (at most three in view, `actionsInline` 2 or 3, the rest in the menu).
+- Confirmations and flows stay as they are; only the form of the button is regulated.
+- An action without a standard icon (download, restore, ...) stays a button with a word.
 
 ## Words
 
