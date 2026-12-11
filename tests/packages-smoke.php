@@ -833,6 +833,25 @@ $lookFaults = [
 	'a look of a group the project does not have, with a ground that is no word of the grounds'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'ground' => 'counter' ] ] ] ] ) ], 'looks', 'parts/strange/part.json' ],
 	'a look of a group the project does not have, with the ground none'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'ground' => 'none' ] ] ] ] ) ], 'looks', 'parts/strange/part.json' ],
 	'a look with a label that is marked'								=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Ge<b>stapelt', 'Stacked' ) ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with the token of another component of the group'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-nav.gap' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with the token of a component that merely starts with the component of the look'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap-inner.gap' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with the token of another group'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'lever.radius' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with a token name that has no dot'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'space' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with a token name of the wrong form'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.Space' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with a token value with a semicolon'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '1px; color: red' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with a token value with a brace'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '1px } a { x: y' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with a token value with a url()'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => 'url(x.png)' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with a token value with a comment'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '1px /* x */' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with tokens that are a list'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with tokens that are a string'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => 'crown-wrap.space' ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with tokens that are null'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => null ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a good token next to a bad one'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '1px', 'crown-nav.gap' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'nine looks of a component, five of them tokens alone'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => array_combine( array_map( static fn( int $at ): string => 'look-'. $at, range( 1, 9 ) ), array_map( static fn( int $at ): array => $at > 4 ? [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '1px' ] ] : [ 'label' => 'x' ], range( 1, 9 ) ) ) ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look of a group the project does not have, with the token of another component'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'tokens' => [ 'strange-nav.gap' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/strange/part.json' ],
+	'a look of a group the project does not have, with a token value that is no form of a value'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'tokens' => [ 'strange-wrap.gap' => '1px; x: y' ] ] ] ] ] ) ], 'look-token', 'parts/strange/part.json' ],
+	'a look with a token whose name is longer than a name'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.'. str_repeat( 'x', \Nino\Components::NAME_LENGTH + 1 ) => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'tokens at the look regular, which has no class'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'regular' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'an empty map of tokens at the look regular'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'regular' => [ 'label' => 'x', 'tokens' => [] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
 ];
 $lookWrong = [];
 
@@ -846,6 +865,29 @@ foreach( $lookFaults as $label => [ $change, $code, $path ] ) {
 
 check( 'a look file of a look that is not declared, of a component the part has no looks for, without its part.json, or a look file that breaks the rule of a part, and a look that is no { label, ground, source } are refused with the code and the file'
 	. ( $lookWrong === [] ? '' : ' - wrong: '. implode( ' | ', $lookWrong ) ), $lookWrong === [] );
+
+// The tokens of a look: values for tokens of its component, held to the form of a token of a part; a look of tokens alone needs no file
+$tokenLook = static fn( array $entry, string $name = 'stacked' ): array => $withJson( $good, 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ $name => $entry + [ 'label' => 'x' ] ] ] ] );
+$tokenOnly = $withJson( $good, 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x' ], 'flat' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '120%' ] ] ] ] ] );
+$tokenWrong = [];
+
+foreach( [
+	'a look with tokens'											=> $tokenLook( [ 'tokens' => [ 'crown-wrap.space' => '1.25rem', 'crown-wrap.gap' => '200%', 'crown-wrap.nothing' => 'quiet' ] ] ),
+	'a look with an empty map of tokens'			=> $tokenLook( [ 'tokens' => [] ] ),
+	'a look with tokens and a ground'					=> $tokenLook( [ 'ground' => 'primary', 'tokens' => [ 'crown-wrap.space' => '0' ] ] ),
+	'a look with tokens and no css file'			=> $tokenOnly,
+] as $label => $files )
+	if( \Nino\Packages::check( $app, 'theme', $files ) !== null )
+		$tokenWrong[] = $label;
+
+check( 'a look may carry tokens of its component - also an empty map, and a look of tokens alone has no file - and the check asks the form only: a token the group has not or a value of a kind it does not take is taken'
+	. ( $tokenWrong === [] ? '' : ' - refused: '. implode( ', ', $tokenWrong ) ), $tokenWrong === [] && isset( $tokenOnly['parts/crown/looks/crown-wrap.flat.css'] ) === false );
+
+$ignored = ninoWarnings();
+$tokenSaid = \Nino\Packages::check( $app, 'theme', $tokenLook( [ 'tokens' => [ 'crown-nav.gap' => '1px' ] ] ) );
+check( 'a look with a bad token is refused as look-token with the component and the look in its sentence, a bad key of the look stays looks',
+	( $tokenSaid['code'] ?? '' ) === 'look-token' && ( $tokenSaid['params'] ?? [] ) === [ 'crown-wrap', 'stacked' ] && str_contains( \Nino\Packages::why( $tokenSaid ), '"stacked" of "crown-wrap"' ) === true
+	&& ( \Nino\Packages::check( $app, 'theme', $tokenLook( [ 'css' => 'x', 'tokens' => [ 'crown-nav.gap' => '1px' ] ] ) )['code'] ?? '' ) === 'looks' );
 
 // The ground of a look: a word of the attribute ground of its component but none, or, for a group the project does not have, a word of the grounds but none
 $grounded = $withJson( $good, 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => $words( 'Gestapelt', 'Stacked' ), 'ground' => 'primary' ] ] ] ] );

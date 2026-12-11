@@ -109,6 +109,7 @@ namespace Nino {
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
 			'part-token'			=> 'the token "%s" is no token named <component>.<name> with a value that is a share, a length, a number, a time or a word',
 			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, ground - a word of the attribute ground of the component, but none -, and where it was taken from a theme, source }',
+			'look-token'			=> 'the tokens of the look "%2$s" of "%1$s": a map of <component>.<name> of that component to a value that is a share, a length, a number, a time or a word, and none for the look regular',
 			'look-file'				=> 'the file is the css of a look that the part.json of the part does not declare under "looks", or of a look of the part of the page, which has no looks',
 			'file-license'		=> '"license" is a short word of letters, digits and . + - , at most %s characters',
 			'file-source'			=> '"source" is { theme: the key of a theme, name: its name, version: its version }, and nothing else',
@@ -1258,6 +1259,10 @@ namespace Nino {
 				foreach( $words as $name => $look )
 					if( is_string( $name ) === false || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH || self::_lookValid( $look, $grounds ) === false )
 						return self::_problem( 'looks', $path, [ self::_shown( $component ), self::MAX_LOOKS ] );
+
+				foreach( $words as $name => $look )
+					if( array_key_exists( 'tokens', $look ) === true && self::_lookTokensValid( $look['tokens'], $component, $name ) === false )
+						return self::_problem( 'look-token', $path, [ self::_shown( $component ), self::_shown( $name ) ] );
 			}
 
 			foreach( (array) ( $json['standard'] ?? [] ) as $component => $name )
@@ -1309,7 +1314,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	Whether the entry of a look in "looks" is one: { label, ground, and where it was taken from a theme, source }. The ground is a word of
+		 *	Whether the entry of a look in "looks" is one: { label, ground, tokens, and where it was taken from a theme, source }. The tokens are not asked here, see _lookTokensValid(). The ground is a word of
 		 *	the contract of the grounds but none and, where the project has the group, one of the options of the attribute ground of the component
 		 *
 		 *	@param		mixed			$look
@@ -1320,9 +1325,32 @@ namespace Nino {
 		 */
 		private static function _lookValid( mixed $look, ?array $grounds ): bool {
 
-			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'ground', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
+			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'ground', 'tokens', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
 				&& self::_marked( $look['label'] ) === false && ( array_key_exists( 'source', $look ) === false || self::sourceValid( $look['source'] ) === true )
 				&& ( array_key_exists( 'ground', $look ) === false || ( is_string( $look['ground'] ) === true && in_array( $look['ground'], $grounds ?? array_diff( \Nino\Components::GROUNDS, [ 'none' ] ), true ) === true ) );
+		}
+
+		/**
+		 *	Whether the tokens of a look are a map of tokens of the component of the look, each held to its form as a token of a part is (_tokenForm()). Whether the group has
+		 *	the token and whether its kind takes the value is not asked, as for the tokens of a part: the one who writes them to a stylesheet judges each. The look regular has no
+		 *	class, so values for it would never apply: it takes no tokens, an empty map included
+		 *
+		 *	@param		mixed			$tokens
+		 *	@param		string		$component
+		 *	@param		string		$look
+		 *
+		 *	@return 	bool
+		 */
+		private static function _lookTokensValid( mixed $tokens, string $component, string $look ): bool {
+
+			if( $look === 'regular' || is_array( $tokens ) === false )
+				return false;
+
+			foreach( $tokens as $key => $value )
+				if( self::_tokenForm( $key, $value ) === false || str_starts_with( $key, $component. '.' ) === false )
+					return false;
+
+			return true;
 		}
 
 		/**
