@@ -341,7 +341,7 @@ fire( strip()[0], 'click' );
 // The category stands in the head of the pane, where the shell keeps a slot for actions, and narrows every tab
 const category = function() { return byTag( paneActions.children[0], 'select' )[0] };
 check( 'the category is a labelled select in the slot for actions of the pane head - the list takes no row of its own for it - offering what is on screen, the features without one last',
-	category().tagName === 'SELECT' && paneActions.children[0].tagName === 'LABEL' && mount.children[0] === tabContent() && byTag( category(), 'option' ).map( function( o ) { return o.value } ).join('|') === '|content|ui|system|' );
+	category().tagName === 'SELECT' && paneActions.children[0].tagName === 'LABEL' && mount.children[0] === tabContent() && byTag( category(), 'option' ).map( function( o ) { return o.value } ).join('|') === '|ui|content|system|' );
 category().value = 'content';
 fire( category(), 'change' );
 check( 'picking one narrows the rows and the count of every tab, and the pick survives the drawing it triggers', rowKeys( mount ) === 'sample' && chips() === '1|0|0|0' && category().value === 'content' );

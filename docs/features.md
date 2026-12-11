@@ -292,7 +292,8 @@ take the first that fits: `business` (a tool for running the business itself -
 customers, cases, billing - whatever else it touches), `security` (it protects
 access or touches personal data), `marketing` (being found or measured),
 `communication` (messages with people), `content` (it brings content or makes it
-reachable), `ui` (it only changes how existing things look); what is left is
+reachable), `design` (a tool with which the look of the website is built), `ui` (a
+component to put on a page, without content of its own to manage); what is left is
 `system`. Any slug passes
 (`/^[a-z][a-z0-9-]{0,23}$/`), so a feature written for a newer catalogue stays
 installable; a manifest without `category` is valid.

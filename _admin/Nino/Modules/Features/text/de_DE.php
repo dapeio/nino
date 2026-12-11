@@ -20,7 +20,8 @@ return [
 	// Feature aus einem späteren Katalog -, erscheint als der Slug, der sie
 	// ist; der Filter gruppiert sie trotzdem
 	'[[/_admin/features/category/content]]'		=> 'Inhalte',
-	'[[/_admin/features/category/ui]]'				=> 'Darstellung',
+	'[[/_admin/features/category/design]]'		=> 'Gestaltung',
+	'[[/_admin/features/category/ui]]'				=> 'Komponenten',
 	'[[/_admin/features/category/communication]]'	=> 'Kommunikation',
 	'[[/_admin/features/category/marketing]]'	=> 'Marketing & Analyse',
 	'[[/_admin/features/category/security]]'	=> 'Sicherheit & Datenschutz',

@@ -20,7 +20,8 @@ return [
 	// a later catalogue - is shown as the slug it is, so the filter still
 	// groups it
 	'[[/_admin/features/category/content]]'		=> 'Content',
-	'[[/_admin/features/category/ui]]'				=> 'Interface',
+	'[[/_admin/features/category/design]]'		=> 'Design',
+	'[[/_admin/features/category/ui]]'				=> 'Components',
 	'[[/_admin/features/category/communication]]'	=> 'Communication',
 	'[[/_admin/features/category/marketing]]'	=> 'Marketing & Analytics',
 	'[[/_admin/features/category/security]]'	=> 'Security & Privacy',
