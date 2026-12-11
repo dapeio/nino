@@ -1211,6 +1211,9 @@ check( 'every kind of cell the guide names is one the table draws, and the table
 check( 'the guide says what the large dialog is - 72 rem - and the token and the rule of the stylesheet say the same',
 	str_contains( $guide, '`large` 72 rem' ) && preg_match( '/--nino-admin-dialog-large:\s*72rem;/', $style ) === 1 && preg_match( '/\.nino-admin-dialog--large\s*\{[^}]*var\(--nino-admin-dialog-large\)/', $style ) === 1 );
 
+check( 'the guide says what the full dialog is - the screen less the margin token, in a height of its own - and the token and the rule of the stylesheet say the same',
+	str_contains( $guide, '`full` the screen less `--nino-admin-dialog-full-margin` (`--nino-admin-space-4`) on every side' ) && preg_match( '/--nino-admin-dialog-full-margin:\s*var\(--nino-admin-space-4\);/', $style ) === 1 && preg_match( '/\.nino-admin-dialog--full\s*\{[^}]*\bheight:\s*calc\(100dvh - 2 \* var\(--nino-admin-dialog-full-margin\)\)/', $style ) === 1 );
+
 // The sign that a row opens stands on the line of the first line of the name: the guide says it, and which cells the stylesheet's rule reaches is held where a table is drawn, by tests/nino-ui-directory-js-smoke.js
 check( 'the guide says where the sign that a row opens stands: behind the name of the row on the line of its first line',
 	str_contains( $guide, 'stands behind the name of the row on the line of its first line' ) );

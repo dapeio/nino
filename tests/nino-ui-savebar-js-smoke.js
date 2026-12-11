@@ -66,6 +66,28 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 }
 
 {
+	const w = build( { lead : [ { key : 'import', label : 'Import', name : 'Import blocks', onPress : function() { w.pressed.push('import') } } ] } );
+	const kids = Array.from( w.bar.el.children );
+
+	check( 'lead puts a button at the very start of the bar, before the state, and the bar is read from the left: Import, state, line, the buttons, Save',
+		kids[0] === w.bar.buttons.import && kids[1] === w.bar.state && kids[2] === w.bar.line.element && names( w.bar ).join() === 'Import,↶,Restore last backup,Save' );
+	check( '...it is an ordinary button of the bar, not the destructive one and not the main one, and has an id of the bar', w.bar.buttons.import.className.split(' ').includes('nino-admin-actionbar-lead') === true
+		&& w.bar.buttons.import.className.split(' ').includes('nino-admin-btn-danger') === false && w.bar.buttons.import.className.split(' ').includes('nino-admin-btn-primary') === false && w.bar.buttons.import.id === w.bar.el.id+ '-import' );
+	fire( w.bar.buttons.import, 'click' );
+	check( '...a press calls the caller', w.pressed.join() === 'import' );
+
+	w.bar.buttons.import.hidden = true;
+	check( '...the caller hides it with its hidden and shows it with the same, and the bar is not drawn anew: the same children stand in the same order', w.bar.buttons.import.hidden === true && Array.from( w.bar.el.children ).join() === kids.join() && ( w.bar.buttons.import.hidden = false, w.bar.buttons.import.hidden === false ) );
+
+	check( 'the stylesheet puts the buttons at the start in the order of the state, so that a phone keeps them in the row of the state', /\.nino-admin-actionbar > :is\(\.nino-admin-actionbar-state, \.nino-admin-savebar-state, \.nino-admin-actionbar-lead\) \{\s*order: -2;/.test( stylesheet ) === true );
+
+	check( 'the stylesheet takes a hidden button at the start out of the picture and the Tab key, whatever display the buttons of the bar have', /\.nino-admin-actionbar > \.nino-admin-actionbar-lead\[hidden\] \{\s*display: none;\s*\}/.test( stylesheet ) === true );
+
+	const plain = build();
+	check( 'a bar without lead has no such element: its children are the state, the line, the button of the caller, Restore and Save', Array.from( plain.bar.el.children ).length === 5 && findAll( plain.bar.el, el => String( el.className ).includes('nino-admin-actionbar-lead') ).length === 0 );
+}
+
+{
 	const w = build();
 
 	w.bar.set( { dirty : true, restorable : true } );

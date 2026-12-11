@@ -712,7 +712,7 @@ function keyed() {
 
 {
 	const w = world();
-	const sizes = [ 'narrow', 'form', 'wide', 'sheet' ];
+	const sizes = [ 'narrow', 'form', 'wide', 'full', 'sheet' ];
 	sizes.forEach( size => {
 		const opened = w.ui.choiceDialog( { message : 'x', size : size, choices : [ { value : 'close', label : 'Close', kind : 'secondary' } ], onChoose : function() {} } );
 		check( 'size '+ size+ ' is the class nino-admin-dialog--'+ size, opened === true && last( w ).className.split(' ').indexOf( 'nino-admin-dialog--'+ size ) !== -1 );
@@ -744,6 +744,12 @@ function keyed() {
 	check( 'the three widths are tokens, and each size class reads its token and no number',
 		Object.keys( tokens ).every( size => css.indexOf( '--nino-admin-dialog-'+ size+ ': '+ tokens[size]+ ';' ) !== -1
 			&& new RegExp( 'nino-admin-dialog--'+ size+ '[^{}]*\\{\\s*width: min\\(var\\(--nino-admin-dialog-'+ size+ '\\)' ).test( css ) ) );
+	check( 'the size full has its margin as a token, a width and a height of its own that read it, a maximum that is the same height, and the whole screen on a phone',
+		/--nino-admin-dialog-full-margin: var\(--nino-admin-space-4\);/.test( css )
+		&& /\.nino-admin-dialog--full \{\s*width: calc\(100vw - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*height: calc\(100vh - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*height: calc\(100dvh - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*max-height: calc\(100vh - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*max-height: calc\(100dvh - 2 \* var\(--nino-admin-dialog-full-margin\)\);/.test( css )
+		&& /@media \(max-width: 40rem\) \{[^@]*:is\(\.nino-admin-dialog--large, \.nino-admin-dialog--full\) \{\s*width: 100vw;/.test( css.slice( css.indexOf( '.nino-admin-dialog--full {' ) ) ) );
+	check( 'the padding of the body of a dialog on a phone, which the large and the full dialog share, names the size full',
+		/@media \(max-width: 40rem\) \{[^@]*:is\(\.nino-admin-dialog--large, \.nino-admin-dialog--full\) > \.nino-admin-dialog-body \{\s*padding: var\(--nino-admin-space-5\);/.test( css.slice( css.indexOf( '.nino-admin-dialog--full {' ) ) ) );
 	check( 'the answers are never the whole width of the dialog: the row ends at the right and its buttons are as wide as their words',
 		/\.nino-admin-dialog-actions \{[^}]*justify-content: flex-end;/.test( css ) && /\.nino-admin-dialog-actions > button \{\s*width: auto;/.test( css ) );
 }
@@ -973,6 +979,15 @@ function keyed() {
 
 	escape( above );
 	check( 'Escape closes the question alone, answers No, and the focus is back in the dialog below, on what had it', above.open === false && below.open === true && answers.join() === 'false' && field.focused === true );
+}
+
+{
+	const w = world();
+	const holder = element('div');
+	w.ui.choiceDialog( { title : 'Pick', message : 'x', size : 'full', content : holder, choices : [ { value : 'close', label : 'Close', kind : 'secondary' } ], escape : 'close', onChoose : function() {} } );
+	const below = last( w );
+	const asked = w.ui.confirm( 'destructive', { title : 'Throw away', message : 'Sure?', yes : 'Throw away', no : 'Keep', nested : true, onChoose : function() {} } );
+	check( 'a question is asked over a dialog of the size full with nested, and the dialog below keeps its class and stays open', asked === true && w.dialogs.length === 2 && below.open === true && below.className.split(' ').indexOf( 'nino-admin-dialog--full' ) !== -1 && last( w ).className.split(' ').indexOf( 'nino-admin-dialog--narrow' ) !== -1 );
 }
 
 

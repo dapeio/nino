@@ -535,10 +535,11 @@
 		 *	touched; the caller puts the buttons and the status line in - and returns the element
 		 *
 		 *	Called with options it builds the bar in the one order of the guide: the destructive action at the left, then the
-		 *	state with its line, the side actions, and ONE main button at the right edge. Nothing else is in it, so every bar
+		 *	buttons that bring something in (lead), the state with its line, the side actions, and ONE main button at the right edge. Nothing else is in it, so every bar
 		 *	reads the same
 		 *
 		 *	  - danger      the button that destroys (Delete <thing>): one element; it gets the class of its kind
+		 *	  - lead        the buttons that bring something into what the bar belongs to (Import), a list: the first buttons of the bar, behind the destructive one and before the state, ordinary buttons - never the destructive one and never the main one. They are for one thing each, and the caller shows and hides them by their `hidden`
 		 *	  - status      true, or { line, fresh } - line the element (a p, say) that is to be the status line, fresh true for a thing
 		 *	                that was never saved: the state as a badge ("● Changed" / "✓ Saved", the one place the shell's mark of
 		 *	                unsaved input is drawn too, see barState()) - a fresh one has none until something is typed - and the
@@ -581,6 +582,14 @@
 			if( options.danger !== undefined && options.danger !== null && isElement( options.danger ) === false )
 				throw new TypeError( 'Nino.adminUi.actionBar(): danger is one button' );
 
+			const lead = options.lead === undefined ? [] : options.lead;
+
+			if( Array.isArray( lead ) === false || lead.every( isElement ) === false )
+				throw new TypeError( 'Nino.adminUi.actionBar(): lead is a list of buttons' );
+
+			if( lead.some( function( el ) { return isPrimary( el ) || el.classList.contains('nino-admin-btn-danger') } ) === true )
+				throw new TypeError( 'Nino.adminUi.actionBar(): lead holds ordinary buttons - the destructive one is given as danger and the main one as primary' );
+
 			if( secondary.some( isPrimary ) === true || isPrimary( options.danger ) === true )
 				throw new TypeError( 'Nino.adminUi.actionBar(): a bar has exactly one main button - a second one is no main button' );
 
@@ -598,6 +607,11 @@
 				made.danger.classList.add('nino-admin-btn-danger');
 				el.appendChild( made.danger );
 			}
+
+			lead.forEach( function( button ) {
+				button.classList.add('nino-admin-actionbar-lead');
+				el.appendChild( button );
+			} );
 
 			if( stated === true ) {
 
@@ -2243,7 +2257,7 @@
 		 *	@param		{string}		[options.close]				The name of a button with a cross at the very right of the head, which is the answer that Escape is: a dialog that is a view of its own - a record - closes by it and by Escape, and has no Cancel in its bar
 		 *	@param		{Element}		[options.bar]					The bar at the foot in place of the row of the answers (actionBar()): what a record has there - the destructive action at the left, the state, several buttons, the main one at the right. The `choices` are then not drawn, but still say what Escape answers
 		 *	@param		{string}		[options.className]		Added to the dialog's own class
-		 *	@param		{string}		[options.size]				'narrow' (a question, the default), 'form', 'wide', 'large' or 'sheet' - the class nino-admin-dialog--<size>; large is the dialog of a record - 72 rem wide, 90 % of the height at most, filling the screen on a phone -, a sheet stands at the right over the whole height
+		 *	@param		{string}		[options.size]				'narrow' (a question, the default), 'form', 'wide', 'large', 'full' or 'sheet' - the class nino-admin-dialog--<size>; large is the dialog of a record - 72 rem wide, 90 % of the height at most, filling the screen on a phone -, full is the screen less a margin on every side in a fixed height, for a directory with views as its `content`, and the whole screen on a phone, a sheet stands at the right over the whole height
 		 *	@param		{string}		[options.note]				A second paragraph under the message
 		 *	@param		{Array}			[options.details]			What the question is about, as a list under the message: lines of text, and groups { title, lines } where the lines have a heading each (what a deletion takes and what it keeps). Drawn as <ul>, every line as text and never as markup; the caller has cut a long list short with a line of its own ("and 3 more")
 		 *	@param		{Element|Object|Function}	[options.opener]	What gets the focus back when the dialog closes, where it is not what had it when the dialog opened: a button that was clicked has the focus in Chromium and Firefox and not in Safari. An element, or anything that has a focus() - it is called as it is -, or a function that answers one of them and is called when the dialog closes, for a control that is drawn anew while the dialog is open (the row of a list). What is not in the page then gets no focus: it goes to the name of the panel the dialog was opened in
@@ -11889,9 +11903,10 @@
 		 *	the entry of that registry, with the bar as the one the marker is drawn in). Where the registry is there, set() tells it
 		 *	that the state changed. The words are /_admin/common/savebar/*, and the caller's where it gives them
 		 *
-		 *	@param		{Object}		options					{ id, text, buttons, restore, fresh, onSave, onRestore }
+		 *	@param		{Object}		options					{ id, text, lead, buttons, restore, fresh, onSave, onRestore }
 		 *														- id          the beginning of the ids it makes
 		 *														- text        { changed, saved, save, restore, restoreHint } to say the words differently
+		 *														- lead        [ { key, label, name, onPress } ] the buttons at the start of the bar, before the state, in this order: what is brought into the screen (Import). Ordinary buttons, in `buttons` of the result like the others - the caller hides and shows one with its `hidden`, and the place of a hidden one is gone
 		 *														- buttons     [ { key, label, name, onPress } ] put between the line and Restore, in this order
 		 *														- restore     false for a bar that has no last state to go back to
 		 *														- fresh       true for a screen whose thing was never saved: the badge says nothing until the first change, and "Saved" after the first save
@@ -11908,6 +11923,15 @@
 
 			const buttons	= {};
 			const side		= [];
+			const lead		= [];
+
+			( Array.isArray( options.lead ) === true ? options.lead : [] ).forEach( function( given ) {
+
+				const button = Nino.adminUi.button( given.label, given.onPress, { name : given.name, id : prefix+ '-'+ given.key } );
+
+				buttons[given.key] = button;
+				lead.push( button );
+			} );
 
 			( Array.isArray( options.buttons ) === true ? options.buttons : [] ).forEach( function( given ) {
 
@@ -11930,7 +11954,7 @@
 				side.push( restore );
 
 			// The bar is the one of every screen (actionBar()): the state, the line, the buttons of the caller, Restore, and Save at the right edge
-			const core		= Nino.adminUi.actionBar( { id : prefix, className : 'nino-admin-savebar', status : { fresh : options.fresh === true }, secondary : side, primary : save, text : { changed : text.changed, saved : text.saved } } );
+			const core		= Nino.adminUi.actionBar( { id : prefix, className : 'nino-admin-savebar', status : { fresh : options.fresh === true }, lead : lead, secondary : side, primary : save, text : { changed : text.changed, saved : text.saved } } );
 			const bar			= core.el;
 			const state		= core.state;
 			const line		= core.line;

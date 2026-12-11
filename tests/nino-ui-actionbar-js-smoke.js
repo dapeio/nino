@@ -99,6 +99,20 @@ check( 'the destructive action stands at the left alone: a second one among the 
 	check( 'called with an element, that element becomes the bar and is returned', adminUi.actionBar( old ) === old && classes( old ).includes('nino-admin-actionbar') === true );
 }
 
+{
+	const lead = button('Import');
+	const bar = adminUi.actionBar( { danger : button('Delete'), lead : [ lead ], primary : button('Save'), status : true } );
+	const refused = lead => thrown( () => adminUi.actionBar( { lead : lead, primary : button('Save') } ) );
+
+	check( 'a bar with lead draws the buttons behind the destructive action and before the state', Array.from( bar.el.children ).map( el => classes( el ).includes('nino-admin-btn-danger') ? 'danger' : ( el === lead ? 'lead' : ( el === bar.state ? 'state' : '' ) ) ).filter( Boolean ).join() === 'danger,lead,state' && classes( lead ).includes('nino-admin-actionbar-lead') === true );
+
+	const bad = button('Delete');
+	bad.classList.add('nino-admin-btn-danger');
+	const main = button('Save');
+	main.classList.add('nino-admin-btn-primary');
+	check( '...lead is a list of buttons, and neither the destructive one nor the main one stands in it', refused( button('x') ) === true && refused( [ bad ] ) === true && refused( [ main ] ) === true );
+}
+
 console.log( '\n... one display of "changed"\n' );
 
 {

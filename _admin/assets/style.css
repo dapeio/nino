@@ -163,6 +163,8 @@
 	--nino-admin-dialog-form: 40rem;
 	--nino-admin-dialog-wide: 60rem;
 	--nino-admin-dialog-large: 72rem;
+	/* The margin of the dialog that fills the screen: the same on all four sides */
+	--nino-admin-dialog-full-margin: var(--nino-admin-space-4);
 	--nino-admin-dialog-sheet: 28rem;
 	/* The side column of a split view: open it is as wide as a column of an outline, folded it is the strip of icons */
 	--nino-admin-aside-width: 16rem;
@@ -5352,14 +5354,19 @@ a {
 	}
 }
 
-/* The bar of every screen that has a state (Nino.adminUi.actionBar() with a status, and saveBar(), which is built on it): the state first,
+/* The bar of every screen that has a state (Nino.adminUi.actionBar() with a status, and saveBar(), which is built on it): the buttons at its start (lead), then the state,
    then the status line, then the buttons. The state is a badge, a word and a mark. The line
    is empty most of the time - the first change is said for the screen reader and goes, what
    the caller has to say stays - so on a phone it is a row of its own only while it holds words, and
    the bar keeps to the badge and the buttons: two rows at most, the buttons wrap where they
    do not fit */
-.nino-admin .nino-admin-actionbar > :is(.nino-admin-actionbar-state, .nino-admin-savebar-state) {
+.nino-admin .nino-admin-actionbar > :is(.nino-admin-actionbar-state, .nino-admin-savebar-state, .nino-admin-actionbar-lead) {
 	order: -2;
+}
+/* A button at the start of a bar that is one for several areas is hidden in the areas it does not belong to: this rule
+   keeps it out of the picture and the Tab key whatever display a rule gives the buttons of the bar. */
+.nino-admin .nino-admin-actionbar > .nino-admin-actionbar-lead[hidden] {
+	display: none;
 }
 
 /* The left of the bar is the destructive action and the state, and the right is the side actions and the main button, whatever the
@@ -6060,6 +6067,17 @@ a {
 	max-height: 90dvh;
 }
 
+/* A dialog that holds a directory of pictures: the screen less a margin on every side, in a height of its own and not a maximum - with a maximum the dialog
+   grows and shrinks with what the filters leave, and the foot jumps under the pointer. The maximum of the base (the screen less 1rem) is the same height here,
+   or it would cut it; on a phone it is the whole screen like the large one */
+:where(.nino-admin) .nino-admin-dialog--full {
+	width: calc(100vw - 2 * var(--nino-admin-dialog-full-margin));
+	height: calc(100vh - 2 * var(--nino-admin-dialog-full-margin));
+	height: calc(100dvh - 2 * var(--nino-admin-dialog-full-margin));
+	max-height: calc(100vh - 2 * var(--nino-admin-dialog-full-margin));
+	max-height: calc(100dvh - 2 * var(--nino-admin-dialog-full-margin));
+}
+
 :where(.nino-admin) .nino-admin-dialog-head-end {
 	display: flex;
 	flex: none;
@@ -6699,7 +6717,7 @@ a {
 	}
 
 	/* The record is the whole screen */
-	:where(.nino-admin) .nino-admin-dialog--large {
+	:where(.nino-admin) :is(.nino-admin-dialog--large, .nino-admin-dialog--full) {
 		width: 100vw;
 		max-width: 100vw;
 		height: 100vh;
@@ -6710,7 +6728,7 @@ a {
 		border-radius: 0;
 	}
 
-	:where(.nino-admin) .nino-admin-dialog--large > .nino-admin-dialog-body {
+	:where(.nino-admin) :is(.nino-admin-dialog--large, .nino-admin-dialog--full) > .nino-admin-dialog-body {
 		padding: var(--nino-admin-space-5);
 	}
 
