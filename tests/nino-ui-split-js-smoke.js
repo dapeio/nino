@@ -490,4 +490,21 @@ check( '...and the class is the settings column of 480 px, half of the view at t
 	/@container nino-split \(min-width: 46rem\) \{\s*\.nino-admin \.nino-admin-split--settings-wide:not\(\.nino-admin-split--solo\) > \.nino-admin-split-grid \{\s*grid-template-columns: minmax\(18rem, min\(480px, 50cqw\)\) minmax\(0, 1fr\);/.test( css )
 	&& css.indexOf('nino-admin-split--settings-wide') < css.indexOf('.nino-admin .nino-admin-split[data-aside] > .nino-admin-split-grid') );
 
+// A .nino-admin-fieldgrid in the settings column of a split view stands as in a form from 48 rem - the name at the left - by the width of the column, not of the window
+{
+	const sheet = css.replace( /\/\*[\s\S]*?\*\//g, '' );
+	const fields = /@container nino-settings \(min-width: 29rem\) \{([\s\S]*?)\n\}\n/.exec( sheet );
+
+	check( 'the settings column is the container of its fields: the width it has decides, not the window\'s',
+		/\.nino-admin-split-settings\s*\{[^}]*container:\s*nino-settings\s*\/\s*inline-size/.test( sheet ) );
+	check( '...and from 29 rem of column a field of a fieldgrid in it is a grid of the name at the left and the field at the right, with no fieldset and no window width asked',
+		fields !== null && /\.nino-admin-split-settings \.nino-admin-fieldgrid > \.nino-admin-field:not\(\.nino-admin-field-wide\)\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(9rem, 45%\) minmax\(0, 1fr\)/.test( fields[1] )
+		&& /> :is\(span, \.nino-admin-field-header\)\s*\{\s*grid-column:\s*1/.test( fields[1] ) && /> :not\(span\):not\(\.nino-admin-field-header\)\s*\{\s*grid-column:\s*2/.test( fields[1] )
+		&& fields[1].indexOf('@media') === -1 );
+	check( '...the column of the default width (at most 23 rem of the workbench, 345 px) is below that, so its fields keep the name above them',
+		/grid-template-columns:\s*minmax\(18rem, 23rem\) minmax\(0, 1fr\)/.test( sheet ) );
+	check( 'the manual says it: in the settings column of a split view the width of the column decides, from 29 rem of column',
+		/the settings column of a `split\(\)` the width of the column decides[^|]*where the column is at least 29 rem wide/.test( source( 'docs/admin-ui.md' ) ) );
+}
+
 done();

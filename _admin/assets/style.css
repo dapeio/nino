@@ -4656,6 +4656,37 @@ a {
 	}
 }
 
+/* The fields of a .nino-admin-fieldgrid in the settings column of a split view stand as they do in a form from 48 rem: the name at the left, the field at
+   the right. The width of the column decides, not the window's. The threshold is 29 rem. The query measures the content box: 29 rem are 435 px, and the
+   settings column of the Theme lab has 22.5 px of padding and a line of 1 px, so measured in Chromium the rule holds from a column of 459 px and not at 458 px, and the column of the default width (345 px) and the one at a window of 1024 px (399 px) are narrower, so they keep the name above the
+   field. From there the name has 45% of the column, which leaves a name of 50 characters two lines at 12 px beside the button of its line, and the field
+   has about 150 px of its own beside two buttons of 30 px - a value of a dozen characters, and the placeholder of all but three of the tokens of the lab. */
+@container nino-settings (min-width: 29rem) {
+	.nino-admin .nino-admin-split-settings .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide) {
+		display: grid;
+		grid-template-columns: minmax(9rem, 45%) minmax(0, 1fr);
+		gap: var(--nino-admin-space-1) var(--nino-admin-space-5);
+		align-items: start;
+		margin: 0;
+		padding: var(--nino-admin-space-3) 0;
+		border-top: 1px solid var(--editor-separator);
+	}
+
+	.nino-admin .nino-admin-split-settings .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide):first-child {
+		border-top: 0;
+	}
+
+	.nino-admin .nino-admin-split-settings .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide) > :is(span, .nino-admin-field-header) {
+		grid-column: 1;
+		margin: var(--nino-admin-space-1) 0 0;
+	}
+
+	.nino-admin .nino-admin-split-settings .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide) > :not(span):not(.nino-admin-field-header) {
+		grid-column: 2;
+		min-width: 0;
+	}
+}
+
 /* ------------------------------------------------------ Building blocks */
 
 /* The accordion: heads that open the section under them (Nino.adminUi.accordion()).
@@ -4867,6 +4898,9 @@ a {
 }
 
 :where(.nino-admin) .nino-admin-split-settings {
+	/* The column is the container of its form fields (the rules of .nino-admin-fieldgrid below): where the name stands is decided by the width the
+	   column has - 18 to 23 rem by default, up to 30 rem with settingsWidth: 'wide' - and not by the window's */
+	container: nino-settings / inline-size;
 	min-width: 0;
 }
 
