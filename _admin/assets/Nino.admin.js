@@ -174,6 +174,7 @@
 		'redo-2' : [ 'm15 14 5-5-5-5', 'M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13' ],
 		'refresh-cw' : [ 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16', 'M8 16H3v5' ],
 		repeat : [ 'm17 2 4 4-4 4', 'M3 11v-1a4 4 0 0 1 4-4h14', 'm7 22-4-4 4-4', 'M21 13v1a4 4 0 0 1-4 4H3' ],
+		'rotate-ccw' : [ 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5' ],
 		'rows-2' : [ [ 'rect', { width : '18', height : '18', x : '3', y : '3', rx : '2' } ], 'M3 12h18' ],
 		rss : [ 'M4 11a9 9 0 0 1 9 9', 'M4 4a16 16 0 0 1 16 16', [ 'circle', { cx : '5', cy : '19', r : '1' } ] ],
 		search : [ 'm21 21-4.34-4.34', [ 'circle', { cx : '11', cy : '11', r : '8' } ] ],
@@ -4680,7 +4681,7 @@
 		},
 
 		/**
-		 *	The way back of one value: a small icon button (undo-2) that sets a
+		 *	The way back of one value: a small icon button (rotate-ccw) that sets a
 		 *	value of a draft back to its default - or to what holds where it has
 		 *	no value of its own, a suggestion, the value of the narrower width.
 		 *	It stands at the right end of the row that holds the name of the
@@ -4715,7 +4716,7 @@
 
 			const className = options.className ? 'nino-admin-reset '+ options.className : 'nino-admin-reset';
 
-			return Nino.adminUi.iconButton( 'undo-2', name, function( event ) {
+			return Nino.adminUi.iconButton( 'rotate-ccw', name, function( event ) {
 
 				if( typeof onReset === 'function' )
 					onReset( event );
@@ -6400,7 +6401,9 @@
 		 *													           buttons, because the order carries no meaning
 		 *													           and offering to change it would say it does
 		 *													- text     { search, empty, noMatches, more, missing,
-		 *													             up, down, remove, add, full }
+		 *													             up, down, remove, add, full } - up, down (not with
+		 *													             ordered false), remove and add are required: they
+		 *													             name the icon buttons, which throw without a name
 		 *
 		 *	@return	{Element}						The field wrapper; its hidden input carries
 		 *													data-field/data-type and holds the value as json
@@ -6532,10 +6535,10 @@
 					const actions = dc.createElement('span');
 					actions.className = 'nino-admin-elementlist-actions';
 					if( ordered === true ) {
-						actions.appendChild( Nino.adminUi.button( '↑', function() { move( index, -1 ) }, { name : text.up, disabled : index === 0 } ) );
-						actions.appendChild( Nino.adminUi.button( '↓', function() { move( index, 1 ) }, { name : text.down, disabled : index === chosen.length - 1 } ) );
+						actions.appendChild( Nino.adminUi.iconButton( 'arrow-up', text.up, function() { move( index, -1 ) }, { small : true, disabled : index === 0 } ) );
+						actions.appendChild( Nino.adminUi.iconButton( 'arrow-down', text.down, function() { move( index, 1 ) }, { small : true, disabled : index === chosen.length - 1 } ) );
 					}
-					actions.appendChild( Nino.adminUi.button( '✕', function() { remove( index ) }, { className : 'nino-admin-elementlist-remove', name : text.remove } ) );
+					actions.appendChild( Nino.adminUi.iconButton( 'trash-2', text.remove, function() { remove( index ) }, { small : true, danger : true } ) );
 					row.appendChild( actions );
 
 					list.appendChild( row );
@@ -6586,7 +6589,7 @@
 				// thing it must not mean
 				matches.slice( 0, Nino.adminUi.ELEMENTLIST_RESULTS ).forEach( function( option ) {
 					const row = dc.createElement('li');
-					const addButton = Nino.adminUi.button( '+', function() { add( option.value ) }, { className : 'nino-admin-elementlist-add', name : text.add } );
+					const addButton = Nino.adminUi.iconButton( 'plus', text.add, function() { add( option.value ) }, { small : true, className : 'nino-admin-elementlist-add' } );
 					const rowLabel = dc.createElement('span');
 					rowLabel.className = 'nino-admin-elementlist-label';
 					rowLabel.textContent = option.label;
@@ -6647,7 +6650,9 @@
 		 *													- value    array of strings, absent for none
 		 *													- text     { add, remove, up, down, empty, item } - item
 		 *													           names a row for a screen reader, with %d for its
-		 *													           number; the field's label is the fallback
+		 *													           number; the field's label is the fallback. add, remove,
+		 *													           up and down are required: remove, up and down name the
+		 *													           icon buttons, which throw without a name
 		 *
 		 *	@return	{Element}						The field wrapper; its hidden input carries
 		 *													data-field/data-type and holds the value as json
@@ -6737,9 +6742,9 @@
 
 					const actions = dc.createElement('span');
 					actions.className = 'nino-admin-stringlist-actions';
-					const up 			= Nino.adminUi.button( '↑', function() { move( index, -1 ) }, { name : text.up, disabled : index === 0 } );
-					const down 		= Nino.adminUi.button( '↓', function() { move( index, 1 ) }, { name : text.down, disabled : index === rows.length - 1 } );
-					const removal = Nino.adminUi.button( '✕', function() { remove( index ) }, { className : 'nino-admin-stringlist-remove', name : text.remove } );
+					const up 			= Nino.adminUi.iconButton( 'arrow-up', text.up, function() { move( index, -1 ) }, { small : true, disabled : index === 0 } );
+					const down 		= Nino.adminUi.iconButton( 'arrow-down', text.down, function() { move( index, 1 ) }, { small : true, disabled : index === rows.length - 1 } );
+					const removal = Nino.adminUi.iconButton( 'trash-2', text.remove, function() { remove( index ) }, { small : true, danger : true } );
 					actions.appendChild( up );
 					actions.appendChild( down );
 					actions.appendChild( removal );
@@ -11129,7 +11134,7 @@
 			};
 
 			const title = Nino.adminUi.el( 'span', 'nino-admin-split-title', word('preview') );
-			const refresh = Nino.adminUi.button( '⟳', function() { reload() }, { className : 'nino-admin-btn--small', name : word('reload') } );
+			const refresh = Nino.adminUi.iconButton( 'refresh-cw', word('reload'), function() { reload() }, { small : true, className : 'nino-admin-previewtools-reload' } );
 
 			bar.appendChild( title );
 			bar.appendChild( tools );

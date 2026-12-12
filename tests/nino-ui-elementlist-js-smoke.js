@@ -26,7 +26,7 @@ function byClass( root, name ) {
 
 const sandbox = {
 	console : console,
-	document : { createElement : element, documentElement : null, body : null },
+	document : { createElement : element, createElementNS : function( space, tag ) { return element( tag ) }, documentElement : null, body : null },
 };
 sandbox.window = sandbox;
 sandbox.Nino = {};
@@ -72,6 +72,13 @@ function resultRows( field ) {
 
 function addButtons( field ) {
 	return byClass( field, 'nino-admin-elementlist-add' );
+}
+
+// The Lucide icon a button shows: the paths of its svg, read against the ones icon() draws for a name
+function showsIcon( button, name ) {
+	const paths = function( svg ) { return findAll( svg, function( el ) { return el.tagName === 'path' || el.tagName === 'PATH' } ).map( function( el ) { return el.getAttribute('d') } ).join('|') };
+	const svg = findAll( button, function( el ) { return String( el.className ).split(' ').indexOf('nino-admin-icon') !== -1 } )[0];
+	return svg !== undefined && paths( svg ) !== '' && paths( svg ) === paths( adminUi.icon( name ) );
 }
 
 console.log( 'Nino.adminUi.elementList - the multi-reference control\n' );
@@ -129,6 +136,16 @@ check( 'down swaps it back', JSON.stringify( stored( ordered ) ) === '["/tag/php
 fire( rowButtons( ordered, 1 )[2], 'click' );
 check( 'remove drops exactly its own row', JSON.stringify( stored( ordered ) ) === '["/tag/php","/tag/html"]' );
 check( '...and the removed element is on offer again', addButtons( ordered ).length === 1 );
+
+// --- the buttons are the standard actions of a row ---------------------------------
+
+// Up, down, remove and add are icon buttons of the Standard actions table, each named by its word
+const iconRow = rowButtons( ordered, 0 );
+const iconAdd = addButtons( build() )[0];
+check( 'up, down and remove show arrow-up, arrow-down and trash-2, and add shows plus', showsIcon( iconRow[0], 'arrow-up' ) && showsIcon( iconRow[1], 'arrow-down' ) && showsIcon( iconRow[2], 'trash-2' ) && showsIcon( iconAdd, 'plus' ) );
+check( '...as small icon buttons with no character in them', [ iconRow[0], iconRow[1], iconRow[2], iconAdd ].every( function( button ) { return button.classList.contains('nino-admin-btn-icon') && button.classList.contains('nino-admin-btn-icon--small') && button.textContent === '' } ) );
+check( '...remove is the dangerous one and stands last', iconRow[2].classList.contains('nino-admin-btn-danger') && iconRow[0].classList.contains('nino-admin-btn-danger') === false && iconRow.length === 3 );
+check( '...each is named by the word it was given', iconRow[0].getAttribute('aria-label') === 'Up' && iconRow[1].getAttribute('aria-label') === 'Down' && iconRow[2].getAttribute('aria-label') === 'Remove' && iconAdd.getAttribute('aria-label') === 'Add' );
 
 // --- the cap --------------------------------------------------------------
 

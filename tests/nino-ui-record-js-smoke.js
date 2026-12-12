@@ -2273,7 +2273,7 @@ function press( target, event ) {
 	const ui = adminPage().ui;
 	const s = keyed( 1, { body : function( row ) {
 		const wrap = element('div');
-		wrap.appendChild( ui.elementList( { key : 'related', label : 'Related', value : [], limit : 0, options : [ { value : '/a', label : 'A' } ], text : { search : 'Search' } } ) );
+		wrap.appendChild( ui.elementList( { key : 'related', label : 'Related', value : [], limit : 0, options : [ { value : '/a', label : 'A' } ], text : { search : 'Search', add : 'Add', up : 'Up', down : 'Down', remove : 'Remove' } } ) );
 		return wrap;
 	} } );
 	const box = tag( s.dialog(), 'input' ).find( el => el.type === 'search' );

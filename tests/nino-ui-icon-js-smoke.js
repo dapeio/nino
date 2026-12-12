@@ -41,7 +41,7 @@ load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 const adminUi = sandbox.Nino.adminUi;
 
 // The names that the guide and the plan ask for
-const NAMES = [ 'trash-2', 'copy', 'arrow-up', 'arrow-down', 'plus', 'x', 'code', 'brackets', 'repeat', 'database', 'settings-2', 'sliders-horizontal', 'undo-2', 'redo-2', 'refresh-cw', 'search', 'chevron-left', 'chevron-right', 'chevron-down', 'external-link', 'pencil', 'check', 'triangle-alert', 'eye', 'eye-off', 'panels-top-left', 'panel-top', 'list' ];
+const NAMES = [ 'trash-2', 'copy', 'arrow-up', 'arrow-down', 'plus', 'x', 'code', 'brackets', 'repeat', 'database', 'settings-2', 'sliders-horizontal', 'undo-2', 'rotate-ccw', 'redo-2', 'refresh-cw', 'search', 'chevron-left', 'chevron-right', 'chevron-down', 'external-link', 'pencil', 'check', 'triangle-alert', 'eye', 'eye-off', 'panels-top-left', 'panel-top', 'list' ];
 
 // The ones the Builder drew itself: the devices, the alignments of a text, of columns and of rows, the direction
 const BUILDER = [ 'smartphone', 'tablet', 'monitor', 'align-left', 'align-center', 'align-right', 'align-justify', 'align-start-horizontal', 'align-center-horizontal', 'align-end-horizontal', 'stretch-horizontal', 'stretch-vertical', 'align-start-vertical', 'align-center-vertical', 'align-end-vertical', 'align-horizontal-space-between', 'arrow-left', 'arrow-right', 'arrow-left-right' ];
@@ -159,11 +159,11 @@ let resetEvent = null;
 const control = element('input');
 const back = adminUi.resetButton( 'Reset Width to the default', function( event ) { reset++; resetEvent = event }, { focus : control } );
 
-check( 'a reset button is a small icon button of the reset class, drawing undo-2', back.tagName === 'BUTTON' && [ 'nino-admin-btn-icon', 'nino-admin-btn-icon--small', 'nino-admin-reset' ].every( function( name ) { return classes( back ).indexOf( name ) !== -1 } )
+check( 'a reset button is a small icon button of the reset class, drawing rotate-ccw', back.tagName === 'BUTTON' && [ 'nino-admin-btn-icon', 'nino-admin-btn-icon--small', 'nino-admin-reset' ].every( function( name ) { return classes( back ).indexOf( name ) !== -1 } )
 	&& back.children.length === 1 && back.children[0].tagName === 'SVG' && back.textContent === '' && classes( back ).indexOf( 'nino-admin-btn-danger' ) === -1 );
-// The drawing is the one of undo-2 (and no other: redo-2 is its mirror, an unknown name draws nothing)
+// The drawing is the one of rotate-ccw (and no other: undo-2 and redo-2 are other arrows, an unknown name draws nothing)
 const drawing = function( svg ) { return JSON.stringify( svg.children.map( function( part ) { return [ part.tagName, part.attributes ] } ) ) };
-check( '...and the icon drawn is undo-2 itself', drawing( back.children[0] ) === drawing( adminUi.icon( 'undo-2' ) ) && drawing( back.children[0] ) !== '[]' && drawing( back.children[0] ) !== drawing( adminUi.icon( 'redo-2' ) ) );
+check( '...and the icon drawn is rotate-ccw itself', drawing( back.children[0] ) === drawing( adminUi.icon( 'rotate-ccw' ) ) && drawing( back.children[0] ) !== '[]' && drawing( back.children[0] ) !== drawing( adminUi.icon( 'undo-2' ) ) && drawing( back.children[0] ) !== drawing( adminUi.icon( 'redo-2' ) ) );
 check( '...its name is the aria-label and the title', back.getAttribute('aria-label') === 'Reset Width to the default' && back.title === 'Reset Width to the default' );
 check( '...it is enabled, has no id and has the type button', back.disabled === false && back.id === '' && back.type === 'button' );
 

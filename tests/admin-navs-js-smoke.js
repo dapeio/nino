@@ -129,6 +129,7 @@ function build( shell, hash ) {
 
 	return {
 		panel : Nino.admin.navs,
+		adminUi : Nino.adminUi,
 		list : list,
 		form : form,
 		title : paneTitle,
@@ -355,6 +356,9 @@ console.log('Admin Navigations');
 		const button = t.button( 0, which );
 		return button.classList.contains('nino-admin-btn-icon') && button.attributes['aria-label'] === text( '/_admin/navs/label/'+ ( which === 'up' ? 'moveup' : ( which === 'down' ? 'movedown' : 'remove' ) ) ) && button.attributes['aria-label'] !== '';
 	} ) && t.button( 0, 'remove' ).classList.contains('nino-admin-btn-danger') && t.button( 0, 'up' ).classList.contains('nino-admin-btn-danger') === false );
+
+	const iconPaths = function( button ) { return findAll( button, function( el ) { return el.getAttribute('d') !== null } ).map( function( el ) { return el.getAttribute('d') } ).join('|') };
+	check( 'up, down and remove show arrow-up, arrow-down and trash-2: a cross is only for closing', iconPaths( t.button( 0, 'up' ) ) !== '' && iconPaths( t.button( 0, 'up' ) ) === iconPaths( t.adminUi.icon('arrow-up') ) && iconPaths( t.button( 0, 'down' ) ) === iconPaths( t.adminUi.icon('arrow-down') ) && iconPaths( t.button( 0, 'remove' ) ) === iconPaths( t.adminUi.icon('trash-2') ) );
 
 	fire( t.button( 0, 'remove' ), 'click' );
 	check( 'remove takes the entry out on screen, and the focus goes to the entry that stands in its place', t.entries().join() === 'About (/about)' && t.button( 0, 'remove' ).focused === true );

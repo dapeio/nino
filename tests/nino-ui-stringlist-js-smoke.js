@@ -27,7 +27,7 @@ function byClass( root, name ) {
 
 const sandbox = {
 	console : console,
-	document : { createElement : element, documentElement : null, body : null },
+	document : { createElement : element, createElementNS : function( space, tag ) { return element( tag ) }, documentElement : null, body : null },
 };
 sandbox.window = sandbox;
 sandbox.Nino = {};
@@ -62,6 +62,13 @@ function rowButtons( field, index ) {
 	return rows( field )[index].children[1].children;
 }
 
+// The Lucide icon a button shows: the paths of its svg, read against the ones icon() draws for a name
+function showsIcon( button, name ) {
+	const paths = function( svg ) { return findAll( svg, function( el ) { return el.tagName === 'path' || el.tagName === 'PATH' } ).map( function( el ) { return el.getAttribute('d') } ).join('|') };
+	const svg = findAll( button, function( el ) { return String( el.className ).split(' ').indexOf('nino-admin-icon') !== -1 } )[0];
+	return svg !== undefined && paths( svg ) !== '' && paths( svg ) === paths( adminUi.icon( name ) );
+}
+
 function addButton( field ) {
 	return byClass( field, 'nino-admin-stringlist-add' )[0];
 }
@@ -86,7 +93,7 @@ check( 'one row per text, in the order it was stored', rows( seeded ).length ===
 // _readFieldByKey()): a row input carrying it would be read instead of the list
 check( 'the rows\' own inputs carry no data-field', findAll( seeded, function( el ) { return el.dataset !== undefined && el.dataset.field !== undefined } ).length === 1 );
 check( 'every row is a named text input', [ 0, 1, 2 ].every( function( i ) { return rowInput( seeded, i ).type === 'text' && rowInput( seeded, i ).attributes['aria-label'] === 'Tags, entry '+ ( i + 1 ) } ) );
-check( 'a row is named by the field when the caller gives no better word', rowInput( build( { text : { add : 'Add' } } ), 0 ).attributes['aria-label'] === 'Tags' );
+check( 'a row is named by the field when the caller gives no better word', rowInput( build( { text : { add : 'Add', remove : 'Remove', up : 'Up', down : 'Down' } } ), 0 ).attributes['aria-label'] === 'Tags' );
 
 // --- editing --------------------------------------------------------------
 
@@ -118,6 +125,12 @@ check( 'down swaps it back', stored( ordered ) === '["a","b","c"]' );
 fire( rowButtons( ordered, 1 )[2], 'click' );
 check( 'remove drops exactly its own row', stored( ordered ) === '["a","c"]' && rows( ordered ).length === 2 );
 check( 'every button is named, not just drawn', rowButtons( ordered, 0 ).every( function( button ) { return button.attributes['aria-label'] !== undefined && button.attributes['aria-label'] !== '' } ) );
+
+// The buttons of a row are the standard actions: icons of the table, small, the dangerous one last, each named by its word
+const iconRow = rowButtons( ordered, 0 );
+check( 'up, down and remove show arrow-up, arrow-down and trash-2', showsIcon( iconRow[0], 'arrow-up' ) && showsIcon( iconRow[1], 'arrow-down' ) && showsIcon( iconRow[2], 'trash-2' ) );
+check( '...as small icon buttons with no character in them', iconRow.every( function( button ) { return button.classList.contains('nino-admin-btn-icon') && button.classList.contains('nino-admin-btn-icon--small') && button.textContent === '' } ) );
+check( '...remove is the dangerous one and stands last, each named by its word', iconRow.length === 3 && iconRow[2].classList.contains('nino-admin-btn-danger') && iconRow[0].classList.contains('nino-admin-btn-danger') === false && iconRow[0].getAttribute('aria-label') === 'Up' && iconRow[1].getAttribute('aria-label') === 'Down' && iconRow[2].getAttribute('aria-label') === 'Remove' );
 
 const emptied = build( { value : [ 'only' ] } );
 fire( rowButtons( emptied, 0 )[2], 'click' );

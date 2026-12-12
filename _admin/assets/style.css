@@ -1985,7 +1985,7 @@ a {
 }
 
 /* The name takes the row and the controls keep their size, so a long element
-   title truncates instead of pushing ↑/↓/✕ out of reach */
+   title truncates instead of pushing the icon buttons out of reach */
 :where(.nino-admin) .nino-admin-elementlist-label {
 	flex: 1 1 auto;
 	min-width: 0;
@@ -2000,7 +2000,7 @@ a {
 	gap: var(--nino-admin-space-1);
 }
 
-:where(.nino-admin) .nino-admin-elementlist :is(.nino-admin-elementlist-actions, li) > button {
+:where(.nino-admin) .nino-admin-elementlist :is(.nino-admin-elementlist-actions, li) > button:not(.nino-admin-btn-icon) {
 	min-height: auto;
 	padding: .1rem var(--nino-admin-space-2);
 	border: 1px solid var(--editor-border);
@@ -2012,14 +2012,9 @@ a {
 	cursor: pointer;
 }
 
-:where(.nino-admin) .nino-admin-elementlist :is(.nino-admin-elementlist-actions, li) > button:disabled {
+:where(.nino-admin) .nino-admin-elementlist :is(.nino-admin-elementlist-actions, li) > button:disabled:not(.nino-admin-btn-icon) {
 	opacity: .4;
 	cursor: default;
-}
-
-:where(.nino-admin) .nino-admin-elementlist-remove:not(:disabled):hover {
-	border-color: var(--editor-red);
-	color: var(--editor-red-ink);
 }
 
 /* Nothing chosen yet, no search hits, or the cap reached - the same quiet
@@ -2078,7 +2073,7 @@ a {
 }
 
 /* The buttons of a row and the one that adds are targets of 24px at the least (the guide's line for the smallest target) */
-:where(.nino-admin) .nino-admin-stringlist :is(.nino-admin-stringlist-actions, .nino-admin-stringlist-add) > button,
+:where(.nino-admin) .nino-admin-stringlist :is(.nino-admin-stringlist-actions, .nino-admin-stringlist-add) > button:not(.nino-admin-btn-icon),
 :where(.nino-admin) .nino-admin-stringlist-add {
 	min-height: var(--nino-admin-control-icon-small);
 	padding: .1rem var(--nino-admin-space-3);
@@ -2091,14 +2086,9 @@ a {
 	cursor: pointer;
 }
 
-:where(.nino-admin) .nino-admin-stringlist-actions > button:disabled {
+:where(.nino-admin) .nino-admin-stringlist-actions > button:disabled:not(.nino-admin-btn-icon) {
 	opacity: .4;
 	cursor: default;
-}
-
-:where(.nino-admin) .nino-admin-stringlist-remove:not(:disabled):hover {
-	border-color: var(--editor-red);
-	color: var(--editor-red-ink);
 }
 
 :where(.nino-admin) .nino-admin-stringlist-empty {

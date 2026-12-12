@@ -43,7 +43,7 @@ function sandboxFor( locale, options ) {
 		document : {
 			documentElement : null,
 			body : null,
-			createElement : element,
+			createElement : element, createElementNS : function( space, tag ) { return element( tag ) },
 			getElementById : function( id ) { return id === 'admin-user-email' ? account : ( id === 'admin-page-wrap' ? wrap : null ) },
 			querySelectorAll : function( selector ) { return selector === 'input[name="_csrf"]' ? csrfInputs : [] },
 		},
@@ -335,12 +335,12 @@ function findIn( node, test ) {
 	( function walk( n ) { n.children.forEach( function( c ) { if( found === null && test( c ) ) found = c; walk( c ) } ) } )( node );
 	return found;
 }
-function buttons( node, glyph ) {
+function buttons( node, name ) {
 	const hits = [];
-	( function walk( n ) { n.children.forEach( function( c ) { if( c.tagName === 'BUTTON' && c.textContent === glyph ) hits.push( c ); walk( c ) } ) } )( node );
+	( function walk( n ) { n.children.forEach( function( c ) { if( c.tagName === 'BUTTON' && c.getAttribute('aria-label') === name ) hits.push( c ); walk( c ) } ) } )( node );
 	return hits;
 }
-const picker = ui.elementList( { key : 'related', label : 'Related', value : [], limit : 0, text : {},
+const picker = ui.elementList( { key : 'related', label : 'Related', value : [], limit : 0, text : { add : 'Add', up : 'Up', down : 'Down', remove : 'Remove' },
 	options : [ { value : '/posts/a', label : 'Alpha' }, { value : '/posts/b', label : 'Beta' } ] } );
 form.appendChild( picker );
 const pickerSearch = findIn( picker, c => c.type === 'search' );
@@ -348,16 +348,16 @@ status.saved( new Date( 2026, 0, 5, 9, 41 ) );
 pickerSearch.value = 'alp';
 fire( pickerSearch, 'input' );
 check( 'typing into the picker\'s search box alone leaves saved as it is', line.dataset.state === 'saved' );
-buttons( picker, '+' )[0].click();
+buttons( picker, 'Add' )[0].click();
 check( 'adding a reference turns saved into unsaved changes', line.dataset.state === 'dirty' && findIn( picker, c => c.dataset.field === 'related' ).value === '["/posts/a"]' );
 pickerSearch.value = '';
 fire( pickerSearch, 'input' );
-buttons( picker, '+' )[0].click();
+buttons( picker, 'Add' )[0].click();
 status.saved( new Date( 2026, 0, 5, 9, 42 ) );
-buttons( picker, '↓' )[0].click();
+buttons( picker, 'Down' )[0].click();
 check( 'moving a reference turns saved into unsaved changes', line.dataset.state === 'dirty' && findIn( picker, c => c.dataset.field === 'related' ).value === '["/posts/b","/posts/a"]' );
 status.saved( new Date( 2026, 0, 5, 9, 43 ) );
-buttons( picker, '✕' )[0].click();
+buttons( picker, 'Remove' )[0].click();
 check( 'removing a reference turns saved into unsaved changes', line.dataset.state === 'dirty' && findIn( picker, c => c.dataset.field === 'related' ).value === '["/posts/a"]' );
 status.saved( new Date( 2026, 0, 5, 9, 4 ) );
 fire( form, 'input', { target : pw } );

@@ -527,7 +527,7 @@
 
 					const up = Nino.adminUi.iconButton( 'arrow-up', Nino.content.getText('/_admin/navs/label/moveup'), function() { Nino.admin.navs._move( index, -1 ) }, { small : true, disabled : index === 0 } );
 					const down = Nino.adminUi.iconButton( 'arrow-down', Nino.content.getText('/_admin/navs/label/movedown'), function() { Nino.admin.navs._move( index, 1 ) }, { small : true, disabled : index === entries.length - 1 } );
-					const remove = Nino.adminUi.iconButton( 'x', Nino.content.getText('/_admin/navs/label/remove'), function() { Nino.admin.navs._remove( index ) }, { small : true, danger : true } );
+					const remove = Nino.adminUi.iconButton( 'trash-2', Nino.content.getText('/_admin/navs/label/remove'), function() { Nino.admin.navs._remove( index ) }, { small : true, danger : true } );
 
 					buttons.push( { up : up, down : down, remove : remove } );
 

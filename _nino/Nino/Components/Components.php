@@ -309,7 +309,7 @@ namespace Nino {
 			'database', 'ellipsis', 'external-link', 'eye', 'eye-off', 'gauge', 'grid-3x3', 'hand', 'heading', 'image', 'images', 'layout-grid', 'list',
 			'lock', 'mail', 'menu', 'monitor', 'mouse-pointer-click', 'move-horizontal', 'newspaper', 'panel-bottom',
 			'panel-top', 'panels-top-left', 'pencil', 'play', 'plus', 'rectangle-horizontal', 'redo-2', 'refresh-cw',
-			'repeat', 'rows-2', 'rss', 'search', 'settings-2', 'share-2', 'sliders-horizontal', 'smartphone', 'square',
+			'repeat', 'rotate-ccw', 'rows-2', 'rss', 'search', 'settings-2', 'share-2', 'sliders-horizontal', 'smartphone', 'square',
 			'square-split-horizontal', 'stretch-horizontal', 'stretch-vertical', 'sun-moon', 'table', 'tablet', 'text',
 			'text-cursor-input', 'timer', 'trash-2', 'triangle-alert', 'undo-2', 'x',
 		];

@@ -114,7 +114,10 @@ check( '...and leaves the settings as they are: the same input with what was typ
 const button = findAll( second.preview, function( el ) { return el.tagName === 'BUTTON' } )[0];
 fire( button, 'click' );
 check( 'the button of the preview does the same', given.join() === '/preview,/preview' && events.join() === 'reload,reload' );
-check( '...and has a name, since its face is a glyph', button.getAttribute('aria-label') === 'Reload the preview' && button.title === 'Reload the preview' );
+check( '...and has a name, since its face is an icon', button.getAttribute('aria-label') === 'Reload the preview' && button.title === 'Reload the preview' );
+const reloadSvg = findAll( button, function( el ) { return String( el.className ).split(' ').indexOf('nino-admin-icon') !== -1 } )[0];
+const reloadPaths = function( svg ) { return findAll( svg, function( el ) { return el.getAttribute('d') !== null } ).map( function( el ) { return el.getAttribute('d') } ).join('|') };
+check( 'the button of the preview is the small icon button of the reload action: refresh-cw, no character', reloadSvg !== undefined && reloadPaths( reloadSvg ) !== '' && reloadPaths( reloadSvg ) === reloadPaths( adminUi.icon('refresh-cw') ) && button.textContent === '' && button.classList.contains('nino-admin-btn-icon') && button.classList.contains('nino-admin-btn-icon--small') && button.classList.contains('nino-admin-previewtools-reload') );
 
 second.reload( '/other?x=1' );
 check( 'reload( address ) loads another page into the frame', given[2] === '/other?x=1' && second.frame.getAttribute('src') === '/other?x=1' );
