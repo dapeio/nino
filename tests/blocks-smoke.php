@@ -443,16 +443,16 @@ check( 'a block with two variants and a template for each is a block, and nothin
 
 $wide = $block['variants']['wide'] ?? [];
 $short = $block['variants']['short'] ?? [];
-check( 'a variant is answered with its label, tree, source, texts, slots, missing and looks: its tree is its file read and written back as it stands, its looks are those it names, its texts and slots only those it reads',
-	array_keys( $wide ) === [ 'label', 'tree', 'source', 'texts', 'slots', 'missing', 'looks' ] && $wide['label'] === $names['wide'] && $wide['source'] === $templates['wide'] && \Nino\Markup::write( $wide['tree'], $containers ) === $templates['wide']
+check( 'a variant is answered with its label, hidden, tree, source, texts, slots, missing and looks: its tree is its file read and written back as it stands, its looks are those it names, its texts and slots only those it reads',
+	array_keys( $wide ) === [ 'label', 'hidden', 'tree', 'source', 'texts', 'slots', 'missing', 'looks' ] && $wide['label'] === $names['wide'] && $wide['source'] === $templates['wide'] && \Nino\Markup::write( $wide['tree'], $containers ) === $templates['wide']
 	&& $wide['looks'] === [ 'band-wrap' => [ 'soft' ] ] && $short['looks'] === [] && $wide['missing'] === [] && array_column( $wide['slots'], 'name' ) === [ 'background', '1-title', '1-text' ]
 	&& array_column( $short['slots'], 'name' ) === [ '1-title' ] && array_keys( $short['texts']['de_DE'] ) === [ '1-title' ] && array_keys( $short['texts']['en_US'] ) === [ '1-title' ] && array_keys( $wide['texts']['de_DE'] ) === [ '1-title', '1-text' ]
 	&& $short['texts']['de_DE']['1-title'] === 'Titel' && array_keys( $block['texts'] ) === [ 'de_DE', 'en_US' ] && array_keys( $block['texts']['de_DE'] ) === [ '1-title', '1-text' ] );
 
 $listed = \Nino\Blocks::all( $varSite )['varied'];
-check( 'all() lists the block with the variants as label, missing and looks, and with none of the tree, source, texts and slots of a template',
-	array_keys( $listed['variants'] ) === [ 'wide', 'short' ] && array_keys( $listed['variants']['wide'] ) === [ 'label', 'missing', 'looks' ] && $listed['form'] === $block['form'] && $listed['variants']['wide']['looks'] === $wide['looks']
-	&& array_intersect( [ 'tree', 'source', 'texts', 'slots', 'id' ], array_keys( $listed ) ) === [] && \Nino\Blocks::all( $varSite )['hero']['variants'] === [ 'short' => [ 'label' => $label( 'Kompakt', 'Compact' ), 'missing' => [], 'looks' => [] ], 'plain' => [ 'label' => $label( 'Ohne Bild', 'No picture' ), 'missing' => [], 'looks' => [] ] ]
+check( 'all() lists the block with the variants as label, hidden, missing and looks, and with none of the tree, source, texts and slots of a template',
+	array_keys( $listed['variants'] ) === [ 'wide', 'short' ] && array_keys( $listed['variants']['wide'] ) === [ 'label', 'hidden', 'missing', 'looks' ] && $listed['form'] === $block['form'] && $listed['variants']['wide']['looks'] === $wide['looks']
+	&& array_intersect( [ 'tree', 'source', 'texts', 'slots', 'id' ], array_keys( $listed ) ) === [] && \Nino\Blocks::all( $varSite )['hero']['variants'] === [ 'short' => [ 'label' => $label( 'Kompakt', 'Compact' ), 'hidden' => false, 'missing' => [], 'looks' => [] ], 'plain' => [ 'label' => $label( 'Ohne Bild', 'No picture' ), 'hidden' => false, 'missing' => [], 'looks' => [] ] ]
 	&& \Nino\Blocks::all( $varSite )['columns']['variants'] === [] && \Nino\Blocks::all( $varSite )['columns']['form'] === [] );
 
 // The file of the cache is made old: a request that reads it leaves it so, one that finds it of another shape writes it anew
@@ -531,6 +531,58 @@ check( 'each of '. count( $faults ). ' faults of block.json, one at a time in a 
 
 $why = $refused( $raw( '{"0":{"label":{"de_DE":"a","en_US":"a"}}}' ) );
 check( 'a variant called 0 is refused with the sentence for a name that is none, and not the one for a list', str_contains( $why, '"0" is no name of a variant' ) === true && str_contains( $refused( $raw( '["x"]' ) ), 'a map of at most' ) === true );
+
+// The standard form and the hidden forms: two keys of block.json that say which form is put in where none is chosen and which forms a page is not offered
+$hid = static fn( array $variants ): array => array_map( static fn( array $variant ): bool => $variant['hidden'], $variants );
+$stored = static fn( array $parts ): array|string => \Nino\Blocks::validate( $varSite, 'probe', $parts );
+$good = $stored( $edited( static function( array $json ): array { $json['standard'] = 'short'; $json['hidden'] = true; $json['variants']['wide']['hidden'] = true; return $json; } ) );
+$plain = $stored( $varied( $names, $templates ) );
+check( 'a block names its standard form and hides forms: "standard" is a variant, "hidden" at the top is block.tpl and under a variant that one, and each is told by the answer - the standard form of a block without the keys is block.tpl and no form is hidden',
+	is_array( $good ) === true && $good['standard'] === 'short' && $good['hidden'] === true && $hid( $good['variants'] ) === [ 'wide' => true, 'short' => false ] && array_keys( $good['variants'] ) === [ 'wide', 'short' ]
+	&& is_array( $plain ) === true && $plain['standard'] === '' && $plain['hidden'] === false && $hid( $plain['variants'] ) === [ 'wide' => false, 'short' => false ]
+	&& is_array( $stored( $edited( static function( array $json ): array { $json['standard'] = ''; return $json; } ) ) ) === true && is_array( $stored( $edited( static function( array $json ): array { $json['variants']['short']['hidden'] = true; return $json; } ) ) ) === true );
+
+$standardFaults = [
+	'standard that is a number'												=> [ $edited( static function( array $json ): array { $json['standard'] = 3; return $json; } ), '"standard" is the name of a variant' ],
+	'standard that is null'														=> [ $edited( static function( array $json ): array { $json['standard'] = null; return $json; } ), '"standard" is the name of a variant' ],
+	'standard that is a list'													=> [ $edited( static function( array $json ): array { $json['standard'] = [ 'wide' ]; return $json; } ), '"standard" is the name of a variant' ],
+	'standard that names no variant'										=> [ $edited( static function( array $json ): array { $json['standard'] = 'nowhere'; return $json; } ), 'none of that name' ],
+	'standard that names a variant in a block that has none'	=> [ $edited( static function( array $json ): array { unset( $json['variants'] ); $json['standard'] = 'wide'; return $json; } ), 'none of that name' ],
+	'hidden at the top that is false'									=> [ $edited( static function( array $json ): array { $json['hidden'] = false; return $json; } ), '"hidden" is true, or it is left out where block.tpl' ],
+	'hidden at the top that is a text'									=> [ $edited( static function( array $json ): array { $json['hidden'] = 'true'; return $json; } ), '"hidden" is true, or it is left out where block.tpl' ],
+	'hidden at the top that is null'									=> [ $edited( static function( array $json ): array { $json['hidden'] = null; return $json; } ), '"hidden" is true, or it is left out where block.tpl' ],
+	'hidden of a variant that is false'								=> [ $edited( static function( array $json ): array { $json['variants']['wide']['hidden'] = false; return $json; } ), 'variants, "wide": "hidden" is true' ],
+	'hidden of a variant that is a number'						=> [ $edited( static function( array $json ): array { $json['variants']['short']['hidden'] = 1; return $json; } ), 'variants, "short": "hidden" is true' ],
+	'block.tpl that is the standard form and hidden'		=> [ $edited( static function( array $json ): array { $json['hidden'] = true; return $json; } ), 'the standard form is block.tpl and it is "hidden"' ],
+	'a variant that is the standard form and hidden'		=> [ $edited( static function( array $json ): array { $json['standard'] = 'wide'; $json['variants']['wide']['hidden'] = true; return $json; } ), 'the standard form is the variant "wide" and it is "hidden"' ],
+];
+$passed = [];
+$unnamed = [];
+
+foreach( $standardFaults as $what => [ $parts, $says ] ) {
+
+	$why = $refused( $parts );
+
+	if( $why === '' )
+		$passed[] = $what;
+	else if( str_contains( $why, $says ) === false )
+		$unnamed[] = $what. ' ('. $why. ')';
+}
+
+check( 'each of '. count( $standardFaults ). ' faults of "standard" and "hidden", one at a time in a good block with variants, makes it no block and has a sentence of its own'. ( $passed === [] ? '' : ' - not found: '. implode( '; ', $passed ) ). ( $unnamed === [] ? '' : ' - other sentence: '. implode( '; ', $unnamed ) ), $passed === [] && $unnamed === [] );
+check( 'a standard form that is hidden is told apart from a standard form that is none, and a variant may carry nothing but a label and "hidden"', str_contains( $refused( $edited( static function( array $json ): array { $json['variants']['wide']['set'] = []; $json['variants']['wide']['hidden'] = true; return $json; } ) ), 'a variant is a label and' ) === true
+	&& str_contains( $refused( $edited( static function( array $json ): array { $json['hidden'] = true; return $json; } ) ), 'standard form' ) === true && str_contains( $refused( $edited( static function( array $json ): array { $json['standard'] = 'x'; return $json; } ) ), 'standard form' ) === false );
+
+// What a folder that says so is listed as: all() and get() have the standard form and, of every form, whether it is hidden
+blocksWrite( $varDir, 'standing', $edited( static function( array $json ): array { $json['standard'] = 'short'; $json['hidden'] = true; $json['variants']['wide']['hidden'] = true; return $json; } ) );
+blocksRequest( $varSite );
+$standing = \Nino\Blocks::get( $varSite, 'standing' );
+$listedStanding = \Nino\Blocks::all( $varSite )['standing'] ?? [];
+check( 'all() and get() tell the block "standard" and "hidden" for block.tpl and, of each variant, "hidden": the block that says so is listed, and one that has none of the keys says "" and false',
+	is_array( $standing ) === true && $listedStanding['standard'] === 'short' && $listedStanding['hidden'] === true && $hid( $listedStanding['variants'] ) === [ 'wide' => true, 'short' => false ]
+	&& $standing['standard'] === 'short' && $standing['hidden'] === true && $hid( $standing['variants'] ) === [ 'wide' => true, 'short' => false ] && \Nino\Blocks::rejected( $varSite ) === []
+	&& \Nino\Blocks::all( $varSite )['hero']['standard'] === '' && \Nino\Blocks::all( $varSite )['hero']['hidden'] === false && $hid( \Nino\Blocks::all( $varSite )['hero']['variants'] ) === [ 'short' => false, 'plain' => false ]
+	&& \Nino\Blocks::get( $varSite, 'varied' )['standard'] === '' && \Nino\Blocks::get( $varSite, 'varied' )['hidden'] === false && \Nino\Blocks::all( $varSite )['columns']['standard'] === '' && \Nino\Blocks::all( $varSite )['columns']['hidden'] === false );
 
 // The templates of the variants are held to what block.tpl is held to, and a reason names the file it is about
 $tpl = static fn( string $change ): array => $varied( $names, [ 'short' => $change ] + $templates );
@@ -639,9 +691,9 @@ blocksWrite( $varDir, 'grey', $greyParts );
 blocksRequest( $varSite );
 $greyBlock = \Nino\Blocks::get( $varSite, 'grey' );
 $greyListed = \Nino\Blocks::all( $varSite )['grey'] ?? [];
-check( 'read from a folder, the block is listed, get() answers the missing variant with its label, missing and looks and nothing to draw, the others whole, and the block itself is drawn as before',
-	is_array( $greyBlock ) === true && $greyListed['missing'] === [] && $greyListed['variants']['short']['missing'] === [ 'gone' ] && array_keys( $greyBlock['variants']['short'] ) === [ 'label', 'missing', 'looks' ] && isset( $greyBlock['tree'] ) === true
-	&& array_keys( $greyBlock['variants']['wide'] ) === [ 'label', 'tree', 'source', 'texts', 'slots', 'missing', 'looks' ] && \Nino\Blocks::rejected( $varSite ) === [] && ninoWarnings() === [] );
+check( 'read from a folder, the block is listed, get() answers the missing variant with its label, hidden, missing and looks and nothing to draw, the others whole, and the block itself is drawn as before',
+	is_array( $greyBlock ) === true && $greyListed['missing'] === [] && $greyListed['variants']['short']['missing'] === [ 'gone' ] && array_keys( $greyBlock['variants']['short'] ) === [ 'label', 'hidden', 'missing', 'looks' ] && isset( $greyBlock['tree'] ) === true
+	&& array_keys( $greyBlock['variants']['wide'] ) === [ 'label', 'hidden', 'tree', 'source', 'texts', 'slots', 'missing', 'looks' ] && \Nino\Blocks::rejected( $varSite ) === [] && ninoWarnings() === [] );
 
 $unread = $varied( $names, [ 'short' => str_replace( '[gone-card ~title]', '[gone-card ~title][prose ~nowhere]', $goneTpl ) ] + $templates );
 $stray = $notePlus( $varied( $names, [ 'short' => $goneTpl ] + $templates ), '1-only', 'Only' );
@@ -745,7 +797,7 @@ check( 'a folder with php in it - in plain sight, hidden at its top, hidden in t
 check( 'a folder that is a link, and a file of a block that is one, are no blocks'. ( $links === true ? '' : ' (no links here: not run)' ), $links === false || ( isset( $all['linked-folder'] ) === false && isset( $all['linked-file'] ) === false && isset( $rejected['project/linked-folder'], $rejected['project/linked-file'] ) === true ) );
 $variantReasons = array_map( static fn( string $key ): string => (string) ( $rejected['project/'. $key] ?? '' ), [ 'var-readme', 'var-code', 'var-hidden-code', 'var-name', 'var-folder', 'var-text', 'var-file' ] );
 check( 'a block with variants is a block, and a dot-name in variants/ is the file system\'s and is not read; a file of variants/ that is no <name>.tpl - whatever it is, php or a name that is no slug, a folder - and a file at the top that is none of the five are refused, with the sentence that says where',
-	( $all['var-good']['variants'] ?? [] ) === [ 'wide' => [ 'label' => $names['wide'], 'missing' => [], 'looks' => [ 'band-wrap' => [ 'soft' ] ] ], 'short' => [ 'label' => $names['short'], 'missing' => [], 'looks' => [] ] ] && isset( $all['var-dot'] ) === true
+	( $all['var-good']['variants'] ?? [] ) === [ 'wide' => [ 'label' => $names['wide'], 'hidden' => false, 'missing' => [], 'looks' => [ 'band-wrap' => [ 'soft' ] ] ], 'short' => [ 'label' => $names['short'], 'hidden' => false, 'missing' => [], 'looks' => [] ] ] && isset( $all['var-dot'] ) === true
 	&& array_intersect( [ 'var-readme', 'var-code', 'var-hidden-code', 'var-name', 'var-folder', 'var-text', 'var-file' ], array_keys( $all ) ) === []
 	&& array_filter( $variantReasons, static fn( string $reason ): bool => $reason === '' ) === [] && str_contains( $variantReasons[0], 'readme.txt' ) === true && str_contains( $variantReasons[0], 'nothing else' ) === true && str_contains( $variantReasons[3], 'nothing else' ) === true && str_contains( $variantReasons[4], 'nothing else' ) === true && str_contains( $variantReasons[1], 'no code' ) === true && str_contains( $variantReasons[2], 'no code' ) === true
 	&& str_contains( $variantReasons[3], 'Wide Mix.tpl' ) === true && str_contains( $variantReasons[4], 'inner' ) === true && str_contains( $variantReasons[5], 'variants.tpl' ) === true && str_contains( $variantReasons[6], 'variants' ) === true );
@@ -919,6 +971,29 @@ check( 'a file kept with blocks that have no form and no variants is read once m
 
 check( 'a file kept by the rules of the blocks before the variants were templates is read once more, though its stamp is the stamp of the files: the variants of every block are those of its folder', array_keys( \Nino\Blocks::all( $appData )['hero']['variants'] ) === [ 'short', 'plain' ]
 	&& array_keys( \Nino\Blocks::all( $appData )['var-good']['variants'] ) === [ 'wide', 'short' ] );
+
+// A file kept by the rules of the blocks when a block had no standard form and no hidden form - with the answer of that time, and a stamp that is the stamp of the files - is read once more
+\Nino\Html::dropTrees( $appData );
+blocksRequest( $appData );
+\Nino\Blocks::all( $appData );
+$kept = (array) include $file;
+$kept['rules'] = sha1( serialize( [ \Nino\Blocks::CATEGORIES, [ 'header', 'footer' ], 'variants-are-templates' ] ) );
+
+foreach( $kept['blocks'] as $key => $block ) {
+
+	unset( $kept['blocks'][$key]['standard'], $kept['blocks'][$key]['hidden'] );
+
+	foreach( array_keys( $kept['blocks'][$key]['variants'] ) as $name )
+		unset( $kept['blocks'][$key]['variants'][$name]['hidden'] );
+}
+
+\Nino\Filesystem::putFileContent( $appData, \Nino\Blocks::CACHE, $kept, true );
+unset( $appData['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $appData );
+$shaped = \Nino\Blocks::all( $appData );
+check( 'a file kept by the rules of the blocks before they had a standard form and hidden forms is read once more, though its stamp is the stamp of the files: every block listed has "standard" and "hidden", and every variant its "hidden", from its folder',
+	count( $shaped ) > 0 && array_diff( array_map( static fn( array $block ): int => isset( $block['standard'], $block['hidden'] ) ? 1 : 0, $shaped ), [ 1 ] ) === []
+	&& $shaped['hero']['variants']['short']['hidden'] === false && ( \Nino\Blocks::get( $appData, 'hero' )['standard'] ?? null ) === '' );
 
 unlink( $file );
 $appData['/nino/markup/cache'] = false;

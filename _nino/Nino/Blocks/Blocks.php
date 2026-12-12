@@ -133,8 +133,8 @@ namespace Nino {
 		private const string SOURCE = '/^~[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 		private const string PICTURE = '/^([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|webp|png|jpg)$/D';
 
-		// The shape of a block, in the hash of the rules: what was kept before a variant was a template of its own is read once more
-		private const string SHAPE = 'variants-are-templates';
+		// The shape of a block, in the hash of the rules: what was kept without the standard form and the hidden forms is read once more
+		private const string SHAPE = 'variants-have-a-standard';
 
 		// What no folder of a block holds, whatever the name is spelt like
 		private const string CODE = '/\.(?:php\d?|phtml|phar|inc)(?:\.|$)/i';
@@ -161,8 +161,9 @@ namespace Nino {
 		 *																	'images/<slot>.<ext>', the file below the folder of the block, for each slot that has a picture of its own,
 		 *																	'missing' => the keys of the features that are off and whose components block.tpl calls, [] where it can be put in,
 		 *																	'form' => the label block.json gives the form block.tpl has, locale => text, [] where there is none - a block with variants has one -,
-		 *																	'variants' => the variants block.json names, in its order: name => [ 'label' => locale => text, 'missing' => the keys of the
-		 *																	features that are off and whose components its template calls, 'looks' => component => the looks it names ], [] for none.
+		 *																	'variants' => the variants block.json names, in its order: name => [ 'label' => locale => text, 'hidden' => whether it is left out of the
+		 *																	choice of a page, 'missing' => the keys of the features that are off and whose components its template calls, 'looks' => component => the
+		 *																	looks it names ], [] for none, 'standard' => the name of the variant that is put in where none is chosen, '' for block.tpl, 'hidden' => the same of block.tpl.
 		 *																	'looks' and every key that is not named here are those of block.tpl ]
 		 */
 		public static function all( array &$appData ): array {
@@ -224,7 +225,7 @@ namespace Nino {
 		 *	- 'slots'		each source of block.tpl that is read from the block: [ 'name' => the name the text or the slot has in the files,
 		 *								'scope' => the id of the call that holds it without the id of the root and its hyphen, '' for the root's own words,
 		 *								'source' => ~name, 'kind' => text, link or image, 'component' ]
-		 *	- 'variants'	of each variant that can be put in, [ 'label', 'tree', 'source', 'texts' (those its template reads, locale => name => text),
+		 *	- 'variants'	of each variant that can be put in, [ 'label', 'hidden', 'tree', 'source', 'texts' (those its template reads, locale => name => text),
 		 *								'slots', 'missing', 'looks' ]; of one that needs a feature which is off what all() says of it and nothing more
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -258,7 +259,7 @@ namespace Nino {
 
 			foreach( $block['variants'] as $name => $variant ) {
 
-				$told = [ 'label' => $variant['label'], 'missing' => $variant['missing'], 'looks' => $variant['looks'] ];
+				$told = [ 'label' => $variant['label'], 'hidden' => $variant['hidden'], 'missing' => $variant['missing'], 'looks' => $variant['looks'] ];
 
 				if( $whole === true && $variant['missing'] === [] ) {
 
@@ -266,6 +267,7 @@ namespace Nino {
 
 					$told = [
 						'label'		=> $variant['label'],
+						'hidden'	=> $variant['hidden'],
 						'tree'		=> \Nino\Markup::parse( $variant['source'], \Nino\Components::containers( $appData ) ),
 						'source'	=> $variant['source'],
 						'texts'		=> array_map( static fn( array $said ): array => array_intersect_key( $said, $words ), $block['texts'] ),
@@ -568,7 +570,7 @@ namespace Nino {
 			$variants = [];
 
 			foreach( $ones as $name => $one )
-				$variants[$name] = [ 'label' => $block['variants'][$name], 'missing' => $one['missing'], 'looks' => $one['looks'], 'source' => $files[$name], 'slots' => $one['slots'] ];
+				$variants[$name] = [ 'label' => $block['variants'][$name]['label'], 'hidden' => $block['variants'][$name]['hidden'], 'missing' => $one['missing'], 'looks' => $one['looks'], 'source' => $files[$name], 'slots' => $one['slots'] ];
 
 			return [
 				'key'					=> $key,
@@ -583,6 +585,8 @@ namespace Nino {
 				'missing'			=> $found['missing'],
 				'looks'			=> $found['looks'],
 				'form'				=> $block['form'],
+				'standard'		=> $block['standard'],
+				'hidden'			=> $block['hidden'],
 				'variants'		=> $variants,
 				'images'			=> $block['images'],
 				'pictures'		=> $own,
@@ -1079,20 +1083,20 @@ namespace Nino {
 		}
 
 		/**
-		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures, the label of the form block.tpl has, the variants
-		 *	and, where the block was taken from a theme, its source
+		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures, the label of the form block.tpl has, the variants,
+		 *	the form that is the standard, whether block.tpl is hidden and, where the block was taken from a theme, its source
 		 *
 		 *	@param		array			$meta					What the file holds
 		 *	@param		array			$locales			The languages of the texts
 		 *	@param		mixed			$objects			The same file read with objects: a list and a map are told apart there, which {"0": ...} is not in an array
 		 *
-		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'form' => the label or [], 'variants' => name => label ] or what is wrong
+		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'form' => the label or [], 'variants' => name => [ 'label', 'hidden' ], 'standard' => a name or '', 'hidden' => bool ] or what is wrong
 		 */
 		private static function _meta( array $meta, array $locales, mixed $objects = null ): array|string {
 
 			foreach( array_keys( $meta ) as $key )
-				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants', 'source' ], true ) === false )
-					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants, source';
+				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants', 'standard', 'hidden', 'source' ], true ) === false )
+					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants, standard, hidden, source';
 
 			// Where a block was taken from, when it was taken from a theme: it says so and nothing reads it here
 			if( array_key_exists( 'source', $meta ) === true && \Nino\Packages::sourceValid( $meta['source'] ) === false )
@@ -1180,17 +1184,36 @@ namespace Nino {
 			else if( $variants !== [] )
 				return 'block.json: a block that has variants has a "label", the name of the form block.tpl has';
 
+			// The form that "put in" takes where none is chosen: block.tpl, or a variant by its name
+			$standard = array_key_exists( 'standard', $meta ) === true ? $meta['standard'] : '';
+
+			if( is_string( $standard ) === false )
+				return 'block.json: "standard" is the name of a variant, or "" for block.tpl';
+
+			if( $standard !== '' && isset( $variants[$standard] ) === false )
+				return 'block.json: "standard" names the variant "'. self::_shown( $standard ). '" and "variants" has none of that name';
+
+			if( array_key_exists( 'hidden', $meta ) === true && $meta['hidden'] !== true )
+				return 'block.json: "hidden" is true, or it is left out where block.tpl is to be offered';
+
+			$block['standard'] = $standard;
+			$block['hidden'] = array_key_exists( 'hidden', $meta );
+
+			// A form that is left out of the choice cannot be the one that is chosen for a person
+			if( ( $standard === '' ? $block['hidden'] : $variants[$standard]['hidden'] ) === true )
+				return 'block.json: the standard form is '. ( $standard === '' ? 'block.tpl' : 'the variant "'. $standard. '"' ). ' and it is "hidden" - the standard form is always offered';
+
 			return $block;
 		}
 		/**
-		 *	The variants of block.json as they are written: a name and a label in every language each, in the order of the file. The template of each is
+		 *	The variants of block.json as they are written: a name and a label in every language each, and "hidden": true where one is, in the order of the file. The template of each is
 		 *	the file variants/<name>.tpl, which validate() reads
 		 *
 		 *	@param		mixed			$variants			What the file holds under "variants"
 		 *	@param		array			$locales			The languages of the texts
 		 *	@param		mixed			$shape				The same value read with objects: a list and a map are told apart there, which {"0": ...} is not in an array
 		 *
-		 *	@return 	array|string							name => label (locale => text) in the order of the file, or what is wrong
+		 *	@return 	array|string							name => [ 'label' => locale => text, 'hidden' => bool ] in the order of the file, or what is wrong
 		 */
 		private static function _variants( mixed $variants, array $locales, mixed $shape ): array|string {
 
@@ -1208,8 +1231,8 @@ namespace Nino {
 				if( strlen( $name ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $name ) !== 1 )
 					return 'block.json, variants: "'. self::_shown( $name ). '" is no name of a variant - a slug of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters';
 
-				if( is_array( $variant ) === false || is_object( $shapes[$name] ?? null ) === false || count( $variant ) !== 1 || array_key_exists( 'label', $variant ) === false )
-					return $where. 'a variant is a label';
+				if( is_array( $variant ) === false || is_object( $shapes[$name] ?? null ) === false || array_key_exists( 'label', $variant ) === false || array_diff( array_keys( $variant ), [ 'label', 'hidden' ] ) !== [] )
+					return $where. 'a variant is a label and, where it is left out of the choice, "hidden": true';
 
 				if( is_array( $variant['label'] ) === false || $variant['label'] === [] )
 					return $where. 'the label is a map of language => text';
@@ -1219,7 +1242,10 @@ namespace Nino {
 				if( $problem !== null )
 					return $where. 'label: '. $problem;
 
-				$found[$name] = $variant['label'];
+				if( array_key_exists( 'hidden', $variant ) === true && $variant['hidden'] !== true )
+					return $where. '"hidden" is true, or it is left out where the variant is to be offered';
+
+				$found[$name] = [ 'label' => $variant['label'], 'hidden' => array_key_exists( 'hidden', $variant ) ];
 			}
 
 			return $found;
