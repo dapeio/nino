@@ -23,10 +23,24 @@ const { check, done, load, element, findAll, documentOf } = require( './harness.
 const page = element('div');
 const doc = documentOf( page );
 const listeners = {};
+const focusCalls = [];
 
 doc.createElement = function( tag ) {
 	const created = element( tag );
 	created.getBoundingClientRect = function() { return { top : 100, bottom : 124, left : 500, right : 524, width : 180, height : 90 } };
+
+	// A browser scrolls the page to bring the element into view when it takes the focus, unless it is told not to: the scroll event of that is what the mock sends
+	// (to the listeners of the document, as one does) when focus() is called without preventScroll. What focus() was called with is kept
+	const focusing = created.focus;
+
+	created.focus = function( options ) {
+		focusCalls.push( options );
+		focusing.call( created );
+
+		if( options === undefined || options.preventScroll !== true )
+			( listeners.scroll || [] ).forEach( fn => fn( { target : element('div') } ) );
+	};
+
 	return created;
 };
 doc.addEventListener = function( name, fn ) { ( listeners[name] = listeners[name] || [] ).push( fn ) };
@@ -109,6 +123,38 @@ page.appendChild( other.el );
 other.open();
 check( 'one menu is open at a time: another that opens closes the first', menu.isOpen() === false && other.isOpen() === true );
 other.close( false );
+
+// --- the page does not scroll when the focus goes into the list ----------------------------
+
+// On a scrolled page the focus of an item that lies behind the context bar scrolls the page, and the scroll listener of the open menu takes that for a scroll of
+// the user. So the focus is set with preventScroll, and the menu stays open and the page where it is
+const walked = adminUi.menuButton( { label : 'Walked', items : [ { label : 'Alpha' }, { label : 'Beta' }, { label : 'Gamma' } ] } );
+page.appendChild( walked.el );
+const spoken = () => focusCalls.length > 0 && focusCalls.every( options => options !== undefined && options.preventScroll === true );
+
+focusCalls.length = 0;
+walked.button.click();
+check( 'a press opens it, the focus goes to the first item without scrolling, and the menu stays open', walked.isOpen() === true && items( walked )[0].focused === true && focusCalls.length === 1 && spoken() === true );
+walked.close( false );
+
+focusCalls.length = 0;
+key( walked.button, 'ArrowDown' );
+const openedDown = walked.isOpen() === true && items( walked )[0].focused === true;
+walked.close( false );
+key( walked.button, 'ArrowUp' );
+check( 'the Down and Up arrows on the trigger open it, the focus goes to the first and the last item without scrolling, and the menu stays open',
+	openedDown === true && walked.isOpen() === true && items( walked )[2].focused === true && focusCalls.length === 2 && spoken() === true );
+
+focusCalls.length = 0;
+key( items( walked )[2], 'ArrowDown' );
+key( items( walked )[0], 'ArrowUp' );
+key( items( walked )[2], 'Home' );
+key( items( walked )[0], 'End' );
+key( items( walked )[2], 'b' );
+check( 'the arrows, Home, End and a letter walk the items without scrolling the page, and the menu stays open', walked.isOpen() === true && items( walked )[1].focused === true && focusCalls.length === 5 && spoken() === true );
+
+( listeners.scroll || [] ).forEach( fn => fn( { target : element('div') } ) );
+check( 'a scroll that comes after it has opened closes it: the list is fixed and would stand beside its trigger', walked.isOpen() === false );
 
 // --- the place of the list, in a window and in a frame ---------------------------------
 

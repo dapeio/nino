@@ -1083,7 +1083,11 @@
 				dc.addEventListener( 'scroll', away, true );
 				wn.addEventListener( 'resize', away );
 
-				nodes[at === 'last' ? nodes.length - 1 : 0].focus();
+				// preventScroll: the focus must not scroll. On a scrolled page the context bar is stuck at the top and the scroll padding of the page keeps its height
+				// clear, so focusing an item that lies behind that edge scrolls the page by a few pixels - and the scroll listener just added above takes that for a scroll
+				// of the user and closes the menu at once (measured in Chromium, Theme-Lab, 1440 x 900 at 200 % zoom, 900 x 500 and 640 x 800: a click or Enter on
+				// a scrolled page opened nothing and moved the page about 10 px up; the focus fell to the top of the page)
+				nodes[at === 'last' ? nodes.length - 1 : 0].focus( { preventScroll : true } );
 			};
 
 			button.addEventListener( 'click', function() { isOpen() === true ? close( true ) : open( 'first' ) } );
@@ -1130,7 +1134,8 @@
 					return;
 
 				ev.preventDefault();
-				nodes[to].focus();
+				// The arrow keys, Home and End walk the menu; the page stays where it is (see open())
+				nodes[to].focus( { preventScroll : true } );
 			} );
 
 			wrap.appendChild( button );
