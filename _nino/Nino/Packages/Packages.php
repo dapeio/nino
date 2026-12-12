@@ -1188,7 +1188,7 @@ namespace Nino {
 		 *	One part of a theme, a group of it: part.json against the group of the register where the project has the group, and part.css and the css of each look
 		 *	against the rules of a part (\Nino\Components::partProblems(): a look's file is a stylesheet of the group like part.css). Where the project has not the
 		 *	feature of the group, the components the part itself names stand for the ones of the group - the feature may come later, and a part the reader finds wrong
-		 *	when it does is one that rests
+		 *	when it does is one that rests; where the feature is installed and switched off, the components its folder brings stand for them as well
 		 *
 		 *	The tokens are held to their form only, whatever the group: a name <component>.<name> and a short text. Whether the group has the token and its kind takes
 		 *	the value is judged where the value is written to a stylesheet, which skips and names what it does not take: a feature that is updated or switched off
@@ -1271,6 +1271,17 @@ namespace Nino {
 
 				if( $taken !== [] )
 					return self::_problem( 'part-claims', $path, [ self::_shown( $taken[0] ) ] );
+			}
+
+			// A group of a feature that is installed and switched off rests: the feature brings its components, the register holds none of them, and a stylesheet of the
+			// part may meet a sister of the component it styles (the look collection-table-price styles .collection-col, the look slider-cards styles .slide, measured
+			// with the lab of a project whose collections or slider feature is switched off: the download of the pool was refused, a save and a restore answered
+			// theme_fault). So the components the feature's folder brings stand beside the ones the part names, but for the ones the register holds for a group that is
+			// declared - a class of those is still foreign. A feature that is removed brings nothing, and the part is held to the components it names
+			if( $declared === null && ( $feature = \Nino\Features::get( $appData, $contract[1] ) ) !== null && $feature['active'] === false ) {
+
+				$held = array_keys( \Nino\Components::components( $appData ) );
+				$components = array_values( array_unique( array_merge( $components, array_diff( \Nino\Features::componentNames( $feature['dir'] ), $held ) ) ) );
 			}
 
 			// A token is held to its form: <component>.<name>, and a value that has the form of a value of some kind - a share, a length, a number, a time or a word
