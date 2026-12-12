@@ -419,6 +419,7 @@ foreach( [
 	'hidden that is a word'									=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'hidden' => 'yes' ] ] ), 'page-looks', null ],
 	'a ground that is none'									=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'ground' => 'none' ] ] ), 'page-looks', null ],
 	'a ground that is no ground'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'ground' => 'night' ] ] ), 'page-looks', null ],
+	'directions at a look of the page'			=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => [ 'soft' ] ] ] ), 'page-looks', null ],
 	'a source that is no source'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'source' => 'nino' ] ] ), 'page-looks', null ],
 	'tokens of a look that are no map'			=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => 'width' ] ] ), 'page-looks', null ],
 	'a token with the prefix of the page'		=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => [ '--page-width' => '70%' ] ] ] ), 'page-look-token', null ],
@@ -1035,6 +1036,13 @@ $lookFaults = [
 	'a look of a group the project does not have, with the token of another component'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'tokens' => [ 'strange-nav.gap' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/strange/part.json' ],
 	'a look of a group the project does not have, with a token value that is no form of a value'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'looks' => [ 'strange-wrap' => [ 'soft' => [ 'label' => 'x', 'tokens' => [ 'strange-wrap.gap' => '1px; x: y' ] ] ] ] ] ) ], 'look-token', 'parts/strange/part.json' ],
 	'a look with a token whose name is longer than a name'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.'. str_repeat( 'x', \Nino\Components::NAME_LENGTH + 1 ) => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
+	'a look with a direction that is no word of the list'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'directions' => [ 'bold' ] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with an empty list of directions'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'directions' => [] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with four directions'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'directions' => [ 'clear', 'soft', 'sharp', 'editorial' ] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with a direction twice'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'directions' => [ 'soft', 'soft' ] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with directions out of the order of the list'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'directions' => [ 'modern', 'clear' ] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with directions that are a string'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'directions' => 'soft' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look with directions that are a map'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'directions' => [ 'a' => 'soft' ] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'tokens at the look regular, which has no class'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'regular' => [ 'label' => 'x', 'tokens' => [ 'crown-wrap.space' => '1px' ] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
 	'an empty map of tokens at the look regular'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'regular' => [ 'label' => 'x', 'tokens' => [] ] ] ] ] ) ], 'look-token', 'parts/crown/part.json' ],
 ];
@@ -1048,7 +1056,7 @@ foreach( $lookFaults as $label => [ $change, $code, $path ] ) {
 		$lookWrong[] = $label. ' ('. json_encode( $problem ). ')';
 }
 
-check( 'a look file of a look that is not declared, of a component the part has no looks for, without its part.json, or a look file that breaks the rule of a part, and a look that is no { label, ground, source } are refused with the code and the file'
+check( 'a look file of a look that is not declared, of a component the part has no looks for, without its part.json, or a look file that breaks the rule of a part, and a look that is no { label, ground, tokens, directions, source } are refused with the code and the file'
 	. ( $lookWrong === [] ? '' : ' - wrong: '. implode( ' | ', $lookWrong ) ), $lookWrong === [] );
 
 // The tokens of a look: values for tokens of its component, held to the form of a token of a part; a look of tokens alone needs no file
@@ -1061,12 +1069,61 @@ foreach( [
 	'a look with an empty map of tokens'			=> $tokenLook( [ 'tokens' => [] ] ),
 	'a look with tokens and a ground'					=> $tokenLook( [ 'ground' => 'primary', 'tokens' => [ 'crown-wrap.space' => '0' ] ] ),
 	'a look with tokens and no css file'			=> $tokenOnly,
+	'a look with one direction'					=> $tokenLook( [ 'directions' => [ 'clear' ] ] ),
+	'a look with three directions, ground and tokens'	=> $tokenLook( [ 'ground' => 'primary', 'tokens' => [ 'crown-wrap.space' => '0' ], 'directions' => [ 'soft', 'technical', 'modern' ] ] ),
 ] as $label => $files )
 	if( \Nino\Packages::check( $app, 'theme', $files ) !== null )
 		$tokenWrong[] = $label;
 
 check( 'a look may carry tokens of its component - also an empty map, and a look of tokens alone has no file - and the check asks the form only: a token the group has not or a value of a kind it does not take is taken'
 	. ( $tokenWrong === [] ? '' : ' - refused: '. implode( ', ', $tokenWrong ) ), $tokenWrong === [] && isset( $tokenOnly['parts/crown/looks/crown-wrap.flat.css'] ) === false );
+
+
+// The directions of a look are one to three words of \Nino\Components::DIRECTIONS in their order; a theme that carries them is placed whole, a look without them is as good
+$directionsApp = packagesSite();
+$directionsPlaced = [];
+
+foreach( [ 'one' => [ 'clear' ], 'three' => [ 'soft', 'technical', 'modern' ] ] as $label => $directionWords ) {
+
+	$withDirections = $tokenLook( [ 'directions' => $directionWords ] );
+	$checked = \Nino\Packages::check( $directionsApp, 'theme', $withDirections );
+	$placedOk = \Nino\Packages::place( $directionsApp, 'theme', 'craft-probe', $withDirections );
+	$written = json_decode( (string) @file_get_contents( ninoSandboxDir( $directionsApp ). '/private/packages/themes/craft-probe/parts/crown/part.json' ), true );
+
+	if( $checked !== null || $placedOk !== true || ( $written['looks']['crown-wrap']['stacked']['directions'] ?? null ) !== $directionWords )
+		$directionsPlaced[] = $label;
+
+	\Nino\Filesystem::removeDir( ninoSandboxDir( $directionsApp ). '/private/packages/themes/craft-probe' );
+}
+
+check( 'a look with one direction and a look with three are good, check() has no fault and place() writes the part.json with the directions as they are'
+	. ( $directionsPlaced === [] ? '' : ' - wrong: '. implode( ', ', $directionsPlaced ) ), $directionsPlaced === [] );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $directionsApp ) );
+
+// Every word of the list and the order of the list, from a literal list of the words: each word alone is good, each neighbouring pair is good in the order of the list and refused reversed
+$directionList = [ 'clear', 'soft', 'sharp', 'editorial', 'fine', 'poster', 'playful', 'technical', 'classic', 'modern' ];
+$directionWrong = [];
+
+foreach( $directionList as $at => $word ) {
+
+	if( \Nino\Packages::check( $app, 'theme', $tokenLook( [ 'directions' => [ $word ] ] ) ) !== null )
+		$directionWrong[] = 'refused: '. $word;
+
+	if( isset( $directionList[$at + 1] ) === false )
+		continue;
+
+	$pair = [ $word, $directionList[$at + 1] ];
+
+	if( \Nino\Packages::check( $app, 'theme', $tokenLook( [ 'directions' => $pair ] ) ) !== null )
+		$directionWrong[] = 'refused: '. implode( ' ', $pair );
+
+	if( ( \Nino\Packages::check( $app, 'theme', $tokenLook( [ 'directions' => array_reverse( $pair ) ] ) )['code'] ?? '' ) !== 'looks' )
+		$directionWrong[] = 'taken reversed: '. implode( ' ', $pair );
+}
+
+$ignored = ninoWarnings();
+check( 'each of the ten directions is good alone, each neighbouring pair of the list is good in its order and refused as looks reversed'
+	. ( $directionWrong === [] ? '' : ' - wrong: '. implode( ' | ', $directionWrong ) ), $directionWrong === [] && count( $directionList ) === 10 && \Nino\Components::DIRECTIONS === $directionList );
 
 $ignored = ninoWarnings();
 $tokenSaid = \Nino\Packages::check( $app, 'theme', $tokenLook( [ 'tokens' => [ 'crown-nav.gap' => '1px' ] ] ) );

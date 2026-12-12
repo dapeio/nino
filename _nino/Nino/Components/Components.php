@@ -140,6 +140,9 @@ namespace Nino {
 		public const array COLOURS = [ 'ink', 'ink-quiet', 'accent', 'second', 'line', 'ground' ];
 		public const array FONTS = [ 'title', 'text', 'button' ];
 
+		// The words of the directions a look of a component may carry, in the order a list of them is kept in: the language of form it speaks, see directionsValid()
+		public const array DIRECTIONS = [ 'clear', 'soft', 'sharp', 'editorial', 'fine', 'poster', 'playful', 'technical', 'classic', 'modern' ];
+
 		// How many words a token of the kind choice has
 		public const int CHOICES = 12;
 
@@ -968,6 +971,33 @@ namespace Nino {
 			}
 
 			return $value;
+		}
+
+		/**
+		 *	Whether a value is the directions of a look: a list of one to three different words of DIRECTIONS, in the order of DIRECTIONS
+		 *
+		 *	@param		mixed			$value
+		 *
+		 *	@return 	bool
+		 */
+		public static function directionsValid( mixed $value ): bool {
+
+			if( is_array( $value ) === false || array_is_list( $value ) === false || $value === [] || count( $value ) > 3 )
+				return false;
+
+			$at = -1;
+
+			foreach( $value as $word ) {
+
+				$found = is_string( $word ) === true ? array_search( $word, self::DIRECTIONS, true ) : false;
+
+				if( $found === false || $found <= $at )
+					return false;
+
+				$at = $found;
+			}
+
+			return true;
 		}
 
 		/**

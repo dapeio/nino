@@ -114,7 +114,7 @@ namespace Nino {
 			'page-look-css'		=> 'the css of the look "%s" of the page breaks the rules of a look of the page: %s',
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
 			'part-token'			=> 'the token "%s" is no token named <component>.<name> with a value that is a share, a length, a number, a time or a word',
-			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, ground - a word of the attribute ground of the component, but none -, and where it was taken from a theme, source }',
+			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, ground - a word of the attribute ground of the component, but none -, directions - one to three different words of the directions in their order, and where it was taken from a theme, source }',
 			'look-token'			=> 'the tokens of the look "%2$s" of "%1$s": a map of <component>.<name> of that component to a value that is a share, a length, a number, a time or a word, and none for the look regular',
 			'look-file'				=> 'the file is the css of a look that the part.json of the part does not declare under "looks"; the part of the page has the files page.<look>.css, one for a look of looks.page',
 			'file-license'		=> '"license" is a short word of letters, digits and . + - , at most %s characters',
@@ -1345,7 +1345,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	Whether the entry of a look in "looks" is one: { label, ground, tokens, and where it was taken from a theme, source }. The tokens are not asked here, see _lookTokensValid(). The ground is a word of
+		 *	Whether the entry of a look in "looks" is one: { label, ground, tokens, directions, and where it was taken from a theme, source }. The tokens are not asked here, see _lookTokensValid(). The ground is a word of
 		 *	the contract of the grounds but none and, where the project has the group, one of the options of the attribute ground of the component
 		 *
 		 *	@param		mixed			$look
@@ -1356,8 +1356,9 @@ namespace Nino {
 		 */
 		private static function _lookValid( mixed $look, ?array $grounds ): bool {
 
-			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'ground', 'tokens', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
+			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'ground', 'tokens', 'directions', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
 				&& self::_marked( $look['label'] ) === false && ( array_key_exists( 'source', $look ) === false || self::sourceValid( $look['source'] ) === true )
+				&& ( array_key_exists( 'directions', $look ) === false || \Nino\Components::directionsValid( $look['directions'] ) === true )
 				&& ( array_key_exists( 'ground', $look ) === false || ( is_string( $look['ground'] ) === true && in_array( $look['ground'], $grounds ?? array_diff( \Nino\Components::GROUNDS, [ 'none' ] ), true ) === true ) );
 		}
 
