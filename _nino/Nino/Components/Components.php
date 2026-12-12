@@ -138,7 +138,8 @@ namespace Nino {
 
 		// The words a token of the kind colour and a token of the kind font take: each is written as the custom property of the brand of its name
 		public const array COLOURS = [ 'ink', 'ink-quiet', 'accent', 'second', 'line', 'ground' ];
-		public const array FONTS = [ 'title', 'text', 'button' ];
+		// mono is the monospaced font of the brand: --brand-font-mono is a stack of its own in Nino.css, it does not follow the title as the text and the button do
+		public const array FONTS = [ 'title', 'text', 'button', 'mono' ];
 
 		// The words of the directions a look of a component may carry, in the order a list of them is kept in: the language of form it speaks, see directionsValid()
 		public const array DIRECTIONS = [ 'clear', 'soft', 'sharp', 'editorial', 'fine', 'poster', 'playful', 'technical', 'classic', 'modern' ];
@@ -712,7 +713,11 @@ namespace Nino {
 					return preg_match( '/^var\(--brand-(ink|ink-quiet|accent|second|line|ground)\)$/D', $default ) === 1 ? null : 'is no var(--brand-<role>) of a role of the brand';
 
 				case 'font':
-					return preg_match( '/^var\(--brand-font-(title|text|button)\)$/D', $default ) === 1 ? null : 'is no var(--brand-font-title), var(--brand-font-text) or var(--brand-font-button)';
+					// The roles are the words of FONTS, there is no second list of them to keep: the check and the sentence are made of it
+					$roles = array_map( static fn( string $word ): string => 'var(--brand-font-'. $word. ')', self::FONTS );
+					$last = array_pop( $roles );
+
+					return in_array( $default, [ ...$roles, $last ], true ) === true ? null : 'is no '. implode( ', ', $roles ). ' or '. $last;
 
 				case 'time':
 					return preg_match( self::TIME, $default ) === 1 ? null : 'is no time, a number with s or ms';

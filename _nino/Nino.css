@@ -18,6 +18,8 @@
 		--brand-font-title: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 		--brand-font-text: var(--brand-font-title);
 		--brand-font-button: var(--brand-font-title);
+		/* Not the title's font */
+		--brand-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
 		/*	The palette worked out of it, for a light and for a dark page. Each colour is a light-dark() pair, so that the mode of
 			the page - light, dark, or the visitor's own, --brand-scheme - turns all of them at once, with no script and no second

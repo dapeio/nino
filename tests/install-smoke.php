@@ -2326,6 +2326,14 @@ foreach( $found as [ , $name, $value ] ) {
 check( 'every font stack of Nino.css is a list of names and not one quoted name'. ( $quotedWhole === [] ? '' : ' - '. implode( ', ', $quotedWhole ) ), $fontStacks !== [] && $quotedWhole === [] );
 check( '...and every one of them ends in a bare generic family'. ( $withoutBackup === [] ? '' : ' - '. implode( ', ', $withoutBackup ) ), $withoutBackup === [] );
 
+// The monospaced font of the brand is a stack of its own that ends in monospace: it does not follow the title as the text and the button do
+$monoStack = '';
+foreach( $found as [ , $name, $value ] )
+	if( $name === '--brand-font-mono' )
+		$monoStack = trim( $value );
+check( '...and --brand-font-mono is a stack of its own that ends in monospace, not the font of the title'. ( $monoStack === '' ? ' - not set' : ' - '. $monoStack ),
+	$monoStack !== '' && preg_match( '/^var\(/', $monoStack ) !== 1 && preg_match( '/,\s*monospace$/', $monoStack ) === 1 );
+
 /*	An address a shipped template writes is the project's, and a site may sit
 	in a subdirectory: a form that posts to "/.newsletter" posts beside a site
 	at /shop. [[/nino/dir]] is what the library's own templates put in front

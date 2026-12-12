@@ -948,7 +948,7 @@ The kernel does this for each feature that is listed in `/nino/modules` and has 
 | `time` | a number with `s` or `ms` | as it is given |
 | `choice` | one of the words of `options`, a map of 2 to 12 words (lower case letters, digits and hyphens, starting with a letter) to their labels | as it is given |
 | `colour` | `ink`, `ink-quiet`, `accent`, `second`, `line` or `ground` | `var(--brand-<word>)`, and under every ground as well, see below |
-| `font` | `title`, `text` or `button` | `var(--brand-font-<word>)` |
+| `font` | `title`, `text`, `button` or `mono` | `var(--brand-font-<word>)` |
 
 **A signed length.** A token of the kind `length` may say `'signed' => true` (the key is `true` or it is left out, and no other kind has it): the letter spacing of a title is a length that goes below 0. With it `validValue()` takes a fixed length with a leading minus - `-0.02em`, `-1px`, in any unit of the list - and `validForm()` takes the form of it, so that a theme whose `part.json` holds one is not refused; `written()` writes it as it is given, a length has no factor of the brand. A minus zero is no value, with a unit or without (`-0`, `-0px`, `-0.0em`), and a share is never negative (`-5%`). Without `signed` a minus is refused: a radius or a line has none.
 
@@ -974,7 +974,7 @@ The demo is read like a template of the feature (`\Nino\Components::demoProblem(
 | --- | --- |
 | `--brand-scheme` | the mode of the page, `light dark` for the visitor's own, `light` or `dark`; `color-scheme` is set from it |
 | `--brand-color-1`, `--brand-color-2`, `--brand-on-color-1`, `--brand-on-color-2` | the two colours of the brand and the colour written on each |
-| `--brand-font-title`, `--brand-font-text`, `--brand-font-button` | the fonts of the titles, of the text and of the buttons |
+| `--brand-font-title`, `--brand-font-text`, `--brand-font-button`, `--brand-font-mono` | the fonts of the titles, of the text, of the buttons and the monospaced font of code and figures; the text and the buttons follow the title, the monospaced font does not |
 | `--brand-ground-base`, `--brand-ground-alt`, `--brand-ground-tint`, `--brand-ink-base`, `--brand-ink-quiet-base`, `--brand-line-base`, `--brand-accent-base`, `--brand-on-accent-base` | the palette worked out of the colours, a `light-dark()` pair each |
 | `--brand-second-base`, `--brand-on-second-base` | the second colour as a thing that stands on a ground, a `light-dark()` pair: `--brand-color-2` and its writing on a light page, on a dark page the colour lightened by a half with white and dark writing; a brand with one colour sets `--brand-color-2` and `--brand-on-color-2` to `initial` and has 35 % of the first colour mixed with the ink (`--brand-second-from-1`) under white writing, which holds 4.5 : 1 for every first colour; a brand that writes its colours by hand chooses a first colour that reads on white, since the accent is that colour in a light page |
 | `--brand-ground`, `--brand-ink`, `--brand-ink-quiet`, `--brand-line`, `--brand-accent`, `--brand-on-accent`, `--brand-second`, `--brand-on-second` | the roles: what the ground is and what is written on it, the quiet ink, the line, the accent and what is written on it. Each points at the palette, a ground names them again, and a part reads these |

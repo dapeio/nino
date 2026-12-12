@@ -150,7 +150,7 @@ check( '...a share of a token that has no default is no value: there is nothing 
 check( 'written() of a value validValue() refuses throws an InvalidArgumentException, for every kind',
 	tokenWritten( $space, '0%' ) === \InvalidArgumentException::class && tokenWritten( $space, '1001%' ) === \InvalidArgumentException::class && tokenWritten( $length, 'calc( 1px )' ) === \InvalidArgumentException::class
 	&& tokenWritten( tokenOf( 'number', '1', [ 'min' => 1, 'max' => 2, 'step' => 1 ] ), '3' ) === \InvalidArgumentException::class && tokenWritten( tokenOf( 'time' ), '1m' ) === \InvalidArgumentException::class
-	&& tokenWritten( tokenOf( 'colour' ), 'red' ) === \InvalidArgumentException::class && tokenWritten( tokenOf( 'font' ), 'mono' ) === \InvalidArgumentException::class
+	&& tokenWritten( tokenOf( 'colour' ), 'red' ) === \InvalidArgumentException::class && tokenWritten( tokenOf( 'font' ), 'code' ) === \InvalidArgumentException::class
 	&& tokenWritten( tokenOf( 'choice', 'a', [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] ), 'c' ) === \InvalidArgumentException::class && tokenWritten( [ 'kind' => 'size' ], '1' ) === \InvalidArgumentException::class && tokenWritten( [], '1' ) === \InvalidArgumentException::class );
 
 echo "\n";
@@ -181,14 +181,14 @@ check( 'a choice is one of the words of its options, as it is given, and no othe
 	&& \Nino\Components::validValue( [ 'kind' => 'choice' ], 'none' ) === false );
 
 $colours = [ 'ink' => 'var(--brand-ink)', 'ink-quiet' => 'var(--brand-ink-quiet)', 'accent' => 'var(--brand-accent)', 'second' => 'var(--brand-second)', 'line' => 'var(--brand-line)', 'ground' => 'var(--brand-ground)' ];
-$fonts = [ 'title' => 'var(--brand-font-title)', 'text' => 'var(--brand-font-text)', 'button' => 'var(--brand-font-button)' ];
+$fonts = [ 'title' => 'var(--brand-font-title)', 'text' => 'var(--brand-font-text)', 'button' => 'var(--brand-font-button)', 'mono' => 'var(--brand-font-mono)' ];
 
-check( 'a colour is a role of the brand and is written as the custom property of the role; a font is title, text or button and is written as var(--brand-font-<word>)',
+check( 'a colour is a role of the brand and is written as the custom property of the role; a font is title, text, button or mono and is written as var(--brand-font-<word>)',
 	array_filter( array_keys( $colours ), static fn( string $word ): bool => \Nino\Components::validValue( tokenOf( 'colour' ), $word ) !== true || \Nino\Components::written( tokenOf( 'colour' ), $word ) !== $colours[$word] ) === []
 	&& array_filter( array_keys( $fonts ), static fn( string $word ): bool => \Nino\Components::validValue( tokenOf( 'font' ), $word ) !== true || \Nino\Components::written( tokenOf( 'font' ), $word ) !== $fonts[$word] ) === [] );
 check( '...and nothing else: no colour value, no other role, no other font, no var()',
 	array_filter( [ 'red', '#fff', 'rgb( 0 0 0 )', 'base', 'Ink', 'ink ', 'on-accent', 'color-1', 'var(--brand-ink)', '', 'currentcolor' ], static fn( string $value ): bool => \Nino\Components::validValue( tokenOf( 'colour' ), $value ) === true ) === []
-	&& array_filter( [ 'mono', 'Title', 'serif', 'system-ui', 'var(--brand-font-title)', 'title ', '', 'font-title' ], static fn( string $value ): bool => \Nino\Components::validValue( tokenOf( 'font' ), $value ) === true ) === [] );
+	&& array_filter( [ 'code', 'Mono', 'serif', 'system-ui', 'var(--brand-font-title)', 'title ', '', 'font-title' ], static fn( string $value ): bool => \Nino\Components::validValue( tokenOf( 'font' ), $value ) === true ) === [] );
 check( 'a kind that is none, or no kind, has no value',
 	\Nino\Components::validValue( [ 'kind' => 'size', 'default' => '1rem' ], '1rem' ) === false && \Nino\Components::validValue( [ 'default' => '1rem' ], '1rem' ) === false && \Nino\Components::validValue( [ 'kind' => 5 ], '1rem' ) === false );
 
