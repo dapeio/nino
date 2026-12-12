@@ -359,15 +359,107 @@ foreach( [
 $pageJson = json_decode( $good['parts/page/part.json'], true );
 $pageWith = static fn( array $more ): array => [ 'parts/page/part.json' => json_encode( $pageJson + $more ) ] + $good;
 
-foreach( [ 'nope' => 'part-key', 'looks' => 'page-keys', 'standard' => 'page-keys' ] as $key => $code )
+foreach( [ 'nope' => 'part-key', 'source' => 'page-keys' ] as $key => $code )
 	if( ( \Nino\Packages::check( $app, 'theme', $pageWith( [ $key => [] ] ) )['code'] ?? '' ) !== $code )
 		$badPage[] = 'the key '. $key;
 
 if( ( \Nino\Packages::check( $app, 'theme', $withPage( 3 ) )['code'] ?? '' ) !== 'page-keys' )
 	$badPage[] = 'tokens that are a number';
 
-check( 'the part of the page is refused a name that is no slug of a token, a value that has no form of a value of some kind, and anything else than tokens - no looks, no standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
+check( 'the part of the page is refused a name that is no slug of a token, a value that has no form of a value of some kind, and a key of its own besides contract, tokens, looks and standard'. ( $badPage === [] ? '' : ' - taken: '. implode( ', ', $badPage ) ), $badPage === [] );
 check( '...a token that the page has not or a value that its token does not take is no business of the check: the folder is a theme'. ( $loosePage === [] ? '' : ' - refused: '. implode( ', ', $loosePage ) ), $loosePage === [] );
+// The looks of the page: looks.page.<look> = { label, tokens, hidden, ground, source }, standard.page, and the css of a look in parts/page/looks/page.<look>.css
+$narrowCss = ".page--look-narrow .band-wrap { padding: 0; }\n:root.page--look-narrow { --lever-gap: 1rem; }\n";
+$pageLookWith = static function( array $looks, array $files = [], ?array $standard = null ) use ( $pageJson, $good ): array {
+
+	$json = $pageJson + [ 'looks' => [ 'page' => $looks ] ];
+
+	if( $standard !== null )
+		$json['standard'] = $standard;
+
+	$out = [ 'parts/page/part.json' => json_encode( $json ) ] + $good;
+
+	foreach( $files as $look => $bytes )
+		$out['parts/page/looks/page.'. $look. '.css'] = $bytes;
+
+	return $out;
+};
+$fullLooks = [
+	'narrow'	=> [ 'label' => [ 'de_DE' => 'Schmal', 'en_US' => 'Narrow' ], 'tokens' => [ 'width' => '70%', 'space-1' => '150%' ], 'ground' => 'dark', 'hidden' => false, 'source' => [ 'theme' => 'nino', 'name' => 'Nino', 'version' => '1.2.0' ] ],
+	'quiet'		=> [ 'label' => 'Quiet', 'hidden' => true ],
+	'bare'		=> [ 'label' => 'Bare', 'tokens' => [] ],
+];
+$fullPage = $pageLookWith( $fullLooks, [ 'narrow' => $narrowCss, 'quiet' => '' ], [ 'page' => 'narrow' ] );
+$pageJsonWith = static fn( array $files, string $path, array $change ): array => [ $path => json_encode( $change + json_decode( $files[$path], true ) ) ] + $files;
+$placeApp = packagesSite();
+$pageProblem = static fn( array $files ): array => \Nino\Packages::check( $app, 'theme', $files ) ?? [];
+
+check( 'the part of the page takes looks - each with a label, tokens, hidden, a ground and a source - a standard that names one of them, and the css of a look in the file page.<look>.css; the folder is placed whole',
+	\Nino\Packages::check( $app, 'theme', $fullPage ) === null && \Nino\Packages::check( $app, 'theme', $pageLookWith( [] ) ) === null
+	&& \Nino\Packages::check( $app, 'theme', $pageLookWith( $fullLooks, [], [ 'page' => 'regular' ] ) ) === null && \Nino\Packages::check( $app, 'theme', $pageLookWith( $fullLooks, [], [] ) ) === null
+	&& \Nino\Packages::place( $placeApp, 'theme', 'craft-probe', $fullPage ) === true
+	&& file_get_contents( ninoSandboxDir( $placeApp ). '/private/packages/themes/craft-probe/parts/page/looks/page.narrow.css' ) === $narrowCss );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $placeApp ) );
+
+$wrongLooks = [];
+
+foreach( [
+	'looks that are no map'									=> [ $pageLookWith( [] ), 'page-looks', [ 'looks' => 'narrow' ] ],
+	'looks of a component'									=> [ $pageLookWith( [] ), 'page-looks', [ 'looks' => [ 'lever' => [ 'a' => [ 'label' => 'A' ] ] ] ] ],
+	'looks of the page and of a component'	=> [ $pageLookWith( [] ), 'page-looks', [ 'looks' => [ 'page' => [], 'lever' => [] ] ] ],
+	'a look list in place of a map'					=> [ $pageLookWith( [ [ 'label' => 'A' ] ] ), 'page-looks', null ],
+	'a ninth look'													=> [ $pageLookWith( array_combine( array_map( static fn( int $at ): string => 'look-'. $at, range( 1, 9 ) ), array_fill( 0, 9, [ 'label' => 'L' ] ) ) ), 'page-looks', null ],
+	'regular as a look'											=> [ $pageLookWith( [ 'regular' => [ 'label' => 'Regular' ] ] ), 'page-looks', null ],
+	'a name with a capital'									=> [ $pageLookWith( [ 'Narrow' => [ 'label' => 'N' ] ] ), 'page-looks', null ],
+	'a name longer than a name'							=> [ $pageLookWith( [ str_repeat( 'x', \Nino\Components::NAME_LENGTH + 1 ) => [ 'label' => 'N' ] ] ), 'page-looks', null ],
+	'a look that is no map'									=> [ $pageLookWith( [ 'narrow' => 'Narrow' ] ), 'page-looks', null ],
+	'a look with no label'									=> [ $pageLookWith( [ 'narrow' => [ 'tokens' => [] ] ] ), 'page-looks', null ],
+	'a label that holds markup'							=> [ $pageLookWith( [ 'narrow' => [ 'label' => '<b>N</b>' ] ] ), 'page-looks', null ],
+	'a key a look has not'									=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'css' => 'x' ] ] ), 'page-looks', null ],
+	'hidden that is a word'									=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'hidden' => 'yes' ] ] ), 'page-looks', null ],
+	'a ground that is none'									=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'ground' => 'none' ] ] ), 'page-looks', null ],
+	'a ground that is no ground'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'ground' => 'night' ] ] ), 'page-looks', null ],
+	'a source that is no source'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'source' => 'nino' ] ] ), 'page-looks', null ],
+	'tokens of a look that are no map'			=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => 'width' ] ] ), 'page-looks', null ],
+	'a token with the prefix of the page'		=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => [ '--page-width' => '70%' ] ] ] ), 'page-look-token', null ],
+	'a token of a component'								=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => [ 'lever.radius' => '1px' ] ] ] ), 'page-look-token', null ],
+	'a token with a value that is a call'		=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => [ 'width' => 'calc( 1px + 2px )' ] ] ] ), 'page-look-token', null ],
+	'a token with a value that is a rule'		=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => [ 'width' => '1px; } body { display: none } ' ] ] ] ), 'page-look-token', null ],
+	'a number that is a JSON number'				=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => [ 'leading' => 1.5 ] ] ] ), 'page-look-token', null ],
+	'a standard that names no look'					=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [], [ 'page' => 'wide' ] ), 'page-standard', null ],
+	'a standard of a component'							=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [], [ 'lever' => 'narrow' ] ), 'page-standard', null ],
+	'a standard that is no word'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [], [ 'page' => 3 ] ), 'page-standard', null ],
+	'a standard that is no map'							=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [], null ), 'page-standard', [ 'standard' => 'narrow' ] ],
+	'the css of a look that has no look'		=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'wide' => ".page--look-wide .a { gap: 0; }" ] ), 'look-file', null ],
+	'the css of a look of a component'			=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [] ) + [ 'parts/page/looks/lever.narrow.css' => ".page--look-narrow .a { gap: 0; }" ], 'look-file', null ],
+	'a css that is the css of the part'			=> [ [ 'parts/page/part.css' => ".page--look-narrow .a { gap: 0; }" ] + $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ] ), 'page-css', null ],
+	'a rule with no class of the look'			=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ".a { gap: 0; }" ] ), 'page-look-css', null ],
+	'a rule of the css that is :root'				=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ":root { --lever-gap: 1rem; }" ] ), 'page-look-css', null ],
+	'a rule of another look'								=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ".page--look-wide .a { gap: 0; }" ] ), 'page-look-css', null ],
+	'a rule that sets --page-width'					=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ":root.page--look-narrow { --page-width: 50rem; }" ] ), 'page-look-css', null ],
+	'a rule with a url()'										=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ".page--look-narrow .a { background: url(x.png); }" ] ), 'page-look-css', null ],
+	'an @import'														=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => "@import 'x.css';" ] ), 'page-look-css', null ],
+] as $label => [ $files, $code, $more ] ) {
+
+	if( $more !== null )
+		$files = $pageJsonWith( $files, 'parts/page/part.json', $more );
+
+	if( ( $pageProblem( $files )['code'] ?? '' ) !== $code )
+		$wrongLooks[] = $label. ' ('. ( $pageProblem( $files )['code'] ?? 'taken' ). ')';
+}
+
+$ignored = ninoWarnings();
+check( 'a look of the page that is no look - not a map of at most eight, regular, a name that is no slug, an entry with another key, a label with markup, a ground that is none - is page-looks, a token with no form page-look-token, a standard with no look page-standard, the css of a look that is not declared look-file, the css of the part page-css'
+	. ( $wrongLooks === [] ? '' : ' - taken wrongly: '. implode( ', ', $wrongLooks ) ), $wrongLooks === [] );
+
+$cssAnswer = $pageProblem( $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ".page--look-narrow .a { gap: 0; }\n.b { gap: 0; }" ] ) );
+check( 'the css of a look is told with its path and its look, and the sentence says the rule',
+	( $cssAnswer['path'] ?? '' ) === 'parts/page/looks/page.narrow.css' && ( $cssAnswer['params'][0] ?? '' ) === 'narrow' && str_contains( \Nino\Packages::why( $cssAnswer ), '.page--look-narrow' ) === true );
+
+check( 'the css of a look keeps the rule of a theme.css as well: a look file that loads, and one that is no css, is refused with its path, and place() writes nothing of it',
+	( $pageProblem( $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ".page--look-narrow .a { color: red;" ] ) )['code'] ?? '' ) === 'page-look-css'
+	&& \Nino\Packages::place( $app, 'theme', 'craft-probe', $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ".a { gap: 0; }" ] ) ) !== true && is_dir( $private. '/packages/themes/craft-probe' ) === false );
+
 check( '...a group the project does not have is held to the same form, <component>.<name> with a text, and its part may carry them',
 	\Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'strange.glow' => '120%' ] ] ) ] + $good ) === null
 	&& ( \Nino\Packages::check( $app, 'theme', [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'tokens' => [ 'glow' => '120%' ] ] ) ] + $good )['code'] ?? '' ) === 'part-token'
@@ -536,6 +628,98 @@ foreach( [
 		$wrong[] = $label. ': '. implode( '; ', \Nino\Components::themeProblems( $text ) );
 
 check( '...and a selector of classes with pseudo classes, pseudo elements and the combinators, in lists, in functions that take selectors and in nestings, is taken'. ( $wrong === [] ? '' : ' - refused: '. implode( ' | ', $wrong ) ), $wrong === [] );
+
+// The css of a look of the page: the rule of a theme.css, and every selector starts with the class of the look - in the first compound, outside of any function - whatever it stands in
+$wrong = [];
+
+foreach( [
+	':root and the class'								=> [ 'x', ':root.page--look-x { --lever-gap: 1rem; }' ],
+	'the class and a descendant'				=> [ 'x', '.page--look-x .section { gap: 0; }' ],
+	'the class with a combinator behind it'	=> [ 'x', '.page--look-x > .a + .b ~ .c .d { gap: 0; }' ],
+	'the class behind another in the compound'	=> [ 'x', '.a.page--look-x .b { gap: 0; }' ],
+	'every member of a list'						=> [ 'x', '.page--look-x .a, :root.page--look-x .b, .page--look-x { gap: 0; }' ],
+	'a function in the first compound'	=> [ 'x', '.page--look-x:is(.a, .b) .c:where(.d) { gap: 0; }' ],
+	'a pseudo class after the class'		=> [ 'x', '.page--look-x:has(.a) .b:hover::after { gap: 0; }' ],
+	'@media'														=> [ 'x', '@media (min-width: 1px) { .page--look-x .a { gap: 0; } }' ],
+	'@supports'													=> [ 'x', '@supports (display: grid) { .page--look-x .a { gap: 0; } }' ],
+	'@container'												=> [ 'x', '@container (min-width: 1px) { .page--look-x .a { gap: 0; } }' ],
+	'an at-rule in an at-rule'					=> [ 'x', '@media (min-width: 1px) { @supports (display: grid) { .page--look-x .a { gap: 0; } } }' ],
+	'a nesting'													=> [ 'x', '.page--look-x { .a { gap: 0; } & .b { gap: 0; } > .c { gap: 0; } + .d { gap: 0; } &:hover { gap: 0; } }' ],
+	'a nesting of a nesting'						=> [ 'x', '.page--look-x { .a { .b { & ~ .c { gap: 0; } } } }' ],
+	'a nesting with an at-rule in it'		=> [ 'x', '.page--look-x { @media (min-width: 1px) { .a { gap: 0; } } }' ],
+	'a nesting under a list'						=> [ 'x', '.page--look-x, :root.page--look-x { .a { gap: 0; } }' ],
+	'@keyframes'												=> [ 'x', '@keyframes spin { from { opacity: 0; } to { opacity: 1; } } .page--look-x .a { animation: spin 1s; }' ],
+	'a name of two words'								=> [ 'two-words', '.page--look-two-words .a { gap: 0; } :root.page--look-two-words { --lever-gap: 1px; }' ],
+	'a token read, the page and a component'	=> [ 'x', '.page--look-x .a { width: var(--page-width); gap: var(--lever-gap); }' ],
+	'a token of a component set'				=> [ 'x', '.page--look-x .a { --lever-gap: 1rem; }' ],
+	'nothing'														=> [ 'x', '' ],
+] as $label => [ $look, $text ] )
+	if( \Nino\Components::pageLookProblems( $text, $look ) !== [] )
+		$wrong[] = $label. ': '. implode( '; ', \Nino\Components::pageLookProblems( $text, $look ) );
+
+check( 'the css of a look of the page, where every selector starts with the class of the look - in lists, behind :root, in @media, @supports and @container, in nestings - is taken'. ( $wrong === [] ? '' : ' - refused: '. implode( ' | ', $wrong ) ), $wrong === [] );
+
+$wrong = [];
+
+foreach( [
+	'a class of the page that is not the look'	=> [ 'x', '.a { gap: 0; }' ],
+	'the class in the second compound'	=> [ 'x', '.a .page--look-x { gap: 0; }' ],
+	'the class behind a combinator'			=> [ 'x', '.a > .page--look-x .b { gap: 0; }' ],
+	':root alone'												=> [ 'x', ':root { --lever-gap: 1rem; }' ],
+	':root and a descendant'						=> [ 'x', ':root .a { gap: 0; }' ],
+	'the class of another look'					=> [ 'x', '.page--look-y .a { gap: 0; }' ],
+	'the class of a look that begins with the name of this'	=> [ 'x', '.page--look-x-y .a { gap: 0; }' ],
+	'the class of a look that ends with the name of this'	=> [ 'y', '.page--look-x-y .a { gap: 0; }' ],
+	'the class only in :is()'						=> [ 'x', ':is(.page--look-x) .a { gap: 0; }' ],
+	'the class only in :where()'				=> [ 'x', ':where(.page--look-x) .a { gap: 0; }' ],
+	'the class only in :not()'					=> [ 'x', '.a:not(.page--look-x) { gap: 0; }' ],
+	'the class only in :has()'					=> [ 'x', '.a:has(.page--look-x) { gap: 0; }' ],
+	'the class in a function of the first compound only'	=> [ 'x', '.a:is(.page--look-x, .b) .c { gap: 0; }' ],
+	'a member of a list that has none'	=> [ 'x', '.page--look-x .a, .b { gap: 0; }' ],
+	'the first member of a list that has none'	=> [ 'x', '.b, .page--look-x .a { gap: 0; }' ],
+	'a rule behind a good one'					=> [ 'x', '.page--look-x .a { gap: 0; } .b { gap: 0; }' ],
+	'a combinator in front of the class'	=> [ 'x', '> .page--look-x .a { gap: 0; }' ],
+	'no class in @media'								=> [ 'x', '@media (min-width: 1px) { .a { gap: 0; } }' ],
+	'no class in @supports'							=> [ 'x', '@supports (display: grid) { .a { gap: 0; } }' ],
+	'no class in @container'						=> [ 'x', '@container (min-width: 1px) { .a { gap: 0; } }' ],
+	'no class in an at-rule in an at-rule'	=> [ 'x', '@media (min-width: 1px) { @supports (display: grid) { .a { gap: 0; } } }' ],
+	'a nesting with no class at the top'	=> [ 'x', '.a { .b { gap: 0; } }' ],
+	'a nesting under a list with a member that has none'	=> [ 'x', '.page--look-x, .a { .b { gap: 0; } }' ],
+	'a nesting under :root'							=> [ 'x', ':root { .a { gap: 0; } }' ],
+	'every .a that the look does not have, by :not(&)'	=> [ 'x', '.page--look-x { :not(&).a { gap: 0; } }' ],
+	'every .a, by :is(&) with a list'		=> [ 'x', '.page--look-x { .a:is(&, .b) { gap: 0; } }' ],
+	'& in a function in a nesting of a nesting'	=> [ 'x', '.page--look-x { .a { .b:where(&) { gap: 0; } } }' ],
+	'an element behind the class'				=> [ 'x', '.page--look-x body { gap: 0; }' ],
+	'an element with the class'					=> [ 'x', 'body.page--look-x { gap: 0; }' ],
+	'the universal selector'						=> [ 'x', '.page--look-x * { gap: 0; }' ],
+	'an id'															=> [ 'x', '.page--look-x #a { gap: 0; }' ],
+	'an attribute selector'							=> [ 'x', '.page--look-x[lang] { gap: 0; }' ],
+	'the page set'											=> [ 'x', ':root.page--look-x { --page-width: 50rem; }' ],
+	'the page set in a rule of a class'	=> [ 'x', '.page--look-x .a { --page-gutter: 0; }' ],
+	'the brand set'											=> [ 'x', ':root.page--look-x { --brand-color-1: red; }' ],
+	'a url()'														=> [ 'x', '.page--look-x .a { background: url(x.png); }' ],
+	'a rule of a theme.css that no theme has'	=> [ 'x', '.page--look-x .a { gap: 0 !important; }' ],
+	'an @font-face'											=> [ 'x', '@font-face { font-family: X; }' ],
+	'an @import'												=> [ 'x', '@import "x.css";' ],
+	'a name that is no look'						=> [ 'X Y', '.page--look-x .a { gap: 0; }' ],
+	'a name that is empty'							=> [ '', '.page--look- .a { gap: 0; }' ],
+] as $label => [ $look, $text ] )
+	if( \Nino\Components::pageLookProblems( $text, $look ) === [] )
+		$wrong[] = $label;
+
+check( 'the css of a look of the page is refused where a selector has not the class of the look in its first compound outside of a function, whatever it stands in - :root alone, another look, a function that only holds it, a nesting that is relative to the look and leaves it by & in a function - and where it breaks the rule of a theme.css'
+	. ( $wrong === [] ? '' : ' - taken: '. implode( ', ', $wrong ) ), $wrong === [] );
+
+$found = \Nino\Components::pageLookFindings( ".page--look-x .a { gap: 0; }\n\n.a { gap: 0; }\n:root { gap: 0; }", 'x' );
+$codes = array_column( $found, 'code' );
+check( 'a selector with no class of the look is a finding of its own code with the look, the selector and its line, as every finding of a theme.css is; a look that is no slug is told by its name',
+	$codes === [ 'page-look', 'page-look' ] && array_column( $found, 'line' ) === [ 3, 4 ] && ( $found[0]['params'] ?? [] ) === [ 'x', '.a' ] && isset( \Nino\Components::CSS_WHY['page-look'] ) === true
+	&& array_column( \Nino\Components::pageLookFindings( '.a { }', 'X Y' ), 'code' ) === [ 'page-look-name' ] && array_column( \Nino\Components::pageLookFindings( '.a { }', str_repeat( 'x', 41 ) ), 'code' ) === [ 'page-look-name' ]
+	&& array_column( \Nino\Components::pageLookFindings( '.page--look-x { :not(&).a { gap: 0; } }', 'x' ), 'code' ) === [ 'page-look-nest' ] );
+
+// The rule of a look is its own: the check of a theme.css, which comes after it, keeps its rule (the class of the look is not asked there)
+check( 'a theme.css is held to its rule as it was: a selector with no class of any look is taken there, and a look of the page leaves nothing in the state of the check',
+	\Nino\Components::themeProblems( '.a { gap: 0; } :root { --lever-gap: 1px; }' ) === [] && \Nino\Components::pageLookProblems( '.a { gap: 0; }', 'x' ) !== [] && \Nino\Components::themeProblems( '.a { gap: 0; }' ) === [] );
 
 $wrong = [];
 
@@ -825,6 +1009,7 @@ $lookFaults = [
 	'a look with a key that is no key of a look'				=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'css' => 'x' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'a look with no label'															=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'source' => $source ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'a look with a source that is none'									=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'source' => 'nino' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
+	'a look of a component that is hidden (only a look of the page is)'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'hidden' => true ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'nine looks of a component'													=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => array_combine( array_map( static fn( int $at ): string => 'look-'. $at, range( 1, 9 ) ), array_fill( 0, 9, [ 'label' => 'x' ] ) ) ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'a look with a ground that is no option of the attribute'	=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'ground' => 'counter' ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],
 	'a look with a ground that is no word'							=> [ [ 'parts/crown/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'looks' => [ 'crown-wrap' => [ 'stacked' => [ 'label' => 'x', 'ground' => [ 'primary' ] ] ] ] ] ) ], 'looks', 'parts/crown/part.json' ],

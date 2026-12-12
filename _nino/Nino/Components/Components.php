@@ -120,6 +120,10 @@ namespace Nino {
 		// The hook that adds the looks a theme brings, see _looks()
 		public const string LOOKS = '/nino/components/looks';
 
+		// What a page of this request has said of its look and of its document: [ 'look' => the word of [page look="..."], 'scaffold' => true where the scaffold was drawn ], see
+		// pageChoose(), pageDrawn() and pageClasses()
+		public const string PAGE_REGISTER = './nino/register/page';
+
 		// The hook that is asked for the standard part of a group before it goes into the style bundle, see
 		// \Nino\Features::registerParts()
 		public const string PARTS = '/nino/components/parts';
@@ -1176,6 +1180,9 @@ namespace Nino {
 			'page'						=> 'uses @page, which sets what a printed page looks like and is the page\'s, not a theme\'s',
 			'attr'						=> 'uses attr(), which reads the markup of the page into the css and can take a file from it',
 			'control'					=> 'holds a control character (code %s), which no css has a use for',
+			'page-look'				=> 'has a selector that does not start with the class .page--look-%s of its look: %s',
+			'page-look-nest'	=> 'has a nested selector that names the rule it stands in inside a function: %s',
+			'page-look-name'	=> 'is the css of a look whose name is no slug of lower case words joined by hyphens: %s',
 		];
 
 		/**
@@ -1265,6 +1272,11 @@ namespace Nino {
 		 *	Whether the theme rule is the one that is asked: a few more things than a part's rule refuses (src, @page, attr())
 		 */
 		private static bool $themeRule = false;
+
+		/**
+		 *	The look of the page whose css is checked, with the theme rule: every selector starts with its class. null for any other css
+		 */
+		private static ?string $pageLook = null;
 
 		/**
 		 *	A stylesheet without its comments and the text of its strings
@@ -1375,14 +1387,65 @@ namespace Nino {
 		 *	@return 	array										What it does wrong, one sentence each; [] where it keeps the rule
 		 */
 		public static function themeProblems( string $css ): array {
+			return self::_sentences( self::themeFindings( $css ) );
+		}
+
+		/**
+		 *	The sentences of findings, each with the line it stands on
+		 *
+		 *	@param		array			$findings			See themeFindings()
+		 *
+		 *	@return 	array
+		 */
+		private static function _sentences( array $findings ): array {
 
 			$sentences = [];
 
-			foreach( self::themeFindings( $css ) as $found )
+			foreach( $findings as $found )
 				$sentences[] = $found['code'] === 'markup' ? vsprintf( 'holds "%s" (line %s), which would end or open markup where the css is put', [ $found['params'][0], $found['line'] ] )
 					: $found['text']. ( $found['line'] !== null ? ' (line '. $found['line']. ')' : '' );
 
 			return array_values( array_unique( $sentences ) );
+		}
+
+		/**
+		 *	What the css of a LOOK OF THE PAGE does wrong: the rule of themeProblems() - a look of the page is a stylesheet of a theme, put into the page as
+		 *	theme.css is - and, besides, the rule that keeps the look on the pages that have it: every selector starts with the class .page--look-<look>.
+		 *	A look of the page is written as a class of the <html> of the page that has it (see pageClasses()), so what a selector names first is that class, and
+		 *	the rule is in the first compound of the selector, outside of any function:
+		 *
+		 *	- :root.page--look-x { ... } and .page--look-x .section { ... }, in a list of selectors every member of it, in @media, @supports and @container, and
+		 *	  in a rule that is nested in such a rule, where the rules inside are relative to the class (a & in a function of a nested selector - :not(&) - is
+		 *	  the way out of that and is refused)
+		 *	- not :root alone, not a class of another look, not the class in :is(), :where(), :not() or :has() alone, no element (as in a theme.css)
+		 *
+		 *	The custom properties of the page (--page-...) are set by the tokens of the look, whose values are written by the one who writes the look to a
+		 *	stylesheet, and by no rule of the css: as in a theme.css, no --page-... is set here (see _ownToken())
+		 *
+		 *	@param		string		$css					The text of parts/page/looks/page.<look>.css
+		 *	@param		string		$look					The look: a slug of lower case words joined by hyphens, at most NAME_LENGTH characters
+		 *
+		 *	@return 	array										What it does wrong, one sentence each; [] where it keeps the rule
+		 */
+		public static function pageLookProblems( string $css, string $look ): array {
+			return self::_sentences( self::pageLookFindings( $css, $look ) );
+		}
+
+		/**
+		 *	What the css of a look of the page does wrong, as findings: the rule of pageLookProblems() with a code, the params of its sentence, the English sentence
+		 *	and the line, as themeFindings() has them
+		 *
+		 *	@param		string		$css
+		 *	@param		string		$look
+		 *
+		 *	@return 	array										[] where it keeps the rule
+		 */
+		public static function pageLookFindings( string $css, string $look ): array {
+
+			if( strlen( $look ) > self::NAME_LENGTH || preg_match( self::NAME, $look ) !== 1 )
+				return [ self::_found( 'page-look-name', [ self::_shown( $look ) ] ) ];
+
+			return self::_themeFindings( $css, $look );
 		}
 
 		/**
@@ -1397,6 +1460,18 @@ namespace Nino {
 		 *	@return 	array										[] where it keeps the rule
 		 */
 		public static function themeFindings( string $css ): array {
+			return self::_themeFindings( $css, null );
+		}
+
+		/**
+		 *	The findings of themeFindings(), and with a look of the page the findings of pageLookFindings()
+		 *
+		 *	@param		string		$css
+		 *	@param		string|null	$look					The look whose css it is; null for the css of a theme
+		 *
+		 *	@return 	array
+		 */
+		private static function _themeFindings( string $css, ?string $look ): array {
 
 			$findings = [];
 			$put = static function( string $code, array $params, string $text, string $pattern ) use ( &$findings ): void {
@@ -1425,12 +1500,14 @@ namespace Nino {
 			$put( 'binding', [], $bare, '/-moz-binding\b|(?<![A-Za-z0-9_-])behavior\s*:/i' );
 
 			self::$themeRule = true;
+			self::$pageLook = $look;
 
 			try {
 				$findings = array_merge( $findings, self::_problems( $css, null ) );
 			}
 			finally {
 				self::$themeRule = false;
+				self::$pageLook = null;
 			}
 
 			return self::_unique( $findings );
@@ -1582,7 +1659,7 @@ namespace Nino {
 			// What the finding names: a token that is read, the compound of a selector, the class, the id
 			$name = match( $found['code'] ) {
 				'token-read'										=> (string) ( $found['params'][0] ?? '' ),
-				'selector-deep', 'selector-brackets', 'selector-more', 'selector-noclass', 'selector-own', 'attribute-class', 'selector-function', 'selector-nth' => (string) end( $found['params'] ),
+				'selector-deep', 'selector-brackets', 'selector-more', 'selector-noclass', 'selector-own', 'attribute-class', 'selector-function', 'selector-nth', 'page-look', 'page-look-nest' => (string) end( $found['params'] ),
 				'class-foreign'									=> '.'. (string) ( $found['params'][0] ?? '' ),
 				'id'														=> '#',
 				default													=> '',
@@ -1734,14 +1811,73 @@ namespace Nino {
 				$selector = trim( $selector );
 
 				if( $selector === ':root' ) {
+
 					$all = false;
+
+					// :root alone is every page, and the look is the pages that have its class
+					if( self::$pageLook !== null )
+						$problems[] = self::_found( 'page-look', [ self::$pageLook, $selector ] );
+
 					continue;
 				}
 
 				self::_checkThemeComplex( $selector, $owned, $problems, 0 );
+
+				if( self::$pageLook !== null )
+					self::_checkPageLook( $selector, $owned, $problems );
 			}
 
 			return $all;
+		}
+
+		/**
+		 *	The selector of a rule of the css of a look of the page keeps the look: the first compound of it - up to the first combinator, with what stands in functions
+		 *	left out - has the class .page--look-<look>. A selector of a rule that is nested in another has the class of that rule: it is relative to it, and
+		 *	has none of its own. Where a & stands in a function of a selector - :not(&).a is every .a that the rule it stands in is not - the selector is every
+		 *	page that does not have the class, and is refused
+		 *
+		 *	@param		string		$selector			A member of the list, trimmed, that _checkThemeComplex() has read
+		 *	@param		bool			$owned				Whether the rule stands in a rule that is made of classes
+		 *	@param		array			$problems			(reference)
+		 *
+		 *	@return 	void
+		 */
+		private static function _checkPageLook( string $selector, bool $owned, array &$problems ): void {
+
+			$level = 0;
+			$head = '';
+			$ended = false;
+			$named = false;
+
+			foreach( str_split( $selector ) as $char ) {
+
+				if( $char === '(' || $char === '[' ) {
+
+					$level++;
+					$head .= $ended === false && $level === 1 ? '(' : '';
+					continue;
+				}
+
+				if( $char === ')' || $char === ']' ) {
+					$level--;
+					continue;
+				}
+
+				if( $level > 0 ) {
+					$named = $named || $char === '&';
+					continue;
+				}
+
+				if( strpbrk( $char, " \t\n\r\f>+~" ) !== false )
+					$ended = true;
+				else if( $ended === false )
+					$head .= $char;
+			}
+
+			if( $named === true )
+				$problems[] = self::_found( 'page-look-nest', [ self::_shown( $selector ) ] );
+			else if( $owned === false && preg_match( '/\.page--look-'. preg_quote( (string) self::$pageLook, '/' ). '(?![A-Za-z0-9_-])/', $head ) !== 1 )
+				$problems[] = self::_found( 'page-look', [ (string) self::$pageLook, self::_shown( $selector ) ] );
 		}
 
 		/**
@@ -4409,6 +4545,139 @@ namespace Nino {
 				$looks[$word] = $labels[$word] ?? null;
 
 			return [ 'standard' => $standard, 'looks' => $looks, 'grounds' => $grounds ];
+		}
+
+		/**
+		 *	The looks of the page, which a theme brings: the callbacks of '/nino/components/looks' are asked for the name page - [ 'name' => 'page', 'looks' => [],
+		 *	'standard' => 'regular' ] - and answer as they do for a component: the words of the looks, the standard, 'labels' (look => text or locale => text map)
+		 *	and 'grounds' (look => a word of the grounds but none), and for the page 'hidden', the words of the looks a tool does not offer where it offers a choice -
+		 *	a page that names one has it all the same. regular is the look of the page itself, the one that has no class: it is no word of the list, it is
+		 *	always there, and it is the standard where nothing says another. An answer that is not that shape is a notice (once for the name in a request)
+		 *	and the page has no looks; so has a site that no callback answers for - without a theme, nothing is written to the page
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										[ 'standard' => word, 'looks' => word => label (text or locale => text map) or null, 'grounds' => look => word, 'hidden' => [ word, ... ] ];
+		 *																[ 'standard' => 'regular', 'looks' => [], 'grounds' => [], 'hidden' => [] ] where the page has no looks
+		 */
+		public static function pageLooks( array &$appData ): array {
+
+			$none = [ 'standard' => 'regular', 'looks' => [], 'grounds' => [], 'hidden' => [] ];
+			$answer = [ 'name' => 'page', 'looks' => [], 'standard' => 'regular' ];
+			$answer = \Nino\Callbacks::doCallbacks( $appData, self::LOOKS, $answer );
+
+			$list = $answer['looks'] ?? null;
+			$standard = $answer['standard'] ?? null;
+			$right = is_array( $list ) === true && array_is_list( $list ) === true && is_string( $standard ) === true;
+
+			if( $right === true )
+				foreach( $list as $word )
+					$right = $right && is_string( $word ) === true && $word !== 'regular' && strlen( $word ) <= self::NAME_LENGTH && preg_match( self::NAME, $word ) === 1;
+
+			$list = $right === true ? array_values( array_unique( $list ) ) : [];
+
+			if( $right === true && $list !== [] && ( $standard === 'regular' || in_array( $standard, $list, true ) === true ) )
+				return self::_pageAnswer( $answer, $list, $standard );
+
+			if( $right === false || $list !== [] )
+				self::_notice( $appData, 'looks page', 'Components: the looks a callback answered for "page" are no list of words with a standard of them or regular; the page has none' );
+
+			return $none;
+		}
+
+		/**
+		 *	The answer of pageLooks() for a list of looks that is right: the labels, grounds and hidden looks of the callback, as far as they name a look of the list
+		 *
+		 *	@param		array			$answer
+		 *	@param		array			$list					The looks
+		 *	@param		string		$standard
+		 *
+		 *	@return 	array
+		 */
+		private static function _pageAnswer( array $answer, array $list, string $standard ): array {
+
+			$labels = self::_labels( is_array( $answer['labels'] ?? null ) === true ? $answer['labels'] : [], $list );
+			$looks = [];
+
+			foreach( $list as $word )
+				$looks[$word] = $labels[$word] ?? null;
+
+			$grounds = [];
+
+			foreach( is_array( $answer['grounds'] ?? null ) === true ? $answer['grounds'] : [] as $look => $word )
+				if( in_array( (string) $look, $list, true ) === true && is_string( $word ) === true && $word !== 'none' && in_array( $word, self::GROUNDS, true ) === true )
+					$grounds[(string) $look] = $word;
+
+			$hidden = [];
+
+			foreach( is_array( $answer['hidden'] ?? null ) === true ? $answer['hidden'] : [] as $word )
+				if( is_string( $word ) === true && in_array( $word, $list, true ) === true )
+					$hidden[] = $word;
+
+			return [ 'standard' => $standard, 'looks' => $looks, 'grounds' => $grounds, 'hidden' => array_values( array_unique( $hidden ) ) ];
+		}
+
+		/**
+		 *	The page of this request names its look: [page look="<look>"] says it here. The first call of a request stands, as the document has one class for it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$look					A slug of lower case words joined by hyphens, at most NAME_LENGTH characters
+		 *
+		 *	@return 	bool										Whether the look is the page's choice: false for a word that is no slug, and for a page that has chosen already
+		 */
+		public static function pageChoose( array &$appData, string $look ): bool {
+
+			if( strlen( $look ) > self::NAME_LENGTH || preg_match( self::NAME, $look ) !== 1 || isset( $appData[self::PAGE_REGISTER]['look'] ) === true )
+				return false;
+
+			$appData[self::PAGE_REGISTER]['look'] = $look;
+
+			return true;
+		}
+
+		/**
+		 *	The page of this request has drawn the scaffold of its document (html-header): its <html> is one of the site, and carries the look of the page
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	void
+		 */
+		public static function pageDrawn( array &$appData ): void {
+			$appData[self::PAGE_REGISTER]['scaffold'] = true;
+		}
+
+		/**
+		 *	The classes the document of the page carries for its look, and what said of it in this request: the one to put on the <html> - page--look-<look> - and the
+		 *	one on the <body> - page--ground-<word> - for a look that stands on a ground (on the <html> the rule of :root in Nino.css is stronger than the grounds;
+		 *	measured). Only a page that drew the scaffold or called [page] has them: the workbench, the portal, a mail and a page that is no page of the site have
+		 *	none. The look is the one that the preview of a tool forces ($forced, a look of pageLooks() or regular), else the one the page named, if
+		 *	pageLooks() knows it - hidden or not - and else the standard. regular is no class. Nothing but a word of pageLooks() is ever written as a class
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$forced				'' for none
+		 *
+		 *	@return 	array										[ 'html' => class or '', 'body' => class or '' ]
+		 */
+		public static function pageClasses( array &$appData, string $forced = '' ): array {
+
+			$said = $appData[self::PAGE_REGISTER] ?? [];
+			$classes = [ 'html' => '', 'body' => '' ];
+
+			if( ( $said['scaffold'] ?? false ) !== true && is_string( $said['look'] ?? null ) === false )
+				return $classes;
+
+			$known = self::pageLooks( $appData );
+			$look = $known['standard'];
+
+			// The page chooses, and the preview of a tool, which asks for a look that the page does not have, is stronger
+			foreach( [ $said['look'] ?? '', $forced ] as $asked )
+				if( is_string( $asked ) === true && $asked !== '' && ( $asked === 'regular' || array_key_exists( $asked, $known['looks'] ) === true ) )
+					$look = $asked;
+
+			if( $look === 'regular' )
+				return $classes;
+
+			return [ 'html' => 'page--look-'. $look, 'body' => isset( $known['grounds'][$look] ) === true ? 'page--ground-'. $known['grounds'][$look] : '' ];
 		}
 
 		/**

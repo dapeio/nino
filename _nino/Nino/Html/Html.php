@@ -126,6 +126,18 @@ namespace Nino {
 
 			$body = self::renderHtml( $appData, $request['/nino/http/response']['body'] );
 
+			// The look of the page: a class of the <html>, and the ground of the look on the <body> - on the <html> the rule of :root in Nino.css is stronger than the
+			// grounds (measured: page--ground-dark there leaves the page light). Written here, before the cache keeps the page (a cache hit has the class), and only
+			// for a page that drew the scaffold of the site or called [page]: the register of the page is read and gone. The words are the ones \Nino\Components::pageLooks() knows
+			$classes = \Nino\Components::pageClasses( $appData, \Nino\Preview::look( $appData, $request ) );
+			unset( $appData[\Nino\Components::PAGE_REGISTER] );
+
+			if( $classes['body'] !== '' )
+				$body = self::_addClass( $body, 'body', $classes['body'] );
+
+			if( $classes['html'] !== '' )
+				$body = self::_addClass( $body, 'html', $classes['html'] );
+
 			// The preview of the workbench asks for its page to be marked from the first picture on (see \Nino\Preview::mark()); only a request that holds a draft is
 			$mark = \Nino\Preview::mark( $appData, $request );
 
@@ -133,6 +145,61 @@ namespace Nino {
 				$body = (string) preg_replace( '/<html(?=[\s>])/i', '<html data-nino-preview="'. $mark. '"', $body, 1 );
 
 			$request['/nino/http/response']['body'] = $body;
+		}
+
+		/**
+		 *	A class word put on the start tag of the <html> or of the <body> of a document. The <html> is the one the document opens with, behind a doctype and comments
+		 *	only (the way Consent finds it); the <body> is the first one behind it. A tag that has a class attribute has the word added to it - a second class attribute
+		 *	is ignored by a browser - in the quotes it has, and a tag that has none gets one right behind its name. The attributes are read as attributes: the text
+		 *	class= in the value of another is no class. A document that has no such tag is as it was, and a word that stands in the class already is not added twice
+		 *
+		 *	@param		string		$document
+		 *	@param		string		$element			html or body
+		 *	@param		string		$word					A class word the kernel wrote: lower case letters, digits and hyphens
+		 *
+		 *	@return 	string
+		 */
+		private static function _addClass( string $document, string $element, string $word ): string {
+
+			$value = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+			$at = 0;
+
+			if( $element === 'body' ) {
+
+				if( preg_match( '/^\s*(?:<!--.*?-->\s*|<!doctype[^>]*>\s*)*<html(?=[\s>])'. $value. '>/is', $document, $head ) !== 1 )
+					return $document;
+
+				$at = strlen( $head[0] );
+				$pattern = '/<body(?=[\s>])('. $value. ')>/i';
+			}
+			else
+				$pattern = '/^(\s*(?:<!--.*?-->\s*|<!doctype[^>]*>\s*)*<html)(?=[\s>])('. $value. ')>/is';
+
+			if( preg_match( $pattern, $document, $found, PREG_OFFSET_CAPTURE, $at ) !== 1 )
+				return $document;
+
+			// html: the group 1 is what stands before the name's end, the attributes are group 2; body: the attributes are group 1
+			$attributes = $element === 'body' ? $found[1] : $found[2];
+			$name = $element === 'body' ? $found[0][1] + strlen( '<body' ) : $found[1][1] + strlen( $found[1][0] );
+
+			if( preg_match_all( '/\s+([^\s"\'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+)))?/', $attributes[0], $list, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) > 0 )
+				foreach( $list as $one ) {
+
+					if( strtolower( $one[1][0] ) !== 'class' )
+						continue;
+
+					$quote = isset( $one[3] ) === true && $one[3][1] >= 0 ? "'" : '"';
+					$words = (string) ( ( $one[2][1] ?? -1 ) >= 0 ? $one[2][0] : ( ( $one[3][1] ?? -1 ) >= 0 ? $one[3][0] : ( $one[4][0] ?? '' ) ) );
+
+					if( in_array( $word, preg_split( '/\s+/', $words, -1, PREG_SPLIT_NO_EMPTY ) ?: [], true ) === true )
+						return $document;
+
+					$text = ' class='. $quote. ltrim( $words. ' ' ). $word. $quote;
+
+					return substr( $document, 0, $attributes[1] + $one[0][1] ). $text. substr( $document, $attributes[1] + $one[0][1] + strlen( $one[0][0] ) );
+				}
+
+			return substr( $document, 0, $name ). ' class="'. $word. '"'. substr( $document, $name );
 		}
 
 		/**

@@ -104,13 +104,17 @@ namespace Nino {
 			'part-contract'		=> '"contract" names the feature and the versions of it the part is for, as cards@^1.0',
 			'page-contract'		=> 'the contract of the page is kernel@<constraint>',
 			'page-css'				=> 'the page has no stylesheet: its part is part.json alone',
-			'page-keys'				=> 'the part of the page has a contract and tokens',
+			'page-keys'				=> 'the part of the page has a contract, tokens, looks and a standard',
 			'page-token'			=> 'the token "%s" of the page is a name of lower case words joined by hyphens, without --page-, with a value that is a share, a length, a number, a time or a word',
+			'page-looks'			=> 'looks of the page: the one component "page" with a map of at most %s looks, each a slug of lower case words joined by hyphens, but not regular, with { label, tokens, hidden - true or false, ground - a word of the grounds but none, and where it was taken from a theme, source }',
+			'page-look-token'	=> 'the token "%2$s" of the look "%1$s" of the page is a name of lower case words joined by hyphens, without --page-, with a value that is a share, a length, a number, a time or a word',
+			'page-standard'		=> 'standard of the page: the component "page" and the name of a look of the page, or regular',
+			'page-look-css'		=> 'the css of the look "%s" of the page breaks the rules of a look of the page: %s',
 			'group-feature'		=> 'the contract names "%s", the group is the feature "%s"\'s',
 			'part-token'			=> 'the token "%s" is no token named <component>.<name> with a value that is a share, a length, a number, a time or a word',
 			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, ground - a word of the attribute ground of the component, but none -, and where it was taken from a theme, source }',
 			'look-token'			=> 'the tokens of the look "%2$s" of "%1$s": a map of <component>.<name> of that component to a value that is a share, a length, a number, a time or a word, and none for the look regular',
-			'look-file'				=> 'the file is the css of a look that the part.json of the part does not declare under "looks", or of a look of the part of the page, which has no looks',
+			'look-file'				=> 'the file is the css of a look that the part.json of the part does not declare under "looks"; the part of the page has the files page.<look>.css, one for a look of looks.page',
 			'file-license'		=> '"license" is a short word of letters, digits and . + - , at most %s characters',
 			'file-source'			=> '"source" is { theme: the key of a theme, name: its name, version: its version }, and nothing else',
 			'unreadable'			=> 'the folder or the file cannot be read',
@@ -1192,12 +1196,13 @@ namespace Nino {
 
 			if( $group === 'page' ) {
 
-				// The part of the page has no looks: a file of one is no file of it, whatever it holds
+				// A file of a look of the page is page.<look>.css of a look that part.json declares under looks.page, and no other
 				foreach( (array) ( $part['looks'] ?? [] ) as $component => $looks )
 					foreach( array_keys( (array) $looks ) as $look )
-						return self::_problem( 'look-file', $where. '/looks/'. $component. '.'. $look. '.css' );
+						if( $component !== 'page' || is_array( $json['looks']['page'][$look] ?? null ) === false )
+							return self::_problem( 'look-file', $where. '/looks/'. $component. '.'. $look. '.css' );
 
-				return self::_page( $json, $contract, $css, $where );
+				return self::_page( $json, $contract, $css, $where, (array) ( $part['looks']['page'] ?? [] ) );
 			}
 
 			if( array_key_exists( 'source', $json ) === true && self::sourceValid( $json['source'] ) === false )
@@ -1369,18 +1374,25 @@ namespace Nino {
 		}
 
 		/**
-		 *	The part of the page: a contract with the kernel and values of the tokens of the page - no stylesheet. A token is held to its form only, like a token of a
-		 *	group: a name of lower case words joined by hyphens, without --page-, and a value of the form of a value of some kind, \Nino\Components::validForm(). Whether the
-		 *	page has the token and whether its kind takes the value is for the one who writes the values to a stylesheet, which skips and names what it does not take
+		 *	The part of the page: a contract with the kernel, values of the tokens of the page, and looks of the page - no stylesheet of its own. A token is held to its
+		 *	form only, like a token of a group: a name of lower case words joined by hyphens, without --page-, and a value of the form of a value of some kind,
+		 *	\Nino\Components::validForm(). Whether the page has the token and whether its kind takes the value is for the one who writes the values to a stylesheet, which
+		 *	skips and names what it does not take
+		 *
+		 *	A look of the page is looks.page.<look> = { label, tokens, hidden, ground, source } and standard.page names the look a page that chooses none has. The tokens
+		 *	of a look are held to the form of the tokens of the page; hidden is the switch of the tool that offers the looks, true or false; the ground is a word of the
+		 *	grounds but none - the page has no attribute that names the words - and regular, the look of the page itself, is no name of a look. The css of a look is
+		 *	the file parts/page/looks/page.<look>.css, held to the rule of \Nino\Components::pageLookProblems(): a file needs the entry of its look, an entry needs no file
 		 *
 		 *	@param		array			$json
 		 *	@param		array			$contract			The parts of the match of the contract
 		 *	@param		string		$css
 		 *	@param		string		$where
+		 *	@param		array			$files				The css of the looks, look => text
 		 *
 		 *	@return 	array|null
 		 */
-		private static function _page( array $json, array $contract, string $css, string $where ): ?array {
+		private static function _page( array $json, array $contract, string $css, string $where, array $files ): ?array {
 
 			$path = $where. '/part.json';
 
@@ -1390,7 +1402,7 @@ namespace Nino {
 			if( trim( $css ) !== '' )
 				return self::_problem( 'page-css', $where. '/part.css' );
 
-			if( array_diff( array_keys( $json ), [ 'contract', 'tokens' ] ) !== [] )
+			if( array_diff( array_keys( $json ), [ 'contract', 'tokens', 'looks', 'standard' ] ) !== [] )
 				return self::_problem( 'page-keys', $path );
 
 			$tokens = array_key_exists( 'tokens', $json ) === true ? $json['tokens'] : [];
@@ -1399,10 +1411,69 @@ namespace Nino {
 				return self::_problem( 'page-keys', $path );
 
 			foreach( $tokens as $name => $value )
-				if( is_string( $name ) === false || strlen( $name ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $name ) !== 1 || \Nino\Components::validForm( $value ) === false )
+				if( self::_pageTokenValid( $name, $value ) === false )
 					return self::_problem( 'page-token', $path, [ self::_shown( (string) $name ) ] );
 
+			$looks = $json['looks'] ?? [];
+
+			if( is_array( $looks ) === false || array_diff( array_keys( $looks ), [ 'page' ] ) !== [] || is_array( $looks['page'] ?? [] ) === false || count( $looks['page'] ?? [] ) > self::MAX_LOOKS )
+				return self::_problem( 'page-looks', $path, [ self::MAX_LOOKS ] );
+
+			$looks = (array) ( $looks['page'] ?? [] );
+
+			foreach( $looks as $name => $look )
+				if( is_string( $name ) === false || $name === 'regular' || preg_match( \Nino\Components::NAME, $name ) !== 1 || strlen( $name ) > \Nino\Components::NAME_LENGTH || self::_pageLookValid( $look ) === false )
+					return self::_problem( 'page-looks', $path, [ self::MAX_LOOKS ] );
+
+			foreach( $looks as $name => $look )
+				foreach( (array) ( $look['tokens'] ?? [] ) as $token => $value )
+					if( self::_pageTokenValid( $token, $value ) === false )
+						return self::_problem( 'page-look-token', $path, [ self::_shown( (string) $name ), self::_shown( (string) $token ) ] );
+
+			$standard = $json['standard'] ?? [];
+
+			if( is_array( $standard ) === false || array_diff( array_keys( $standard ), [ 'page' ] ) !== [] || ( array_key_exists( 'page', $standard ) === true
+				&& ( is_string( $standard['page'] ) === false || ( $standard['page'] !== 'regular' && isset( $looks[$standard['page']] ) === false ) ) ) )
+				return self::_problem( 'page-standard', $path );
+
+			foreach( $files as $name => $bytes ) {
+
+				$problems = \Nino\Components::pageLookProblems( (string) $bytes, (string) $name );
+
+				if( $problems !== [] )
+					return self::_problem( 'page-look-css', $where. '/looks/page.'. $name. '.css', [ self::_shown( (string) $name ), implode( '; ', $problems ) ] );
+			}
+
 			return null;
+		}
+
+		/**
+		 *	Whether a token of the page, or of a look of it, has the form: a name of lower case words joined by hyphens, without --page-, and a value of the form
+		 *	of a value of some kind
+		 *
+		 *	@param		mixed			$name
+		 *	@param		mixed			$value
+		 *
+		 *	@return 	bool
+		 */
+		private static function _pageTokenValid( mixed $name, mixed $value ): bool {
+			return is_string( $name ) === true && strlen( $name ) <= \Nino\Components::NAME_LENGTH && preg_match( \Nino\Components::NAME, $name ) === 1 && \Nino\Components::validForm( $value ) === true;
+		}
+
+		/**
+		 *	Whether the entry of a look of the page is one: { label, tokens, hidden, ground, source }, the tokens a map - the form of each is asked by the caller,
+		 *	which names the token - and nothing else
+		 *
+		 *	@param		mixed			$look
+		 *
+		 *	@return 	bool
+		 */
+		private static function _pageLookValid( mixed $look ): bool {
+
+			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'tokens', 'hidden', 'ground', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
+				&& self::_marked( $look['label'] ) === false && ( array_key_exists( 'tokens', $look ) === false || is_array( $look['tokens'] ) === true )
+				&& ( array_key_exists( 'hidden', $look ) === false || is_bool( $look['hidden'] ) === true ) && ( array_key_exists( 'source', $look ) === false || self::sourceValid( $look['source'] ) === true )
+				&& ( array_key_exists( 'ground', $look ) === false || ( is_string( $look['ground'] ) === true && in_array( $look['ground'], array_diff( \Nino\Components::GROUNDS, [ 'none' ] ), true ) === true ) );
 		}
 
 		/**

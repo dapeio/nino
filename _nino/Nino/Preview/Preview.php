@@ -45,6 +45,9 @@ namespace Nino {
 		// The query word that asks for the page to carry a mark on its <html> (see mark()): a word of KIND's form, read only by a request that holds a draft
 		public const string MARK = 'nino-preview-mark';
 
+		// The query word that asks for the page to be drawn in a look of the page (see look()): the word of a look of \Nino\Components::pageLooks(), or regular for none; read only by a request that holds a draft
+		public const string LOOK = 'nino-preview-look';
+
 		// How many tokens of a kind a session holds - the newest - and the largest draft, in bytes of its json
 		public const int MAX = 24;
 		public const int LIMIT = 200;
@@ -176,6 +179,23 @@ namespace Nino {
 			$word = $request['/nino/http/request']['query'][self::MARK] ?? null;
 
 			return self::active( $appData ) === true && is_string( $word ) === true && preg_match( self::KIND, $word ) === 1 ? $word : '';
+		}
+
+		/**
+		 *	The look of the page a request that holds a draft asks for (see \Nino\Components::pageClasses()): the word of the query LOOK where it is a word of the form of
+		 *	the name of a look, which is stronger than the look the page chooses for itself - regular asks for none. A request that holds no draft has none, whatever its
+		 *	query says - so nothing of a public answer is ever drawn in a look that its page does not choose. Whether the site has the look is asked where it is written
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array			$request			The request
+		 *
+		 *	@return 	string										The word; '' for none
+		 */
+		public static function look( array &$appData, array $request ): string {
+
+			$word = $request['/nino/http/request']['query'][self::LOOK] ?? null;
+
+			return self::active( $appData ) === true && is_string( $word ) === true && strlen( $word ) <= \Nino\Components::NAME_LENGTH && preg_match( \Nino\Components::NAME, $word ) === 1 ? $word : '';
 		}
 
 		/**

@@ -65,6 +65,7 @@ namespace Nino\Modules {
 		public static function init( array &$appData ): void {
 			\Nino\Html::addShortcode( $appData, 'template', [ self::class, 'doShortcode' ], false );
 			\Nino\Html::addShortcode( $appData, 'frame', [ self::class, 'doFrame' ], false );
+			\Nino\Html::addShortcode( $appData, 'page', [ self::class, 'doPage' ], false );
 		}
 
 
@@ -228,6 +229,10 @@ namespace Nino\Modules {
 
 			$inside = $appData[self::INSIDE] ?? false;
 			$appData[self::INSIDE] = true;
+
+			// The document of the page is the site's: its <html> may carry the look of the page (see \Nino\Components::pageClasses())
+			if( $side === 'header' )
+				\Nino\Components::pageDrawn( $appData );
 
 			try {
 
@@ -433,6 +438,36 @@ namespace Nino\Modules {
 			finally {
 				unset( $appData[self::INSIDE] );
 			}
+		}
+
+		/**
+		 *	Replace page shortcode: the look a page chooses for itself, a leaf that draws nothing. [page look="narrow"] says the look in the register of the request
+		 *	(\Nino\Components::pageChoose()), and \Nino\Html::response() writes it as the class page--look-<look> of the <html> where \Nino\Components::pageLooks()
+		 *	knows the look, and the standard look of the page where it does not. The call takes exactly one attribute, look, a word of lower-case letters and digits
+		 *	joined by hyphens that starts with a letter, at most \Nino\Components::NAME_LENGTH characters, and it is read as it is written (see \Nino\Html::LITERAL): a fill in it is no fill.
+		 *	Anything else - another attribute, a second one, a source, a word that is no word, a second call in the page - is said in the log and has no effect. It stands
+		 *	on a line of its own behind [frame /templates/frame-header]; where it stands in the page is of no matter
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array			$args					Shortcode arguments
+		 *
+		 *	@return 	string							Nothing
+		 */
+		public static function doPage( array &$appData, array $args ): string {
+
+			$look = $args['look'] ?? null;
+
+			if( array_keys( $args ) !== [ 'look' ] || is_string( $look ) === false || preg_match( \Nino\Components::NAME, $look ) !== 1 || strlen( $look ) > \Nino\Components::NAME_LENGTH ) {
+
+				self::_say( $appData, 'page '. md5( self::_shown( $look ). implode( ',', array_keys( $args ) ) ), 'Template: [page '. self::_shown( $look ). '] is no look of the page - the call is [page look="<look>"] with a word of lower-case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters, and there is nothing else in it; nothing is chosen' );
+
+				return '';
+			}
+
+			if( \Nino\Components::pageChoose( $appData, $look ) === false )
+				self::_say( $appData, 'page twice '. md5( $look ), 'Template: [page look="'. self::_shown( $look ). '"] stands in a page that has chosen its look already; the first call stands' );
+
+			return '';
 		}
 
 		/**
