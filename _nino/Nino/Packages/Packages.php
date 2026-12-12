@@ -97,6 +97,8 @@ namespace Nino {
 			'file-version'		=> '"version" is major.minor.patch',
 			'file-words'			=> '"%s" is a string or a locale => string map, with no empty text',
 			'file-map'				=> '"%s" is a map',
+			'file-frames'			=> '"frames" is { header: the name of a block, footer: the name of a block }, with a slug of lower case letters, digits and hyphens, at most %s characters, for each, and nothing else',
+			'frames-side'			=> '"frames.%s" names the block "%s", whose category is "%s": the block of the %s of the site is of the category "%s"',
 			'file-markup'			=> '"%s" holds markup: a name and a description are text, with no <, > or [[',
 			'identity'				=> '"key" is "%s" and the package is installed as "%s"',
 			'part-claims'			=> '"%s" is a component of the project: a part of a group the project does not have names components of its own',
@@ -144,7 +146,7 @@ namespace Nino {
 
 		// What a part.json may say: the values it sets the tokens of the group to, and the looks it names
 		private const array PART_KEYS = [ 'contract', 'tokens', 'looks', 'standard', 'source' ];
-		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'license', 'brand', 'source' ];
+		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'license', 'brand', 'frames', 'source' ];
 		private const int MAX_LOOKS = 8;
 
 		// What a license is, in the list of themes: a short word, and the form of a name of a token: <component>.<name>
@@ -351,6 +353,8 @@ namespace Nino {
 					return self::_problem( 'theme-css', 'theme.css', [ implode( '; ', $problems ) ] );
 			}
 
+			$categories = [];
+
 			foreach( $found['blocks'] as $block => $parts ) {
 
 				$where = 'blocks/'. $block;
@@ -363,7 +367,16 @@ namespace Nino {
 
 				if( is_string( $reason ) === true )
 					return self::_problem( 'block', $where, [ $reason ] );
+
+				$categories[(string) $block] = $reason['category'];
 			}
+
+			// The block a theme names as the header or the footer of the site is of the category of that side. A name of a block the theme does not have is no fault: deleting a
+			// block of a theme must not make the theme one that is refused, and a site whose theme names no block of its own for a side has no header or footer there - the theme and
+			// the workbench say so
+			foreach( (array) ( self::_decode( $found['single']['theme.json'], self::MAX_JSON )['frames'] ?? [] ) as $side => $name )
+				if( isset( $categories[$name] ) === true && $categories[$name] !== $side )
+					return self::_problem( 'frames-side', 'theme.json', [ (string) $side, $name, $categories[$name], $side, $side ] );
 
 			return null;
 		}
@@ -1138,6 +1151,19 @@ namespace Nino {
 
 			if( isset( $json['brand'] ) === true && is_array( $json['brand'] ) === false )
 				return self::_problem( 'file-map', $file, [ 'brand' ] );
+
+			// frames: the block of the header and the block of the footer of the site, each a name of a block
+			if( array_key_exists( 'frames', $json ) === true ) {
+
+				$frames = $json['frames'];
+
+				if( is_array( $frames ) === false || array_diff( array_keys( $frames ), [ 'header', 'footer' ] ) !== [] )
+					return self::_problem( 'file-frames', $file, [ \Nino\Components::NAME_LENGTH ] );
+
+				foreach( $frames as $name )
+					if( is_string( $name ) === false || strlen( $name ) > \Nino\Components::NAME_LENGTH || preg_match( \Nino\Components::NAME, $name ) !== 1 )
+						return self::_problem( 'file-frames', $file, [ \Nino\Components::NAME_LENGTH ] );
+			}
 
 			return null;
 		}

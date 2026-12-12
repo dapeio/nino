@@ -1534,6 +1534,70 @@ check( 'a closure is asked of the staging folder, which has the files and the na
 $answer = \Nino\Packages::place( $app, 'theme', 'later', [ 'theme.json' => json_encode( [ 'key' => 'later', 'version' => '1.0.0', 'name' => 'Later', 'description' => 'Later' ] ) ] + packagesTheme( '1.0.0', $block, $webp ), static fn( string $folder ): ?array => null );
 check( '...and a closure that finds nothing wrong lets it through', $answer === true && is_file( $private. '/packages/themes/later/theme.json' ) === true );
 
+// The block of the header and the block of the footer of a site, which a theme names with frames
+$headFiles = [ 'block.json' => json_encode( [ 'name' => [ 'de_DE' => 'Kopf', 'en_US' => 'Head' ], 'description' => [ 'de_DE' => 'Ein Kopf', 'en_US' => 'A head' ], 'category' => 'header', 'rank' => 1, 'images' => (object) [] ] ),
+	'block.tpl' => "[crown-wrap id=\"head\"]\n\t[crown-logo]\n[/crown-wrap]", 'text/de_DE.json' => '{}', 'text/en_US.json' => '{}' ];
+$withFrames = static function( mixed $frames, array $blocks = [] ) use ( $good ): array {
+
+	$json = json_decode( $good['theme.json'], true );
+	$json['frames'] = $frames;
+	$files = [ 'theme.json' => json_encode( $json ) ] + $good;
+
+	foreach( $blocks as $name => $block )
+		foreach( $block as $file => $bytes )
+			$files['blocks/'. $name. '/'. $file] = $bytes;
+
+	return $files;
+};
+$framed = static fn( mixed $frames, array $blocks = [] ): ?array => \Nino\Packages::check( $app, 'theme', $withFrames( $frames, $blocks ) );
+$footFiles = [ 'block.json' => json_encode( [ 'category' => 'footer' ] + json_decode( $headFiles['block.json'], true ) ), 'block.tpl' => "[foot-wrap id=\"foot\"]\n\t[foot-col size=\"100\"]\n\t\t[foot-logo /logo]\n\t[/foot-col]\n[/foot-wrap]" ] + $headFiles;
+$twoBlocks = [ 'head' => $headFiles, 'foot' => $footFiles ];
+
+check( 'a theme names the block of its header and the block of its footer with frames, and is taken: both, one of them, none, and a theme with no frames',
+	$framed( [ 'header' => 'head', 'footer' => 'foot' ], $twoBlocks ) === null && $framed( [ 'header' => 'head' ], $twoBlocks ) === null && $framed( [ 'footer' => 'foot' ], $twoBlocks ) === null
+	&& $framed( [] ) === null && $framed( (object) [] ) === null && \Nino\Packages::check( $app, 'theme', $good ) === null );
+$badFrames = [];
+
+foreach( [
+	'a key that is none of the sides'				=> [ 'sidebar' => 'head' ],
+	'a list'																=> [ 'head' ],
+	'a string'															=> 'head',
+	'a name that is no string'							=> [ 'header' => 7 ],
+	'a name that is a list'									=> [ 'header' => [ 'head' ] ],
+	'a name with a capital'									=> [ 'header' => 'Head' ],
+	'a name with a slash'										=> [ 'header' => '../head' ],
+	'an empty name'													=> [ 'header' => '' ],
+	'a name longer than a name'							=> [ 'footer' => str_repeat( 'x', \Nino\Components::NAME_LENGTH + 1 ) ],
+] as $label => $frames )
+	if( ( $framed( $frames, $twoBlocks )['code'] ?? '' ) !== 'file-frames' || ( $framed( $frames, $twoBlocks )['path'] ?? '' ) !== 'theme.json' )
+		$badFrames[] = $label;
+
+check( 'frames that are no map of header and footer to the name of a block - another key, a list, a string, a name that is no slug or is too long - are refused as file-frames with the path theme.json'. ( $badFrames === [] ? '' : ' - taken: '. implode( ', ', $badFrames ) ), $badFrames === [] );
+
+$crossed = $framed( [ 'header' => 'foot' ], $twoBlocks );
+$crossedFooter = $framed( [ 'footer' => 'head' ], $twoBlocks );
+$pageBlock = $framed( [ 'header' => 'probe' ] );
+check( 'a block of the theme that is named for a side of another category - the footer as the header, the header as the footer, a block of the page as either - is refused as frames-side, with the path theme.json and a sentence that says which',
+	$crossed !== null && $crossed['code'] === 'frames-side' && $crossed['path'] === 'theme.json' && $crossedFooter !== null && $crossedFooter['code'] === 'frames-side' && $pageBlock !== null && $pageBlock['code'] === 'frames-side'
+	&& str_contains( \Nino\Packages::why( $crossed ), '"frames.header" names the block "foot", whose category is "footer"' ) === true );
+$said = static function( ?array $problem ): string {
+
+	try {
+		return $problem === null ? '' : \Nino\Packages::why( $problem );
+	}
+	catch( \Throwable ) {
+		return '';
+	}
+};
+check( 'the sentence of file-frames says the form and the length: at most 40 characters, header and footer, nothing else',
+	str_contains( $said( $framed( [ 'sidebar' => 'head' ], $twoBlocks ) ), '"frames" is { header: the name of a block, footer: the name of a block }, with a slug of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters, for each, and nothing else' ) === true && str_contains( $said( $framed( [ 'header' => 'Head' ], $twoBlocks ) ), 'at most '. \Nino\Components::NAME_LENGTH. ' characters' ) === true && \Nino\Components::NAME_LENGTH === 40 );
+check( 'the sentence of frames-side names the side, the block, its category and the category the side asks, each in its place',
+	$said( $crossed ) === 'theme.json: "frames.header" names the block "foot", whose category is "footer": the block of the header of the site is of the category "header"'
+	&& $said( $crossedFooter ) === 'theme.json: "frames.footer" names the block "head", whose category is "header": the block of the footer of the site is of the category "footer"' );
+
+check( 'a name of a block the theme does not have is no fault, so that deleting a block does not make the theme one that is refused: the site has no header then',
+	$framed( [ 'header' => 'gone', 'footer' => 'gone-too' ], $twoBlocks ) === null && $framed( [ 'header' => 'head' ] ) === null );
+
 // A part of a group the project does not have says which components are its own: not one that the register holds, of whichever group
 $held = \Nino\Components::groups( $app )['crown']['components'][0] ?? 'crown-wrap';
 $borrow = static fn( string $name ): array => [ 'parts/cards/part.json' => json_encode( [ 'contract' => 'cards@^1.0', 'looks' => [ $name => [ 'soft' => [ 'label' => 'Soft' ] ] ] ] ),
