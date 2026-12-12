@@ -1060,14 +1060,23 @@
 				list.hidden = false;
 				button.setAttribute( 'aria-expanded', 'true' );
 
-				// Fixed at the trigger, so that no frame of overflow cuts it: right edge to right edge, above where the room below is short
+				// Fixed at the trigger, so that no frame of overflow cuts it: right edge to right edge, above where the room below is short.
+				// The list is put at left 0 / top 0 first and measured there: that is where its containing block begins. A fixed box is placed in the window, except
+				// inside an ancestor that has backdrop-filter, filter, transform or contain (the context bar has the first and a size container): that ancestor is
+				// then its frame, and the window's coordinates of the trigger put it by the offset of the bar (225 px right and 52 px down at 1440 px, measured in
+				// Chromium). The origin found here is taken off, so that one rule serves every menu, in a bar or not
+				list.style.top = '0px';
+				list.style.left = '0px';
+
 				const at_ = button.getBoundingClientRect();
 				const room = list.getBoundingClientRect();
 				const below = at_.bottom + 4;
 				const high = typeof wn.innerHeight === 'number' ? wn.innerHeight : 0;
+				const top = high > 0 && below + room.height > high && at_.top - 4 - room.height >= 0 ? at_.top - 4 - room.height : below;
+				const left = Math.max( 4, at_.right - room.width );
 
-				list.style.top = ( high > 0 && below + room.height > high && at_.top - 4 - room.height >= 0 ? at_.top - 4 - room.height : below )+ 'px';
-				list.style.left = Math.max( 4, at_.right - room.width )+ 'px';
+				list.style.top = ( top - room.top )+ 'px';
+				list.style.left = ( left - room.left )+ 'px';
 
 				Nino.adminUi._menuClose = close;
 				dc.addEventListener( 'click', beside, true );

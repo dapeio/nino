@@ -110,6 +110,60 @@ other.open();
 check( 'one menu is open at a time: another that opens closes the first', menu.isOpen() === false && other.isOpen() === true );
 other.close( false );
 
+// --- the place of the list, in a window and in a frame ---------------------------------
+
+// A fixed list is placed in the window, except inside an ancestor with backdrop-filter, filter, transform or contain (the context bar of the workbench): there the
+// ancestor is its frame and left/top count from the frame's corner. The mock puts the list where a browser would: the frame's corner plus its left and top
+const placed = function( frame, buttonRect ) {
+
+	const framed = adminUi.menuButton( { label : 'Framed', items : [ { label : 'One' }, { label : 'Two' } ] } );
+
+	page.appendChild( framed.el );
+	framed.button.getBoundingClientRect = function() { return buttonRect };
+	framed.list.getBoundingClientRect = function() {
+
+		const left = frame.x + ( parseFloat( framed.list.style.left ) || 0 );
+		const top = frame.y + ( parseFloat( framed.list.style.top ) || 0 );
+
+		return { top : top, bottom : top + 90, left : left, right : left + 180, width : 180, height : 90 };
+	};
+	framed.open();
+
+	const first = framed.list.getBoundingClientRect();
+
+	framed.close( false );
+	framed.open();
+
+	const at = framed.list.getBoundingClientRect();
+
+	framed.close( false );
+
+	return { left : at.left, top : at.top, right : at.right, firstTop : first.top, firstRight : first.right };
+};
+
+const trigger = { top : 100, bottom : 124, left : 500, right : 524, width : 24, height : 24 };
+const inWindow = placed( { x : 0, y : 0 }, trigger );
+const inBar = placed( { x : 225, y : 52 }, trigger );
+const inBarHigh = placed( { x : 225, y : 52 }, { top : 760, bottom : 784, left : 500, right : 524, width : 24, height : 24 } );
+
+check( 'in the window the list stands right edge to right edge, 4 px under the trigger; where the room below is short it stands above it',
+	inWindow.right === 524 && inWindow.top === 128 && placed( { x : 0, y : 0 }, { top : 760, bottom : 784, left : 500, right : 524, width : 24, height : 24 } ).top === 760 - 4 - 90 );
+check( 'inside a frame that is not the window (the context bar: backdrop-filter and a size container) it stands where it does in the window: the offset of the frame is taken off',
+	inBar.right === 524 && inBar.top === 128 );
+check( 'inside such a frame it flips above the trigger where the room below is short, as it does in the window', inBarHigh.top === 760 - 4 - 90 );
+
+const rect = ( top, bottom, left, right ) => ( { top : top, bottom : bottom, left : left, right : right, width : right - left, height : bottom - top } );
+const midBar = placed( { x : 225, y : 52 }, rect( 706, 730, 500, 524 ) );
+const nearEdgeBar = placed( { x : 225, y : 52 }, rect( 100, 124, 76, 100 ) );
+const nearEdgeWindow = placed( { x : 0, y : 0 }, rect( 100, 124, 76, 100 ) );
+
+check( 'a menu that is opened a second time stands at its trigger as the first time did, in a frame and in the window: the position of the first time is not part of the measure',
+	inBar.right === 524 && inBar.top === 128 && inBar.firstRight === 524 && inBar.firstTop === 128 && inWindow.right === 524 && inWindow.top === 128 );
+check( 'whether it flips above is decided in the window: a trigger 730 px down (bottom of the list at 824 of 800) flips inside a frame that begins 52 px down, too',
+	midBar.top === 706 - 4 - 90 );
+check( 'the 4 px at the left edge of the window hold inside a frame as well: a trigger within the width of the list of that edge puts the list at 4 px of the window',
+	nearEdgeBar.left === 4 && nearEdgeWindow.left === 4 );
+
 // --- the row of a table ------------------------------------------------------------
 
 const button = ( name, danger ) => adminUi.iconButton( 'x', name, function() { pressed.push( name ) }, { small : true, danger : danger === true } );
