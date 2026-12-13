@@ -47,7 +47,7 @@ Three different rules apply:
 |---|---|
 | Language and modules | the visible selection replaces the previously managed state by the assistant; a feature an application switched on stays on |
 | Applications | the features of the applications picked are placed and switched on; what is on already is left as it is, and nothing is switched off by picking less |
-| Templates, texts, and element types | are supplemented or updated but not automatically deleted |
+| Templates, texts, and element types | are supplemented but not automatically deleted; a template of the same name is updated, the elements of a type are added and never replaced, so an edited element stays, and a text the project has stays as it was saved while only a text it lacks (a new language, a new module) is added |
 | The scaffold, the stylesheet of the site and the frame templates | files with the same name are overwritten |
 
 This distinction protects your own changes. Deselecting a module may remove its configuration; automatically deleting a template file that has been edited in the meantime would not be safe.

@@ -3081,6 +3081,91 @@ $appReset();
 echo "\n";
 
 
+// --- The setup step applied a second time keeps the words of the project ---------------
+
+echo "Setup step applied a second time keeps the details of the project\n";
+
+/*	The details step 3 saves are words of the base unit. Applying step 2 a second time - after a reload, or after Back - put the
+	unit's own words over them. Pinned with the real list and the real save of step 3, and the real apply of step 2	*/
+$wordsApp = ninoSandbox( 'install-words' );
+$wordsDir = ninoSandboxDir( $wordsApp );
+$wordsApp['/nino/dir'] = '';
+foreach( [ '/private/templates', '/public/images', '/private/text', '/private/assets' ] as $wordsSub )
+	mkdir( $wordsDir. $wordsSub, 0777, true );
+\Nino\Filesystem::putFileContent( $wordsApp, '/config.php', [ '/nino/locales/native' => 'de_DE', '/nino/locales/available' => [ 'de_DE' ] ] );
+$wordsApp['/nino/locales/available'] = [ 'de_DE' ];
+
+$wordsBase = __DIR__. '/../_admin/install/library/base/text';
+$wordsOf = static function( string $file ) use ( &$wordsApp ): array {
+	$content = \Nino\Filesystem::getFileContent( $wordsApp, '/text/'. $file. '.php', [] );
+	return is_array( $content ) === true ? $content : [];
+};
+// What a file of the unit says that the project's file says differently, or not at all
+$wordsDiffer = static function( string $file ) use ( $wordsBase, $wordsOf ): array {
+	$unit = (array) include $wordsBase. '/'. $file. '.php';
+	$own = $wordsOf( $file );
+	return array_keys( array_filter( $unit, static fn( string $word, string $key ): bool => ( $own[$key] ?? null ) !== $word, ARRAY_FILTER_USE_BOTH ) );
+};
+
+[ $status ] = ninoCall( $wordsApp, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'de_DE' ], 'modules' => [] ] );
+check( 'a project that has no words yet gets the first apply of the step', $status === 200 );
+check( '...and every word of the base unit stands in its files as the unit has it, the details of step 3 among them', $wordsDiffer( 'global' ) === [] && $wordsDiffer( 'de_DE' ) === [] && count( $wordsOf( 'de_DE' ) ) > 0
+	&& $wordsOf( 'global' )['[[/project/company/general/name]]'] === 'Your Company' );
+
+// Step 3: every detail it lists, saved the way its Next does - the global ones once, the others for each language of the project
+[ , $wordsList ] = ninoCall( $wordsApp, [ \Nino\Install\PersonalInfos::class, 'apiList' ] );
+$wordsItems = [];
+foreach( $wordsList['entries'] as $wordsEntry )
+	foreach( $wordsEntry['global'] === true ? [ '*' ] : $wordsList['locales'] as $wordsLocale )
+		$wordsItems[] = [ 'key' => $wordsEntry['key'], 'locale' => $wordsLocale, 'value' => 'Saved '. $wordsLocale. ' '. $wordsEntry['key'] ];
+$wordsItems[] = [ 'key' => '/project/company/general/name', 'locale' => '*', 'value' => 'Atelier Nordlicht' ];
+[ $status, $wordsSaved ] = ninoCall( $wordsApp, [ \Nino\Install\PersonalInfos::class, 'apiSaveBatch' ], [ 'items' => $wordsItems ] );
+$wordsMine = static fn( array $content ): array => array_filter( $content, static fn( string $word ): bool => str_starts_with( $word, 'Saved ' ) || $word === 'Atelier Nordlicht' );
+check( 'step 3 saves the nine details the wizard lists: the name, and the others for the language of the project', $status === 200 && count( $wordsList['entries'] ) === 9
+	&& count( array_filter( $wordsSaved['results'], static fn( array $result ): bool => ( $result['ok'] ?? false ) === true ) ) === 9
+	&& count( $wordsMine( $wordsOf( 'global' ) ) ) + count( $wordsMine( $wordsOf( 'de_DE' ) ) ) === 9 );
+$wordsSavedGlobal = $wordsOf( 'global' );
+$wordsSavedDe = $wordsOf( 'de_DE' );
+
+// A reload and Next on the step, or Back from step 3 and Next: the same languages, applied a second time
+[ $status ] = ninoCall( $wordsApp, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'de_DE' ], 'modules' => [] ] );
+check( 'the step applied a second time with what step 3 saved: answered', $status === 200 );
+check( '...the name and every other detail stay as the person saved them', ( $wordsOf( 'global' )['[[/project/company/general/name]]'] ?? '' ) === 'Atelier Nordlicht' && $wordsMine( $wordsOf( 'global' ) ) === $wordsMine( $wordsSavedGlobal )
+	&& $wordsMine( $wordsOf( 'de_DE' ) ) === $wordsMine( $wordsSavedDe ) && count( $wordsMine( $wordsOf( 'global' ) ) ) + count( $wordsMine( $wordsOf( 'de_DE' ) ) ) === 9 );
+check( '...and the files are the same, word for word, as before the second apply', $wordsOf( 'global' ) === $wordsSavedGlobal && $wordsOf( 'de_DE' ) === $wordsSavedDe );
+
+// A word the project does not have yet is the unit's: a key of the unit the files lack - one the project never got, or lost
+\Nino\Filesystem::mutate( $wordsApp, '/text/global.php', static function( array $global ): array {
+	unset( $global['[[/project/mail/color/primary]]'], $global['[[/project/website/html/charset]]'] );
+	return $global;
+} );
+ninoCall( $wordsApp, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'de_DE' ], 'modules' => [] ] );
+$wordsBaseGlobal = (array) include $wordsBase. '/global.php';
+check( 'a word of the unit that the project lacks comes back with the unit\'s text', ( $wordsOf( 'global' )['[[/project/mail/color/primary]]'] ?? null ) === $wordsBaseGlobal['[[/project/mail/color/primary]]']
+	&& ( $wordsOf( 'global' )['[[/project/website/html/charset]]'] ?? null ) === $wordsBaseGlobal['[[/project/website/html/charset]]'] );
+check( '...and the details stay as saved beside it', ( $wordsOf( 'global' )['[[/project/company/general/name]]'] ?? '' ) === 'Atelier Nordlicht' && $wordsMine( $wordsOf( 'de_DE' ) ) === $wordsMine( $wordsSavedDe ) );
+
+// Another language: its words are new to the project and come with the unit's text; the details of the first language and the name stay
+[ $status ] = ninoCall( $wordsApp, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'en_US' ], 'modules' => [] ] );
+check( 'the step applied for another language: answered', $status === 200 );
+check( '...that language gets the unit\'s words, which the project did not have', $wordsDiffer( 'en_US' ) === [] && count( $wordsOf( 'en_US' ) ) > 0 );
+check( '...and the name and the details of the language the project had stay', ( $wordsOf( 'global' )['[[/project/company/general/name]]'] ?? '' ) === 'Atelier Nordlicht' && $wordsMine( $wordsOf( 'de_DE' ) ) === $wordsMine( $wordsSavedDe ) );
+
+// A unit that fails after the base unit wrote its words: the answer is the refusal of the unit, and the details stay as saved
+\Nino\Filesystem::mutate( $wordsApp, '/text/global.php', static function( array $global ): array {
+	$global['[[/project/company/general/name]]'] = 'Atelier Nordlicht';
+	return $global;
+} );
+$wordsBlocked = $wordsDir. '/private/templates/page-legal-imprint.tpl';
+is_file( $wordsBlocked ) === true && unlink( $wordsBlocked );
+mkdir( $wordsBlocked, 0755, true );
+[ $status, $wordsFailure ] = ninoCall( $wordsApp, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'de_DE' ], 'modules' => [] ] );
+check( 'a unit that cannot be applied after the base unit is refused 500 "install_unit"', $status === 500 && ( $wordsFailure['code'] ?? '' ) === 'install_unit' );
+check( '...and the details saved in step 3 stand as they were: the words of the base unit, written before the refusal, are not over them', ( $wordsOf( 'global' )['[[/project/company/general/name]]'] ?? '' ) === 'Atelier Nordlicht' && $wordsMine( $wordsOf( 'de_DE' ) ) === $wordsMine( $wordsSavedDe ) );
+rmdir( $wordsBlocked );
+echo "\n";
+
+
 // --- Cleanup ---------------------------------------------------------------
 
 ninoDone( $appData );

@@ -423,7 +423,21 @@
 			Nino.install.bar = { el : bar.el, line : bar.line, secondary : back, primary : next };
 			Nino.pageText.onChange( Nino.install.retext );
 
-			Nino.install.showStep( 0, false );
+			/*	A page that is loaded on a project that has answered the second step starts on the third, the first step the server
+				cannot confirm: what that one saves has no mark of its own. Starting on the first, as every load did, put a person who
+				reloaded - or came back later - in front of Next on the language, and applying that step was what took the
+				saved details from the project (measured in Chromium, see apiApply() of the Setup class of Install.php). The answer
+				of the library says whether the project has answered the step ('decided'); a refusal or a project that has not starts on the first.
+				The buttons wait for the answer, so that no step is committed that is not the one shown	*/
+			Nino.install._setBusy( true );
+
+			Nino.install.apiCall( 'setup/library', {}, function( status, response ) {
+
+				const decided = status === 200 && response !== null && response !== undefined && response.decided === true;
+
+				Nino.install._setBusy( false );
+				Nino.install.showStep( decided === true ? Nino.install.STEPS.findIndex( function( step ) { return step.key === 'personalinfos' } ) : 0, false );
+			} );
 		},
 	} );
 

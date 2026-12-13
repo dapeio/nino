@@ -871,18 +871,44 @@ namespace Nino\Install {
 				success. What was copied before the failure stays - the units
 				overwrite here, so applying again once the target is writable
 				picks up whole	*/
+			/*	The words of the project are kept. applyUnit() with $overwrite replaces
+				the files, which is what this step wants of them, and the words as
+				well: the base unit's 'Your Company' went over the name that step 3
+				had saved, and over every other detail it writes, whenever a person
+				reloaded the page or stepped back and pressed Next on this step a
+				second time. Measured in Chromium on a fresh project: name, address,
+				phone, email, url, author, host, country and description saved in
+				step 3, reload, Next, Next - nine of nine stood on the unit's words
+				and so did the site to its last page. The text files are read before
+				the units come in and what the project had is put back after them: a
+				key that is missing - a language or a module that is new - keeps the
+				unit's word, and on a project with no text files yet every word is
+				the unit's	*/
+			$kept = self::_storedTexts( $appData, $locales );
+
 			$applied = \Nino\Features::applyUnit( $appData, self::LIBRARY. '/base', $locales, $routes, $blacklist, $config, true );
-			if( $applied !== true ) {
-				\Nino\Http::fail( $request, 500, 'the base unit could not be applied: '. $applied, 'install_unit' );
+			$failed = $applied === true ? '' : 'the base unit could not be applied: '. $applied;
+
+			if( $failed === '' )
+				foreach( $modules as $key ) {
+					$applied = \Nino\Features::applyUnit( $appData, $units[$key], $locales, $routes, $blacklist, $config, true );
+					if( $applied !== true ) {
+						$failed = 'the unit "'. $key. '" could not be applied: '. $applied;
+						break;
+					}
+				}
+
+			// Also after a unit that failed: what it had written of the words must not stand over the project's
+			$restored = self::_restoreTexts( $appData, $kept );
+
+			if( $failed !== '' ) {
+				\Nino\Http::fail( $request, 500, $failed, 'install_unit' );
 				return;
 			}
 
-			foreach( $modules as $key ) {
-				$applied = \Nino\Features::applyUnit( $appData, $units[$key], $locales, $routes, $blacklist, $config, true );
-				if( $applied !== true ) {
-					\Nino\Http::fail( $request, 500, 'the unit "'. $key. '" could not be applied: '. $applied, 'install_unit' );
-					return;
-				}
+			if( $restored !== true ) {
+				\Nino\Http::fail( $request, 500, 'could not write '. $restored, 'install_text_write' );
+				return;
 			}
 
 			// Each language the project has, named in its own tongue and added to
@@ -927,6 +953,45 @@ namespace Nino\Install {
 			}
 
 			\Nino\Http::ok( $request, [ 'locales' => $appData['/nino/locales/available'], 'nativeLocale' => $appData['/nino/locales/native'], 'modules' => $modules ] );
+		}
+
+		/**
+		 *	The words the project stores for the languages this step applies: text/global.php and the text/<locale>.php of each, path => the
+		 *	file's keys. A file that is not there yet is an empty one
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$locales			The locales this step applies
+		 *
+		 *	@return 	array										Filesystem-relative path => bracket-key => value
+		 */
+		private static function _storedTexts( array &$appData, array $locales ): array {
+
+			$kept = [];
+
+			foreach( array_merge( [ '/text/global.php' ], array_map( static fn( string $locale ): string => '/text/'. $locale. '.php', $locales ) ) as $path ) {
+				$content = \Nino\Filesystem::getFileContent( $appData, $path, [] );
+				$kept[$path] = is_array( $content ) === true ? $content : [];
+			}
+
+			return $kept;
+		}
+
+		/**
+		 *	Put the words that _storedTexts() read back over what the units wrote: a key the project had keeps its value, a key it had not is the
+		 *	unit's. A file that had no keys is not touched
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$kept					What _storedTexts() answered
+		 *
+		 *	@return 	true|string							true, or the first file that could not be written
+		 */
+		private static function _restoreTexts( array &$appData, array $kept ): true|string {
+
+			foreach( $kept as $path => $words )
+				if( $words !== [] && \Nino\Features::mergeText( $appData, $path, $words ) === false )
+					return $path;
+
+			return true;
 		}
 
 		/**

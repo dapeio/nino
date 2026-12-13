@@ -318,4 +318,25 @@ const wrapping = ( installStyle.match( /([^{}]+)\{[^{}]*overflow-wrap:\s*anywher
 check( 'the button of the bar, the links of the next steps, the rows of the choice and the rows of a list wrap a name that has no place to break',
 	[ '#install-next', '.install-next-step-copy', '.install-app-copy', '.nino-admin-list-copy' ].every( function( selector ) { return wrapping.includes( selector ) } ) );
 
+/*	Where a loaded page starts. A project that has answered the language step starts on the details - the first step the server cannot
+	confirm - so that a reload does not put a person in front of Next on the language, whose apply is what reset the details;
+	a project that has not, and an answer that is a refusal, start on the first step. The wizard is made ready once more for each case	*/
+const library = answers['setup/library'];
+const startsOn = function( answer ) {
+	answers['setup/library'] = answer;
+	findAll( root, el => el.tagName === 'H2' ).forEach( heading => { heading.focused = false } );
+	requests.length = 0;
+	readies.forEach( fn => fn() );
+	return { step : stepKeys[install._index], marked : stepKeys.filter( key => nav[key].getAttribute('aria-current') === 'step' ), asked : requests.map( request => request.action ), busy : install._busy,
+		focus : findAll( root, el => el.tagName === 'H2' && el.focused === true ).length, back : install.bar.secondary.classList.contains('install-hidden') === false };
+};
+const decidedStart = startsOn( [ 200, Object.assign( {}, library[1], { decided : true } ) ] );
+check( 'a loaded page of a project that has answered the language step starts on the details, and says so in the rail', decidedStart.step === 'personalinfos' && decidedStart.marked.join() === 'personalinfos' );
+check( '...Back is offered there, the buttons are free and the focus stays where a load puts it', decidedStart.back === true && decidedStart.busy === false && decidedStart.focus === 0 );
+check( '...the page asked the library first and then drew the step it starts on', decidedStart.asked[0] === 'setup/library' && decidedStart.asked.includes('personalinfos/list') );
+const freshStart = startsOn( [ 200, Object.assign( {}, library[1], { decided : false } ) ] );
+check( 'a loaded page of a project that has not answered it starts on the first step, without Back', freshStart.step === 'checks' && freshStart.marked.join() === 'checks' && freshStart.back === false && freshStart.busy === false && freshStart.focus === 0 );
+const refusedStart = startsOn( [ 500, {} ] );
+check( '...and so does a page whose question the server refused', refusedStart.step === 'checks' && refusedStart.marked.join() === 'checks' && refusedStart.back === false && refusedStart.busy === false );
+
 done();
