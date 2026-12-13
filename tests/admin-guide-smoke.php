@@ -1224,9 +1224,29 @@ check( 'the guide says the page sizes of a table of pictures and of every other'
 check( 'under 40 rem only the search is in view, as the guide says: the button of the filters is shown by the stylesheet from that width down',
 	str_contains( $guide, 'Under 40 rem only the search is in view' ) && preg_match( '/@media \(max-width: 40rem\) \{\s*:where\(\.nino-admin\) \[data-collapsible="true"\] > \.nino-admin-filterbar-toggle \{\s*display: inline-flex;/', $style ) === 1 );
 
-// The rows as cards (the card is the stylesheet's, the marks on the cells are the script's and are held by tests/nino-ui-directory-js-smoke.js): under 40 rem the table of a directory is a stack of grids with no head, and the select of the sort is shown
-check( 'under 40 rem the rows of a directory are cards, as the guide says: the stylesheet makes a grid of each row, drops the head and shows the select of the sort - from that width down and not above',
-	str_contains( $guide, '**every row is a card**' ) && str_contains( $guide, '`narrow : \'second\'`' ) && str_contains( $guide, '`primary : true`' )
+// The stylesheet without its media queries of a width: what is left is what holds at every width
+$atEveryWidth = $style;
+
+while( preg_match( '/@media[^{]*width[^{]*\{/', $atEveryWidth, $found, PREG_OFFSET_CAPTURE ) === 1 ) {
+
+	$from = $found[0][1];
+	$level = 0;
+
+	for( $at = $from + strlen( $found[0][0] ) - 1; $at < strlen( $atEveryWidth ); $at++ ) {
+
+		if( $atEveryWidth[$at] === '{' )
+			$level++;
+		elseif( $atEveryWidth[$at] === '}' && --$level === 0 )
+			break;
+	}
+
+	$atEveryWidth = substr( $atEveryWidth, 0, $from ). substr( $atEveryWidth, $at + 1 );
+}
+
+// The rows as cards (the card is the stylesheet's, the marks on the cells and the mark `is-cards` on the mount are the script's and are held by tests/nino-ui-directory-js-smoke.js, which also holds that every rule under 40 rem has its twin for the mark): under 40 rem, and where the table does not fit its frame, the table of a directory is a stack of grids with no head, and the select of the sort is shown
+check( 'under 40 rem, and where its table does not fit its frame, the rows of a directory are cards, as the guide says: the stylesheet makes a grid of each row, drops the head and shows the select of the sort - under 40 rem for a mount that is not marked, at any width for the one the script marks `is-cards`',
+	str_contains( $guide, '**every row is a card**' ) && str_contains( $guide, 'does not fit the frame it stands in' ) && str_contains( $guide, '`is-cards`' )
+	&& preg_match( '/\.nino-admin-table-wrap\.is-cards \.nino-admin-table-scroll--cards \{\s*overflow: visible;/', $atEveryWidth ) === 1 && str_contains( $guide, '`narrow : \'second\'`' ) && str_contains( $guide, '`primary : true`' )
 	&& preg_match( '/@media \(max-width: 40rem\) \{\s*:where\(\.nino-admin\) \.nino-admin-table-scroll--cards \{\s*overflow: visible;/', $style ) === 1
 	&& preg_match( '/\.nino-admin-table--cards tbody tr \{\s*display: grid;/', $style ) === 1
 	&& preg_match( '/\.nino-admin-table--cards thead th:not\(\.nino-admin-table-select\) \{\s*display: none;/', $style ) === 1

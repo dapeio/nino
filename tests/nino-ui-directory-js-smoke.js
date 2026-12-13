@@ -624,6 +624,236 @@ function cardsOver( extra ) {
 }
 
 
+// --- a table of cards where it does not fit its frame ----------------------------------------------
+// The document has no layout: the widths are given, as a page would measure them - the room of the frame, the width the table needs as a table, and (as the class decides)
+// what the frame and the box around it report as their scroll width
+
+{
+	const watchers = [];
+	const reads = { table : 0, frame : 0 };
+	const frames = [];
+	const world2 = ( withFrames = false ) => world(
+		{ ResizeObserver : class { constructor( fn ) { this.fn = fn; this.seen = []; this.gone = false; watchers.push( this ) } observe( el ) { this.seen.push( el ) } disconnect() { this.gone = true } } },
+		Object.assign( { getComputedStyle : node => ( { overflowX : node.overflowX ?? 'visible' } ) }, withFrames === true ? { requestAnimationFrame : fn => frames.push( fn ), cancelAnimationFrame : () => {} } : {} ) );
+
+	/*	A frame that is `room` wide holding a table that needs `need`. `held` is a frame that the box around it holds to the width of the table (a flex row), so that the frame does
+		not roll and the box does; `foreign` a box that rolls for a reason that is not the table. In cards the table is as wide as the room	*/
+	const lay = ( over, room, need, how = {} ) => {
+
+		const define = ( el, name, get ) => Object.defineProperty( el, name, { configurable : true, get : get } );
+
+		if( how.held === true ) {
+			define( over.frame, 'clientWidth', () => over.is() ? room : need );
+			define( over.frame, 'scrollWidth', () => { reads.frame++; return over.is() ? room : need } );
+			define( over.box, 'clientWidth', () => room );
+			define( over.box, 'scrollWidth', () => over.is() ? room : need + 16 );
+		}
+		else {
+			define( over.frame, 'clientWidth', () => room );
+			define( over.frame, 'scrollWidth', () => { reads.frame++; return over.is() ? room : Math.max( room, need ) } );
+			define( over.box, 'clientWidth', () => room );
+			define( over.box, 'scrollWidth', () => how.foreign === true ? room + 300 : room );
+		}
+
+		define( over.table, 'offsetWidth', () => { reads.table++; return over.is() ? room : Math.max( room, need ) } );
+	};
+
+	// A table of cards in a box that scrolls sideways; the box is the one the frame has around it. kind: 'cards' (table( { cards } )), 'plain' (table()), 'directory'
+	const open = ( kind = 'cards', withFrames = false ) => {
+
+		const w = world2( withFrames );
+		const box = element('div');
+		const mount = element('div');
+		box.overflowX = 'auto';
+		box.appendChild( mount );
+
+		const options = { mount : mount, columns : CARD_COLUMNS, rows : ROWS, rowKey : 'key', labels : { search : 'Search', sortBy : 'Sort by' }, actions : () => [] };
+		const over = { w, box, mount };
+
+		if( kind === 'directory' )
+			over.handle = w.ui.directory( options );
+		else if( kind === 'plain' )
+			over.handle = w.ui.table( Object.assign( options, { columns : COLUMNS } ) );
+		else
+			over.handle = w.ui.table( Object.assign( options, { cards : true } ) );
+
+		over.watcher = watchers[watchers.length - 1];
+		over.holder = kind === 'directory' ? byClass( mount, 'nino-admin-table-wrap' )[0] : mount;
+		over.frame = byClass( mount, 'nino-admin-table-scroll' )[0];
+		over.table = tag( mount, 'table' )[0];
+		over.is = () => hasClass( over.holder, 'is-cards' );
+		over.setRows = rows => over.handle.setRows( rows );
+
+		return over;
+	};
+
+	// The table fits its frame: it is a table
+	const fits = open();
+	lay( fits, 800, 742 );
+	fits.setRows( ROWS );
+	check( 'a directory whose table fits its frame is a table: the mount is not marked', fits.is() === false );
+
+	// The table does not fit: cards, and the table is a table where the frame has the width it needed, with no jump on the way
+	const over = open();
+	lay( over, 800, 742 );
+	over.setRows( ROWS );
+	lay( over, 600, 742 );
+	over.watcher.fn();
+	check( '...where its table would roll sideways in the frame the mount is marked `is-cards`, which the stylesheet makes cards of', over.is() === true && hasClass( over.holder, 'nino-admin-table-wrap' ) );
+
+	const before = reads.table + reads.frame;
+	lay( over, 700, 742 );
+	over.watcher.fn();
+	check( '...a frame that is wider but not as wide as the table was keeps the cards, and the table is not measured (nothing is asked of the layout): in cards it cannot be - the width it needed is kept', over.is() === true && reads.table + reads.frame === before );
+
+	lay( over, 743, 742 );
+	over.watcher.fn();
+	check( '...where the frame has the width the table needed it is a table', over.is() === false );
+
+	lay( over, 743, 742 );
+	over.watcher.fn();
+	over.watcher.fn();
+	check( '...and a frame that is measured twice with nothing changed is left as it is', over.is() === false );
+
+	// A table that has not the width it needed when the frame was that wide stays cards: the width that did not do is the new one
+	lay( over, 600, 742 );
+	over.watcher.fn();
+	lay( over, 760, 780 );
+	over.watcher.fn();
+	check( '...a table that turns out wider than the width that was kept - the frame is 760 and the table needs 780 - is cards, and the 780 is the width it needs from then on', over.is() === true );
+	const asked = reads.table + reads.frame;
+	lay( over, 770, 780 );
+	over.watcher.fn();
+	check( '...so that 770 does not make it a table, and is not measured to find out', over.is() === true && reads.table + reads.frame === asked );
+
+	// New rows are measured anew
+	lay( over, 700, 742 );
+	over.watcher.fn();
+	lay( over, 700, 600 );
+	over.setRows( ROWS.slice( 0, 3 ) );
+	check( 'the rows that change - a search, a sort, a page, new rows - are measured anew: rows that fit in 700 px are a table, though 742 px was the width that was kept', over.is() === false );
+
+	// The box around the frame that rolls
+	const held = open();
+	lay( held, 565, 742, { held : true } );
+	held.setRows( ROWS );
+	check( 'a box around the frame that scrolls sideways - the column of settings of the Lab, the content of a dialog - decides as the frame does: the frame is held to the table\'s width and does not roll, the box does, and the mount is marked',
+		held.is() === true && held.watcher.seen.indexOf( held.box ) !== -1 && held.watcher.seen.indexOf( held.frame ) !== -1 );
+	lay( held, 800, 742, { held : true } );
+	held.watcher.fn();
+	check( '...and the box is watched too, so that a box that is drawn wider makes the table a table', held.is() === false );
+
+	// What cards do not help
+	const foreign = open();
+	lay( foreign, 565, 742, { foreign : true } );
+	foreign.setRows( ROWS );
+	check( 'a box that rolls for another reason than the table is no reason for cards: where the cards would roll as well the mount is not marked, and not at the next measure either',
+		foreign.is() === false && ( () => { foreign.watcher.fn(); foreign.watcher.fn(); return foreign.is() === false } )() );
+
+	// A table that is no directory of cards is never marked
+	const plain = open('plain');
+	lay( plain, 565, 742 );
+	plain.setRows( ROWS );
+	check( 'a table not asked for cards is never marked, whatever its width', plain.is() === false );
+
+	// A table that is taken away takes its mark with it
+	over.setRows( ROWS );
+	lay( over, 500, 742 );
+	over.watcher.fn();
+	over.handle.destroy();
+	check( 'a directory that is taken away leaves the mount with no mark and stops watching', over.is() === false && over.watcher.gone === true );
+
+	// A frame that is not shown has no width: what it was stays
+	const hidden = open();
+	lay( hidden, 800, 742 );
+	hidden.setRows( ROWS );
+	lay( hidden, 0, 742 );
+	hidden.watcher.fn();
+	const kept = hidden.is();
+	lay( hidden, 600, 742 );
+	hidden.watcher.fn();
+	lay( hidden, 0, 742 );
+	hidden.watcher.fn();
+	check( 'a table that is not shown has no layout and keeps what it had: a table is not made cards for the width of nothing, and cards are not made a table for it', kept === false && hidden.is() === true );
+
+	// A table that was taken out of the page is not kept by the boxes around it, which live on
+	const gone = open();
+	lay( gone, 800, 742 );
+	gone.setRows( ROWS );
+	gone.box.removeChild( gone.mount );
+	gone.watcher.fn();
+	check( 'a table that is taken out of the page stops watching: the observer lets go of the boxes that outlive it', gone.watcher.gone === true );
+
+	// The class is set in the next frame, once, where the page has frames: the observer is not told of a change it is still busy with
+	const framed = open( 'cards', true );
+	lay( framed, 800, 742 );
+	framed.setRows( ROWS );
+	lay( framed, 600, 742 );
+	frames.length = 0;
+	framed.watcher.fn();
+	framed.watcher.fn();
+	const waiting = frames.length;
+	const early = framed.is();
+	frames.forEach( run => run() );
+	check( 'where the page has frames the mark is set in the next frame and asked for once, whatever the number of notices: not in the callback of the observer, which would be told of the change it makes', waiting === 1 && early === false && framed.is() === true );
+
+	// The next notice is answered as well: the frame that was asked for is let go of once it has run
+	frames.length = 0;
+	lay( framed, 800, 742 );
+	framed.watcher.fn();
+	const second = frames.length;
+	frames.forEach( run => run() );
+	lay( framed, 600, 742 );
+	frames.length = 0;
+	framed.watcher.fn();
+	const third = frames.length;
+	frames.forEach( run => run() );
+	check( '...and every later notice is answered too: wide, then narrow, in two rounds, each asks for its frame and sets the mark or takes it off', second === 1 && third === 1 && framed.is() === true );
+
+	// The select of the sort is in the bar over the cards, inside the mount that is marked: the stylesheet shows it from 40 rem too
+	const marked = open('directory');
+	lay( marked, 565, 742 );
+	marked.setRows( ROWS );
+	const sheet = source('_admin/assets/style.css').replace( /\/\*[\s\S]*?\*\//g, '' );
+	const open40 = sheet.indexOf( '@media (max-width: 40rem) {\n\t:where(.nino-admin) .nino-admin-table-scroll--cards' );
+	let depth = 0;
+	let end = open40;
+	for( let at = sheet.indexOf( '{', open40 ); at < sheet.length; at++ ) {
+		if( sheet[at] === '{' ) depth++;
+		else if( sheet[at] === '}' && --depth === 0 ) { end = at; break }
+	}
+	const block = sheet.slice( open40, end + 1 );
+	// What stands outside every media query of a width (the queries of the motion are no width): a block of rules is cut out with its braces
+	let outside = sheet.slice( 0, open40 )+ sheet.slice( end + 1 );
+	for( let at = outside.search( /@media[^{]*width[^{]*\{/ ); at !== -1; at = outside.search( /@media[^{]*width[^{]*\{/ ) ) {
+		let level = 0;
+		let stop = outside.indexOf( '{', at );
+		for( ; stop < outside.length; stop++ ) {
+			if( outside[stop] === '{' ) level++;
+			else if( outside[stop] === '}' && --level === 0 ) break;
+		}
+		outside = outside.slice( 0, at )+ outside.slice( stop + 1 );
+	}
+	const rules = text => { const found = new Map(); for( const m of text.matchAll( /([^{}]+)\{([^{}]*)\}/g ) ) found.set( m[1].split(',').map( one => one.trim() ).join(', '), m[2].replace( /\s+/g, ' ' ).trim() ); return found };
+	const under = rules( block.slice( block.indexOf('{') + 1 ) );
+	const wide = rules( outside );
+	const lacking = [];
+	for( const [ selector, declarations ] of under ) {
+		const twin = selector.split(', ').map( one => one.replace( ':where(.nino-admin) ', ':where(.nino-admin) .nino-admin-table-wrap.is-cards ' ) ).join(', ');
+		const found = wide.get( selector.indexOf( '[data-open="true"] > .nino-admin-table-sortby' ) !== -1 ? ':where(.nino-admin) .nino-admin-table-wrap.is-cards .nino-admin-table-sortby' : twin );
+		if( found !== declarations )
+			lacking.push( selector );
+	}
+
+	check( 'the stylesheet makes cards of a marked mount at every width: each rule of the block under 40 rem has its twin under `.nino-admin-table-wrap.is-cards`, outside any media query, with the same declarations'+ ( lacking.length === 0 ? '' : ' - lacking: '+ lacking.join( ' | ' ) ),
+		under.size > 30 && lacking.length === 0 );
+	const shownAt = sheet.indexOf( ':where(.nino-admin) .nino-admin-table-wrap.is-cards .nino-admin-table-sortby {' );
+	const closedAt = sheet.indexOf( '[data-collapsible="true"][data-open="false"] > .nino-admin-filterbar-select {' );
+	check( '...the select "Sort by" is one of them: shown (display: block) in the marked mount, whether or not the button of the filters is there - and under 40 rem behind that button where the bar is closed, by the rule of the closed bar that comes after it with the same weight',
+		wide.get( ':where(.nino-admin) .nino-admin-table-wrap.is-cards .nino-admin-table-sortby' ) === 'display: block;' && /\.nino-admin-table-sortby \{\s*display: none;/.test( sheet ) && shownAt !== -1 && closedAt > shownAt
+		&& marked.is() === true && byClass( marked.holder, 'nino-admin-table-sortby' ).length === 1 );
+}
+
 // --- the counter of a field --------------------------------------------------------
 
 {

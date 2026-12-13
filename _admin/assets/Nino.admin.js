@@ -7078,9 +7078,10 @@
 																					has it, else the first; a state given with `state.view` goes before it. The tiles page by 24, 48 or 96 (24 to begin with), the table by the sizes it has; the table and the tiles each keep the size they were left at.
 																					A change of the view goes back to the first page and gives the choice of rows up. onChange( key ) is told after a change by hand. Without `views` the table has none of this,
 																					and state() has no `view`
-		 *	@param		{boolean}		[options.cards]				True for a table that is a stack of cards under 40 rem (the directory sets it): the cells are drawn as always and the stylesheet
-		 *																					makes each row a card - see the column options `primary` and `narrow` below. A card has no head: the table adds a select "Sort by"
-		 *																					(the sortable columns, ascending and descending) behind the button of the filters, and the box of the head stands in a strip over the cards.
+		 *	@param		{boolean}		[options.cards]				True for a table that is a stack of cards under 40 rem and wherever it does not fit its frame (the directory sets it): the cells are drawn as always and the stylesheet
+		 *																					makes each row a card - see the column options `primary` and `narrow` below. The script marks the mount `is-cards` where the table would roll sideways in its frame
+		 *																					or in a box around it, and takes the mark off where the table fits its frame. A card has no head: the table adds a select "Sort by"
+		 *																					(the sortable columns, ascending and descending) behind the button of the filters under 40 rem, in the toolbar above it, and the box of the head stands in a strip over the cards.
 		 *																					The table keeps its roles (table, row, cell) as attributes, so that a screen reader hears it as one in whatever the stylesheet makes of it
 		 *
 		 *	A column of a table with `cards` says what it is in the card (the table is drawn the same at every width - only the stylesheet makes cards of it):
@@ -7224,8 +7225,16 @@
 				cardOf.forEach( function( kind, at ) { if( kind === 'thumb' && at !== picture ) cardOf[at] = 'line' } );
 			}
 
+			// Whether the rows are drawn as cards because the table does not fit its frame (see stack()), the width the table needs, and the boxes that are watched
+			let stacked = false;
+			let needs = 0;
+			let watch = null;
+			let frameAsked = null;
+			const watching = new Set();
+
 			mount.innerHTML = '';
 			mount.classList.add('nino-admin-table-wrap');
+			mount.classList.remove('is-cards');
 
 			// --- search -----------------------------------------------
 			// The toolbar is the filter bar of the design system: the select that picks a kind, where the caller has one (options.filter), and the search.
@@ -7802,17 +7811,22 @@
 				pager.classList.toggle( 'nino-admin-hidden', view.total === 0 );
 
 				syncSelection( false );
-				fit();
+				fit( true );
 			}
 
 			/*	Under 40 rem the cell of a row's buttons sticks to the right edge of the frame only while the columns before it still have their room beside it:
 				the box of the rows and the first column of the content, at the width they have. Where they have not - a text button "Edit" and "Delete" is 186 px
 				of a frame of 353 - it would lie over what the person came for, so the cell rolls with the rest (`is-roll`, the stylesheet does the rest). Measured
 				where the page has a layout; a table that is not shown has none and keeps what it had. A card never sticks	*/
-			function fit() {
+			function fit( remeasure ) {
 
-				if( cards === true || typeof scroller.clientWidth !== 'number' || scroller.clientWidth === 0 )
+				if( typeof scroller.clientWidth !== 'number' || scroller.clientWidth === 0 )
 					return;
+
+				if( cards === true ) {
+					stack( remeasure === true );
+					return;
+				}
 
 				const head = Array.from( headRow.children );
 				const last = head.findIndex( function( th ) { return th.classList.contains('nino-admin-table-actions') } );
@@ -7824,6 +7838,64 @@
 				const before = head.slice( 0, firstContent === -1 ? 0 : firstContent + 1 ).reduce( function( sum, th ) { return sum + th.offsetWidth }, 0 );
 
 				scroller.classList.toggle( 'is-roll', scroller.clientWidth - head[last].offsetWidth < before );
+			}
+
+			/*	The boxes that a table of cards is measured against: its frame, and each of the boxes around it that scrolls sideways (a column of settings, the content of a
+				dialog) - a frame that is held to the width of its table by a box of a flex row does not roll itself, the box around it does	*/
+			function frames() {
+
+				const list = [ scroller ];
+
+				if( typeof wn.getComputedStyle !== 'function' )
+					return list;
+
+				for( let node = scroller.parentNode; node !== null && node !== undefined && node.nodeType === 1; node = node.parentNode )
+					if( /^(auto|scroll)$/.test( wn.getComputedStyle( node ).overflowX ) )
+						list.push( node );
+
+				return list;
+			}
+
+			/*	A table of cards is a table where it fits its frame and cards where it does not (the class `is-cards` on the mount: the stylesheet makes the cards of it, as it does
+				under 40 rem). Measured at once, with no paint between: the class goes off, the table is measured, and it goes on where a frame rolls sideways - and stays off
+				where the cards would roll as well, so that what is wider than any frame is not made cards for nothing. In cards the table cannot be measured: the width it needed
+				as a table is kept (`needs`) and it is a table where its frame has that width - tried then, and a width that does not do is kept in its place. Where the rows
+				change (`remeasure`) the width is measured anew. The boxes that roll are watched, so that a window drawn smaller or wider is answered without a loop: a class that is
+				already right is not set twice	*/
+			function stack( remeasure ) {
+
+				if( stacked === true && remeasure === false && scroller.clientWidth < needs )
+					return;
+
+				const boxes = frames();
+				const rolls = function() { return boxes.some( function( box ) { return box.scrollWidth > box.clientWidth } ) };
+				const set = function( on ) {
+					stacked = on;
+					mount.classList.toggle( 'is-cards', on );
+				};
+
+				boxes.forEach( function( box ) {
+
+					if( watching.has( box ) === false && watch !== null ) {
+						watching.add( box );
+						watch.observe( box );
+					}
+				} );
+
+				set( false );
+
+				if( rolls() === false ) {
+					needs = 0;
+					return;
+				}
+
+				needs = Math.max( table.offsetWidth, scroller.scrollWidth );
+				set( true );
+
+				if( rolls() === true ) {
+					needs = 0;
+					set( false );
+				}
 			}
 
 			// The caller hears of a change of what a person chose to see: the order, the page, the size of a page, the search
@@ -7932,11 +8004,31 @@
 			draw();
 
 			// A frame that changes its width - the phone turned, the window drawn smaller - is measured again
-			let watch = null;
+			/*	A table of cards changes its own size - and the size of what is watched - by the class it sets: measured in the callback of the observer, that is a change the
+				observer is not done with, and the browser reports "loop completed with undelivered notifications" to the page. It is set in the next frame instead, once	*/
+			if( typeof ResizeObserver === 'function' ) {
+				watch = new ResizeObserver( function() {
 
-			if( cards !== true && typeof ResizeObserver === 'function' ) {
-				watch = new ResizeObserver( fit );
+					// A table that was taken out of the page is not measured, and the boxes around it - which live on - do not keep it
+					if( cards === true && scroller.isConnected === false ) {
+						watch.disconnect();
+						watching.clear();
+						return;
+					}
+
+					if( cards !== true || typeof wn.requestAnimationFrame !== 'function' ) {
+						fit( false );
+						return;
+					}
+
+					if( frameAsked === null )
+						frameAsked = wn.requestAnimationFrame( function() {
+							frameAsked = null;
+							fit( false );
+						} );
+				} );
 				watch.observe( scroller );
+				watching.add( scroller );
 			}
 
 			return {
@@ -7964,8 +8056,12 @@
 					if( watch !== null )
 						watch.disconnect();
 
+					if( frameAsked !== null && typeof wn.cancelAnimationFrame === 'function' )
+						wn.cancelAnimationFrame( frameAsked );
+
 					mount.innerHTML = '';
 					mount.classList.remove('nino-admin-table-wrap');
+					mount.classList.remove('is-cards');
 				},
 				selected : selected,
 				clearSelection : clearSelection,
