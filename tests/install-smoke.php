@@ -2284,6 +2284,10 @@ preg_match_all( '/--page-size:\s*([^;]+);/', (string) file_get_contents( __DIR__
 check( 'Nino.css sets the root size once, as a percentage and not as a length, and the root takes it', count( $rootSizes[1] ) === 1 && str_ends_with( trim( $rootSizes[1][0] ), '%' ) === true
 	&& str_contains( (string) file_get_contents( __DIR__. '/../_nino/Nino.css' ), 'font-size: calc( var(--page-size) * var(--brand-scale-size) );' ) === true );
 
+/*	Code on the page takes the monospaced font of the brand, so that the font Design or a theme sets for it reaches pre, code, kbd and samp	*/
+check( 'Nino.css sets code, pre, kbd and samp in the monospaced font of the brand and names no stack of its own for them',
+	preg_match( '/pre, code, kbd, samp \{ font-family: var\(--brand-font-mono\);/', (string) file_get_contents( __DIR__. '/../_nino/Nino.css' ) ) === 1 );
+
 /*	The three factors of the brand are declared at 1 in Nino.css, and each step of the type and of the room carries its factor, so a
 	factor that Design sets reaches every part, the page of the wizard and form.css alike	*/
 $ninoCssText = (string) file_get_contents( __DIR__. '/../_nino/Nino.css' );

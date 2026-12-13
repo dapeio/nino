@@ -185,7 +185,7 @@
 	button, input, select, textarea { font: inherit; color: inherit; }
 	button { cursor: pointer; }
 	table { border-collapse: collapse; }
-	pre, code, kbd, samp { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+	pre, code, kbd, samp { font-family: var(--brand-font-mono); font-size: .9em; }
 	pre { overflow-x: auto; }
 	hr { border: 0; border-top: var(--page-line) solid var(--brand-line); margin: var(--page-space-4) 0; }
 	:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
