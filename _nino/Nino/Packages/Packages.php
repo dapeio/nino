@@ -108,7 +108,7 @@ namespace Nino {
 			'page-css'				=> 'the page has no stylesheet: its part is part.json alone',
 			'page-keys'				=> 'the part of the page has a contract, tokens, looks and a standard',
 			'page-token'			=> 'the token "%s" of the page is a name of lower case words joined by hyphens, without --page-, with a value that is a share, a length, a number, a time or a word',
-			'page-looks'			=> 'looks of the page: the one component "page" with a map of at most %s looks, each a slug of lower case words joined by hyphens, but not regular, with { label, tokens, hidden - true or false, ground - a word of the grounds but none, and where it was taken from a theme, source }',
+			'page-looks'			=> 'looks of the page: the one component "page" with a map of at most %s looks, each a slug of lower case words joined by hyphens, but not regular, with { label, tokens, directions, hidden - true or false, ground - a word of the grounds but none, and where it was taken from a theme, source }',
 			'page-look-token'	=> 'the token "%2$s" of the look "%1$s" of the page is a name of lower case words joined by hyphens, without --page-, with a value that is a share, a length, a number, a time or a word',
 			'page-standard'		=> 'standard of the page: the component "page" and the name of a look of the page, or regular',
 			'page-look-css'		=> 'the css of the look "%s" of the page breaks the rules of a look of the page: %s',
@@ -1417,7 +1417,7 @@ namespace Nino {
 		 *	\Nino\Components::validForm(). Whether the page has the token and whether its kind takes the value is for the one who writes the values to a stylesheet, which
 		 *	skips and names what it does not take
 		 *
-		 *	A look of the page is looks.page.<look> = { label, tokens, hidden, ground, source } and standard.page names the look a page that chooses none has. The tokens
+		 *	A look of the page is looks.page.<look> = { label, tokens, directions, hidden, ground, source } and standard.page names the look a page that chooses none has. The tokens
 		 *	of a look are held to the form of the tokens of the page; hidden is the switch of the tool that offers the looks, true or false; the ground is a word of the
 		 *	grounds but none - the page has no attribute that names the words - and regular, the look of the page itself, is no name of a look. The css of a look is
 		 *	the file parts/page/looks/page.<look>.css, held to the rule of \Nino\Components::pageLookProblems(): a file needs the entry of its look, an entry needs no file
@@ -1499,7 +1499,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	Whether the entry of a look of the page is one: { label, tokens, hidden, ground, source }, the tokens a map - the form of each is asked by the caller,
+		 *	Whether the entry of a look of the page is one: { label, tokens, directions, hidden, ground, source }, the tokens a map - the form of each is asked by the caller,
 		 *	which names the token - and nothing else
 		 *
 		 *	@param		mixed			$look
@@ -1508,8 +1508,9 @@ namespace Nino {
 		 */
 		private static function _pageLookValid( mixed $look ): bool {
 
-			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'tokens', 'hidden', 'ground', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
+			return is_array( $look ) === true && array_diff( array_keys( $look ), [ 'label', 'tokens', 'directions', 'hidden', 'ground', 'source' ] ) === [] && \Nino\Features::localizedValid( $look['label'] ?? null ) === true
 				&& self::_marked( $look['label'] ) === false && ( array_key_exists( 'tokens', $look ) === false || is_array( $look['tokens'] ) === true )
+				&& ( array_key_exists( 'directions', $look ) === false || \Nino\Components::directionsValid( $look['directions'] ) === true )
 				&& ( array_key_exists( 'hidden', $look ) === false || is_bool( $look['hidden'] ) === true ) && ( array_key_exists( 'source', $look ) === false || self::sourceValid( $look['source'] ) === true )
 				&& ( array_key_exists( 'ground', $look ) === false || ( is_string( $look['ground'] ) === true && in_array( $look['ground'], array_diff( \Nino\Components::GROUNDS, [ 'none' ] ), true ) === true ) );
 		}

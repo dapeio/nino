@@ -385,7 +385,7 @@ $pageLookWith = static function( array $looks, array $files = [], ?array $standa
 	return $out;
 };
 $fullLooks = [
-	'narrow'	=> [ 'label' => [ 'de_DE' => 'Schmal', 'en_US' => 'Narrow' ], 'tokens' => [ 'width' => '70%', 'space-1' => '150%' ], 'ground' => 'dark', 'hidden' => false, 'source' => [ 'theme' => 'nino', 'name' => 'Nino', 'version' => '1.2.0' ] ],
+	'narrow'	=> [ 'label' => [ 'de_DE' => 'Schmal', 'en_US' => 'Narrow' ], 'tokens' => [ 'width' => '70%', 'space-1' => '150%' ], 'directions' => [ 'clear', 'modern' ], 'ground' => 'dark', 'hidden' => false, 'source' => [ 'theme' => 'nino', 'name' => 'Nino', 'version' => '1.2.0' ] ],
 	'quiet'		=> [ 'label' => 'Quiet', 'hidden' => true ],
 	'bare'		=> [ 'label' => 'Bare', 'tokens' => [] ],
 ];
@@ -394,7 +394,7 @@ $pageJsonWith = static fn( array $files, string $path, array $change ): array =>
 $placeApp = packagesSite();
 $pageProblem = static fn( array $files ): array => \Nino\Packages::check( $app, 'theme', $files ) ?? [];
 
-check( 'the part of the page takes looks - each with a label, tokens, hidden, a ground and a source - a standard that names one of them, and the css of a look in the file page.<look>.css; the folder is placed whole',
+check( 'the part of the page takes looks - each with a label, tokens, directions, hidden, a ground and a source - a standard that names one of them, and the css of a look in the file page.<look>.css; the folder is placed whole',
 	\Nino\Packages::check( $app, 'theme', $fullPage ) === null && \Nino\Packages::check( $app, 'theme', $pageLookWith( [] ) ) === null
 	&& \Nino\Packages::check( $app, 'theme', $pageLookWith( $fullLooks, [], [ 'page' => 'regular' ] ) ) === null && \Nino\Packages::check( $app, 'theme', $pageLookWith( $fullLooks, [], [] ) ) === null
 	&& \Nino\Packages::place( $placeApp, 'theme', 'craft-probe', $fullPage ) === true
@@ -419,7 +419,12 @@ foreach( [
 	'hidden that is a word'									=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'hidden' => 'yes' ] ] ), 'page-looks', null ],
 	'a ground that is none'									=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'ground' => 'none' ] ] ), 'page-looks', null ],
 	'a ground that is no ground'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'ground' => 'night' ] ] ), 'page-looks', null ],
-	'directions at a look of the page'			=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => [ 'soft' ] ] ] ), 'page-looks', null ],
+	'a direction that is no word of the list'	=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => [ 'bold' ] ] ] ), 'page-looks', null ],
+	'an empty list of directions'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => [] ] ] ), 'page-looks', null ],
+	'four directions'												=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => [ 'clear', 'soft', 'sharp', 'editorial' ] ] ] ), 'page-looks', null ],
+	'a direction twice'											=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => [ 'soft', 'soft' ] ] ] ), 'page-looks', null ],
+	'directions out of the order of the list'	=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => [ 'modern', 'clear' ] ] ] ), 'page-looks', null ],
+	'directions that are a string'					=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'directions' => 'soft' ] ] ), 'page-looks', null ],
 	'a source that is no source'						=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'source' => 'nino' ] ] ), 'page-looks', null ],
 	'tokens of a look that are no map'			=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => 'width' ] ] ), 'page-looks', null ],
 	'a token with the prefix of the page'		=> [ $pageLookWith( [ 'narrow' => [ 'label' => 'N', 'tokens' => [ '--page-width' => '70%' ] ] ] ), 'page-look-token', null ],
@@ -450,7 +455,7 @@ foreach( [
 }
 
 $ignored = ninoWarnings();
-check( 'a look of the page that is no look - not a map of at most eight, regular, a name that is no slug, an entry with another key, a label with markup, a ground that is none - is page-looks, a token with no form page-look-token, a standard with no look page-standard, the css of a look that is not declared look-file, the css of the part page-css'
+check( 'a look of the page that is no look - not a map of at most eight, regular, a name that is no slug, an entry with another key, a label with markup, a ground that is none, directions that are none of the list - is page-looks, a token with no form page-look-token, a standard with no look page-standard, the css of a look that is not declared look-file, the css of the part page-css'
 	. ( $wrongLooks === [] ? '' : ' - taken wrongly: '. implode( ', ', $wrongLooks ) ), $wrongLooks === [] );
 
 $cssAnswer = $pageProblem( $pageLookWith( [ 'narrow' => [ 'label' => 'N' ] ], [ 'narrow' => ".page--look-narrow .a { gap: 0; }\n.b { gap: 0; }" ] ) );
