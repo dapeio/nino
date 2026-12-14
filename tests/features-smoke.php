@@ -2319,4 +2319,54 @@ check( 'apiCatalogue with the catalogue switched off is a 400 in the panel\'s ow
 	callFeatures( $off, 'apiCatalogue' ) === [ 400, [ 'error' => $offWords['[[/_admin/features/error/catalogue-off]]'] ] ]
 	&& callFeatures( $off, 'apiList' )[1]['catalogueUrl'] === '' && callFeatures( $off, 'apiList' )[1]['catalogue'] === null );
 
+
+// --- The record of a feature that is removed keeps the names of its components ---------------------------------
+
+echo "Features::remove - the record keeps the names of the components\n";
+
+// A feature of this run's own below the fixtures: it is made here and goes with the run, and a removal takes nothing of the fixtures
+$cardsDir = \Nino\Features::dir(). '/Cards';
+register_shutdown_function( static fn() => \Nino\Filesystem::removeDir( $cardsDir ) );
+$cards = static function() use ( $cardsDir ): void {
+
+	foreach( [ 'cards-box', 'cards-row', '.cards-hidden', 'Not A Name' ] as $folder )
+		mkdir( $cardsDir. '/components/'. $folder, 0755, true );
+
+	file_put_contents( $cardsDir. '/components/readme.txt', 'a file is no component' );
+	file_put_contents( $cardsDir. '/Cards.php', "<?php\nnamespace Nino\\Modules { class Cards {} }\n" );
+	file_put_contents( $cardsDir. '/feature.php', "<?php\nreturn [ 'key' => 'cards', 'name' => 'Cards', 'version' => '1.0.0' ];\n" );
+};
+$cardsRecord = static fn() => \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/features']['cards'] ?? null;
+
+$cards();
+unset( $appData['./nino/features/all'] );
+$on = \Nino\Features::activate( $appData, 'cards' );
+check( 'a feature that is switched on has its version and its settings in the record and no names of components', $on === true && $cardsRecord() === [ 'version' => '1.0.0', 'settings' => [] ] );
+$off = \Nino\Features::deactivate( $appData, 'cards' );
+$gone = \Nino\Features::remove( $appData, 'cards' );
+check( 'removed, it leaves the record with its version and its settings and the names of the folders of components/ that are names of components, each once, sorted: no hidden folder, no file, no name that is none',
+	$off === true && $gone === true && is_dir( $cardsDir ) === false && $cardsRecord() === [ 'version' => '1.0.0', 'settings' => [], 'components' => [ 'cards-box', 'cards-row' ] ]
+	&& ( $appData['/nino/features']['cards']['components'] ?? null ) === [ 'cards-box', 'cards-row' ] );
+
+// Put back: the directory is the feature, the names are the ones it has; switched on, the record is the one of a feature that is on
+$cards();
+unset( $appData['./nino/features/all'] );
+check( 'put back and off, the feature is listed and the record still carries the names it was left with',
+	\Nino\Features::get( $appData, 'cards' )['active'] === false && $cardsRecord()['components'] === [ 'cards-box', 'cards-row' ] );
+check( '...switched on, the record has no names of components: the directory is what says which a feature brings', \Nino\Features::activate( $appData, 'cards' ) === true && $cardsRecord() === [ 'version' => '1.0.0', 'settings' => [] ] );
+\Nino\Features::deactivate( $appData, 'cards' );
+\Nino\Features::remove( $appData, 'cards' );
+check( '...and removed once more it has them', $cardsRecord()['components'] === [ 'cards-box', 'cards-row' ] );
+
+// A feature without a folder components/ leaves none
+$cards();
+\Nino\Filesystem::removeDir( $cardsDir. '/components' );
+unset( $appData['./nino/features/all'] );
+\Nino\Features::activate( $appData, 'cards' );
+\Nino\Features::deactivate( $appData, 'cards' );
+\Nino\Features::remove( $appData, 'cards' );
+check( 'a feature that brings no component leaves no key of names in its record', $cardsRecord() === [ 'version' => '1.0.0', 'settings' => [] ] );
+unset( $appData['/nino/features']['cards'] );
+ninoWarnings();
+
 ninoDone( $appData );

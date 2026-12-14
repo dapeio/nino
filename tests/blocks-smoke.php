@@ -885,6 +885,68 @@ check( 'a block that calls a component of a feature that is off is listed with t
 	&& array_intersect( [ 'tree', 'source', 'texts', 'slots' ], array_keys( $gone ) ) === [] && isset( $all['needs-nobody'] ) === false && isset( \Nino\Blocks::rejected( $appData )['project/needs-nobody'] ) === true );
 ninoWarnings();
 
+// A feature that is removed: its directory is gone and the record of it in config.php keeps the names of its components, so that a block that calls one still needs
+// the feature - a name no feature ever brought, and a name that is not exactly one of those, is refused as it is for a feature that is off
+foreach( [ 'Dropped' => 'dropped', 'Dropped2' => 'dropped-two', 'Dropped3' => 'dropped-three' ] as $directory => $key ) {
+
+	mkdir( NINO_FEATURES_DIR. '/'. $directory. '/components/'. $key. '-card', 0755, true );
+	file_put_contents( NINO_FEATURES_DIR. '/'. $directory. '/'. $directory. '.php', "<?php\nnamespace Nino\\Modules { class ". $directory. " {} }\n" );
+	file_put_contents( NINO_FEATURES_DIR. '/'. $directory. '/feature.php', "<?php\nreturn [ 'key' => '". $key. "', 'name' => '". $directory. "', 'version' => '1.0.0' ];\n" );
+}
+
+$lost = [ 'needs-dropped' => '[dropped-card ~title]', 'needs-dropped-two' => '[dropped-two-card ~title]', 'needs-dropped-three' => '[dropped-three-card ~title]', 'needs-dropped-typo' => '[dropped-crad ~title]' ];
+
+foreach( $lost as $name => $call ) {
+
+	$parts = blocksParts();
+	$parts['tpl'] = str_replace( '[band-title ~title]', $call, $parts['tpl'] );
+	blocksWrite( $own, $name, $parts );
+}
+
+// The first was switched on once, which is what writes its record; the second and the third never were
+$appData['/nino/features']['dropped'] = [ 'version' => '1.0.0', 'settings' => [] ];
+\Nino\Filesystem::putFileContent( $appData, '/config.php', [ '/nino/features' => $appData['/nino/features'] ] + \Nino\Filesystem::getFileContent( $appData, '/config.php', [] ) );
+blocksRequest( $appData );
+$offList = \Nino\Blocks::all( $appData );
+check( 'before they are removed the three features are off, and the blocks of their components need them',
+	( $offList['needs-dropped']['missing'] ?? null ) === [ 'dropped' ] && ( $offList['needs-dropped-two']['missing'] ?? null ) === [ 'dropped-two' ] && ( $offList['needs-dropped-three']['missing'] ?? null ) === [ 'dropped-three' ] && isset( $offList['needs-dropped-typo'] ) === false );
+\Nino\Filesystem::removeDir( NINO_FEATURES_DIR. '/Dropped3' );
+$removed = \Nino\Features::remove( $appData, 'dropped' ) === true && \Nino\Features::remove( $appData, 'dropped-two' ) === true;
+blocksRequest( $appData );
+$goneList = \Nino\Blocks::all( $appData );
+$goneRecord = \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/features'] ?? [];
+check( 'a feature that is removed leaves its components in its record, and a block that calls one is a block that needs the feature: listed with its key in missing, nothing of it to draw',
+	$removed === true && \Nino\Features::get( $appData, 'dropped' ) === null && ( $goneRecord['dropped']['components'] ?? null ) === [ 'dropped-card' ]
+	&& ( $goneList['needs-dropped']['missing'] ?? null ) === [ 'dropped' ] && array_intersect( [ 'tree', 'source', 'texts', 'slots' ], array_keys( \Nino\Blocks::get( $appData, 'needs-dropped' ) ) ) === [] );
+check( '...so does one that was never switched on, which has no record before: it gets one with the names and nothing else',
+	( $goneRecord['dropped-two'] ?? null ) === [ 'components' => [ 'dropped-two-card' ] ] && ( $goneList['needs-dropped-two']['missing'] ?? null ) === [ 'dropped-two' ] );
+check( '...a name that is not one of the components it had is refused, a name no feature brought is refused, and so is the one of a feature whose directory went by hand, with no record to say what it had',
+	isset( $goneList['needs-dropped-typo'] ) === false && isset( \Nino\Blocks::rejected( $appData )['project/needs-dropped-typo'] ) === true
+	&& isset( $goneList['needs-nobody'] ) === false && isset( \Nino\Blocks::rejected( $appData )['project/needs-nobody'] ) === true
+	&& isset( $goneList['needs-dropped-three'] ) === false && isset( \Nino\Blocks::rejected( $appData )['project/needs-dropped-three'] ) === true );
+
+// A feature that is put back and is off is read from its directory: a name its record kept from the removal that the directory does not have is no name of it
+mkdir( NINO_FEATURES_DIR. '/Back/components/back-new', 0755, true );
+file_put_contents( NINO_FEATURES_DIR. '/Back/Back.php', "<?php\nnamespace Nino\\Modules { class Back {} }\n" );
+file_put_contents( NINO_FEATURES_DIR. '/Back/feature.php', "<?php\nreturn [ 'key' => 'back', 'name' => 'Back', 'version' => '2.0.0' ];\n" );
+$appData['/nino/features']['back'] = [ 'version' => '1.0.0', 'settings' => [], 'components' => [ 'back-old' ] ];
+// ...and a feature that is removed and kept the same name in its record is no owner of it while a feature that is there brings it
+$appData['/nino/features']['gone-twin'] = [ 'components' => [ 'back-new' ] ];
+
+foreach( [ 'needs-back-old' => '[back-old ~title]', 'needs-back-new' => '[back-new ~title]' ] as $name => $call ) {
+
+	$parts = blocksParts();
+	$parts['tpl'] = str_replace( '[band-title ~title]', $call, $parts['tpl'] );
+	blocksWrite( $own, $name, $parts );
+}
+
+blocksRequest( $appData );
+$backList = \Nino\Blocks::all( $appData );
+check( 'a feature that is put back and is off is read from its directory: a block that calls what its directory brings needs it - and not a removed feature whose record has that name too -, and one that calls a name only its old record has is refused',
+	\Nino\Features::get( $appData, 'back' ) !== null && ( $backList['needs-back-new']['missing'] ?? null ) === [ 'back' ]
+	&& isset( $backList['needs-back-old'] ) === false && isset( \Nino\Blocks::rejected( $appData )['project/needs-back-old'] ) === true );
+ninoWarnings();
+
 // A root that is itself a link is not read
 $linkSite = blocksSite();
 $elsewhere = ninoSandboxDir( $linkSite ). '/elsewhere';

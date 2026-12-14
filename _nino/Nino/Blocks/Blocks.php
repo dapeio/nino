@@ -776,7 +776,9 @@ namespace Nino {
 		/**
 		 *	The components that the features which are off bring, by the name of the folder components/<name>/ of each: name => the key of the
 		 *	feature, the first by key where two bring one. Read once in a request; the kernel does not read a feature that is off, so that
-		 *	nothing but the names of the folders is looked at
+		 *	nothing but the names of the folders is looked at. A feature that was removed is not in Features::all(), and the record that
+		 *	remove() keeps of it in '/nino/features' has the names of its components: they are absent as well, after the features that are
+		 *	there, so that a name that a feature brings goes by that feature. A name that no feature ever brought is in neither list and is refused
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
@@ -798,6 +800,14 @@ namespace Nino {
 					if( $entry[0] !== '.' && preg_match( \Nino\Components::NAME, $entry ) === 1 && isset( $absent[$entry] ) === false && is_dir( $feature['dir']. '/components/'. $entry ) === true )
 						$absent[$entry] = (string) $key;
 			}
+
+			$features = \Nino\Features::all( $appData );
+
+			foreach( (array) ( $appData[ \Nino\Features::STATE_KEY ] ?? [] ) as $key => $record )
+				if( isset( $features[$key] ) === false && is_array( $record ) === true && is_array( $record['components'] ?? null ) === true )
+					foreach( $record['components'] as $entry )
+						if( is_string( $entry ) === true && preg_match( \Nino\Components::NAME, $entry ) === 1 && isset( $absent[$entry] ) === false )
+							$absent[$entry] = (string) $key;
 
 			return $appData['./nino/blocks/absent'] = $absent;
 		}

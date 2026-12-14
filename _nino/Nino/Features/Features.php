@@ -2663,7 +2663,14 @@ namespace Nino {
 		 *	'/nino/features', the files under data/, the templates and texts
 		 *	its unit copied once. That is deliberate on both counts: those are
 		 *	the project's now, and putting the same feature back finds its
-		 *	settings where it left them.
+		 *	settings where it left them. It leaves one thing more: the names of
+		 *	its components/ in the record ('components'), which \Nino\Blocks
+		 *	reads, so that a block of a theme that calls one of them is a block
+		 *	that needs the feature, as it is while the feature is off, and no
+		 *	typing mistake. Measured with Forms and Hours removed from a project
+		 *	whose working theme had hero-form and location-hours: every save of
+		 *	the Theme-Lab was refused with a 409 before, and is a 200 with the
+		 *	block resting after.
 		 *
 		 *	Refused for an active feature. Its class is listed in
 		 *	'/nino/modules', so removing the directory would leave the
@@ -2721,6 +2728,9 @@ namespace Nino {
 			// Read before the directory is gone: the pages the unit names, whose memberships go with it
 			$uris = self::_menuUris( $appData, $key, $dir );
 
+			// ... and the names of its components, which \Nino\Blocks reads for a block of a theme that calls one: it needs the feature, it is no typing mistake
+			$components = self::componentNames( $dir );
+
 			// A feature reached through a symlink - a checkout linked into
 			// features/ during development, or a deployment that assembles the
 			// directory out of links - goes by dropping the link, never by
@@ -2736,7 +2746,7 @@ namespace Nino {
 
 			unset( $appData['./nino/features/all'] );
 
-			return self::_takeMenus( $appData, $key, $uris );
+			return self::_takeMenus( $appData, $key, $uris, $components );
 		}
 
 		/**
@@ -2751,17 +2761,26 @@ namespace Nino {
 		 *
 		 *	@return 	true|string
 		 */
-		private static function _takeMenus( array &$appData, string $key, array $uris ): true|string {
+		private static function _takeMenus( array &$appData, string $key, array $uris, array $components = [] ): true|string {
 
 			$record = $appData[ self::STATE_KEY ][$key] ?? null;
 
-			if( is_array( $record ) === false || ( array_key_exists( 'menus', $record ) === false && $uris === [] ) )
+			if( ( is_array( $record ) === false && $components === [] ) || ( is_array( $record ) === true && array_key_exists( 'menus', $record ) === false && $uris === [] && $components === [] ) )
 				return true;
 
-			$written = \Nino\Filesystem::mutate( $appData, '/config.php', static function( array $content ) use ( $key, $uris ): array {
+			$written = \Nino\Filesystem::mutate( $appData, '/config.php', static function( array $content ) use ( $key, $uris, $components ): array {
 
-				if( is_array( $content[ self::STATE_KEY ][$key] ?? null ) === false )
+				// A feature that was never switched on has no record, and offered no menu: it gets one for its names, which is all it keeps
+				if( is_array( $content[ self::STATE_KEY ][$key] ?? null ) === false ) {
+
+					if( $components !== [] )
+						$content[ self::STATE_KEY ][$key] = [ 'components' => $components ];
+
 					return $content;
+				}
+
+				if( $components !== [] )
+					$content[ self::STATE_KEY ][$key]['components'] = $components;
 
 				$kept = $content[ self::STATE_KEY ][$key]['menus'] ?? null;
 				$all = array_merge( $uris, is_array( $kept ) === true ? array_keys( (array) ( $kept['parked'] ?? [] ) ) : [] );
@@ -2771,7 +2790,8 @@ namespace Nino {
 					$content = \Nino\Modules\Navigation::take( $content, $all, $taken );
 				}
 
-				$content[ self::STATE_KEY ][$key]['menus'] = null;
+				if( array_key_exists( 'menus', $content[ self::STATE_KEY ][$key] ) === true || $all !== [] )
+					$content[ self::STATE_KEY ][$key]['menus'] = null;
 
 				return $content;
 			} );

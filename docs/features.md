@@ -968,6 +968,8 @@ values live under `/nino/features` in `config.php`, per feature as
 '/nino/features' => [ 'hello' => [ 'version' => '2.0.0', 'settings' => [ 'greeting' => 'Hi', 'longest' => 24 ] ] ],
 ```
 
+A feature that is removed (`Features::remove()`) keeps its record, with the names of the folders of its `components/` added as `components`: the one thing the kernel knows of it from then on, which `\Nino\Blocks` reads so that a block that calls one of them needs the feature as if it were off. Switching the feature on writes the record without it.
+
 The form is on the feature's screen in the Features panel; a feature that also has a
 panel gets a **Settings** tab in it, on the same actions and the permission
 `/_admin/features/manage`, without a line of code. A form posts strings and gets the
@@ -1322,7 +1324,7 @@ of the features - the old folder beside it, and put back where the exchange fail
 lock taken is not made (`busy`). What a run that was killed left - a staging folder, a folder that was put aside - the next change clears under the lock
 (`Packages::sweep()`). `rename()` is tried first; where the two folders lie on two file systems the files are copied beside the place (`.incoming-<key>-<hex>`) and moved in by one `rename()`. What an exchange puts aside is renamed to `.removing-<key>-<hex>` before it is deleted, so that `.previous-<key>-<hex>` stands between the two moves only, which is what `sweep()` relies on to put it back. `remove()` takes a theme
 away whatever uses it: a site never hangs on a package, it draws from the copies it keeps and the blocks that are put in a page are the page's;
-a feature is taken away by `Features::remove()`, which asks that it is switched off first.
+a feature is taken away by `Features::remove()`, which asks that it is switched off first. It reads the names of the folders of the feature's `components/` before the directory goes and writes them into the record of the feature in `config.php` (`components`), so that a block of a theme that calls one is still a block that needs the feature: listed, not put in, drawn as an empty place. A feature that is put back is read from its directory, and switching it on drops the field.
 
 The blocks of a theme reach `\Nino\Blocks` through the hook `/nino/blocks`, which a feature that reads themes answers with the folder `blocks/` of the theme: the kernel reads no
 folder of `private/packages/` for blocks of its own. `\Nino\Blocks` takes the blocks of the project (`private/blocks/`), of the features by their keys, and what the hook adds; each has a
