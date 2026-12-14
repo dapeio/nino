@@ -309,7 +309,7 @@ namespace Nino {
 			'align-horizontal-space-between', 'align-justify', 'align-left', 'align-right', 'align-start-horizontal',
 			'align-start-vertical', 'arrow-down', 'arrow-left', 'arrow-left-right', 'arrow-right', 'arrow-up', 'brackets',
 			'calendar', 'calendar-plus', 'check', 'chevron-down', 'chevron-left', 'chevron-right', 'chevron-up',
-			'chevrons-left', 'chevrons-right', 'circle-help', 'clock', 'code', 'columns-3', 'contact', 'cookie', 'copy',
+			'chevrons-left', 'chevrons-right', 'circle-help', 'clipboard-copy', 'clipboard-paste', 'clock', 'code', 'columns-3', 'contact', 'cookie', 'copy',
 			'database', 'ellipsis', 'external-link', 'eye', 'eye-off', 'gauge', 'grid-3x3', 'hand', 'heading', 'image', 'images', 'layout-grid', 'list',
 			'lock', 'mail', 'menu', 'monitor', 'mouse-pointer-click', 'move-horizontal', 'newspaper', 'panel-bottom',
 			'panel-top', 'panels-top-left', 'pencil', 'play', 'plus', 'rectangle-horizontal', 'redo-2', 'refresh-cw',
