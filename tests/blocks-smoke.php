@@ -708,6 +708,23 @@ $oddFixed = $notePlus( $varied( $names, [ 'short' => str_replace( '[gone-card ~t
 check( 'a word of a call of a component the register has, that its schema reads no source for, counts for nothing in a template that is missing: the text it names is read by nobody and the block is refused as it is where the feature is on',
 	str_contains( $refused( $notePlus( $odd, '1-foo', 'x' ) ), '1-foo' ) === true && str_contains( $refused( $notePlus( $oddFixed, '1-fixed', 'x' ) ), '1-fixed' ) === true );
 
+// An attribute of a call that has no schema (the feature is off) may read ~name, as the words of the call do; a key of the project it may not, and an attribute of a call that has a schema is held to its type
+$noteTpl = static fn( string $value ): string => str_replace( '[gone-card ~title]', '[gone-card ~title note="'. $value. '"]', $goneTpl );
+$noted = $varied( $names, [ 'short' => $noteTpl( '~x' ) ] + $templates );
+$notedParts = $notePlus( $notePlus( $noted, '1-only', 'Only' ), '1-x', 'X' );
+$notedBlock = \Nino\Blocks::validate( $varSite, 'probe', $notedParts );
+check( 'a call of a component of a feature that is off may read ~name in an attribute: the block is a block with the variant missing, and the text the attribute names is read by the template',
+	is_array( $notedBlock ) === true && $notedBlock['variants']['short']['missing'] === [ 'gone' ] && $notedBlock['missing'] === [] );
+$why = $refused( $notePlus( $varied( $names, [ 'short' => $noteTpl( '/project/company/general/name' ) ] + $templates ), '1-only', 'Only' ) );
+check( 'a key of the project in an attribute of a call that has no schema is refused as it is where the schema is known',
+	str_contains( $why, 'begins like a source' ) === true && str_contains( $why, '"note"' ) === true );
+$strSite = $varSite;
+\Nino\Components::addComponent( $strSite, 'probe-str', [ 'label' => 'Str', 'in' => [ 'flow' ], 'attributes' => [ 'note' => [ 'type' => 'string', 'default' => '' ] ], 'template' => '<i>[[note]]</i>' ] );
+$strParts = static fn( string $value ): array => $varied( $names, [ 'short' => str_replace( '[band-title ~title]', '[band-title ~title][probe-str note="'. $value. '"]', $templates['short'] ) ] + $templates );
+check( 'a ~name in an attribute that its schema does not take as a source - a string - is refused where the component is known, and the same call with a plain word is a block',
+	str_contains( (string) \Nino\Blocks::validate( $strSite, 'probe', $notePlus( $strParts( '~x' ), '1-x', 'X' ) ), 'begins like a source' ) === true
+	&& is_array( \Nino\Blocks::validate( $strSite, 'probe', $strParts( 'x' ) ) ) === true );
+
 // sources() reads nothing of a template whose root it does not know: a call the register has below that root is read by its words
 $unknownRoot = [
 	'json'		=> json_encode( [ 'name' => $label( 'Kopf', 'Head' ), 'description' => $label( 'Ein Kopf', 'A head' ), 'category' => 'content', 'rank' => 5, 'images' => (object) [] ] ),

@@ -46,7 +46,7 @@ namespace Nino {
 	 *	  the root free and gives the ones inside the same new beginning, and the words of a call that has an id are the keys below it
 	 *	- a source is ~name, a picture of \Nino\Images::PLACEHOLDERS or the type of elements of \Nino\Elements::PLACEHOLDERS - below which
 	 *	  .field is a field of its model - and nothing else: no key of the project, no slot, no file; a value of an attribute that begins like
-	 *	  a source is the same. A FRAME, a block whose root is of the side header or footer of a page (the 'block' of its schema), may read more, and in the first word of a call
+	 *	  a source is the same - but for a call that has no schema, a feature that is off brings it: there an attribute may read ~name, as its words do. A FRAME, a block whose root is of the side header or footer of a page (the 'block' of its schema), may read more, and in the first word of a call
 	 *	  alone: a text key of the text store - the form a person gives a key (\Nino\Text::isGrammarKey(), at most FRAME_KEY_LENGTH bytes), under
 	 *	  one of the four roots /template/, /project/, /feature/ and /module/ (FRAME_TEXT_ALLOWED, with FRAME_TEXT_EXCEPT for what the owner takes out
 	 *	  again) - and, of a logo, the picture /logo or /logo/dark. A textfill is not where a secret is kept, and whoever puts a block on a site is
@@ -1610,9 +1610,12 @@ namespace Nino {
 				if( $source !== '' && $loop === false && self::_reads( $source, true, $type ) === false && ( $frame === false || self::_frameReads( $source, (string) ( $schema['source'] ?? 'none' ), ( $schema['logo'] ?? false ) === true ) === false ) )
 					return 'a source of "'. self::_shown( $name ). '" - '. self::_shown( $source ). ' - is neither ~name, a placeholder of the kernel nor a field of a placeholder type of elements';
 
+				// A call that has no schema is one of a feature that is off (_template lets it through as missing): the type of its attributes is not known, and
+				// _blind reads the same ~name words of it as texts. So an attribute of it may read ~name; /... and .... stay bound to what _reads gives.
+				// Measured with an embed whose title is ~video, the feature off: every save of the theme was refused as "begins like a source" without this
 				foreach( (array) ( $node['a'] ?? [] ) as $attribute => $value )
 					if( is_string( $value ) === true && $value !== '' && strpos( '~/.', $value[0] ) !== false
-						&& self::_reads( $value, in_array( $schema['attributes'][$attribute]['type'] ?? '', [ 'text', 'image', 'link' ], true ), $type ) === false )
+						&& self::_reads( $value, isset( $registry[$name] ) === false || in_array( $schema['attributes'][$attribute]['type'] ?? '', [ 'text', 'image', 'link' ], true ), $type ) === false )
 						return 'the value of "'. self::_shown( (string) $attribute ). '" of "'. self::_shown( $name ). '" begins like a source and is neither ~name where that is read, a placeholder of the kernel nor a field of a placeholder type of elements';
 
 				// An address that is written into the block is one a link is drawn for: no scheme that runs a script, no other host by
