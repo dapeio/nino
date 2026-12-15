@@ -133,8 +133,8 @@ namespace Nino {
 		private const string SOURCE = '/^~[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 		private const string PICTURE = '/^([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|webp|png|jpg)$/D';
 
-		// The shape of a block, in the hash of the rules: what was kept without the standard form and the hidden forms is read once more
-		private const string SHAPE = 'variants-have-a-standard';
+		// The shape of a block, in the hash of the rules: what was kept without the standard form, the hidden forms and the key unlisted is read once more
+		private const string SHAPE = 'blocks-can-be-unlisted';
 
 		// What no folder of a block holds, whatever the name is spelt like
 		private const string CODE = '/\.(?:php\d?|phtml|phar|inc)(?:\.|$)/i';
@@ -163,7 +163,8 @@ namespace Nino {
 		 *																	'form' => the label block.json gives the form block.tpl has, locale => text, [] where there is none - a block with variants has one -,
 		 *																	'variants' => the variants block.json names, in its order: name => [ 'label' => locale => text, 'hidden' => whether it is left out of the
 		 *																	choice of a page, 'missing' => the keys of the features that are off and whose components its template calls, 'looks' => component => the
-		 *																	looks it names ], [] for none, 'standard' => the name of the variant that is put in where none is chosen, '' for block.tpl, 'hidden' => the same of block.tpl.
+		 *																	looks it names ], [] for none, 'standard' => the name of the variant that is put in where none is chosen, '' for block.tpl, 'hidden' => the same of block.tpl,
+		 *																	'unlisted' => whether the whole block is left out of what a tool offers to put in - the kernel lists it all the same, the tool leaves it out.
 		 *																	'looks' and every key that is not named here are those of block.tpl ]
 		 */
 		public static function all( array &$appData ): array {
@@ -587,6 +588,7 @@ namespace Nino {
 				'form'				=> $block['form'],
 				'standard'		=> $block['standard'],
 				'hidden'			=> $block['hidden'],
+				'unlisted'		=> $block['unlisted'],
 				'variants'		=> $variants,
 				'images'			=> $block['images'],
 				'pictures'		=> $own,
@@ -1094,19 +1096,19 @@ namespace Nino {
 
 		/**
 		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures, the label of the form block.tpl has, the variants,
-		 *	the form that is the standard, whether block.tpl is hidden and, where the block was taken from a theme, its source
+		 *	the form that is the standard, whether block.tpl is hidden, whether the block is unlisted and, where the block was taken from a theme, its source
 		 *
 		 *	@param		array			$meta					What the file holds
 		 *	@param		array			$locales			The languages of the texts
 		 *	@param		mixed			$objects			The same file read with objects: a list and a map are told apart there, which {"0": ...} is not in an array
 		 *
-		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'form' => the label or [], 'variants' => name => [ 'label', 'hidden' ], 'standard' => a name or '', 'hidden' => bool ] or what is wrong
+		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'form' => the label or [], 'variants' => name => [ 'label', 'hidden' ], 'standard' => a name or '', 'hidden' => bool, 'unlisted' => bool ] or what is wrong
 		 */
 		private static function _meta( array $meta, array $locales, mixed $objects = null ): array|string {
 
 			foreach( array_keys( $meta ) as $key )
-				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants', 'standard', 'hidden', 'source' ], true ) === false )
-					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants, standard, hidden, source';
+				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants', 'standard', 'hidden', 'unlisted', 'source' ], true ) === false )
+					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants, standard, hidden, unlisted, source';
 
 			// Where a block was taken from, when it was taken from a theme: it says so and nothing reads it here
 			if( array_key_exists( 'source', $meta ) === true && \Nino\Packages::sourceValid( $meta['source'] ) === false )
@@ -1206,8 +1208,13 @@ namespace Nino {
 			if( array_key_exists( 'hidden', $meta ) === true && $meta['hidden'] !== true )
 				return 'block.json: "hidden" is true, or it is left out where block.tpl is to be offered';
 
+			// Whether the block is left out of what a tool offers to put in: the block as a whole, where "hidden" is about one form
+			if( array_key_exists( 'unlisted', $meta ) === true && $meta['unlisted'] !== true )
+				return 'block.json: "unlisted" is true, or it is left out where the block is to be offered';
+
 			$block['standard'] = $standard;
 			$block['hidden'] = array_key_exists( 'hidden', $meta );
+			$block['unlisted'] = array_key_exists( 'unlisted', $meta );
 
 			// A form that is left out of the choice cannot be the one that is chosen for a person
 			if( ( $standard === '' ? $block['hidden'] : $variants[$standard]['hidden'] ) === true )

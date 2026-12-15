@@ -573,6 +573,42 @@ check( 'each of '. count( $standardFaults ). ' faults of "standard" and "hidden"
 check( 'a standard form that is hidden is told apart from a standard form that is none, and a variant may carry nothing but a label and "hidden"', str_contains( $refused( $edited( static function( array $json ): array { $json['variants']['wide']['set'] = []; $json['variants']['wide']['hidden'] = true; return $json; } ) ), 'a variant is a label and' ) === true
 	&& str_contains( $refused( $edited( static function( array $json ): array { $json['hidden'] = true; return $json; } ) ), 'standard form' ) === true && str_contains( $refused( $edited( static function( array $json ): array { $json['standard'] = 'x'; return $json; } ) ), 'standard form' ) === false );
 
+// The key unlisted is about the block as a whole and "hidden" about one form: a block is unlisted by its own key, whatever its forms say
+$unlistedGood = $stored( $edited( static function( array $json ): array { $json['unlisted'] = true; return $json; } ) );
+$allHidden = $stored( $edited( static function( array $json ): array { $json['standard'] = 'short'; $json['hidden'] = true; $json['variants']['wide']['hidden'] = true; return $json; } ) );
+check( 'a block says "unlisted": true and the answer of validate() has it; left out it is false, and a block whose every form but the standard is hidden is not unlisted',
+	is_array( $unlistedGood ) === true && $unlistedGood['unlisted'] === true && $unlistedGood['hidden'] === false && $hid( $unlistedGood['variants'] ) === [ 'wide' => false, 'short' => false ]
+	&& is_array( $plain ) === true && $plain['unlisted'] === false
+	&& is_array( $allHidden ) === true && $allHidden['unlisted'] === false );
+
+$unlistedFaults = [
+	'unlisted that is false'		=> $edited( static function( array $json ): array { $json['unlisted'] = false; return $json; } ),
+	'unlisted that is a text'	=> $edited( static function( array $json ): array { $json['unlisted'] = 'yes'; return $json; } ),
+	'unlisted that is a number'	=> $edited( static function( array $json ): array { $json['unlisted'] = 1; return $json; } ),
+	'unlisted that is null'		=> $edited( static function( array $json ): array { $json['unlisted'] = null; return $json; } ),
+];
+$passed = [];
+$unnamed = [];
+
+foreach( $unlistedFaults as $what => $parts ) {
+
+	$why = $refused( $parts );
+
+	if( $why === '' )
+		$passed[] = $what;
+	else if( str_contains( $why, '"unlisted" is true, or it is left out where the block is to be offered' ) === false )
+		$unnamed[] = $what. ' ('. $why. ')';
+}
+
+check( 'each of '. count( $unlistedFaults ). ' faults of "unlisted" makes the block no block and has a sentence of its own'. ( $passed === [] ? '' : ' - not found: '. implode( '; ', $passed ) ). ( $unnamed === [] ? '' : ' - other sentence: '. implode( '; ', $unnamed ) ), $passed === [] && $unnamed === [] );
+
+blocksWrite( $varDir, 'unlisted-one', $edited( static function( array $json ): array { $json['unlisted'] = true; return $json; } ) );
+blocksRequest( $varSite );
+check( 'all() and get() carry "unlisted": the block that says so is listed with true, one that has no such key with false, and the kernel leaves it in the list',
+	( \Nino\Blocks::all( $varSite )['unlisted-one']['unlisted'] ?? null ) === true && ( \Nino\Blocks::get( $varSite, 'unlisted-one' )['unlisted'] ?? null ) === true
+	&& \Nino\Blocks::all( $varSite )['hero']['unlisted'] === false && \Nino\Blocks::get( $varSite, 'hero' )['unlisted'] === false
+	&& \Nino\Blocks::rejected( $varSite ) === [] && ninoWarnings() === [] );
+
 // What a folder that says so is listed as: all() and get() have the standard form and, of every form, whether it is hidden
 blocksWrite( $varDir, 'standing', $edited( static function( array $json ): array { $json['standard'] = 'short'; $json['hidden'] = true; $json['variants']['wide']['hidden'] = true; return $json; } ) );
 blocksRequest( $varSite );
@@ -1073,6 +1109,24 @@ $shaped = \Nino\Blocks::all( $appData );
 check( 'a file kept by the rules of the blocks before they had a standard form and hidden forms is read once more, though its stamp is the stamp of the files: every block listed has "standard" and "hidden", and every variant its "hidden", from its folder',
 	count( $shaped ) > 0 && array_diff( array_map( static fn( array $block ): int => isset( $block['standard'], $block['hidden'] ) ? 1 : 0, $shaped ), [ 1 ] ) === []
 	&& $shaped['hero']['variants']['short']['hidden'] === false && ( \Nino\Blocks::get( $appData, 'hero' )['standard'] ?? null ) === '' );
+
+// A file kept by the rules of the blocks when a block could not be unlisted - with the answer of that time, and a stamp that is the stamp of the files - is read once more
+\Nino\Html::dropTrees( $appData );
+blocksRequest( $appData );
+\Nino\Blocks::all( $appData );
+$kept = (array) include $file;
+$kept['rules'] = sha1( serialize( [ \Nino\Blocks::CATEGORIES, [ 'header', 'footer' ], 'variants-have-a-standard' ] ) );
+
+foreach( array_keys( $kept['blocks'] ) as $key )
+	unset( $kept['blocks'][$key]['unlisted'] );
+
+\Nino\Filesystem::putFileContent( $appData, \Nino\Blocks::CACHE, $kept, true );
+unset( $appData['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $appData );
+$shaped = \Nino\Blocks::all( $appData );
+check( 'a file kept by the rules of the blocks before they could be unlisted is read once more, though its stamp is the stamp of the files: every block listed has "unlisted" as a bool, and get() has it too',
+	count( $shaped ) > 0 && array_diff( array_map( static fn( array $block ): int => is_bool( $block['unlisted'] ?? null ) ? 1 : 0, $shaped ), [ 1 ] ) === []
+	&& ( \Nino\Blocks::get( $appData, 'hero' )['unlisted'] ?? null ) === false );
 
 unlink( $file );
 $appData['/nino/markup/cache'] = false;
