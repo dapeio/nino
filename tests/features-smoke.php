@@ -1006,7 +1006,9 @@ check( 'forget() lets the whole /64 go', $toolSpentAfter === false && $toolCount
 
 $toolState = $toolEntries( $toolset, 'tries' );
 $toolState[$toolHash]['reset'] = time() - 1;
-\Nino\Filesystem::putFileContent( $toolset, $toolFile, array_intersect_key( $toolState, [ $toolHash => true ] ) );
+// Written back is every entry of the client's file and no other: the seed is drawn anew in every run, and in one of 256 the other client
+// (203.0.113.8) shares the file - kept to the client alone, that entry went and the check of forget() below was red
+\Nino\Filesystem::putFileContent( $toolset, $toolFile, array_intersect_key( $toolState, (array) include \Nino\Filesystem::path( $toolset, $toolFile ) ) );
 check( 'a client whose window is over has spent nothing, and its next try opens a new window with a count of one', \Nino\Feature::spent( $toolset, 'tries', $toolClient, 2 ) === false && \Nino\Feature::count( $toolset, 'tries', $toolClient, 2, 3600 ) === true
 	&& $toolEntries( $toolset, 'tries' )[$toolHash]['tries'] === 1 );
 
