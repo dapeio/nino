@@ -1084,6 +1084,131 @@ check( 'a look may carry tokens of its component - also an empty map, and a look
 	. ( $tokenWrong === [] ? '' : ' - refused: '. implode( ', ', $tokenWrong ) ), $tokenWrong === [] && isset( $tokenOnly['parts/crown/looks/crown-wrap.flat.css'] ) === false );
 
 
+// The additions of a part: mods.<component>.<word> = { tokens } - a word of \Nino\Components::MODS, token values of the component, no file, no ground
+$modPart = static fn( array $mods, array $extra = [], string $part = 'crown' ): array => $withJson( $good + $extra, 'parts/'. $part. '/part.json', [ 'mods' => $mods ] );
+$modTokens = [ 'tokens' => [ 'crown-wrap.space' => '1px' ] ];
+$modGood = [
+	'an addition with tokens'														=> $modPart( [ 'crown-wrap' => [ 'pill' => $modTokens ] ] ),
+	'additions of two components, one of each axis'			=> $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens, 'dense' => [ 'tokens' => [ 'crown-wrap.gap' => '50%', 'crown-wrap.space' => '2px' ] ] ], 'crown-nav' => [ 'small' => [ 'tokens' => [ 'crown-nav.gap' => '1px' ] ] ] ] ),
+	'an addition that is a look of another component'		=> $modPart( [ 'crown-nav' => [ 'stacked' => [ 'tokens' => [ 'crown-nav.gap' => '1px' ] ] ] ] ),
+	'additions of a group the project does not have'		=> [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'mods' => [ 'strange-wrap' => [ 'caps' => [ 'tokens' => [ 'strange-wrap.gap' => '1px' ] ] ] ] ] ) ] + $good,
+	'a part whose css names a class of an addition'			=> [ 'parts/crown/part.css' => $good['parts/crown/part.css']. ".crown-wrap--mod-caps { gap: 0; }\n.crown-wrap--look-stacked.crown-wrap--mod-pill .crown-wrap-inner { gap: 0; }\n" ] + $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens ] ] ),
+];
+$modWrong = [];
+
+foreach( $modGood as $label => $files )
+	if( \Nino\Packages::check( $app, 'theme', $files ) !== null )
+		$modWrong[] = $label;
+
+check( 'a part.json may carry mods: additions of its components, a word of the axes with tokens of the component, also in a group the project does not have, and the css of the part may name their classes'
+	. ( $modWrong === [] ? '' : ' - refused: '. implode( ', ', $modWrong ) ), $modWrong === [] );
+
+$modPlaced = packagesSite();
+$modTaken = \Nino\Packages::place( $modPlaced, 'theme', 'craft-probe', $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => [ 'crown-wrap.space' => '120%' ] ] ] ] ) );
+check( 'a theme with additions is placed with the mods in the part.json of its part, and no file for an addition is written',
+	$modTaken === true && ( json_decode( (string) file_get_contents( ninoSandboxDir( $modPlaced ). '/private/packages/themes/craft-probe/parts/crown/part.json' ), true )['mods']['crown-wrap']['caps']['tokens'] ?? [] ) === [ 'crown-wrap.space' => '120%' ]
+	&& glob( ninoSandboxDir( $modPlaced ). '/private/packages/themes/craft-probe/parts/crown/looks/*.caps.css' ) === [] );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $modPlaced ) );
+$ignored = ninoWarnings();
+
+$lookCaps = [ 'looks' => [ 'crown-wrap' => [ 'caps' => [ 'label' => 'C', 'tokens' => [ 'crown-wrap.space' => '2px' ] ] ] ] ];
+$modRefused = [
+	'mods that are a list'														=> [ $modPart( [ 'caps' ] ), 'mod' ],
+	'a component that the group has not'							=> [ $modPart( [ 'lever' => [ 'caps' => [ 'tokens' => [ 'lever.size' => '1px' ] ] ] ] ), 'mod' ],
+	'a component with a list of additions'						=> [ $modPart( [ 'crown-wrap' => [ $modTokens ] ] ), 'mod' ],
+	'a word that is no word of the axes'							=> [ $modPart( [ 'crown-wrap' => [ 'sideways' => $modTokens ] ] ), 'mod' ],
+	'a word of the axes written in capitals'					=> [ $modPart( [ 'crown-wrap' => [ 'Caps' => $modTokens ] ] ), 'mod' ],
+	'an addition that is no map'											=> [ $modPart( [ 'crown-wrap' => [ 'caps' => 'x' ] ] ), 'mod' ],
+	'an addition with a ground'												=> [ $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens + [ 'ground' => 'primary' ] ] ] ), 'mod' ],
+	'an addition with a standard'											=> [ $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens + [ 'standard' => true ] ] ] ), 'mod' ],
+	'an addition with directions'											=> [ $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens + [ 'directions' => [ 'clear' ] ] ] ] ), 'mod' ],
+	'an addition with a css'													=> [ $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens + [ 'css' => 'x' ] ] ] ), 'mod' ],
+	'a label that is a text'													=> [ $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens + [ 'label' => 'Caps' ] ] ] ), 'mod' ],
+	'a label that is a locale map'										=> [ $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens + [ 'label' => $words( 'Versalien', 'Caps' ) ] ] ] ), 'mod' ],
+	'a label that is empty'														=> [ $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens + [ 'label' => '' ] ] ] ), 'mod' ],
+	'a label and no tokens'														=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'label' => 'Caps' ] ] ] ), 'mod' ],
+	'an addition with no tokens'											=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [] ] ] ), 'mod-tokens' ],
+	'an addition with an empty map of tokens'					=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => [] ] ] ] ), 'mod-tokens' ],
+	'an addition with tokens that are null'						=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => null ] ] ] ), 'mod-tokens' ],
+	'an addition with tokens that are a string'				=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => 'crown-wrap.space' ] ] ] ), 'mod-tokens' ],
+	'an addition with a token of another component'		=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => [ 'crown-nav.gap' => '1px' ] ] ] ] ), 'mod-tokens' ],
+	'an addition with a token of another group'				=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => [ 'lever.size' => '1px' ] ] ] ] ), 'mod-tokens' ],
+	'an addition with a value that is a rule'					=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => [ 'crown-wrap.space' => '1px; color: red' ] ] ] ] ), 'mod-tokens' ],
+	'an addition with a value that is a url()'				=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => [ 'crown-wrap.space' => 'url(x.png)' ] ] ] ] ), 'mod-tokens' ],
+	'an addition with a good token next to a bad one'	=> [ $modPart( [ 'crown-wrap' => [ 'caps' => [ 'tokens' => [ 'crown-wrap.space' => '1px', 'crown-nav.gap' => '1px' ] ] ] ] ), 'mod-tokens' ],
+	'a word that is a look of the component, with tokens only'	=> [ $withJson( $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens ] ] ), 'parts/crown/part.json', $lookCaps ), 'mod-look' ],
+	'a word that is a look of the component, with a css file'		=> [ [ 'parts/crown/looks/crown-wrap.caps.css' => ".crown-wrap--look-caps { gap: 0; }\n" ] + $withJson( $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens ] ] ), 'parts/crown/part.json', [ 'looks' => [ 'crown-wrap' => [ 'caps' => [ 'label' => 'C' ] ] ] ] ), 'mod-look' ],
+	'a css file of a look for a word that is an addition'			=> [ [ 'parts/crown/looks/crown-wrap.caps.css' => ".crown-wrap--look-caps { gap: 0; }\n" ] + $modPart( [ 'crown-wrap' => [ 'caps' => $modTokens ] ] ), 'mod-look' ],
+	'additions of a group the project does not have that name a component of the register'	=> [ [ 'parts/strange/part.json' => json_encode( [ 'contract' => 'strange@^1.0', 'mods' => [ 'crown-wrap' => [ 'caps' => $modTokens ] ] ] ) ] + $good, 'part-claims' ],
+];
+$modWrong = [];
+
+foreach( $modRefused as $label => [ $files, $code ] ) {
+
+	$problem = \Nino\Packages::check( $app, 'theme', $files );
+	$ignored = ninoWarnings();
+
+	if( $problem === null || $problem['code'] !== $code || $problem['path'] !== 'parts/'. ( $code === 'part-claims' ? 'strange' : 'crown' ). '/part.json' )
+		$modWrong[] = $label. ' ('. json_encode( $problem ). ')';
+}
+
+check( 'additions that break the rule are refused with one code each and the path of the part.json: mod for a component of another group, a word that is none of the axes and an entry that is no { tokens }, a label among them, mod-tokens for tokens that are missing, empty or not of the component, mod-look for a word that is a look of the component, part-claims for a group that is not the project\'s and names a component the register holds'
+	. ( $modWrong === [] ? '' : ' - wrong: '. implode( ' | ', $modWrong ) ), $modWrong === [] );
+
+$modSaid = \Nino\Packages::check( $app, 'theme', $modRefused['an addition with no tokens'][0] );
+$modLookSaid = \Nino\Packages::check( $app, 'theme', $modRefused['a word that is a look of the component, with tokens only'][0] );
+check( 'the sentences of mod-tokens and mod-look name the component and the word',
+	( $modSaid['params'] ?? [] ) === [ 'crown-wrap', 'caps' ] && str_contains( \Nino\Packages::why( $modSaid ), '"caps" of "crown-wrap"' ) === true
+	&& ( $modLookSaid['params'] ?? [] ) === [ 'crown-wrap', 'caps' ] && str_contains( \Nino\Packages::why( $modLookSaid ), '"caps" of "crown-wrap"' ) === true );
+
+// A mods that is no map is file-map, as tokens, looks and standard are; an entry of a component that is no map is mod, and nothing throws
+$scalarWrong = [];
+
+foreach( [ 'a string' => 'x', 'a number' => 5, 'true' => true ] as $label => $scalar )
+	if( ( \Nino\Packages::check( $app, 'theme', $withJson( $good, 'parts/crown/part.json', [ 'mods' => $scalar ] ) )['code'] ?? '' ) !== 'file-map' )
+		$scalarWrong[] = $label;
+
+foreach( [ 'a string' => 'caps', 'null' => null, 'a number' => 5 ] as $label => $entry ) {
+
+	try {
+		$problem = \Nino\Packages::check( $app, 'theme', $modPart( [ 'crown-wrap' => $entry ] ) );
+	}
+	catch( \TypeError ) {
+		$problem = [ 'code' => 'thrown' ];
+	}
+
+	if( ( $problem['code'] ?? '' ) !== 'mod' || ( $problem['path'] ?? '' ) !== 'parts/crown/part.json' )
+		$scalarWrong[] = 'a component with '. $label;
+}
+
+check( 'mods that is a string, a number or true is refused as file-map, and a component whose additions are a string, null or a number as mod'
+	. ( $scalarWrong === [] ? '' : ' - wrong: '. implode( ', ', $scalarWrong ) ), $scalarWrong === [] );
+
+$modShape = \Nino\Packages::check( $app, 'theme', $modPart( [ 'crown-wrap' => [ 'sideways' => $modTokens ] ] ) );
+check( 'the sentence of mod names the component and the words of the axes',
+	( $modShape['code'] ?? '' ) === 'mod' && ( $modShape['params'][0] ?? '' ) === 'crown-wrap' && str_contains( (string) ( $modShape['params'][1] ?? '' ), 'caps' ) === true
+	&& str_contains( \Nino\Packages::why( $modShape ), 'mods of "crown-wrap": ' ) === true && str_contains( \Nino\Packages::why( $modShape ), 'caps, bold' ) === true );
+
+// A look of the schema of a component is a look of it: part.json does not show it, the register does, for a group the project has
+$modSchema = $app;
+$modSchema[\Nino\Components::REGISTRY]['band-col']['looks'][] = 'pill';
+$modSchemaFiles = [ 'parts/band/part.json' => json_encode( [ 'contract' => 'kit@^1.0', 'mods' => [ 'band-col' => [ 'pill' => [ 'tokens' => [ 'band-col.gap' => '1px' ] ] ] ] ] ) ] + $good;
+check( 'a word that is a look of the schema of a component of the project is refused as mod-look, and the same part is taken where the component has no such look',
+	( \Nino\Packages::check( $modSchema, 'theme', $modSchemaFiles )['code'] ?? '' ) === 'mod-look' && \Nino\Packages::check( $app, 'theme', $modSchemaFiles ) === null );
+
+// A css that names an addition belongs to the group like any class of it
+check( 'the css of a part may name .<component>--mod-<word>, alone or with the class of a look, and the class of an addition of a component of another group is refused as css',
+	( \Nino\Packages::check( $app, 'theme', [ 'parts/crown/part.css' => ".lever--mod-caps { gap: 0; }\n" ] + $good )['code'] ?? '' ) === 'css'
+	&& \Nino\Packages::check( $app, 'theme', [ 'parts/crown/part.css' => ".crown-wrap--mod-caps { gap: 0; }\n.crown-wrap--look-stacked.crown-wrap--mod-pill { gap: 0; }\n" ] + $good ) === null );
+
+// The part of the page has no additions
+$pageMod = $withJson( $good, 'parts/page/part.json', [ 'mods' => [ 'page' => [ 'caps' => [ 'tokens' => [ 'width' => '70%' ] ] ] ] ] );
+check( 'the part of the page takes no mods: page-keys with the path of its part.json',
+	( \Nino\Packages::check( $app, 'theme', $pageMod )['code'] ?? '' ) === 'page-keys' && ( \Nino\Packages::check( $app, 'theme', $pageMod )['path'] ?? '' ) === 'parts/page/part.json' );
+
+check( 'the sentence of part-key lists mods last, in the order of PART_KEYS',
+	str_contains( \Nino\Packages::why( \Nino\Packages::check( $app, 'theme', $withJson( $good, 'parts/lever/part.json', [ 'nope' => [] ] ) ) ?? [] ), 'there are contract, tokens, looks, standard, source, mods' ) === true );
+
 // The directions of a look are one to three words of \Nino\Components::DIRECTIONS in their order; a theme that carries them is placed whole, a look without them is as good
 $directionsApp = packagesSite();
 $directionsPlaced = [];

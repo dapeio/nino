@@ -117,6 +117,9 @@ namespace Nino {
 			'looks'					=> 'looks of "%s": a component of the group, with a map of at most %s looks, each a slug with { label, ground - a word of the attribute ground of the component, but none -, directions - one to three different words of the directions in their order, and where it was taken from a theme, source }',
 			'look-token'			=> 'the tokens of the look "%2$s" of "%1$s": a map of <component>.<name> of that component to a value that is a share, a length, a number, a time or a word, and none for the look regular',
 			'look-file'				=> 'the file is the css of a look that the part.json of the part does not declare under "looks"; the part of the page has the files page.<look>.css, one for a look of looks.page',
+			'mod'							=> 'mods of "%s": a component of the group, with a map of additions, each a word of one axis of the additions (%s) with { tokens }',
+			'mod-tokens'			=> 'the tokens of the addition "%2$s" of "%1$s": a map of <component>.<name> of that component to a value that is a share, a length, a number, a time or a word, at least one',
+			'mod-look'				=> 'the addition "%2$s" of "%1$s" is a look of that component in the part: a word is an addition or a look of a component, not both',
 			'file-license'		=> '"license" is a short word of letters, digits and . + - , at most %s characters',
 			'file-source'			=> '"source" is { theme: the key of a theme, name: its name, version: its version }, and nothing else',
 			'unreadable'			=> 'the folder or the file cannot be read',
@@ -144,8 +147,8 @@ namespace Nino {
 		private const string CONTRACT = '/^([a-z][a-z0-9-]{0,39})@([0-9A-Za-z.^~<>=!*| ,-]{1,40})$/D';
 		private const string VERSION = '/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?$/D';
 
-		// What a part.json may say: the values it sets the tokens of the group to, and the looks it names
-		private const array PART_KEYS = [ 'contract', 'tokens', 'looks', 'standard', 'source' ];
+		// What a part.json may say: the values it sets the tokens of the group to, the looks it names, and the additions of its components
+		private const array PART_KEYS = [ 'contract', 'tokens', 'looks', 'standard', 'source', 'mods' ];
 		private const array THEME_KEYS = [ 'key', 'version', 'name', 'description', 'license', 'brand', 'frames', 'source' ];
 		private const int MAX_LOOKS = 8;
 
@@ -1234,7 +1237,7 @@ namespace Nino {
 			if( array_key_exists( 'source', $json ) === true && self::sourceValid( $json['source'] ) === false )
 				return self::_problem( 'file-source', $path );
 
-			foreach( [ 'tokens', 'looks', 'standard' ] as $key )
+			foreach( [ 'tokens', 'looks', 'standard', 'mods' ] as $key )
 				if( is_array( $json[$key] ?? [] ) === false || ( $key === 'tokens' && array_key_exists( 'tokens', $json ) === true && is_array( $json['tokens'] ) === false ) )
 					return self::_problem( 'file-map', $path, [ $key ] );
 
@@ -1245,7 +1248,7 @@ namespace Nino {
 
 			$claimed = [];
 
-			foreach( [ 'tokens', 'looks', 'standard' ] as $key )
+			foreach( [ 'tokens', 'looks', 'standard', 'mods' ] as $key )
 				foreach( array_keys( (array) ( $json[$key] ?? [] ) ) as $name )
 					$claimed[] = $key === 'tokens' ? explode( '.', (string) $name )[0] : (string) $name;
 
@@ -1335,6 +1338,33 @@ namespace Nino {
 			foreach( (array) ( $json['standard'] ?? [] ) as $component => $name )
 				if( is_string( $component ) === false || is_string( $name ) === false || ( $declared !== null && in_array( $component, $components, true ) === false ) )
 					return self::_problem( 'standard', $path, [ self::_shown( (string) $component ) ] );
+
+			// The additions of a component: words of Components::MODS with token values, no label, no file and no ground. A word is an addition or a look of its component,
+			// never both: the looks it can see are the ones part.json declares, the files of the part, and, for a group the project has, the looks of the schema
+			$mods = [];
+
+			foreach( \Nino\Components::MODS as $axis )
+				$mods = array_merge( $mods, $axis );
+
+			foreach( (array) ( $json['mods'] ?? [] ) as $component => $words ) {
+
+				if( is_string( $component ) === false || ( $declared !== null && in_array( $component, $components, true ) === false ) || is_array( $words ) === false )
+					return self::_problem( 'mod', $path, [ self::_shown( (string) $component ), implode( ', ', $mods ) ] );
+
+				foreach( $words as $name => $mod )
+					if( is_string( $name ) === false || in_array( $name, $mods, true ) === false || self::_modValid( $mod ) === false )
+						return self::_problem( 'mod', $path, [ self::_shown( $component ), implode( ', ', $mods ) ] );
+
+				foreach( $words as $name => $mod )
+					if( self::_lookTokensValid( $mod['tokens'] ?? null, $component, $name ) === false || $mod['tokens'] === [] )
+						return self::_problem( 'mod-tokens', $path, [ self::_shown( $component ), self::_shown( $name ) ] );
+
+				$looks = array_merge( array_keys( (array) ( $json['looks'][$component] ?? [] ) ), array_keys( (array) ( $part['looks'][$component] ?? [] ) ), $declared !== null ? (array) ( \Nino\Components::components( $appData )[$component]['looks'] ?? [] ) : [] );
+
+				foreach( array_keys( $words ) as $name )
+					if( in_array( (string) $name, array_map( 'strval', $looks ), true ) === true )
+						return self::_problem( 'mod-look', $path, [ self::_shown( $component ), self::_shown( (string) $name ) ] );
+			}
 
 			$problems = self::_partProblems( $appData, $css, $components, $rests );
 
@@ -1461,6 +1491,19 @@ namespace Nino {
 					return false;
 
 			return true;
+		}
+
+		/**
+		 *	Whether the entry of an addition in "mods" is one: { tokens } and nothing else - the word is the name of the addition, so it has no label, and no css, ground or directions.
+		 *	The tokens are not asked here, see _lookTokensValid()
+		 *
+		 *	@param		mixed			$mod
+		 *
+		 *	@return 	bool
+		 */
+		private static function _modValid( mixed $mod ): bool {
+
+			return is_array( $mod ) === true && array_diff( array_keys( $mod ), [ 'tokens' ] ) === [];
 		}
 
 		/**
