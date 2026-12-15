@@ -24,6 +24,8 @@ const page = element('div');
 const doc = documentOf( page );
 const listeners = {};
 const focusCalls = [];
+// The listeners of the window, as a browser keeps them: a resize is sent to them with the window as its target
+const windowListeners = {};
 
 doc.createElement = function( tag ) {
 	const created = element( tag );
@@ -49,8 +51,8 @@ doc.removeEventListener = function( name, fn ) { listeners[name] = ( listeners[n
 const sandbox = { console : console, document : doc };
 sandbox.window = sandbox;
 sandbox.innerHeight = 800;
-sandbox.addEventListener = function() {};
-sandbox.removeEventListener = function() {};
+sandbox.addEventListener = function( name, fn ) { ( windowListeners[name] = windowListeners[name] || [] ).push( fn ) };
+sandbox.removeEventListener = function( name, fn ) { windowListeners[name] = ( windowListeners[name] || [] ).filter( held => held !== fn ) };
 sandbox.Nino = { content : { getText : function( key ) { return key } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 
@@ -209,6 +211,208 @@ check( 'whether it flips above is decided in the window: a trigger 730 px down (
 	midBar.top === 706 - 4 - 90 );
 check( 'the 4 px at the left edge of the window hold inside a frame as well: a trigger within the width of the list of that edge puts the list at 4 px of the window',
 	nearEdgeBar.left === 4 && nearEdgeWindow.left === 4 );
+
+// --- the window changes its size, a fixed action bar stands in the way -------------------------
+
+// A browser throws on contains() with something that is no Node, and the target of a resize is the window: the list of the mock does the same
+const strict = function( menu ) {
+	const known = menu.list.contains;
+
+	menu.list.contains = function( node ) {
+
+		if( node === null || typeof node !== 'object' || node.tagName === undefined )
+			throw new TypeError("Failed to execute 'contains' on 'Node': parameter 1 is not of type 'Node'.");
+
+		return known( node );
+	};
+};
+
+const sized = adminUi.menuButton( { label : 'Sized', items : [ { label : 'One' }, { label : 'Two' } ] } );
+page.appendChild( sized.el );
+strict( sized );
+sized.open();
+
+const wasOpen = sized.isOpen() === true && ( windowListeners.resize || [] ).length === 1;
+const thrownBy = thrown( () => ( windowListeners.resize || [] ).forEach( fn => fn( { type : 'resize', target : sandbox } ) ) );
+
+check( 'a resize of the window closes an open menu, and asks no Node of the window - a list that throws on contains() of a non-Node is not asked',
+	wasOpen === true && thrownBy === null && sized.isOpen() === false && sized.button.getAttribute('aria-expanded') === 'false' && ( windowListeners.resize || [] ).length === 0 );
+
+sized.open();
+( listeners.scroll || [] ).forEach( fn => fn( { target : items( sized )[0] } ) );
+check( 'a scroll inside the list does not close it (the list scrolls where it has little room); a scroll outside it does',
+	sized.isOpen() === true && ( ( listeners.scroll || [] ).forEach( fn => fn( { target : element('div') } ) ), sized.isOpen() === false ) );
+
+// The list of the mock is 90 px high, or as high as its max-height lets it be, and stands where its top says; the bar is a fixed box of 64 px
+const bars = [];
+const bar = function( top ) {
+	const made = element('div');
+
+	made.className = 'nino-admin-actionbar nino-admin-list-actions';
+	made.getBoundingClientRect = function() { return { top : top, bottom : top + 64, left : 0, right : 375, width : 375, height : 64 } };
+	page.appendChild( made );
+	bars.push( made );
+
+	return made;
+};
+// An element says what the page gave it: a bar of the workbench is fixed, the rail and the context bar stick, anything else stands in the flow
+sandbox.getComputedStyle = function( node ) { return { position : node.mockPosition || 'fixed' } };
+sandbox.innerWidth = 375;
+
+const opened = function( rect, inside, second ) {
+
+	const own = adminUi.menuButton( { label : 'Own', items : [ { label : 'One' }, { label : 'Two' } ] } );
+
+	( inside || page ).appendChild( own.el );
+	own.button.getBoundingClientRect = function() { return rect };
+	own.list.getBoundingClientRect = function() {
+		const height = Math.min( 90, parseFloat( own.list.style.maxHeight ) || 90 );
+		const top = parseFloat( own.list.style.top ) || 0;
+
+		return { top : top, bottom : top + height, left : 0, right : 180, width : 180, height : height };
+	};
+	own.open();
+
+	const at = { top : parseFloat( own.list.style.top ), maxHeight : own.list.style.maxHeight, overflowY : own.list.style.overflowY };
+
+	own.close( false );
+	own.button.getBoundingClientRect = function() { return second || rect };
+	own.open();
+	at.reopened = own.list.style.maxHeight;
+	own.close( false );
+
+	return at;
+};
+
+bar( 736 );
+const clear = opened( rect( 660, 688, 500, 524 ) );
+const room = opened( rect( 300, 324, 500, 524 ) );
+
+check( 'a row just above a fixed action bar opens its list above the trigger, not under the bar (the bar begins at 736, the list would end at 782, inside the window but under the bar)', clear.top === 660 - 4 - 90 && clear.maxHeight === '' );
+check( 'where the list fits above the top of the bar it opens below the trigger', room.top === 328 && room.maxHeight === '' );
+
+const tight = opened( rect( 60, 84, 500, 524 ) );
+bars[0].getBoundingClientRect = function() { return { top : 130, bottom : 194, left : 0, right : 375, width : 375, height : 64 } };
+const tightBar = opened( rect( 60, 84, 500, 524 ) );
+bars[0].getBoundingClientRect = function() { return { top : 100, bottom : 164, left : 0, right : 375, width : 375, height : 64 } };
+const lowerBar = opened( rect( 5, 29, 500, 524 ), null, rect( 300, 324, 500, 524 ) );
+
+check( 'where neither side holds the list it takes the side with more room - above here (52 px) - at the top of the window, as high as that room, scrolling inside it',
+	tightBar.top === 4 && tightBar.maxHeight === '52px' && tightBar.overflowY === 'auto' );
+check( 'where the room below is the larger it opens below the trigger as high as the room between the trigger and the bar, scrolling inside it', lowerBar.top === 33 && lowerBar.maxHeight === '63px' && lowerBar.overflowY === 'auto' );
+check( 'a list that opens where it fits carries no max-height of an earlier opening: the first time it was cut to 63 px, the second time it is not', lowerBar.maxHeight === '63px' && lowerBar.reopened === '' && tight.maxHeight === '' );
+
+const inDialog = element('dialog');
+
+page.appendChild( inDialog );
+bars[0].getBoundingClientRect = function() { return { top : 736, bottom : 800, left : 0, right : 375, width : 375, height : 64 } };
+const dialogged = opened( rect( 640, 668, 500, 524 ), inDialog );
+const undialogged = opened( rect( 640, 668, 500, 524 ) );
+const ownBar = element('div');
+
+ownBar.className = 'nino-admin-actionbar';
+ownBar.getBoundingClientRect = function() { return { top : 650, bottom : 800, left : 0, right : 375, width : 375, height : 150 } };
+page.appendChild( ownBar );
+
+const barred = opened( rect( 600, 628, 500, 524 ), ownBar );
+
+check( 'inside a dialog no bar counts (the dialog is over it): the list stands below the trigger, as the window allows; outside the dialog the bar sends it above', dialogged.top === 672 && undialogged.top === 640 - 4 - 90 );
+check( 'the bar that holds the trigger is left out: the other bar (736) decides and the list fits below the trigger', barred.top === 632 );
+
+// The workbench holds fixed bars that have no height (the Theme-Lab 9 of 10, at top 0): they are no floor. A bar that is not fixed is no floor either
+const place = function( node, top, height, width ) { node.getBoundingClientRect = function() { return { top : top, bottom : top + height, left : 0, right : width, width : width, height : height } } };
+
+bars.concat( [ ownBar ] ).forEach( node => place( node, 736, 0, 375 ) );
+bar( 0 );
+place( bars[bars.length - 1], 0, 0, 375 );
+
+const flowing = bar( 240 );
+
+flowing.mockPosition = 'static';
+
+const free = opened( rect( 200, 224, 500, 524 ) );
+
+check( 'a fixed bar without a height and a bar that is not fixed are no floor: the list opens below the trigger', free.top === 228 && free.maxHeight === '' );
+
+// Under 64 rem the rail and the context bar stick over the head of the page and are drawn over the list: they are the ceiling, not the top of the window
+place( flowing, 240, 0, 375 );
+
+const rail = element('aside');
+const context = element('div');
+
+rail.className = 'nino-admin-rail';
+rail.mockPosition = 'sticky';
+place( rail, 0, 116, 375 );
+context.className = 'nino-admin-contextbar';
+context.mockPosition = 'sticky';
+place( context, 116, 54, 375 );
+page.appendChild( rail );
+page.appendChild( context );
+place( bars[0], 250, 64, 375 );
+
+const underRail = opened( rect( 190, 214, 500, 524 ) );
+
+check( 'the sticky rail and context bar are the ceiling: above the trigger there are 12 px under them, so the list takes the 28 px below it, as high as that room, scrolling inside it',
+	underRail.top === 218 && underRail.maxHeight === '28px' && underRail.overflowY === 'auto' );
+
+place( bars[0], 300, 64, 375 );
+
+const cutAbove = opened( rect( 250, 274, 500, 524 ) );
+
+check( 'a list cut above begins under the rail and the context bar: 72 px between them and the trigger, more than the 18 px below it, so it stands at 174 and is 72 px high',
+	cutAbove.top === 174 && cutAbove.maxHeight === '72px' && cutAbove.overflowY === 'auto' );
+
+place( bars[0], 250, 64, 375 );
+
+place( rail, 0, 800, 100 );
+place( context, 116, 0, 375 );
+
+const column = opened( rect( 190, 214, 500, 524 ) );
+
+check( 'a rail that is a column at the side is no bar over the width: the whole height above the trigger is room', column.top === 190 - 4 - 90 && column.maxHeight === '' );
+
+place( rail, 0, 116, 375 );
+place( context, 116, 54, 375 );
+
+const framedDialog = element('dialog');
+
+page.appendChild( framedDialog );
+
+const inModal = opened( rect( 190, 214, 500, 524 ), framedDialog );
+
+check( 'inside a dialog neither bar nor rail counts', inModal.top === 218 && inModal.maxHeight === '' );
+
+// A cut list scrolls in itself: the focus goes to an entry without scrolling the page, and the entry is brought into the view of the list
+const cut = adminUi.menuButton( { label : 'Cut', items : [ { label : 'One' }, { label : 'Two' }, { label : 'Three' }, { label : 'Four' } ] } );
+
+page.appendChild( cut.el );
+cut.button.getBoundingClientRect = function() { return rect( 190, 214, 500, 524 ) };
+cut.list.getBoundingClientRect = function() {
+	const height = Math.min( 120, parseFloat( cut.list.style.maxHeight ) || 120 );
+	const top = parseFloat( cut.list.style.top ) || 0;
+
+	return { top : top, bottom : top + height, left : 0, right : 180, width : 180, height : height };
+};
+items( cut ).forEach( ( item, at ) => { item.offsetTop = at * 30; item.offsetHeight = 30 } );
+cut.open();
+cut.list.clientHeight = 60;
+cut.list.scrollTop = 0;
+check( 'the list is cut to the room it has', cut.list.style.overflowY === 'auto' && cut.list.style.maxHeight !== '' );
+key( items( cut )[0], 'End' );
+
+const atEndOfCut = cut.list.scrollTop;
+
+key( items( cut )[3], 'Home' );
+
+const atHomeOfCut = cut.list.scrollTop;
+
+key( items( cut )[0], 'ArrowDown' );
+key( items( cut )[1], 'ArrowDown' );
+key( items( cut )[2], 'ArrowDown' );
+
+check( 'the keys bring the focused entry of a cut list into its view: End scrolls to the last entry, Home back to the first, a step down scrolls by what is hidden',
+	atEndOfCut === 60 && atHomeOfCut === 0 && cut.list.scrollTop === 60 && items( cut )[3].focused === true );
+cut.close( false );
 
 // --- the row of a table ------------------------------------------------------------
 

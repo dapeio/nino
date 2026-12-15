@@ -958,11 +958,14 @@
 		 *	role="menu" of role="menuitem" buttons, one stop of the Tab key (the items take the focus by the arrows, not by Tab).
 		 *	Enter, Space and the Down arrow open it on the first item, the Up arrow on the last; Down and Up walk the items and wrap,
 		 *	Home and End go to the ends, a letter goes to the next item that begins with it, Escape closes it and gives the focus back to the trigger, so does a choice; Tab, a press beside
-		 *	the menu, a scroll and a resize close it. What takes something away is red and last, whatever the order it was given in.
-		 *	An item made of a button of a row presses that button: the menu of a row of a table puts the button in the row, hidden, for as long as its dialog is open (see _rowActionsMenu()); where a button is
+		 *	the menu, a scroll outside the list and a resize of the window close it. What takes something away is red and last, whatever the order it was given in.
+		 *	An item made of a button of a row presses that button: the menu of a row of a table puts the button in the row, hidden, for as long as its dialog is open (see rowActionsMenu()); where a button is
 		 *	not in the page, a handler that asks where it stands (closest('tr')) or reads a state it was given later finds none of it - the action says what it needs through the row it was made for
-		 *	The list stands fixed at the trigger's right edge and flips above it where there is no room below, so that the frame of a
-		 *	table does not cut it. Owns no strings: the name of the trigger is the caller's
+		 *	The list stands fixed at the trigger's right edge, so that the frame of a table does not cut it. It opens below the trigger where it fits above the top of the
+		 *	fixed action bar that is in the way (the window's bottom edge where there is none), else above it where it fits under the bottom of what sticks at the head of
+		 *	the page (the rail and the context bar under 64 rem; the window's top edge where there is none). A bar that holds the trigger, and every bar where the trigger
+		 *	is inside an open dialog, do not count. Where neither side has room it takes the side with more room and scrolls inside that room, and the keys bring the focused
+		 *	entry into the view of the list. Owns no strings: the name of the trigger is the caller's
 		 *
 		 *	@param		{Object}		options					{ label, items, icon, small, className, id }
 		 *														- label       the name of the trigger (and of the list), not optional
@@ -1023,6 +1026,19 @@
 
 			const isOpen = function() { return list.hidden === false };
 
+			// A list that was cut to the room it has scrolls in itself, and the focus (given without scrolling the page) must not stand on an entry outside the cut: the entry is
+			// brought into the list's own view
+			const inView = function( node ) {
+
+				if( list.style.overflowY !== 'auto' || typeof node.offsetTop !== 'number' )
+					return;
+
+				if( node.offsetTop < list.scrollTop )
+					list.scrollTop = node.offsetTop;
+				else if( node.offsetTop + node.offsetHeight > list.scrollTop + list.clientHeight )
+					list.scrollTop = node.offsetTop + node.offsetHeight - list.clientHeight;
+			};
+
 			const beside = function( ev ) {
 				if( wrap.contains( ev.target ) === false )
 					close( false );
@@ -1033,6 +1049,10 @@
 					close( false );
 			};
 
+			// The target of a resize is the window, which is no Node: list.contains( window ) throws in a browser and the menu stayed open at stale
+			// coordinates (measured in Chromium, Files). A resize closes it without asking where it came from
+			const resized = function() { close( false ) };
+
 			function close( focus ) {
 
 				if( isOpen() === false )
@@ -1042,7 +1062,7 @@
 				button.setAttribute( 'aria-expanded', 'false' );
 				dc.removeEventListener( 'click', beside, true );
 				dc.removeEventListener( 'scroll', away, true );
-				wn.removeEventListener( 'resize', away );
+				wn.removeEventListener( 'resize', resized );
 
 				if( Nino.adminUi._menuClose === close )
 					Nino.adminUi._menuClose = null;
@@ -1060,6 +1080,8 @@
 					Nino.adminUi._menuClose( false );
 
 				list.hidden = false;
+				list.style.maxHeight = '';
+				list.style.overflowY = '';
 				button.setAttribute( 'aria-expanded', 'true' );
 
 				// Fixed at the trigger, so that no frame of overflow cuts it: right edge to right edge, above where the room below is short.
@@ -1074,7 +1096,57 @@
 				const room = list.getBoundingClientRect();
 				const below = at_.bottom + 4;
 				const high = typeof wn.innerHeight === 'number' ? wn.innerHeight : 0;
-				const top = high > 0 && below + room.height > high && at_.top - 4 - room.height >= 0 ? at_.top - 4 - room.height : below;
+
+				// The floor of the room below is the top of the highest fixed action bar, not the window's edge: a row just above the bar opened its list under it, where the
+				// entries could not be seen or pressed (measured in Chromium, Files, 375 x 800, a row 8 px above the bar of 63.75 px: the list stood 723.5 to 793 and the bar began at
+				// 736.25; both entries were hit by the bar). A bar that holds the trigger is not in the way, and a modal dialog sits in the top layer over every bar
+				// The ceiling is the bottom edge of what sticks or is fixed over the head of the page: under 64 rem the rail (sticky, 0 to 116 px) and the context bar (sticky, 116 to 170 px)
+				// are drawn over the list, which is caught in the stacking context of its row or tile and cannot be raised above them (measured in Chromium, Theme-Lab, 375 x 400, a tile with
+				// 7 entries: a list that took the top of the window as its ceiling stood at 4 to 195.7, entries 1 to 5 lay under the rail and the context bar and 2 of 7 could be pressed). A
+				// rail that is a column at the side (64 rem and over) is no bar over the width and does not count. Boxes without a height do not count: the workbench holds fixed bars with
+				// none (the Theme-Lab 9 of 10, at top 0)
+				let floor = high;
+				let ceiling = 0;
+				const dialog = typeof button.closest === 'function' ? button.closest('dialog') : null;
+				const across = ( dE !== null && dE !== undefined && dE.clientWidth > 0 ? dE.clientWidth : ( typeof wn.innerWidth === 'number' ? wn.innerWidth : 0 ) ) - 1;
+
+				if( high > 0 && dialog === null && typeof dc.querySelectorAll === 'function' && typeof wn.getComputedStyle === 'function' ) {
+
+					const standing = function( selector, position ) {
+						return Array.from( dc.querySelectorAll( selector ) ).map( function( node ) { return { node : node, box : node.getBoundingClientRect() } } ).filter( function( found ) {
+							return wn.getComputedStyle( found.node ).position === position && found.box.height > 0 && found.node.contains( button ) === false;
+						} );
+					};
+
+					standing( '.nino-admin-actionbar', 'fixed' ).forEach( function( found ) { floor = Math.min( floor, found.box.top ) } );
+					standing( '.nino-admin-rail, .nino-admin-contextbar', 'sticky' ).concat( standing( '.nino-admin-rail, .nino-admin-contextbar', 'fixed' ) ).forEach( function( found ) {
+
+						if( found.box.width >= across )
+							ceiling = Math.max( ceiling, found.box.bottom );
+					} );
+				}
+
+				const roomBelow = floor - 4 - below;
+				const roomAbove = at_.top - 4 - ( ceiling + 4 );
+				let top = below;
+
+				if( high > 0 && room.height > roomBelow ) {
+
+					if( room.height <= roomAbove ) {
+						top = at_.top - 4 - room.height;
+					}
+					// Neither side holds the list: the side with more room, and the list scrolls in it
+					else if( roomAbove > roomBelow ) {
+						top = ceiling + 4;
+						list.style.maxHeight = Math.max( 0, roomAbove )+ 'px';
+						list.style.overflowY = 'auto';
+					}
+					else {
+						list.style.maxHeight = Math.max( 0, roomBelow )+ 'px';
+						list.style.overflowY = 'auto';
+					}
+				}
+
 				const left = Math.max( 4, at_.right - room.width );
 
 				list.style.top = ( top - room.top )+ 'px';
@@ -1083,13 +1155,14 @@
 				Nino.adminUi._menuClose = close;
 				dc.addEventListener( 'click', beside, true );
 				dc.addEventListener( 'scroll', away, true );
-				wn.addEventListener( 'resize', away );
+				wn.addEventListener( 'resize', resized );
 
 				// preventScroll: the focus must not scroll. On a scrolled page the context bar is stuck at the top and the scroll padding of the page keeps its height
 				// clear, so focusing an item that lies behind that edge scrolls the page by a few pixels - and the scroll listener just added above takes that for a scroll
 				// of the user and closes the menu at once (measured in Chromium, Theme-Lab, 1440 x 900 at 200 % zoom, 900 x 500 and 640 x 800: a click or Enter on
 				// a scrolled page opened nothing and moved the page about 10 px up; the focus fell to the top of the page)
 				nodes[at === 'last' ? nodes.length - 1 : 0].focus( { preventScroll : true } );
+				inView( nodes[at === 'last' ? nodes.length - 1 : 0] );
 			};
 
 			button.addEventListener( 'click', function() { isOpen() === true ? close( true ) : open( 'first' ) } );
@@ -1138,6 +1211,7 @@
 				ev.preventDefault();
 				// The arrow keys, Home and End walk the menu; the page stays where it is (see open())
 				nodes[to].focus( { preventScroll : true } );
+				inView( nodes[to] );
 			} );
 
 			wrap.appendChild( button );
