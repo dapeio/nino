@@ -1181,6 +1181,21 @@ namespace Nino {
 		}
 
 		/**
+		 *	What partProblems() finds, by code: [ 'code' => a key of CSS_WHY, 'params' => what the sentence puts in, 'text' => the sentence, 'line' => the line or null ]
+		 *	for each place; a finding of a class or of a token has 'name' as well, the name as it is written, which 'params' shows cut at NAME_LENGTH characters. \Nino\Packages
+		 *	reads the code to tell the findings that name a class or a token from the others, and the count to tell a list that was cut at FINDINGS
+		 *
+		 *	@param		string		$css					The text of the part
+		 *	@param		array			$components		The names of the components of the group
+		 *
+		 *	@return 	array
+		 */
+		public static function partFindings( string $css, array $components ): array {
+
+			return self::_problems( $css, $components );
+		}
+
+		/**
 		 *	What a stylesheet of a part or of a theme can do wrong, by code: the English sentence for the log, with %s where a name goes. A finding is
 		 *	[ 'code' => a key of this list, 'params' => what the sentence puts in, 'text' => the sentence, 'line' => the line of the css or null ], so that a
 		 *	tool can say it in its own words by the code and the params and keep the sentence as the fallback
@@ -1732,7 +1747,7 @@ namespace Nino {
 			$value = substr( $text, $colon + 1 );
 
 			if( str_starts_with( $property, '--' ) === true && self::_ownToken( $property, $components ) === false )
-				$problems[] = self::_found( 'token-set', [ self::_shown( $property ) ] );
+				$problems[] = [ 'name' => $property ] + self::_found( 'token-set', [ self::_shown( $property ) ] );
 
 			// What a theme has no use for besides: src, which loads, and attr(), which reads the page's markup into the css and can take a file from it
 			// (a @keyframes stays: its steps hold declarations that are held to this same rule, load nothing, and act only through the classes that name the animation)
@@ -1758,7 +1773,7 @@ namespace Nino {
 			if( preg_match_all( '/(?<![A-Za-z0-9_-])var\(\s*(--[^\s,)]*)/i', $value, $read ) > 0 )
 				foreach( array_unique( $read[1] ) as $token )
 					if( str_starts_with( $token, '--brand-' ) === false && str_starts_with( $token, '--page-' ) === false && self::_ownToken( $token, $components ) === false )
-						$problems[] = self::_found( 'token-read', [ self::_shown( $token ) ] );
+						$problems[] = [ 'name' => $token ] + self::_found( 'token-read', [ self::_shown( $token ) ] );
 		}
 
 		/**
@@ -2087,7 +2102,7 @@ namespace Nino {
 						$foreign = true;
 
 					if( $own === false )
-						$problems[] = self::_found( 'class-foreign', [ self::_shown( $class ) ] );
+						$problems[] = [ 'name' => $class ] + self::_found( 'class-foreign', [ self::_shown( $class ) ] );
 				}
 
 				if( preg_match( '/#[A-Za-z_-]/', $selector ) === 1 )

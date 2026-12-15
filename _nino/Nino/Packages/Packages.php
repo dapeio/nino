@@ -1297,6 +1297,18 @@ namespace Nino {
 				}
 			}
 
+			// A group of a feature the project has not installed - or has removed - rests, and the compiler of the theme feature skips it as absent, so no page meets
+			// it while the feature is missing. Its styles meet the sisters of the component they style (the look slider-cards styles .slide, the look tabs-vertical reads
+			// --tab-radius, the look collection-table-boxed styles .collection-col), and the part names only the components it styles: a theme with such a look was refused
+			// by the check and the pool of the lab could not be downloaded (measured on a project with no slider, tabs or collections: theme_fault on the upload check,
+			// 400 on the download of the pool). A part that names components therefore rests when the css finds a class or a token that no component of the register
+			// holds, and that is no class or token of the page or of the brand either; every other finding, a class or token that a component of the register holds
+			// among them, and the check of the claims above, stands. A part that names no component keeps the rule above. The feature may come later, and the group
+			// is then declared and the part is checked as one of it. The limit: a style that is wrong for the feature of its own group - a class or a token no component of the
+			// feature has (.slidr-x, :not(.slide)), or one of ANOTHER feature that is not installed - rests here, and is refused when its feature is installed (the build of the
+			// theme refuses, the activation answers 409 theme_fault, and the lab answers theme_fault on the take of a look of the pool; measured with the slider feature)
+			$rests = $declared === null && $claimed !== [] && \Nino\Features::get( $appData, $contract[1] ) === null;
+
 			// A token is held to its form: <component>.<name>, and a value that has the form of a value of some kind - a share, a length, a number, a time or a word
 			// (\Nino\Components::validForm(), which needs no register). The group and the kind of the token are not asked - the project may have a feature of another
 			// version than the one the theme was written for - and whether the token takes the value is the business of the one who writes it to a stylesheet
@@ -1324,7 +1336,7 @@ namespace Nino {
 				if( is_string( $component ) === false || is_string( $name ) === false || ( $declared !== null && in_array( $component, $components, true ) === false ) )
 					return self::_problem( 'standard', $path, [ self::_shown( (string) $component ) ] );
 
-			$problems = \Nino\Components::partProblems( $css, $components );
+			$problems = self::_partProblems( $appData, $css, $components, $rests );
 
 			if( $problems !== [] )
 				return self::_problem( 'css', $where. '/part.css', [ implode( '; ', $problems ) ] );
@@ -1338,13 +1350,55 @@ namespace Nino {
 					if( isset( $json['looks'][$component][$look] ) === false )
 						return self::_problem( 'look-file', $file );
 
-					$problems = \Nino\Components::partProblems( (string) $bytes, $components );
+					$problems = self::_partProblems( $appData, (string) $bytes, $components, $rests );
 
 					if( $problems !== [] )
 						return self::_problem( 'css', $file, [ implode( '; ', $problems ) ] );
 				}
 
 			return null;
+		}
+
+		/**
+		 *	The rule of a part over a stylesheet, \Nino\Components::partProblems(); for a part that rests (see _part()) the findings of a class and of a token whose
+		 *	name no component of the register, the page or the brand holds are left out
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$css
+		 *	@param		array			$components		The names of the components the part stands for
+		 *	@param		bool			$rests				Whether the part rests
+		 *
+		 *	@return 	array										One sentence each; [] where the stylesheet keeps the rule
+		 */
+		private static function _partProblems( array &$appData, string $css, array $components, bool $rests ): array {
+
+			if( $rests === false )
+				return \Nino\Components::partProblems( $css, $components );
+
+			$findings = \Nino\Components::partFindings( $css, $components );
+
+			// A list is cut at FINDINGS, and what is behind the cut is not seen: a stylesheet that is wrong in so many places does not rest, it is refused with the first of them
+			if( count( $findings ) >= \Nino\Components::FINDINGS )
+				return \Nino\Components::partProblems( $css, $components );
+
+			$held = array_merge( array_keys( \Nino\Components::components( $appData ) ), [ 'page', 'brand' ] );
+			$left = [];
+
+			foreach( $findings as $found ) {
+
+				// The name as it is written: the sentence shows a long name cut
+				$name = (string) ( $found['name'] ?? '' );
+
+				if( $found['code'] === 'class-foreign' && array_filter( $held, static fn( string $own ): bool => $name === $own || str_starts_with( $name, $own. '-' ) === true ) === [] )
+					continue;
+
+				if( ( $found['code'] === 'token-read' || $found['code'] === 'token-set' ) && array_filter( $held, static fn( string $own ): bool => str_starts_with( $name, '--'. $own. '-' ) === true ) === [] )
+					continue;
+
+				$left[] = $found['text'];
+			}
+
+			return array_values( array_unique( $left ) );
 		}
 
 		/**
