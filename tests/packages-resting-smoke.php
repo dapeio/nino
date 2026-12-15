@@ -10,6 +10,8 @@ declare(strict_types=1);
  *											B. the feature is switched off: the same style passes, a class of a component of another group is foreign, and so is a
  *											   class that no feature brings
  *											C. the feature is not installed: the part is held to the components it names
+ *											D. the feature is removed: the names of its components that its record keeps rest like the ones of a feature that is off; a
+ *											   name the register holds stays foreign, and a record without names, or with entries that are none, brings nothing
  *
  *	Usage: php tests/packages-resting-smoke.php
  */
@@ -52,6 +54,10 @@ function restingFeature( string $key, array $components ): void {
 
 restingFeature( 'duo', [ 'duo-wrap', 'duo-col' ] );
 restingFeature( 'solo', [ 'solo-wrap' ] );
+
+// Features that are removed in the run: the record that remove() keeps is what is left of them
+restingFeature( 'gone', [ 'gone-wrap', 'gone-col' ] );
+restingFeature( 'dupe', [ 'dupe-wrap', 'solo-wrap' ] );
 
 // A feature that is off and has a folder of a name that the feature solo, which is on, holds
 restingFeature( 'dup', [ 'dup-wrap', 'solo-wrap' ] );
@@ -138,5 +144,49 @@ $dupTaken = ".dup-wrap--look-cards .solo-wrap { gap: 0; }\n";
 check( 'the feature dup is off, and solo, which is on, holds the name solo-wrap', ( \Nino\Features::get( $app, 'dup' )['active'] ?? null ) === false && ( \Nino\Components::components( $app )['solo-wrap']['group'] ?? '' ) === 'solo' );
 check( 'a look of the part of dup that meets its own component passes', \Nino\Packages::check( $app, 'theme', restingTheme( $dupSister, 'dup@^1.0', 'dup' ) ) === null );
 check( 'a look of the part of dup that meets .solo-wrap, a name the register holds, is foreign', $code( \Nino\Packages::check( $app, 'theme', restingTheme( $dupTaken, 'dup@^1.0', 'dup' ) ) ) === 'css' );
+
+echo "\nPackages - the feature of the part is removed\n";
+
+$app = restingSite( false );
+$removed = [];
+
+foreach( [ 'gone', 'dupe' ] as $key )
+	$removed[$key] = \Nino\Features::activate( $app, $key ) === true && \Nino\Features::deactivate( $app, $key ) === true && \Nino\Features::remove( $app, $key ) === true;
+
+unset( $app['./nino/features/all'] );
+
+check( 'the features are removed, their folders are gone and their records keep the names of their components', $removed === [ 'gone' => true, 'dupe' => true ] && \Nino\Features::get( $app, 'gone' ) === null
+	&& ( $app['/nino/features']['gone']['components'] ?? null ) === [ 'gone-col', 'gone-wrap' ] && ( $app['/nino/features']['dupe']['components'] ?? null ) === [ 'dupe-wrap', 'solo-wrap' ] );
+
+$goneSister = ".gone-wrap--look-cards .gone-col { gap: 0; }\n";
+$goneForeign = ".gone-wrap--look-cards .solo-wrap { gap: 0; }\n";
+$goneNobody = ".gone-wrap--look-cards .nobody-wrap { gap: 0; }\n";
+$dupeTaken = ".dupe-wrap--look-cards .solo-wrap { gap: 0; }\n";
+
+check( 'a look that meets a sister of its component, which the record names, passes', \Nino\Packages::check( $app, 'theme', restingTheme( $goneSister, 'gone@^1.0', 'gone' ) ) === null );
+check( 'a look that meets the class of a component of another group is foreign', $code( \Nino\Packages::check( $app, 'theme', restingTheme( $goneForeign, 'gone@^1.0', 'gone' ) ) ) === 'css' );
+check( 'a look that meets a class no feature brings is foreign', $code( \Nino\Packages::check( $app, 'theme', restingTheme( $goneNobody, 'gone@^1.0', 'gone' ) ) ) === 'css' );
+check( 'a look of the part of dupe that meets .solo-wrap, which the record names and the register holds for solo, is foreign', $code( \Nino\Packages::check( $app, 'theme', restingTheme( $dupeTaken, 'dupe@^1.0', 'dupe' ) ) ) === 'css' );
+
+// A record that says nothing of components, or has entries that are no names, brings nothing: the part is held to the components it names
+$ghostSister = ".ghost-wrap--look-cards .ghost-col { gap: 0; }\n";
+$version = [ 'version' => '1.0.0', 'settings' => [] ];
+
+foreach( [
+	'no names'								=> $version,
+	'names that are no list'		=> $version + [ 'components' => 'ghost-col' ],
+	'entries that are no names'	=> $version + [ 'components' => [ 7, null, [ 'ghost-col' ], 'Ghost-Col', '../ghost-col', '' ] ],
+] as $what => $record ) {
+
+	$app['/nino/features']['ghost'] = $record;
+	check( 'a record with '. $what. ' brings nothing: the sister is foreign', $code( \Nino\Packages::check( $app, 'theme', restingTheme( $ghostSister, 'ghost@^1.0', 'ghost' ) ) ) === 'css' );
+}
+
+// A string that is no name of a component is no class of one, though a class is written with an underscore as well
+$app['/nino/features']['ghost'] = $version + [ 'components' => [ 'ghost_col', 'Ghost-Col' ] ];
+check( 'a record with a string that is no name of a component brings no class: .ghost_col is foreign', $code( \Nino\Packages::check( $app, 'theme', restingTheme( ".ghost-wrap--look-cards .ghost_col { gap: 0; }\n", 'ghost@^1.0', 'ghost' ) ) ) === 'css' );
+
+$app['/nino/features']['ghost'] = $version + [ 'components' => [ 7, 'ghost-col' ] ];
+check( 'a record with a name among entries that are none brings the name', \Nino\Packages::check( $app, 'theme', restingTheme( $ghostSister, 'ghost@^1.0', 'ghost' ) ) === null );
 
 ninoDone( $app );
