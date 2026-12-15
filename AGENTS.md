@@ -29,22 +29,33 @@ method, its signature, and at least one current call site.
 A change is made by four roles, one patch at a time. A role is a role: whoever
 fills it - a person or an agent - keeps to it.
 
+No agent commits to this repository, to
+[dapeio/nino-features](https://github.com/dapeio/nino-features) or to
+dapeio/nino-webfonts, and none pushes to them: what an agent delivers is a
+patch, and the owner applies it, commits it and pushes. A commit an agent makes
+in a throwaway clone is a tool to cut that patch, not a commit on the
+repository. The plans, the queue of delivered patches and the state of the work
+are kept in dapeio/nino-agents.
+
 1. **The plan.** A written plan per patch, the "Bauplan": numbered parts; every
    decision of the owner quoted and marked as binding; the tests that must stay
    green and the ones the patch adds; the constraints - what stays untouched, no
    version bump unless the owner said so, no fallback for projects that do not
    exist, no guard test against an old name.
-2. **The build.** One agent implements the whole plan on a branch of its own.
+2. **The build.** One agent implements the whole plan on a branch of its own,
+   in a throwaway clone.
    - It reads the plan and this file in full first, works only in its clone and
      in throwaway copies, and runs every suite the plan names before it commits.
-   - It commits once. The title is `Added|Changed|Fixed|Removed(/scope): one sentence`,
+   - It commits once, in that clone. The title is `Added|Changed|Fixed|Removed(/scope): one sentence`,
      the scope being `/nino` for the kernel, `/feature` for the catalogue, a
-     module or file name where the change is one thing. The body says what and
-     why in prose; the trailers are the ones the harness hands it.
+     module or file name where the change is one thing. Only the title reaches
+     the repository, as the first line of the patch; the what and why go into
+     the report.
    - It reports the commit, a file-by-file summary, every test with its counts,
      and what is *open*: anything left out, deviating or uncertain, each with
      its reason.
-   - It never pushes and never rewrites history.
+   - It never pushes, never commits in the owner's checkout and never
+     rewrites history.
 3. **The review.** A second agent reads the whole diff against the plan.
    - It runs every suite in copies of its own, never in the work clone, with
      PHPStan, ESLint, `php -l`, `node --check` and `git diff --check`; it greps
@@ -60,8 +71,8 @@ fills it - a person or an agent - keeps to it.
    `git diff --binary <base>..<tip>`, the commit title as its first line `# ...`,
    applied on a fresh clone of the owner's branch, and the tree hash compared.
    The suites run once more and the numbers are recorded. The owner applies the
-   patch and pushes: GitHub is version control, and nothing in the chain
-   depends on it.
+   patch, commits it with that first line as the message and pushes: GitHub is
+   version control, and nothing in the chain depends on it.
 
 Coupled patches - a kernel change and the catalogue's half of it - are named as
 a pair, with the push order that keeps CI green.
@@ -495,7 +506,7 @@ or the recovery page.
 The five extension recipes linked from the table in section 3 and the feature
 manual [`docs/features.md`](docs/features.md) are part of this specification:
 every rule above applies inside them, and a change to a contract they describe
-updates the recipe or the manual in the same commit.
+updates the recipe or the manual in the same patch.
 
 ## 8. Security review required for every extension
 
@@ -620,7 +631,7 @@ browser capability or fixture was unavailable as not run, with the reason.
 A change to what a catalogue feature reads from the kernel - the page
 `tests/fixtures/unit-without-category`, `Nino.css`,
 the base unit's templates and keys, the feature contract - is also checked by
-the catalogue itself, before the push:
+the catalogue itself, before the patch is delivered:
 `NINO_ROOT=$PWD ../nino-features/bin/check.sh`, with
 [dapeio/nino-features](https://github.com/dapeio/nino-features) cloned beside
 it. A rename that spans both repositories is a coupled pair (section 2).
@@ -655,4 +666,4 @@ and the tests named in section 10 pass. In addition:
 - [ ] A feature's `key` is a unique slug, `version` is `major.minor.patch`, `nino` names the constraint it was written against - its floor is the kernel whose vocabulary the feature uses - `requires` lists feature keys and `data` the `/data/` files it owns. Every setting has a known type and a validating default (no default on a `secret`) and is read through `\Nino\Features::setting()` with a default. The unit is add-only safe: nothing relies on overwriting, no uninstall is promised, runtime routes live in `init()`; `upgrade()` migrates only the feature's own data and is idempotent, and an owner of `data/` registers `/nino/admin/restore`, and one of a database that is written in place registers `/nino/admin/backup` and hands over a copy that is whole.
 - [ ] A page unit keeps route and template separate, with one owner each; its `page-*.tpl` filename and display metadata are valid; sections have unique semantic IDs and stable fill paths; includes omit `.tpl` and resolve to shipped or copied files; required text, modules, image slots and Element types are supplied. Every key it delivers follows the grammar: `/template/<file name without .tpl>/<part>/<name>`, `/template/common/...` only in the base unit, no `/project` or `/_nino` key, the same keys in every language, and a template whose name has a dot or an upper-case letter carries no key of its own. A page's name, title and description are proposed by the manifest's `suggest`, never by a `/_nino` key in a text file. A page template the Builder reads is written back byte for byte.
 - [ ] Activation, API, shortcode, failure, denial and - for a module panel - its absence while the module is off are covered by a test; a feature's own test, `features/<Name>/tests/<key>-smoke.php`, loads `tests/harness.php` (three levels up or `NINO_ROOT`).
-- [ ] The documentation says what the code now does: the manual or recipe that states a changed contract changes in the same commit, a link into it still lands on a heading, and `README.de.md` follows `README.md` - English is canonical, the German mirrors it with the same commands and paths, so a change to one is made in both. Every other document is English only, except the developer guide in `docs/guide/`, which is German only.
+- [ ] The documentation says what the code now does: the manual or recipe that states a changed contract changes in the same patch, a link into it still lands on a heading, and `README.de.md` follows `README.md` - English is canonical, the German mirrors it with the same commands and paths, so a change to one is made in both. Every other document is English only, except the developer guide in `docs/guide/`, which is German only.
