@@ -418,11 +418,11 @@ cut.close( false );
 
 const button = ( name, danger ) => adminUi.iconButton( 'x', name, function() { pressed.push( name ) }, { small : true, danger : danger === true } );
 const spans = ( row ) => findAll( row, el => String( el.className ).split(' ').includes('nino-admin-menu') );
-const row3 = adminUi._rowActionsMenu( [ button('a'), button('b'), button('c', true) ] );
+const row3 = adminUi.rowActionsMenu( [ button('a'), button('b'), button('c', true) ] );
 
 check( 'a row with up to three actions is as it was: three buttons, no menu', spans( row3 ).length === 0 && findAll( row3, el => el.tagName === 'BUTTON' ).length === 3 );
 
-const row5 = attempt( () => adminUi._rowActionsMenu( [ button('a'), button('b'), button('c'), button('d', true), button('e') ] ) );
+const row5 = attempt( () => adminUi.rowActionsMenu( [ button('a'), button('b'), button('c'), button('d', true), button('e') ] ) );
 const row5Menu = row5 === false ? element('div') : spans( row5 )[0];
 const row5Items = findAll( row5Menu, el => el.getAttribute('role') === 'menuitem' );
 
@@ -430,6 +430,6 @@ check( 'with more the first two stand and the rest are in a menu named "More act
 	row5 !== false && row5.children.slice( 0, 2 ).map( el => el.getAttribute('aria-label') ).join() === 'a,b' && row5.children[2] === row5Menu && row5Items.map( el => el.textContent ).join() === 'c,e,d'
 	&& findAll( row5Menu, el => el.getAttribute('aria-haspopup') === 'menu' ).length === 1 && ( row5Items[2].click(), pressed[pressed.length - 1] === 'd' ) );
 check( 'a table that says two stand inline puts the third in the menu as well; a number outside 2 to 3 is the one nearest',
-	spans( adminUi._rowActionsMenu( [ button('a'), button('b'), button('c') ], 2 ) ).length === 1 && spans( adminUi._rowActionsMenu( [ button('a'), button('b'), button('c') ], 9 ) ).length === 0 && spans( adminUi._rowActionsMenu( [ button('a'), button('b'), button('c') ], 0 ) ).length === 0 );
+	spans( adminUi.rowActionsMenu( [ button('a'), button('b'), button('c') ], 2 ) ).length === 1 && spans( adminUi.rowActionsMenu( [ button('a'), button('b'), button('c') ], 9 ) ).length === 0 && spans( adminUi.rowActionsMenu( [ button('a'), button('b'), button('c') ], 0 ) ).length === 0 );
 
 done();

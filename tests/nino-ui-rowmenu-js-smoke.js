@@ -88,7 +88,7 @@ function row() {
 	[ 'a', 'b', 'c', 'd' ].forEach( name => { own[name] = w.ui.iconButton( 'x', name, function() { w.ui.confirm( 'destructive', asked( { opener : own[name] } ) ) }, { small : true } ) } );
 	own.c.addEventListener( 'click', function() { own.seen = own.c.closest('tr') } );
 
-	const actions = w.ui._rowActionsMenu( [ own.a, own.b, own.c, own.d ] );
+	const actions = w.ui.rowActionsMenu( [ own.a, own.b, own.c, own.d ] );
 
 	cell.appendChild( actions );
 

@@ -1221,8 +1221,9 @@
 		},
 
 		/**
-		 *	The buttons at the end of a row of a table: up to `inline` of them stand as they are (see rowActions()); with more, the first two
-		 *	stand and the rest are in a menu behind one icon button, "More actions" - the one that takes something away last. An item of the menu
+		 *	The buttons at the end of a row of a table or of a tile of one's own, any number of them: up to `inline` of them stand as they are (see rowActions(),
+		 *	which refuses a fourth); with more, the first two stand - the buttons given, an icon or a word - and the rest are in a menu behind one icon button, "More actions",
+		 *	three in view - the one that takes something away last. table() and directory() call it for `actions( row )`; a tile or a row a panel draws itself calls it too. An item of the menu
 		 *	is named by the name of its button (aria-label, title or text) and presses it; the button is in the row, hidden, while a dialog of its handler is open, and gives the focus to the menu button
 		 *
 		 *	@param		{Array}			buttons				Elements made by button() or iconButton()
@@ -1230,7 +1231,7 @@
 		 *
 		 *	@return		{Element}									<span class="nino-admin-row-actions">
 		 */
-		_rowActionsMenu : function( buttons, inline ) {
+		rowActionsMenu : function( buttons, inline ) {
 
 			const given = ( buttons || [] ).filter( function( button ) { return button !== null && button !== undefined } );
 			const limit = Math.min( 3, Math.max( 2, Math.floor( Number( inline ) ) || 3 ) );
@@ -7112,8 +7113,8 @@
 		 *	@param		{Function}	[options.searchText]	searchText( row ) answers more text of a row that the search reads beside the columns' values - a key, a description
 		 *	@param		{string}		[options.query]				What the search holds to begin with, for a table that is drawn again
 		 *	@param		{Function}	[options.onQuery]			Called with what was typed in the search
-		 *	@param		{Function}	[options.actions]			actions( row ) answers the small buttons of a row (at most three, the one that takes something
-		 *																					away last, see rowActions()), drawn in a last column that has no head and stands at the right
+		 *	@param		{Function}	[options.actions]			actions( row ) answers the small buttons of a row - any number, the one that takes something
+		 *																					away last; those beyond actionsInline are in a menu (see rowActionsMenu()) - drawn in a last column that has no head and stands at the right
 		 *	@param		{number}		[options.pageSize]		Initial rows per page (default 50)
 		 *	@param		{Array}			[options.pageSizes]		Offered sizes (default [50,100,150])
 		 *	@param		{Function}	[options.onRowClick]	Called with the row object, on a click of the row and on Enter or Space
@@ -7825,7 +7826,7 @@
 						td.className = 'nino-admin-table-actions';
 
 						if( typeof options.actions === 'function' )
-							td.appendChild( Nino.adminUi._rowActionsMenu( options.actions( row ), options.actionsInline ) );
+							td.appendChild( Nino.adminUi.rowActionsMenu( options.actions( row ), options.actionsInline ) );
 
 						// A row that opens says so
 						if( typeof options.onRowClick === 'function' ) {
