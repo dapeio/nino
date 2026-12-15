@@ -527,12 +527,12 @@ unset( $appData['./nino/callbacks']['/nino/components/looks'] );
 } );
 $looks = \Nino\Components::looks( $appData, 'card' );
 check( 'labels of the answer of a callback come with the looks, as text or as a locale map, regular first, and the standard the callback chose',
-	$looks === [ 'standard' => 'poster', 'looks' => [ 'regular' => [ 'de_DE' => 'Normal' ], 'poster' => 'Poster' ], 'grounds' => [] ] );
+	$looks === [ 'standard' => 'poster', 'looks' => [ 'regular' => [ 'de_DE' => 'Normal' ], 'poster' => 'Poster' ], 'grounds' => [], 'mods' => [] ] );
 check( 'a label that is no label falls away and its look stays; a label of a word the answer does not name is not taken',
-	\Nino\Components::looks( $appData, 'card-title' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'soft' => null ], 'grounds' => [] ] && isset( $looks['looks']['ghost'] ) === false );
+	\Nino\Components::looks( $appData, 'card-title' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'soft' => null ], 'grounds' => [], 'mods' => [] ] && isset( $looks['looks']['ghost'] ) === false );
 check( 'a component whose answer carries no labels has the words of its schema with none, and a name that is no component has no looks',
-	\Nino\Components::looks( $appData, 'section-wrap' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'band' => null ], 'grounds' => [] ]
-	&& \Nino\Components::looks( $appData, 'nobody-here' ) === [ 'standard' => 'regular', 'looks' => [], 'grounds' => [] ] );
+	\Nino\Components::looks( $appData, 'section-wrap' ) === [ 'standard' => 'regular', 'looks' => [ 'regular' => null, 'band' => null ], 'grounds' => [], 'mods' => [] ]
+	&& \Nino\Components::looks( $appData, 'nobody-here' ) === [ 'standard' => 'regular', 'looks' => [], 'grounds' => [], 'mods' => [] ] );
 unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
 
 // The ground a look stands on: the class of the contract of the grounds, where the call says no ground of its own
@@ -581,6 +581,52 @@ check( 'a ground of the answer that is a word of the grounds but no option of th
 $grounded = \Nino\Components::looks( $appData, 'section-wrap' );
 check( 'looks() names the grounds of the looks that stand on one, as look => word - and a component without the attribute and one without a ground have an empty list',
 	$grounded['grounds'] === [ 'bar' => 'primary' ] && \Nino\Components::looks( $appData, 'section-row' )['grounds'] === [] && \Nino\Components::looks( $appData, 'card' )['grounds'] === [ 'dark-side' => 'dark' ] );
+// The additions: the words of MODS a component has come in the answer of the hook as mods, and draw one class each behind the look and the ground
+$modPage = '[section-wrap look="bar"][/section-wrap][g-plate look="pale"][g-plate][g-tall look="loud"][/g-tall][card][/card]';
+$plain = $draw( $modPage );
+check( 'a page whose calls name no mod is drawn as it is drawn without the additions: the same bytes, with an empty mod, a bare mod and a mod no component has', $plain === '<section class="section-wrap section-wrap--look-bar section-wrap--ground-primary"></section><i class="g-plate g-plate--look-pale" data-g="alt"></i><i class="g-plate" data-g="base"></i><i class="g-tall g-tall--look-loud"></i><article class="card card--look-dark-side card--ground-dark"></article>'
+	&& $draw( str_replace( [ '[section-wrap look="bar"]', '[g-plate look="pale"]', '[card]' ], [ '[section-wrap look="bar" mod=""]', '[g-plate look="pale" mod]', '[card mod="caps pill"]' ], $modPage ) ) === $plain );
+$modHooked = static function( array $mods ) use ( &$appData ): void {
+	unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
+	\Nino\Callbacks::registerCallback( $appData, \Nino\Components::LOOKS, static function( array &$appData, mixed &$args ) use ( $mods ): ?array {
+		return match( $args['name'] ) {
+			'section-wrap'	=> [ 'name' => 'section-wrap', 'looks' => [ 'regular', 'bar' ], 'standard' => 'regular', 'grounds' => [ 'bar' => 'primary' ], 'mods' => $mods ],
+			'g-plate'		=> [ 'name' => 'g-plate', 'looks' => [ 'regular', 'pale' ], 'standard' => 'regular', 'mods' => [ 'caps' ] ],
+			'card'			=> [ 'name' => 'card', 'looks' => [ 'regular' ], 'standard' => 'regular', 'mods' => 'caps' ],
+			default			=> null,
+		};
+	} );
+};
+$modHooked( [ 'shadow', 'dense', 'caps', 'pill', 'airy' ] );
+$out = $draw( '[section-wrap look="bar" mod="pill shadow caps"][/section-wrap]' );
+check( 'mod: a word the component has draws the class <name>--mod-<word> behind the class of the look and of the ground, in the order of the axes and not of the call',
+	$out === '<section class="section-wrap section-wrap--look-bar section-wrap--ground-primary section-wrap--mod-pill section-wrap--mod-caps section-wrap--mod-shadow"></section>' );
+check( 'mod: ...inside an axis in the order of its words, and a word written twice, a break between words and a tab are one class each',
+	$draw( '[section-wrap mod="dense  dense"][/section-wrap]' ) === '<section class="section-wrap section-wrap--mod-dense"></section>' && $draw( "[section-wrap mod=\"pill\tcaps\"][/section-wrap]" ) === '<section class="section-wrap section-wrap--mod-pill section-wrap--mod-caps"></section>' );
+check( 'mod: a word of an axis a call names twice is drawn for neither, and the words of the other axes are drawn; a word nobody knows and a word the component has not fall away without a word',
+	$draw( '[section-wrap mod="airy dense caps nope accent"][/section-wrap]' ) === '<section class="section-wrap section-wrap--mod-caps"></section>' && $draw( '[section-wrap mod="airy small"][/section-wrap]' ) === '<section class="section-wrap section-wrap--mod-airy"></section>' );
+check( 'mod: a call without a mod, with an empty one and with a bare one draws what it draws where the component has additions - none of them', $draw( '[section-wrap][/section-wrap][section-wrap mod=""][/section-wrap][section-wrap mod][/section-wrap]' ) === str_repeat( '<section class="section-wrap"></section>', 3 ) );
+check( 'mod: a word of the answer of a component is the word of that component alone', $draw( '[g-plate mod="caps dense"][g-plate look="pale" mod="caps"]' ) === '<i class="g-plate g-plate--mod-caps" data-g="base"></i><i class="g-plate g-plate--look-pale g-plate--mod-caps" data-g="base"></i>' );
+$looked = \Nino\Components::looks( $appData, 'section-wrap' );
+check( 'looks() names the additions the component has, in the order of Components::MODS and each once; a component the hook gives none has an empty list',
+	$looked['mods'] === [ 'dense', 'airy', 'pill', 'caps', 'shadow' ] && \Nino\Components::looks( $appData, 'section-row' )['mods'] === [] && array_keys( $looked ) === [ 'standard', 'looks', 'grounds', 'mods' ] );
+$modHooked( [ 'caps', 'caps', 'pill' ] );
+check( 'mod: ...a word the answer names twice is one', \Nino\Components::looks( $appData, 'section-wrap' )['mods'] === [ 'pill', 'caps' ] );
+$said = $logged( static function() use ( $draw, &$out ): void {
+	$out = $draw( '[card mod="caps"][/card][section-wrap look="bar" mod="caps"][/section-wrap]' );
+} );
+check( 'mod: an answer whose mods are no list of words of the additions is a notice for the component and it has none; its looks stand', count( $said ) === 1 && str_contains( $out, 'card--mod' ) === false && str_contains( $out, 'section-wrap--look-bar section-wrap--ground-primary section-wrap--mod-caps' ) === true );
+unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
+\Nino\Callbacks::registerCallback( $appData, \Nino\Components::LOOKS, static fn( array &$appData, mixed &$args ): ?array => $args['name'] === 'section-wrap' ? [ 'name' => 'section-wrap', 'looks' => 'bad', 'standard' => 'regular', 'mods' => [ 'caps' ] ] : null );
+$logged( static function() use ( $draw, &$out ): void {
+	$out = $draw( '[section-wrap look="band" mod="caps"][/section-wrap]' );
+} );
+check( 'mod: an answer whose looks are malformed gives the component no additions either: the schema stands, and a schema has none', $out === '<section class="section-wrap section-wrap--look-band"></section>' && \Nino\Components::looks( $appData, 'section-wrap' )['mods'] === [] );
+$modHooked( [ 'caps', 'wobble' ] );
+$said = $logged( static function() use ( $draw, &$out ): void {
+	$out = $draw( '[section-wrap look="bar" mod="caps"][/section-wrap]' );
+} );
+check( 'mod: ...so is a list that holds a word that is none of the additions, and one that is no list', count( $said ) === 1 && $out === '<section class="section-wrap section-wrap--look-bar section-wrap--ground-primary"></section>' && \Nino\Components::looks( $appData, 'section-wrap' )['mods'] === [] );
 unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
 $withLabels = \Nino\Components::validate( 'v-labels', [ 'label' => 'V', 'looks' => [ 'soft' ], 'labels' => [ 'soft' => 'Soft surface', 'gone' => 'Gone', 'regular' => [ 'de_DE' => '' ] ] ] );
 check( 'a schema may label its own looks: those that are labels of words it names are kept, and a schema without labels has no key for them',
@@ -1028,6 +1074,7 @@ $refused = [
 	[ 'an attribute called class', 'x', $attribute( $choice, 'class' ), '"class"' ],
 	[ 'an attribute called text', 'x', $attribute( $choice, 'text' ), '"text"' ],
 	[ 'an attribute called look', 'x', $attribute( $choice, 'look' ), '"look"' ],
+	[ 'an attribute called mod', 'x', $attribute( $choice, 'mod' ), '"mod"' ],
 	[ 'an attribute called lang', 'x', $attribute( $choice, 'lang' ), '"lang"' ],
 	[ 'an attribute called id that is no id', 'x', $attribute( [ 'type' => 'string', 'default' => '' ], 'id' ), '"id"' ],
 	[ 'two attributes of the type id', 'x', $ok + [ 'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '' ], 'anchor' => [ 'type' => 'id', 'default' => '' ] ] ], 'attribute "anchor"' ],

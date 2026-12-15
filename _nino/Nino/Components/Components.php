@@ -193,11 +193,13 @@ namespace Nino {
 		public const string CODE_HTML = 'html';
 
 		// What check() finds besides: a name that is no component (F1) and one that is a shortcode, which has no schema; a look the
-		// component does not know (F2); a value outside what its attribute takes and an attribute the schema does not name (F3); a
-		// component at a place that is not meant for it (F7); an id that stands twice; a text between calls that holds html
+		// component does not know (F2); an addition that is no word of MODS, one the component does not have, two of one axis; a value
+		// outside what its attribute takes and an attribute the schema does not name (F3); a component at a place that is not meant
+		// for it (F7); an id that stands twice; a text between calls that holds html
 		public const string CODE_UNKNOWN = 'unknown';
 		public const string CODE_BARE = 'bare';
 		public const string CODE_LOOK = 'look';
+		public const string CODE_MOD = 'mod';
 		public const string CODE_OUTSIDE = 'outside';
 		public const string CODE_FOREIGN = 'foreign';
 		public const string CODE_PLACE = 'place';
@@ -230,7 +232,25 @@ namespace Nino {
 		// The names an attribute may not take: what the drawing writes besides the attributes
 		// (the fixed text is read from 'text' by a component whose source is a text), and the two marks a tool writes at the root
 		// of a block it put into a page - block and variant, which check() takes at such a root and the drawing never writes
-		public const array RESERVED = [ 'value', 'source', 'content', 'class', 'text', 'look', 'lang', 'block', 'variant' ];
+		public const array RESERVED = [ 'value', 'source', 'content', 'class', 'text', 'look', 'mod', 'lang', 'block', 'variant' ];
+
+		// The additions a call may name in mod, by axis: an addition only sets token values of its component (a theme says
+		// in part.json which additions a component has and their values), at most one word per axis, a word in one axis
+		// only. The drawing writes them in this order. Edge, reveal and scroll hold no word until one goes without CSS.
+		public const array MODS = [
+			'density' => [ 'dense', 'airy', 'slim', 'tall' ],
+			'size' => [ 'small', 'large' ],
+			'corner' => [ 'square', 'round', 'pill' ],
+			'type' => [ 'caps', 'bold', 'light', 'italic' ],
+			'colour' => [ 'accent', 'quiet', 'ink' ],
+			'depth' => [ 'shadow' ],
+			'layout' => [ 'center', 'stacked', 'spread', 'columns' ],
+			'fill' => [ 'dots', 'spotlight' ],
+			'line' => [ 'divider', 'stripe', 'plain' ],
+			'edge' => [],
+			'reveal' => [],
+			'scroll' => [],
+		];
 
 		// The sides of a page a root of a block may be of: the page itself, its header, its footer
 		public const array SIDES = [ 'page', 'header', 'footer' ];
@@ -2759,6 +2779,8 @@ namespace Nino {
 		 *	  content is its own. Neither is looked into
 		 *	- CODE_LOOK (F2) a look that the list of the component does not have - the schema's and what the callbacks of
 		 *	  '/nino/components/looks' add; the detail is the word
+		 *	- CODE_MOD a word of mod that is none of MODS (the detail is the word), a word of MODS that the component does not have under the answer of
+		 *	  '/nino/components/looks' (the detail is the word), or two words of one axis (the detail is the two, 'dense+airy', in the order written)
 		 *	- CODE_OUTSIDE (F3) a value that is none of what its attribute takes; CODE_FOREIGN an attribute the schema does not
 		 *	  name; the detail is the attribute. The attributes block and variant are the marks of a block a tool put into a page: check() takes
 		 *	  both, with any value, on a call of the top level whose schema says 'block' - the root of a page, a header or a footer - and
@@ -2994,6 +3016,15 @@ namespace Nino {
 
 					if( is_string( $raw ) === true && in_array( $raw, self::_looks( $appData, $run, $name, $schema )[0], true ) === false )
 						$findings[] = [ 'code' => self::CODE_LOOK, 'detail' => substr( $raw, 0, self::NAME_LENGTH ) ];
+
+					continue;
+				}
+
+				if( $attribute === 'mod' ) {
+
+					if( is_string( $raw ) === true )
+						foreach( self::_modFindings( $raw, self::_looks( $appData, $run, $name, $schema )[4] ) as $detail )
+							$findings[] = [ 'code' => self::CODE_MOD, 'detail' => substr( $detail, 0, self::NAME_LENGTH ) ];
 
 					continue;
 				}
@@ -3847,7 +3878,7 @@ namespace Nino {
 			}
 
 			// 3. The look
-			[ $looks, $standard, , $grounds ] = self::_looks( $appData, $run, $name, $schema );
+			[ $looks, $standard, , $grounds, $mods ] = self::_looks( $appData, $run, $name, $schema );
 
 			$look = is_string( $given['look'] ?? null ) === true && in_array( $given['look'], $looks, true ) === true ? $given['look'] : $standard;
 
@@ -3864,6 +3895,11 @@ namespace Nino {
 				else
 					$fills['[[ground]]'] = $args['ground'];
 			}
+
+			// The additions the call names: the words of MODS the component has, none of an axis that is named twice, in the order of MODS
+			if( is_string( $given['mod'] ?? null ) === true )
+				foreach( self::_modsDrawn( $given['mod'], $mods ) as $word )
+					$class .= ' '. $name. '--mod-'. $word;
 
 			// 4. The source, and 5. nothing to say is nothing drawn
 			$value = '';
@@ -4462,6 +4498,8 @@ namespace Nino {
 		 *	(E_USER_NOTICE, once for the name in a request), and the schema stands. Asked once for a name in a drawing.
 		 *	An answer may carry 'labels', look => label: those of the words the list holds that are labels
 		 *	(see _labels()) are taken, over the schema's; the rest falls away and the looks stay.
+		 *	An answer may carry 'mods', a list of words of MODS: the additions the component has. A list that is no list of such words is a notice
+		 *	(once for the name in a request) and the component has none; its looks stand. A schema has none.
 		 *	An answer may carry 'grounds', look => word: the ground a look stands on. Those whose look is in the list and whose word is an
 		 *	option of the attribute ground of the component, but not none, are taken; the rest falls away. A component without that attribute has none
 		 *
@@ -4470,7 +4508,7 @@ namespace Nino {
 		 *	@param		string		$name
 		 *	@param		array			$schema
 		 *
-		 *	@return 	array										[ the looks, the standard, the labels: look => label, the grounds: look => word ]
+		 *	@return 	array										[ the looks, the standard, the labels: look => label, the grounds: look => word, the mods: the words of MODS the component has ]
 		 */
 		private static function _looks( array &$appData, array &$run, string $name, array $schema ): array {
 
@@ -4499,12 +4537,131 @@ namespace Nino {
 
 				self::_notice( $appData, 'looks '. $name, 'Components: the looks a callback answered for "'. $name. '" are no list of words that holds regular with a standard in it; the schema\'s stand' );
 
-				return $run['looks'][$name] = [ $schema['looks'], 'regular', $schema['labels'] ?? [], [] ];
+				return $run['looks'][$name] = [ $schema['looks'], 'regular', $schema['labels'] ?? [], [], [] ];
 			}
+
+			$mods = self::_mods( $appData, $name, $answer['mods'] ?? [] );
 
 			$labels = self::_labels( is_array( $answer['labels'] ?? null ) === true ? $answer['labels'] : [], $list ) + ( $schema['labels'] ?? [] );
 
-			return $run['looks'][$name] = [ $list, $standard, $labels, self::_grounds( is_array( $answer['grounds'] ?? null ) === true ? $answer['grounds'] : [], $list, $schema ) ];
+			return $run['looks'][$name] = [ $list, $standard, $labels, self::_grounds( is_array( $answer['grounds'] ?? null ) === true ? $answer['grounds'] : [], $list, $schema ), $mods ];
+		}
+
+		/**
+		 *	The additions a hook answers for a component: a list of words of MODS, each of them once. Anything else is a notice and no additions
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$name
+		 *	@param		mixed			$given				The key 'mods' of the answer
+		 *
+		 *	@return 	array										The words, in the order of MODS
+		 */
+		private static function _mods( array &$appData, string $name, mixed $given ): array {
+
+			$all = array_merge( ...array_values( self::MODS ) );
+			$right = is_array( $given ) === true && array_is_list( $given ) === true;
+
+			if( $right === true )
+				foreach( $given as $word )
+					$right = $right && is_string( $word ) === true && in_array( $word, $all, true ) === true;
+
+			if( $right === false ) {
+
+				self::_notice( $appData, 'mods '. $name, 'Components: the mods a callback answered for "'. $name. '" are no list of the words of Components::MODS; the component has none' );
+
+				return [];
+			}
+
+			return array_values( array_filter( $all, static fn( string $word ): bool => in_array( $word, $given, true ) ) );
+		}
+
+		/**
+		 *	The words of a mod of a call, once each
+		 *
+		 *	@param		string		$raw
+		 *
+		 *	@return 	array										The words in the order written
+		 */
+		private static function _modWords( string $raw ): array {
+
+			return array_values( array_unique( preg_split( '/\s+/', $raw, -1, PREG_SPLIT_NO_EMPTY ) ?: [] ) );
+		}
+
+		/**
+		 *	The axes of MODS in which the words of a call stand more than once
+		 *
+		 *	@param		array			$words				Words of a call
+		 *
+		 *	@return 	array										axis => the words of the call in it, in the order written
+		 */
+		private static function _modTwice( array $words ): array {
+
+			$twice = [];
+
+			foreach( self::MODS as $axis => $of ) {
+
+				$in = array_values( array_filter( $words, static fn( string $word ): bool => in_array( $word, $of, true ) ) );
+
+				if( count( $in ) > 1 )
+					$twice[$axis] = $in;
+			}
+
+			return $twice;
+		}
+
+		/**
+		 *	What is against the mod of a call, as the details of CODE_MOD: a word that is none of MODS, the words of an axis named twice
+		 *	joined by a plus (an axis a word of which the component has not is told so, and not for the word too), and a word of
+		 *	MODS the component does not have
+		 *
+		 *	@param		string		$raw
+		 *	@param		array			$has					The words of MODS the component has
+		 *
+		 *	@return 	array
+		 */
+		private static function _modFindings( string $raw, array $has ): array {
+
+			$words = self::_modWords( $raw );
+			$all = array_merge( ...array_values( self::MODS ) );
+			$twice = self::_modTwice( $words );
+			$told = [];
+			$found = [];
+
+			foreach( $twice as $in ) {
+
+				$found[] = implode( '+', $in );
+				$told = array_merge( $told, $in );
+			}
+
+			foreach( $words as $word )
+				if( in_array( $word, $all, true ) === false || ( in_array( $word, $told, true ) === false && in_array( $word, $has, true ) === false ) )
+					$found[] = $word;
+
+			return $found;
+		}
+
+		/**
+		 *	The classes a call draws for its mod: the words of MODS that the component has, none of an axis the call names twice,
+		 *	ordered by the axes of MODS and inside an axis by the words of MODS. The rest falls away without a word
+		 *
+		 *	@param		string		$raw
+		 *	@param		array			$has					The words of MODS the component has
+		 *
+		 *	@return 	array
+		 */
+		private static function _modsDrawn( string $raw, array $has ): array {
+
+			$words = self::_modWords( $raw );
+			$twice = self::_modTwice( $words );
+			$drawn = [];
+
+			foreach( self::MODS as $axis => $of )
+				if( isset( $twice[$axis] ) === false )
+					foreach( $of as $word )
+						if( in_array( $word, $words, true ) === true && in_array( $word, $has, true ) === true )
+							$drawn[] = $word;
+
+			return $drawn;
 		}
 
 		/**
@@ -4577,24 +4734,24 @@ namespace Nino {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$name					A component
 		 *
-		 *	@return 	array										[ 'standard' => word, 'looks' => word => label (text or locale => text map) or null, 'grounds' => look => word ], regular first;
-		 *																'grounds' names the looks that stand on a ground and the word of it; [ 'standard' => 'regular', 'looks' => [], 'grounds' => [] ] for a name that is no component
+		 *	@return 	array										[ 'standard' => word, 'looks' => word => label (text or locale => text map) or null, 'grounds' => look => word, 'mods' => [ word, ... ] ], regular first;
+		 *																'grounds' names the looks that stand on a ground and the word of it, 'mods' the words of MODS the component has, in the order of MODS; [ 'standard' => 'regular', 'looks' => [], 'grounds' => [], 'mods' => [] ] for a name that is no component
 		 */
 		public static function looks( array &$appData, string $name ): array {
 
 			$schema = $appData[self::REGISTRY][$name] ?? null;
 
 			if( is_array( $schema ) === false )
-				return [ 'standard' => 'regular', 'looks' => [], 'grounds' => [] ];
+				return [ 'standard' => 'regular', 'looks' => [], 'grounds' => [], 'mods' => [] ];
 
 			$run = [ 'looks' => [] ];
-			[ $words, $standard, $labels, $grounds ] = self::_looks( $appData, $run, $name, $schema );
+			[ $words, $standard, $labels, $grounds, $mods ] = self::_looks( $appData, $run, $name, $schema );
 			$looks = [];
 
 			foreach( $words as $word )
 				$looks[$word] = $labels[$word] ?? null;
 
-			return [ 'standard' => $standard, 'looks' => $looks, 'grounds' => $grounds ];
+			return [ 'standard' => $standard, 'looks' => $looks, 'grounds' => $grounds, 'mods' => $mods ];
 		}
 
 		/**

@@ -1446,7 +1446,8 @@ namespace Nino {
 						continue;
 					}
 
-					if( $finding['code'] !== \Nino\Components::CODE_LOOK )
+					// A look or an addition the active theme lacks is no fault of the block: it draws without it
+					if( $finding['code'] !== \Nino\Components::CODE_LOOK && $finding['code'] !== \Nino\Components::CODE_MOD )
 						return $what. ', at '. $position. ': '. $finding['code']. ( $finding['detail'] === '' ? '' : ' ('. self::_shown( (string) $finding['detail'] ). ')' ). ' - against the rules of the register';
 				}
 
@@ -1618,6 +1619,30 @@ namespace Nino {
 
 					$looks[$name] = array_values( array_unique( array_merge( $looks[$name] ?? [], [ $node['a']['look'] ] ) ) );
 					sort( $looks[$name] );
+				}
+
+				// The additions, whatever the theme: words of Components::MODS, one of an axis. Whether the theme has them is for the drawing
+				if( is_string( $node['a']['mod'] ?? null ) === true ) {
+
+					$words = preg_split( '/\s+/', $node['a']['mod'], -1, PREG_SPLIT_NO_EMPTY ) ?: [];
+					$axes = [];
+
+					foreach( array_unique( $words ) as $word ) {
+
+						$axis = null;
+
+						foreach( \Nino\Components::MODS as $key => $of )
+							if( in_array( $word, $of, true ) === true )
+								$axis = $key;
+
+						if( $axis === null )
+							return 'the mod of "'. self::_shown( $name ). '" names "'. self::_shown( $word ). '", which is no word of the additions';
+
+						if( isset( $axes[$axis] ) === true )
+							return 'the mod of "'. self::_shown( $name ). '" names two words of one axis, "'. $axes[$axis]. '" and "'. $word. '"';
+
+						$axes[$axis] = $word;
+					}
 				}
 
 				$loop = is_string( $node['s'] ?? null ) === true && isset( \Nino\Elements::PLACEHOLDERS[$node['s']] ) === true;

@@ -360,6 +360,28 @@ $look = blocksParts();
 $look['tpl'] = str_replace( 'id="probe-1"', 'id="probe-1" look="soft"', $look['tpl'] );
 check( 'a look the register does not have is no fault: the block names it and the tool says what it appears as', \Nino\Blocks::validate( $appData, 'probe', $look )['looks'] === [ 'band-col' => [ 'soft' ] ] );
 
+// The additions a block names: words of Components::MODS, one of an axis, whatever the theme; a word the theme lacks is no fault and draws without it
+$modded = static function( string $mod ): array {
+
+	$parts = blocksParts();
+	$parts['tpl'] = str_replace( 'id="probe-1"', 'id="probe-1" mod="'. $mod. '"', $parts['tpl'] );
+
+	return $parts;
+};
+$answer = \Nino\Blocks::validate( $appData, 'probe', $modded( 'caps pill' ) );
+check( 'a mod the block names is no fault where the theme has none of the words: the block is valid and its answer has the keys of a block that names no mod',
+	is_array( $answer ) === true && array_keys( $answer ) === array_keys( \Nino\Blocks::validate( $appData, 'probe', blocksParts() ) ) );
+check( 'a word the block names twice in a mod is one word: the block is valid', is_array( \Nino\Blocks::validate( $appData, 'probe', $modded( 'caps caps' ) ) ) === true );
+$refusedOne = \Nino\Blocks::validate( $appData, 'probe', $modded( 'caps nope' ) );
+$refusedTwo = \Nino\Blocks::validate( $appData, 'probe', $modded( 'dense airy' ) );
+check( 'a mod word that is none of the additions, and two words of one axis, refuse the block - with no theme that has them',
+	is_string( $refusedOne ) === true && str_contains( $refusedOne, 'nope' ) === true && is_string( $refusedTwo ) === true && str_contains( $refusedTwo, 'dense' ) === true && str_contains( $refusedTwo, 'airy' ) === true );
+\Nino\Callbacks::registerCallback( $appData, \Nino\Components::LOOKS, static fn( array &$appData, mixed &$args ): ?array => $args['name'] === 'band-col' ? $args + [ 'mods' => [ 'caps', 'pill' ] ] : null );
+check( 'a block that names an addition the active theme has draws its class, one it lacks draws without it, and the block is valid either way',
+	is_array( \Nino\Blocks::validate( $appData, 'probe', $modded( 'caps dense' ) ) ) === true && is_string( \Nino\Blocks::validate( $appData, 'probe', $modded( 'dense airy' ) ) ) === true
+	&& str_contains( blocksDraw( $appData, '[band-wrap][band-row][band-col mod="pill dense caps"][/band-col][/band-row][/band-wrap]' ), 'band-col--mod-pill band-col--mod-caps"' ) === true );
+unset( $appData['./nino/callbacks'][\Nino\Components::LOOKS] );
+
 // The marks block and variant: a call of the top level that is the root of a block takes them and the drawing never writes them; anywhere else they are no attribute, as any word the schema does not name
 $gone = 'variant';
 $old = blocksParts();
