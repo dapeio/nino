@@ -1681,7 +1681,7 @@ other's complete stylesheets for a handful of classes; copy the class you need
 into the panel that needs it, or promote it to the design system - never
 restate the shell. Every rule of a panel stylesheet is loaded on every screen
 of the workbench, so scope every one of them to the panel's own root
-(`#pd-app .pd-canvas`, `#features-list .admin-features-head`) - a bare `body {}` or
+(`#pd-app .pd-canvas`, `#features-list .nino-admin-table .nino-admin-list-copy`) - a bare `body {}` or
 `code {}` in a panel file lands on the whole workbench.
 
 ### The five rules

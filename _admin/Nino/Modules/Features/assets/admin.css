@@ -18,33 +18,11 @@
 
 @layer nino.tool {
 
-/*	The category stands in the head of the pane, in the slot the shell keeps for actions; only where the script
-	was drawn without a head does it stand in a row of the list. */
+/*	The tab strip stands in a row of the list where the script was drawn without a head of the pane. */
 #features-list .admin-features-head {
 	display: flex;
 	justify-content: flex-end;
 	margin-bottom: var(--nino-admin-space-5);
-}
-
-/*	The category, a labelled select, is one line: the word and the control. It never shrinks past the width of its
-	longest option, because a select whose text is cut off says nothing about what is currently selected - which is
-	the one thing it has to say while a filtered list is being read. */
-#admin-content-features .admin-panel-actions .admin-features-category,
-#features-list .admin-features-head > .admin-features-category {
-	display: flex;
-	flex: 0 0 auto;
-	align-items: center;
-	gap: var(--nino-admin-space-3);
-}
-
-/*	Not drawn while a feature's own view is on screen: the display above would otherwise outrank the attribute. */
-#admin-content-features .admin-features-category[hidden] {
-	display: none;
-}
-
-#admin-content-features .admin-features-category select {
-	width: auto;
-	max-width: 14rem;
 }
 
 /*	The name of a row of a table: the line under it is one line, cut where it does not fit, and what has to be

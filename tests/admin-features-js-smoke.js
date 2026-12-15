@@ -81,7 +81,7 @@ mount.id = 'features-list';
 const screen = element('div');
 screen.id = 'features-detail';
 // The pane the shell renders both into, with the head that names the panel over them (see Panels::panesHtml()):
-// where the strip of the tabs and the category go
+// where the strip of the tabs goes; the slot for actions stays empty
 const pane = element('div');
 pane.setAttribute( 'data-panel', 'features' );
 const paneHead = element('div');
@@ -338,15 +338,57 @@ search().value = '';
 fire( search(), 'input' );
 fire( strip()[0], 'click' );
 
-// The category stands in the head of the pane, where the shell keeps a slot for actions, and narrows every tab
-const category = function() { return byTag( paneActions.children[0], 'select' )[0] };
-check( 'the category is a labelled select in the slot for actions of the pane head - the list takes no row of its own for it - offering what is on screen, the features without one last',
-	category().tagName === 'SELECT' && paneActions.children[0].tagName === 'LABEL' && mount.children[0] === tabContent() && byTag( category(), 'option' ).map( function( o ) { return o.value } ).join('|') === '|ui|content|system|' );
+// The category stands in the toolbar of the table, left of its search, and narrows every tab; the slot for actions of the pane head stays empty
+const category = function() { return findAll( pane, function( el ) { return el.id === 'features-category' } )[0] };
+const toolbar = function() { return category()?.parentNode };
+check( 'the category is a select with its name for a screen reader in the toolbar of the table, before the search, in the content - the slot for actions of the pane head stays empty - offering what is on screen, the features without one last',
+	category()?.tagName === 'SELECT' && category().attributes['aria-label'] === text('/_admin/features/label/category') && paneActions.children.length === 0 && tabContent().contains( category() )
+	&& toolbar()?.children.indexOf( category() ) === 0 && toolbar().children.some( function( child, at ) { return at > 0 && child.contains( search() ) } )
+	&& byTag( category(), 'option' ).map( function( o ) { return o.value } ).join('|') === '|ui|content|system|'
+	&& byTag( category(), 'option' )[0].textContent === text('/_admin/features/label/category-all') );
 category().value = 'content';
 fire( category(), 'change' );
-check( 'picking one narrows the rows and the count of every tab, and the pick survives the drawing it triggers', rowKeys( mount ) === 'sample' && chips() === '1|0|0|0' && category().value === 'content' );
+check( 'picking one narrows the rows and the count of every tab, and the pick survives the drawing it triggers, with the focus on the select that is drawn', rowKeys( mount ) === 'sample' && chips() === '1|0|0|0' && category().value === 'content'
+	&& focused() === category() && paneActions.children.length === 0 );
+
+// A category that empties a tab leaves the select and the search where they are, so that the choice can be taken back
+fire( strip()[1], 'click' );
+check( 'a category that leaves the Inactive tab no row keeps the select and the search, and says what the tab finds nothing with the sentence of the table - and the choice holds over the tab',
+	category()?.value === 'content' && search() !== undefined && rowKeys( mount ) === '' && findAll( tabContent(), function( el ) { return hasClass( el, 'nino-admin-empty' ) } )[0].textContent === text('/_admin/features/hint/nomatch') );
 category().value = '';
 fire( category(), 'change' );
+check( 'taking the choice back from there lists the rows of the tab, and the focus is on the select', rowKeys( mount ) === 'old,fresh,bundled' && focused() === category() && chips() === '2|3|0|0' );
+fire( strip()[0], 'click' );
+
+// No select where there is nothing to narrow, and not on the Applications tab
+{
+	// A catalogue that came: the Applications tab draws a table, which has no select for the category
+	const cache = panel._cache;
+	panel._cache = CACHE;
+	fire( strip()[3], 'click' );
+	check( 'the Applications tab has no category select, though its table has the search', category() === undefined && search() !== undefined && paneActions.children.length === 0 );
+	panel._cache = cache;
+}
+fire( strip()[0], 'click' );
+check( 'the select is back with the tab that has one, holding what it held', category() !== undefined && category().value === '' );
+{
+	const features = panel._features;
+	panel._features = features.filter( function( f ) { return f.category === 'ui' } );
+	panel._renderPanel();
+	check( 'with one category on screen there is no select to choose from', category() === undefined && search() !== undefined );
+	panel._features = features;
+	panel._renderPanel();
+}
+
+// A category whose last feature is gone is dropped by the drawing that follows: every row of the tab is listed and the select says all
+category().value = 'content';
+fire( category(), 'change' );
+panel.init();
+answer( 200, listAnswer( CATALOGUE_URL, true, null, FEATURES.filter( function( f ) { return f.key !== 'sample' } ) ) );
+check( 'a category that no feature carries any more is dropped when the list is drawn: the tab lists every row and the select shows all categories',
+	panel._category === '' && category()?.value === '' && rowKeys( mount ) === 'plain' && byTag( category(), 'option' ).map( function( o ) { return o.value } ).join('|') === '|ui|system|' );
+panel.init();
+answer( 200, listAnswer( CATALOGUE_URL, true, null ) );
 
 // --- the address of a feature's view
 
@@ -355,8 +397,8 @@ const link = byTag( sampleRow, 'a' )[0];
 check( 'the name of a row that opens is a link to the address of the feature, which is how the keyboard opens a row', link !== undefined && link.href === '#features/features/sample' && link.textContent === 'Beispiel-Feature' );
 writes.length = 0;
 fire( link, 'click' );
-check( 'opening it is the person\'s own move written into the address, then the view is on: the list hidden, the view shown, and the category with the list', writes[0] === 'go features/sample'
-	&& mount.classList.contains('admin-hidden') === true && screen.classList.contains('admin-hidden') === false && panel._openFeature === 'sample' && paneActions.children[0].hidden === true );
+check( 'opening it is the person\'s own move written into the address, then the view is on: the list hidden, the view shown, and the select of the category in the hidden list - not on screen', writes[0] === 'go features/sample'
+	&& mount.classList.contains('admin-hidden') === true && screen.classList.contains('admin-hidden') === false && panel._openFeature === 'sample' && mount.contains( category() ) === true );
 check( 'the view opens with the context bar, whose one way back says where it leads, and the name of the feature in it', hasClass( screen.children[0], 'nino-admin-contextbar' )
 	&& byTag( screen.children[0], 'a' ).length === 1 && byTag( screen.children[0], 'a' )[0].textContent === text('/_admin/common/label/back-to').replace( '%s', 'Features' )
 	&& byTag( screen.children[0], 'h3' )[0].textContent === 'Beispiel-Feature' && byTag( screen, 'h2' ).length === 0 );
@@ -443,7 +485,7 @@ check( 'the view stays where it is - on the address of the feature - and on the 
 writes.length = 0;
 fire( byTag( screen.children[0], 'a' )[0], 'click' );
 check( 'the way back is the person\'s move into the address of the tab, and shows the list with the focus on the row that was opened', writes[0] === 'go features'
-	&& mount.classList.contains('admin-hidden') === false && screen.classList.contains('admin-hidden') === true && panel._openFeature === '' && paneActions.children[0].hidden === false
+	&& mount.classList.contains('admin-hidden') === false && screen.classList.contains('admin-hidden') === true && panel._openFeature === '' && category() !== undefined && paneActions.children.length === 0
 	&& focused() === byTag( row( mount, 'sample' ), 'a' )[0] );
 
 // The address names a feature: a reload comes back to it
@@ -787,6 +829,63 @@ fire( strip()[2], 'click' );
 check( 'a catalogue that lists nothing says so and has the button that asks it again', textOf( emptyOf() ).indexOf( text('/_admin/features/hint/catalogue-empty') ) === 0 && words( emptyOf() ) === text('/_admin/features/label/catalogue-refresh') );
 fire( strip()[3], 'click' );
 check( 'the same for the applications', words( emptyOf() ) === text('/_admin/features/label/catalogue-refresh') );
+
+// With a category chosen, every state that has nothing to list keeps the select and the search, and says its own sentence in the table
+{
+	const kept = { features : panel._features, cache : panel._cache, url : panel._catalogueUrl, tab : panel._tab };
+	const running = FEATURES.filter( function( f ) { return f.active } );
+	const show = function( tab ) { panel._tab = tab; panel._category = 'ui'; panel._renderPanel() };
+	const said = function() { return findAll( tabContent(), function( el ) { return hasClass( el, 'nino-admin-empty' ) } ).map( textOf ).join('|') };
+	const stands = function( sentence, button ) {
+		const kept = category() !== undefined && search() !== undefined && tabContent().contains( category() ) && rowKeys( tabContent() ) === ''
+			&& said().indexOf( sentence ) !== -1 && toolbar().children.indexOf( category() ) === 0;
+		const all = findAll( tabContent(), function( el ) { return true } );
+		const last = byTag( tabContent(), 'button' ).pop();
+
+		// The button of the state is the last thing in the content, under the table that holds the select and the search
+		return kept && ( button === undefined || ( last !== undefined && last.textContent === button && all.indexOf( last ) > all.indexOf( search() ) && all.indexOf( last ) > all.indexOf( category() ) ) );
+	};
+
+	panel._features = running;
+	panel._cache = CACHE;
+	panel._catalogueUrl = CATALOGUE_URL;
+
+	show('inactive');
+	check( 'a tab that holds nothing at all, with a category chosen, keeps the select and the search and says what it says without a category', stands( text('/_admin/features/hint/inactive-empty') ) );
+	category().value = '';
+	fire( category(), 'change' );
+	check( '...and the choice is taken back from there: the sentence is the box of one sentence, without a table', panel._category === '' && findAll( tabContent(), function( el ) { return el.tagName === 'TABLE' } ).length === 0
+		&& findAll( tabContent(), function( el ) { return hasClass( el, 'nino-admin-empty' ) } )[0].textContent === text('/_admin/features/hint/inactive-empty') );
+
+	panel._cache = null;
+	show('available');
+	check( 'Available before the catalogue was loaded, with a category chosen: select and search stay, the sentence is the state\'s, and its button stands under the table', stands( text('/_admin/features/hint/available-unloaded'), text('/_admin/features/label/catalogue-refresh') ) );
+
+	panel._cache = { fetched : 'x', offers : [], applications : [] };
+	show('available');
+	check( 'a catalogue that lists nothing, with a category chosen: the same, with the button that asks for the catalogue', stands( text('/_admin/features/hint/catalogue-empty'), text('/_admin/features/label/catalogue-refresh') ) );
+
+	panel._cache = { fetched : 'x', offers : OFFERS.filter( function( offer ) { return offer.state === 'current' } ), applications : [] };
+	show('available');
+	check( 'everything current, with a category chosen: select and search stay with the sentence of that state', stands( text('/_admin/features/hint/available-empty') ) );
+
+	panel._cache = CACHE;
+	panel._category = 'ui';
+	panel._tab = 'available';
+	panel._renderPanel();
+	check( 'a category that leaves Available no offer: select and search stay, the sentence is "nothing found"', stands( text('/_admin/features/hint/nomatch') ) );
+
+	panel._catalogueUrl = '';
+	show('available');
+	check( 'with the catalogue switched off and a category chosen the select stays with the sentence of that state', stands( text('/_admin/features/hint/catalogue-off').replace( '%s', '/features' ) ) );
+
+	panel._features = kept.features;
+	panel._cache = kept.cache;
+	panel._catalogueUrl = kept.url;
+	panel._tab = kept.tab;
+	panel._category = '';
+	panel._renderPanel();
+}
 
 // A switch pressed in the view of a feature leaves the page on that view, whichever way it was switched
 {

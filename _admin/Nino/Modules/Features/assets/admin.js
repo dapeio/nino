@@ -313,10 +313,11 @@
 		},
 
 		/**
-		 *	The whole panel, from state: the head that holds the tab strip and
-		 *	the category, what stays at the top of the list, the current tab's
-		 *	content and the bar of the list (only while the catalogue is
-		 *	switched on), and the open feature's view unless it is left as it is
+		 *	The whole panel, from state: the head that holds the tab strip, what
+		 *	stays at the top of the list, the current tab's content - the table
+		 *	with the category select left of its search - and the bar of the list
+		 *	(only while the catalogue is switched on), and the open feature's view
+		 *	unless it is left as it is
 		 *
 		 *	@param		{boolean}		[keepDetail]	True to leave the open feature's view alone
 		 *
@@ -703,12 +704,11 @@
 		},
 
 		/**
-		 *	The head of the list: the tab strip and the category over everything the tabs hold. Both stand in
-		 *	the pane's head the shell renders over every panel (Nino.adminUi.panelHead()) - the strip beside
-		 *	the panel's name, the category in the slot for actions at its end - so the list takes no row of its
-		 *	own for them. Only where there is none - the script rendered somewhere other than its pane - are
-		 *	they drawn in a row of the list instead. The select is not inside the tablist: a tablist holds
-		 *	tabs, and a control in it would be read out as one. The search over a tab's rows is the table's own
+		 *	The head of the list: the tab strip. It stands in the pane's head the shell renders over every
+		 *	panel (Nino.adminUi.panelHead()), beside the panel's name; the slot for actions at its end stays
+		 *	empty. Only where there is none - the script rendered somewhere other than its pane - the strip
+		 *	is drawn in a row of the list instead. The category select is no part of the head: it stands in
+		 *	the toolbar of the table, left of its search (_categoryFilter())
 		 *
 		 *	@return		{?Element}						<div class="admin-features-head"> where there is no head of the pane, else null
 		 */
@@ -716,7 +716,8 @@
 
 			// A category that was picked and is now gone - the last feature
 			// carrying it was removed, or a catalogue refresh dropped it - would
-			// otherwise hide every row with no visible reason
+			// otherwise hide every row with no visible reason. Dropped here, before
+			// a table is drawn from it
 			const categories = Nino.admin.features._categories();
 
 			if( categories.some( function( c ) { return c.value === Nino.admin.features._category } ) === false )
@@ -724,50 +725,42 @@
 
 			const strip			= Nino.admin.features._renderTabs();
 			const paneHead	= Nino.adminUi.panelHead( dc.getElementById('features-list') );
-			const head			= paneHead === null || paneHead.actions === null ? dc.createElement('div') : null;
 
-			// Nothing to narrow when everything on screen shares one category -
-			// a select with a single option is a control that cannot be used
-			const select = categories.length > 1 && Nino.admin.features._tab !== 'applications' ? Nino.admin.features._renderCategoryFilter( categories ) : null;
+			if( paneHead === null ) {
+				const head = dc.createElement('div');
 
-			if( paneHead === null )
+				head.className = 'admin-features-head';
 				head.appendChild( strip );
-			else
-				paneHead.tabs( strip );
 
-			if( paneHead !== null && paneHead.actions !== null ) {
+				return head;
+			}
+
+			paneHead.tabs( strip );
+
+			if( paneHead.actions !== null )
 				Array.prototype.slice.call( paneHead.actions.children ).forEach( function( child ) { paneHead.actions.removeChild( child ) } );
 
-				if( select !== null )
-					paneHead.actions.appendChild( select );
-			}
-			else if( select !== null ) {
-				head.className = 'admin-features-head';
-				head.appendChild( select );
-			}
-
-			return head;
+			return null;
 		},
 
 		/**
-		 *	The category select: every category on screen, plus the entry that
-		 *	turns the narrowing off. A plain select rather than a row of
-		 *	chips - the head is pinned to the top of the pane, and a second
-		 *	row of controls costs a long list that much of its height on every
-		 *	screen it is read on
+		 *	The category select of the table: every category on screen, plus the entry that turns the
+		 *	narrowing off. Nothing to narrow when everything on screen shares one category - a select with a
+		 *	single option is a control that cannot be used - and the Applications tab ignores the category.
+		 *	The table draws the select left of its search and filters nothing: the whole panel is redrawn,
+		 *	so the counts of the tabs follow, and the focus goes back to the select that had it
 		 *
-		 *	@param		{Array}		categories	What _categories() found
-		 *
-		 *	@return		{Element}							<select>
+		 *	@return		{?Object}						The `filter` option of Nino.adminUi.table(), or null where there is no select
 		 */
-		_renderCategoryFilter : function( categories ) {
+		_categoryFilter : function() {
 
-			// Same as the search box: the whole panel is drawn again so the tab counts follow,
-			// and the focus goes back to the control that had it
-			return Nino.adminUi.selectField( {
-				key				: 'category',
+			const categories = Nino.admin.features._categories();
+
+			if( categories.length < 2 || Nino.admin.features._tab === 'applications' )
+				return null;
+
+			return {
 				id				: 'features-category',
-				className	: 'admin-features-category',
 				label			: Nino.content.getText('/_admin/features/label/category'),
 				options		: [ { value : '', label : Nino.content.getText('/_admin/features/label/category-all') } ].concat( categories ),
 				value			: Nino.admin.features._category,
@@ -778,7 +771,34 @@
 					if( next !== null )
 						next.focus();
 				},
-			} );
+			};
+		},
+
+		/**
+		 *	What a tab says where it has nothing to list. With a category chosen and its select on screen, the
+		 *	table without rows: the select and the search stay where they are, so the choice can be taken back,
+		 *	and the sentence is the table's own empty text, the button of the state under it. Otherwise the
+		 *	box of one sentence and its button
+		 *
+		 *	@param		{Element}	panel
+		 *	@param		{string}	text
+		 *	@param		{Element}	[action]		The button of the state
+		 *
+		 *	@return		void
+		 */
+		_fillEmpty : function( panel, text, action ) {
+
+			if( Nino.admin.features._category === '' || Nino.admin.features._categoryFilter() === null ) {
+				panel.appendChild( Nino.adminUi.emptyState( text, action ) );
+				return;
+			}
+
+			const table = Nino.admin.features._renderTable( [], false, text );
+
+			panel.appendChild( table );
+
+			if( action !== undefined )
+				table.appendChild( action );
 		},
 
 		/**
@@ -985,12 +1005,12 @@
 			if( all.length === 0 && Nino.admin.features._rejected.filter( function( entry ) { return ( entry.active === true ) === active } ).length === 0 ) {
 				// Only a directory with no feature in it at all is told what a feature directory is; a tab that is empty while features are installed says which way it is
 				const key = active === true ? '/_admin/features/hint/active-empty' : ( Nino.admin.features._features.length > 0 ? '/_admin/features/hint/inactive-empty' : '/_admin/features/hint/empty' );
-				panel.appendChild( Nino.adminUi.emptyState( Nino.adminUi.format( Nino.content.getText( key ), Nino.admin.features._dir ) ) );
+				Nino.admin.features._fillEmpty( panel, Nino.adminUi.format( Nino.content.getText( key ), Nino.admin.features._dir ) );
 				return;
 			}
 
 			if( list.length === 0 && refused.length === 0 ) {
-				panel.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/features/hint/nomatch') ) );
+				Nino.admin.features._fillEmpty( panel, Nino.content.getText('/_admin/features/hint/nomatch') );
 				return;
 			}
 
@@ -1230,10 +1250,11 @@
 		 *
 		 *	@param		{Array}				rows
 		 *	@param		{boolean}			opens		Whether a row of a feature opens its view
+		 *	@param		{string}			[empty]	What the table says without rows; the sentence of a search that finds nothing where it is not given
 		 *
 		 *	@return		{Element}								<div>
 		 */
-		_renderTable : function( rows, opens ) {
+		_renderTable : function( rows, opens, empty ) {
 
 			const mount = dc.createElement('div');
 			const parts = Nino.admin.features._rowParts;
@@ -1262,6 +1283,7 @@
 				rows		: rows,
 				rowKey	: 'key',
 				search	: true,
+				filter	: Nino.admin.features._categoryFilter(),
 				query		: Nino.admin.features._query,
 				onQuery	: function( query ) {
 					Nino.admin.features._query = query;
@@ -1276,7 +1298,7 @@
 				].filter( function( column ) { return tab !== 'applications' || [ 'name', 'state' ].indexOf( column.key ) !== -1 } ),
 				labels	: {
 					search	: Nino.content.getText('/_admin/features/label/search'),
-					empty		: Nino.content.getText('/_admin/features/hint/nomatch'),
+					empty		: empty !== undefined ? empty : Nino.content.getText('/_admin/features/hint/nomatch'),
 					noMatch	: Nino.content.getText('/_admin/features/hint/nomatch'),
 				},
 				actions	: acts === true ? function( row ) { return parts.get( row.key ).buttons } : undefined,
@@ -1604,33 +1626,33 @@
 		_fillAvailable : function( panel ) {
 
 			if( Nino.admin.features._catalogueUrl === '' ) {
-				panel.appendChild( Nino.adminUi.emptyState( Nino.adminUi.format( Nino.content.getText('/_admin/features/hint/catalogue-off'), Nino.admin.features._dir ) ) );
+				Nino.admin.features._fillEmpty( panel, Nino.adminUi.format( Nino.content.getText('/_admin/features/hint/catalogue-off'), Nino.admin.features._dir ) );
 				return;
 			}
 
 			const cache = Nino.admin.features._cache;
 
 			if( cache === null ) {
-				panel.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/features/hint/available-unloaded'), Nino.admin.features._refreshButton('secondary') ) );
+				Nino.admin.features._fillEmpty( panel, Nino.content.getText('/_admin/features/hint/available-unloaded'), Nino.admin.features._refreshButton('secondary') );
 				return;
 			}
 
 			if( cache.offers.length === 0 ) {
-				panel.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/features/hint/catalogue-empty'), Nino.admin.features._refreshButton('secondary') ) );
+				Nino.admin.features._fillEmpty( panel, Nino.content.getText('/_admin/features/hint/catalogue-empty'), Nino.admin.features._refreshButton('secondary') );
 				return;
 			}
 
 			const wanted = Nino.admin.features._availableOffers();
 
 			if( wanted.length === 0 ) {
-				panel.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/features/hint/available-empty') ) );
+				Nino.admin.features._fillEmpty( panel, Nino.content.getText('/_admin/features/hint/available-empty') );
 				return;
 			}
 
 			const shown = wanted.filter( Nino.admin.features._matches );
 
 			if( shown.length === 0 ) {
-				panel.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/features/hint/nomatch') ) );
+				Nino.admin.features._fillEmpty( panel, Nino.content.getText('/_admin/features/hint/nomatch') );
 				return;
 			}
 
@@ -2467,12 +2489,6 @@
 
 			wrap.innerHTML = '';
 			Nino.admin.features._detailParts = null;
-
-			// The category narrows the list: it has nothing to say while a feature's own view is on screen
-			const category = dc.getElementById('features-category');
-
-			if( category !== null )
-				category.closest('label').hidden = key !== '';
 
 			if( key === '' ) {
 				Nino.adminUi.showLevel( list, { focus : false } );
