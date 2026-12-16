@@ -232,6 +232,59 @@ console.log('Nino.adminUi.confirm');
 	check( 'a dialog that holds content in place of its message has no note either', paragraphs( w.dialogs[1] ).length === 0 );
 }
 
+// --- the link of a question -------------------------------------------------
+
+{
+	const anchors = dialog => findAll( dialog, el => el.tagName === 'A' );
+	const w = world();
+
+	const a = ask( { link : { href : '#backups/backups', label : 'Back up first' } } );
+	w.ui.confirm( 'destructive', a.options );
+	const found = anchors( w.dialogs[0] );
+	check( 'a link to an address of the workbench is drawn, as an a of its own in a paragraph under the message', found.length === 1 && found[0].href === '#backups/backups' && found[0].textContent === 'Back up first'
+		&& found[0].parentNode.tagName === 'P' && found[0].parentNode.className === 'nino-admin-dialog-link' && paragraphs( w.dialogs[0] ).indexOf( found[0].parentNode ) === 1 );
+	fire( found[0], 'click' );
+	check( '...a click answers No once, nothing is done, and the dialog is gone', a.answers.join() === 'false' && w.dialogs[0].open === false && w.ui._choiceOpen === false );
+
+	[ 'https://example.invalid/', '//example.invalid/x', 'javascript:alert(1)', '/admin', 'backups', '#', '#Backups', '#backups/', '' ].forEach( function( href ) {
+		const b = ask( { link : { href : href, label : 'Elsewhere' } } );
+		w.ui.confirm( 'destructive', b.options );
+		const dialog = w.dialogs[w.dialogs.length - 1];
+		check( 'a link to "'+ href+ '" is not drawn, and the question is the one without a link', anchors( dialog ).length === 0 && paragraphs( dialog ).length === 1 );
+		fire( buttons( dialog )[0], 'click' );
+	} );
+
+	const c = ask();
+	w.ui.confirm( 'destructive', c.options );
+	check( 'a question without a link has none', anchors( w.dialogs[w.dialogs.length - 1] ).length === 0 );
+	fire( buttons( w.dialogs[w.dialogs.length - 1] )[0], 'click' );
+
+	// The label is text, with a note and details drawn: the link is the last paragraph
+	const q = world( { mode : { policy : function() { return { ask : true, note : 'Visitors see this at once.' } } } } );
+	const d = ask( { details : [ 'One line' ], link : { href : '#backups/backups', label : '<b>Back up</b>' } } );
+	q.ui.confirm( 'big', d.options );
+	const dialog = q.dialogs[0];
+	const last = dialog.children[0].children.find( el => el.className === 'nino-admin-dialog-content' ).children;
+	check( 'the link stands last, after the note and the list of details, and its label is text', last[last.length - 1].className === 'nino-admin-dialog-link' && anchors( dialog )[0].textContent === '<b>Back up</b>' && findAll( dialog, el => el.tagName === 'B' ).length === 0 );
+	check( '...and is no part of what describes the dialog', dialog.attributes['aria-describedby'].indexOf( 'link' ) === -1 );
+	fire( buttons( dialog )[1], 'click' );
+	check( '...answering Yes with a link in the question is still Yes', d.answers.join() === 'true' );
+
+	// A question that asks for a word
+	const t = ask( { typed : 'blog', link : { href : '#backups/backups', label : 'Back up first' } } );
+	w.ui.confirm( 'destructive', t.options );
+	const typedDialog = w.dialogs[w.dialogs.length - 1];
+	check( 'a question with a word to type draws the link as well', anchors( typedDialog ).length === 1 );
+	fire( anchors( typedDialog )[0], 'click' );
+	check( '...and the click answers No without the word', t.answers.join() === 'false' && typedDialog.open === false );
+
+	// A browser that cannot show a dialog asks the question as it is
+	const plain = world( undefined, false );
+	plain.ui.confirm( 'destructive', ask( { link : { href : '#backups/backups', label : 'Back up first' } } ).options );
+	check( 'a browser without <dialog> asks the message alone, as before the link', plain.asked.join() === 'Delete it?' );
+}
+
+
 // --- where the focus opens ---------------------------------------------------
 
 {

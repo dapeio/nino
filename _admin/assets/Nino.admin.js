@@ -1703,6 +1703,28 @@
 		},
 
 		/**
+		 *	A link to an address of the workbench: an <a> for { href, label } where the
+		 *	href is #panel/tab/part (see Nino.admin.router), nothing for any other
+		 *	href - an address that leaves the workbench is never drawn. The one rule
+		 *	of notice() and of the link of confirm(). The label is set as text
+		 *
+		 *	@param		{Object}		link						{ href, label }
+		 *
+		 *	@return		{Element|null}
+		 */
+		_workbenchLink : function( link ) {
+
+			if( typeof link !== 'object' || link === null || /^#[a-z][a-z0-9-]*(?:\/(?:@[a-z][a-z0-9-]*|(?:[A-Za-z0-9._~!*'()-]|%[0-9A-Fa-f]{2})+))*$/.test( String( link.href ) ) === false )
+				return null;
+
+			const a = dc.createElement('a');
+			a.href = link.href;
+			a.textContent = String( link.label ?? '' );
+
+			return a;
+		},
+
+		/**
 		 *	The one way a screen says "this needs your attention": a failing
 		 *	mail, texts without a translation, a site that shows its
 		 *	maintenance page. A line of text that stays until what it names is
@@ -1722,10 +1744,9 @@
 			notice.setAttribute( 'role', 'status' );
 			notice.textContent = message;
 
-			if( typeof link === 'object' && link !== null && /^#[a-z][a-z0-9-]*(?:\/(?:@[a-z][a-z0-9-]*|(?:[A-Za-z0-9._~!*'()-]|%[0-9A-Fa-f]{2})+))*$/.test( String( link.href ) ) === true ) {
-				const a = dc.createElement('a');
-				a.href = link.href;
-				a.textContent = String( link.label ?? '' );
+			const a = Nino.adminUi._workbenchLink( link );
+
+			if( a !== null ) {
 				notice.appendChild( dc.createTextNode(' ') );
 				notice.appendChild( a );
 			}
@@ -2352,6 +2373,7 @@
 		 *	@param		{string}		[options.size]				'narrow' (a question, the default), 'form', 'wide', 'large', 'full' or 'sheet' - the class nino-admin-dialog--<size>; large is the dialog of a record - 72 rem wide, 90 % of the height at most, filling the screen on a phone -, full is the screen less a margin on every side in a fixed height, for a directory with views as its `content`, and the whole screen on a phone, a sheet stands at the right over the whole height
 		 *	@param		{string}		[options.note]				A second paragraph under the message
 		 *	@param		{Array}			[options.details]			What the question is about, as a list under the message: lines of text, and groups { title, lines } where the lines have a heading each (what a deletion takes and what it keeps). Drawn as <ul>, every line as text and never as markup; the caller has cut a long list short with a line of its own ("and 3 more")
+		 *	@param		{Object}		[options.link]				{ href, label } - a paragraph of its own under the message, the details or the content, drawn only for an address of the workbench (see notice()). A click closes the dialog with its secondary answer, so that nothing is done, and follows the link
 		 *	@param		{Element|Object|Function}	[options.opener]	What gets the focus back when the dialog closes, where it is not what had it when the dialog opened: a button that was clicked has the focus in Chromium and Firefox and not in Safari. An element, or anything that has a focus() - it is called as it is -, or a function that answers one of them and is called when the dialog closes, for a control that is drawn anew while the dialog is open (the row of a list). What is not in the page then gets no focus: it goes to the name of the panel the dialog was opened in
 		 *	@param		{Element}		[options.focus]				What gets the focus when the dialog opens
 		 *	@param		{boolean}		[options.nested]			The dialog asks something of an open dialog and stands on it
@@ -2499,6 +2521,18 @@
 					detailList.id = 'nino-admin-choice-details'+ sfx;
 					scroll.appendChild( detailList );
 				}
+			}
+
+			const linked = Nino.adminUi._workbenchLink( options.link );
+
+			if( linked !== null ) {
+				const row = dc.createElement('p');
+				row.className = 'nino-admin-dialog-link';
+				row.appendChild( linked );
+				scroll.appendChild( row );
+
+				// The dialog is closed by the answer that does nothing, and the browser then follows the link
+				linked.addEventListener( 'click', function() { handle.close( cancel.value, true ) } );
 			}
 
 			body.appendChild( scroll );
@@ -3059,6 +3093,7 @@
 		 *	@param		{string}		[options.kind]					'danger' or 'primary' for the answer that goes on: 'danger' for a destructive level, else 'primary'. Where something goes away or is switched off, the caller says 'danger' - what the level costs a visitor and what the action costs the person are two questions
 		 *	@param		{string}		[options.typed]					The word to type before the answer that goes on is open
 		 *	@param		{string}		[options.typedLabel]		What the field says, with %s for the word; /_admin/common/confirm/typed by default
+		 *	@param		{Object}		[options.link]					{ href, label } - a paragraph of its own under the message, where the person can look first (a backup before an import). Only an address of the workbench is drawn, any other href leaves the question as it is; a click answers No - nothing is done - and follows the link. See choiceDialog()
 		 *	@param		{boolean}		[options.visitors]			false where the action does not touch what visitors see (an account, a role): the policy's note that visitors see the change at once is left out
 		 *	@param		{Element|Object|Function}	[options.opener]	See choiceDialog()
 		 *	@param		{boolean}		[options.nested]				The question is asked of an open dialog - a form that asks before it throws something away - and stands on it: the focus goes back into the dialog below when it closes, and Escape closes this one alone. See choiceDialog()
@@ -3138,6 +3173,7 @@
 				content		: body ?? undefined,
 				details		: field === null ? options.details : undefined,
 				note			: options.visitors === false ? '' : policy.note,
+				link			: options.link,
 				opener		: options.opener,
 				nested		: options.nested === true,
 				focus			: field ?? undefined,
@@ -10283,6 +10319,133 @@
 				default:
 					return { state : 'idle', key : '', params : [] };
 			}
+		},
+
+		/**
+		 *	The progress of work that is done in bundles - checking or importing n
+		 *	rows, one request after the other: a bar and the sentence "3 of 12".
+		 *	The line of an action bar is not the place for it. The sentence is plain text
+		 *	that is read where the person reads; what is announced is another
+		 *	element, a live region that is in the page from the start and says the
+		 *	sentence when a quarter of the work is done - three times at most - and
+		 *	the end or the stop, so that a run of two hundred steps is not two
+		 *	hundred announcements. The bar is hidden from a screen reader: it says
+		 *	what the sentence says. The words are the /_admin/common/progress/*
+		 *	fills; a stop with a reason of its own passes the sentence to fail()
+		 *
+		 *	The handle is for one run. set() reaching the total does not end it: the
+		 *	caller says end() once the last answer is in, or fail() where the run
+		 *	stopped, and a finished run takes no more of set(). Put `el` into the
+		 *	view once and keep it there, a live region that comes and goes says nothing
+		 *
+		 *	@param		{Object}		[options]
+		 *	@param		{number}		[options.total]				How many steps the work has
+		 *	@param		{string}		[options.label]				What is being done ("Import"), put before every announcement; the name of the group
+		 *
+		 *	@return		{Object}												{ el, set( done, [total] ), end(), fail( [text] ), state() } - state() is { done, total, state }, state 'running', 'done' or 'error'
+		 */
+		progress : function( options ) {
+
+			options = options || {};
+
+			const whole = function( value ) {
+				const number = Math.floor( Number( value ) );
+				return Number.isFinite( number ) === true && number > 0 ? number : 0;
+			};
+
+			const el = Nino.adminUi.el( 'div', 'nino-admin-progress' );
+			const bar = dc.createElement('progress');
+			const sentence = Nino.adminUi.el( 'span', 'nino-admin-progress-text' );
+			const said = Nino.adminUi.el( 'span', 'nino-admin-sr-only' );
+
+			bar.className = 'nino-admin-progress-bar';
+			bar.setAttribute( 'aria-hidden', 'true' );
+			said.setAttribute( 'role', 'status' );
+			said.setAttribute( 'aria-live', 'polite' );
+
+			if( typeof options.label === 'string' && options.label !== '' ) {
+				el.setAttribute( 'role', 'group' );
+				el.setAttribute( 'aria-label', options.label );
+			}
+
+			el.appendChild( bar );
+			el.appendChild( sentence );
+			el.appendChild( said );
+
+			let done = 0;
+			let total = whole( options.total );
+			let state = 'running';
+			let quarter = 0;
+
+			const words = function( key, text ) {
+				return typeof text === 'string' ? text : Nino.adminUi.format( Nino.adminUi.text( '/_admin/common/progress/'+ key ), done, total );
+			};
+
+			const draw = function( text ) {
+				bar.max = Math.max( total, 1 );
+				bar.value = done;
+				el.dataset.state = state;
+				sentence.textContent = text;
+			};
+
+			const announce = function( text ) {
+				said.textContent = ( typeof options.label === 'string' && options.label !== '' ? options.label+ ': ' : '' )+ text;
+			};
+
+			draw( words( 'of' ) );
+
+			return {
+				el : el,
+
+				set : function( at, all ) {
+
+					if( state !== 'running' )
+						return;
+
+					if( all !== undefined )
+						total = whole( all );
+
+					done = Math.min( whole( at ), total );
+
+					const text = words( 'of' );
+					draw( text );
+
+					// A quarter at a time, and never the last: the end says that
+					const reached = total === 0 ? 0 : Math.min( Math.floor( done * 4 / total ), 3 );
+
+					if( reached > quarter ) {
+						quarter = reached;
+						announce( text );
+					}
+				},
+
+				end : function() {
+
+					if( state !== 'running' )
+						return;
+
+					state = 'done';
+					done = total;
+					draw( words( 'of' ) );
+					announce( words( 'done' ) );
+				},
+
+				fail : function( text ) {
+
+					if( state !== 'running' )
+						return;
+
+					state = 'error';
+					draw( words( 'stopped', text ) );
+
+					// A stop is an alert, as the line of a bar is for a failure
+					said.setAttribute( 'role', 'alert' );
+					said.setAttribute( 'aria-live', 'assertive' );
+					announce( words( 'stopped', text ) );
+				},
+
+				state : function() { return { done : done, total : total, state : state } },
+			};
 		},
 
 		/**

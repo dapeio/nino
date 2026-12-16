@@ -1086,6 +1086,65 @@ a {
 	content: none;
 }
 
+/* The progress of work done in bundles (Nino.adminUi.progress()): a bar and the
+   sentence "3 of 12" beside it. The words carry the meaning and the bar is
+   only the picture of them; an end and a stop have a glyph in front of their
+   words, as the line of a bar has, so that neither rests on a colour. */
+:where(.nino-admin) .nino-admin-progress {
+	display: flex;
+	align-items: center;
+	gap: var(--nino-admin-space-4);
+	min-width: 0;
+}
+
+:where(.nino-admin) .nino-admin-progress-bar {
+	flex: 1 1 auto;
+	min-width: 0;
+	accent-color: var(--editor-blue);
+}
+
+:where(.nino-admin) .nino-admin-progress-text {
+	flex: none;
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-xs);
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.nino-admin) .nino-admin-progress[data-state="done"] .nino-admin-progress-bar {
+	accent-color: var(--editor-green);
+}
+
+:where(.nino-admin) .nino-admin-progress[data-state="error"] .nino-admin-progress-bar {
+	accent-color: var(--editor-red);
+}
+
+:where(.nino-admin) .nino-admin-progress[data-state="error"] .nino-admin-progress-text {
+	color: var(--editor-red-ink);
+}
+
+:where(.nino-admin) .nino-admin-progress[data-state="done"] .nino-admin-progress-text::before,
+:where(.nino-admin) .nino-admin-progress[data-state="error"] .nino-admin-progress-text::before {
+	display: inline-block;
+	margin-right: var(--nino-admin-space-2);
+	font-weight: var(--nino-admin-weight-strong);
+}
+
+:where(.nino-admin) .nino-admin-progress[data-state="done"] .nino-admin-progress-text::before {
+	content: "\2713";
+	content: "\2713" / "";
+}
+
+:where(.nino-admin) .nino-admin-progress[data-state="error"] .nino-admin-progress-text::before {
+	content: "\26A0";
+	content: "\26A0" / "";
+}
+
+/* The paragraph of a link under the question of a dialog (confirm( { link } )): the link of a notice, in the dialog's own type */
+:where(.nino-admin) .nino-admin-dialog-link a {
+	color: var(--editor-blue);
+	font-weight: var(--nino-admin-weight-strong);
+}
+
 /* The one dialog of the workbench (Nino.adminUi.choiceDialog()): a question, a
    form, a list to pick from, a manual, the properties of a part. Its title and
    its answers stand where they are and what is between them scrolls, so that

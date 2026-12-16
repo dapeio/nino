@@ -860,4 +860,71 @@ function fireClose( el ) {
 	check( '...without leaving the page believing a question is open', ui.manualDialog( 'Elements', words ) === true && d.asked.length === 2 );
 }
 
+// --- progress ---------------------------------------------------------------
+
+console.log( '\nNino.adminUi.progress - the bar and the sentence of work done in bundles\n' );
+
+{
+	const w = world();
+	const ui = w.Nino.adminUi;
+	const words = { '/_admin/common/progress/of' : '%d of %n', '/_admin/common/progress/done' : 'Done: %d of %n.', '/_admin/common/progress/stopped' : 'Stopped at %d of %n.' };
+	w.Nino.content.getText = function( key ) { return words[key] ?? '' };
+
+	// The stand-in keeps the value of a control as a string, which a progress element of a browser does not
+	const bar = el => findAll( el, node => node.tagName === 'PROGRESS' )[0];
+	const said = el => findAll( el, node => node.attributes['aria-live'] !== undefined )[0];
+	const sentence = el => findAll( el, node => node.className === 'nino-admin-progress-text' )[0];
+
+	const p = ui.progress( { total : 12, label : 'Import' } );
+	check( 'a progress is a bar and a sentence: 0 of 12, the bar at 0 of 12, the bar hidden from a screen reader', p.el.className === 'nino-admin-progress' && bar( p.el ).max === 12 && Number( bar( p.el ).value ) === 0 && bar( p.el ).attributes['aria-hidden'] === 'true'
+		&& sentence( p.el ).textContent === '0 of 12' && p.state().state === 'running' && p.el.dataset.state === 'running' );
+	check( '...its live region is in the page from the start, empty, and the group has the name of the work', said( p.el ).attributes.role === 'status' && said( p.el ).attributes['aria-live'] === 'polite' && said( p.el ).textContent === '' && p.el.attributes['aria-label'] === 'Import' );
+
+	const heard = [];
+	for( let at = 1; at <= 12; at++ ) {
+		const before = said( p.el ).textContent;
+		p.set( at );
+		if( said( p.el ).textContent !== before )
+			heard.push( said( p.el ).textContent );
+	}
+	check( 'set() counts: the bar and the sentence follow every step', Number( bar( p.el ).value ) === 12 && sentence( p.el ).textContent === '12 of 12' );
+	check( '...twelve steps are announced three times, at a quarter, a half and three quarters, never at the last', heard.join( '|' ) === 'Import: 3 of 12|Import: 6 of 12|Import: 9 of 12' );
+
+	p.end();
+	check( 'end() says it done once, as a status, and the bar is full', said( p.el ).textContent === 'Import: Done: 12 of 12.' && said( p.el ).attributes.role === 'status' && p.state().state === 'done' && p.el.dataset.state === 'done' && Number( bar( p.el ).value ) === 12 );
+	p.set( 1 );
+	p.fail();
+	check( '...a finished run takes no more: set() and fail() change nothing', sentence( p.el ).textContent === '12 of 12' && p.state().state === 'done' && p.state().done === 12 );
+
+	const q = ui.progress( { total : 5 } );
+	q.set( 2 );
+	q.set( 4, 8 );
+	check( 'set() may say a new total, and the bar and the sentence take it', bar( q.el ).max === 8 && Number( bar( q.el ).value ) === 4 && sentence( q.el ).textContent === '4 of 8' );
+	q.set( 99 );
+	check( 'a count beyond the total is the total, never a bar that overflows', q.state().done === 8 && Number( bar( q.el ).value ) === 8 );
+
+	const r = ui.progress( { total : 10 } );
+	r.set( 3 );
+	r.fail();
+	check( 'fail() stops where the run stood: the sentence says where, the line is an alert, the state is error', sentence( r.el ).textContent === 'Stopped at 3 of 10.' && said( r.el ).textContent === 'Stopped at 3 of 10.' && said( r.el ).attributes.role === 'alert' && said( r.el ).attributes['aria-live'] === 'assertive' && r.el.dataset.state === 'error' && r.state().state === 'error' );
+	r.set( 9 );
+	r.end();
+	check( '...and after it neither set() nor end() moves it', r.state().done === 3 && r.state().state === 'error' && sentence( r.el ).textContent === 'Stopped at 3 of 10.' );
+
+	const s = ui.progress( { total : 4 } );
+	s.fail( '<b>Row 3 is wrong</b>' );
+	check( 'a stop with a sentence of its own shows it as text', sentence( s.el ).textContent === '<b>Row 3 is wrong</b>' && findAll( s.el, node => node.tagName === 'B' ).length === 0 );
+
+	const e = ui.progress( { total : 0 } );
+	e.set( 0 );
+	e.end();
+	check( 'work with no steps is a bar that is not broken: 0 of 0, the bar with a max of 1', bar( e.el ).max === 1 && Number( bar( e.el ).value ) === 0 && sentence( e.el ).textContent === '0 of 0' && e.state().state === 'done' );
+
+	const n = ui.progress();
+	n.set( 'x', 'y' );
+	n.set( -3, 4 );
+	check( 'a count that is no number is 0 and one below 0 is 0', n.state().done === 0 && n.state().total === 4 );
+	check( 'a progress with no label has no name of its own on the group', n.el.attributes['aria-label'] === undefined );
+}
+
 done();
