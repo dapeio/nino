@@ -63,7 +63,7 @@ console.log( 'Nino.adminUi.previewTools - the tools of a preview\n' );
 	const tools = build( { pages : [], widths : [ 'mobile', 'desktop' ], width : 'none', text : { shows : 'Page', width : 'Layout', mobile : 'Phone' } } );
 
 	check( 'with no page there is no choice of one, the widths are the ones that are given, and a width that is none of them is none chosen',
-		tools.select === null && buttonsOf( tools.widths.el ).map( wordOf ).join() === 'Phone,Desktop' && tools.width() === null );
+		tools.select === null && word('preview/desktop') !== '' && word('preview/mobile') !== 'Phone' && buttonsOf( tools.widths.el ).map( wordOf ).join() === 'Phone,'+ word('preview/desktop') && tools.width() === null );
 	check( 'the words can be said differently', findAll( tools.el, el => el.textContent === 'Layout' ).length === 1 );
 }
 

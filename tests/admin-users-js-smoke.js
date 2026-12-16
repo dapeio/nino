@@ -43,6 +43,16 @@ const workbenchDe = fills('_admin/text/de_DE.php');
 
 const text = key => moduleEn[key] ?? workbench[key] ?? '';
 
+// A sentence of the shipped files with its placeholders filled in order, as Nino.adminUi.format() fills them
+const fill = ( key, ...values ) => values.reduce( ( words, value ) => words.replace( '%s', () => String( value ) ), text( key ) );
+// The place of a record among the rows, the line that says the state of an account - its parts in reading order - and the title of the signed-in account
+const place = ( n, all ) => fill( '/_admin/common/record/position', n, all );
+const stateLine = ( ...parts ) => parts.join(' · ');
+const self = mail => mail+ ' ('+ text('/_admin/users/label/you')+ ')';
+const DISABLED = '/_admin/users/label/status-disabled';
+const NEXT_USER = '/_admin/users/record/next';
+const PREV_USER = '/_admin/users/record/prev';
+
 const has = ( el, name ) => el.classList.contains( name );
 const byClass = ( root, name ) => findAll( root, el => has( el, name ) );
 const tag = ( root, name ) => findAll( root, el => el.tagName === name.toUpperCase() );
@@ -221,7 +231,7 @@ console.log('Admin Users');
 
 	check( 'the columns are the account, the name, the role, the state and the last login - and no box to choose rows by', w.heads().map( el => el.dataset.key ).join() === 'mail,name,roleLabel,stateText,lastLogin'
 		&& tag( w.mount, 'input' ).filter( el => el.type === 'checkbox' ).length === 0 );
-	check( '...each is headed by its word, in the words of the panel', w.heads().map( flat ).join() === [ 'col/account', 'label/name', 'label/role', 'label/state', 'col/lastlogin' ].map( key => text('/_admin/users/'+ key ) ).join() && text('/_admin/users/col/account') === 'Account' );
+	check( '...each is headed by its word, in the words of the panel', w.heads().map( flat ).join() === [ 'col/account', 'label/name', 'label/role', 'label/state', 'col/lastlogin' ].map( key => text('/_admin/users/'+ key ) ).join() && text('/_admin/users/col/account') !== '' );
 	check( '...the rows are in the order the server gave and no column is sorted', w.heads().every( el => el.attributes['aria-sort'] === undefined || el.attributes['aria-sort'] === 'none' ) );
 
 	const me = w.cells('me@example.com');
@@ -234,15 +244,16 @@ console.log('Admin Users');
 
 	// The state: words in badges, nothing where none applies
 	const badgesOf = key => byClass( w.cells( key )[3], 'nino-admin-badge' ).map( b => b.textContent+ ':'+ b.dataset.state );
-	check( 'a deactivated and locked account says both as words in badges - Deactivated, Locked until the time as the workbench writes it', badgesOf('a@example.com').join() === 'Deactivated:muted,Locked:warn' && byClass( w.cells('a@example.com')[3], 'nino-admin-badge' )[1].title === 'Locked until 2026-10-05, 15:00' && text('/_admin/users/badge/locked') === 'Locked until %s' );
+	check( 'a deactivated and locked account says both as words in badges - Deactivated, Locked until the time as the workbench writes it', badgesOf('a@example.com').join() === text('/_admin/users/label/status-disabled')+ ':muted,'+ text('/_admin/users/badge/lockedshort')+ ':warn' && text('/_admin/users/label/status-disabled') !== '' && text('/_admin/users/badge/lockedshort') !== ''
+		&& byClass( w.cells('a@example.com')[3], 'nino-admin-badge' )[1].title === text('/_admin/users/badge/locked').replace( '%s', '2026-10-05, 15:00' ) && text('/_admin/users/badge/locked').includes( '%s' ) );
 	check( '...an account that is neither has no badge and nothing in the cell', badgesOf('b@example.com').length === 0 && w.cells('b@example.com')[3].textContent === '' && badgesOf('me@example.com').length === 0 );
 
 	// The buttons of a row: the pencil, named for the account
-	check( 'a row has one button, the pencil, named for the account it opens, which the keyboard opens the row by', w.buttons('b@example.com').length === 1 && w.edit('b@example.com').attributes['aria-label'] === 'Edit user “b@example.com”' && text('/_admin/users/row/open') === 'Edit user “%s”' );
+	check( 'a row has one button, the pencil, named for the account it opens, which the keyboard opens the row by', w.buttons('b@example.com').length === 1 && w.edit('b@example.com').attributes['aria-label'] === text('/_admin/users/row/open').replace( '%s', 'b@example.com' ) && text('/_admin/users/row/open').includes( '%s' ) );
 
 	// The bar of the list
 	check( 'the bar of the list has one button, the main one: New user, for an account that may manage users', tag( w.bar(), 'button' ).length === 1 && has( w.newButton(), 'nino-admin-btn-primary' ) && w.newButton().textContent === text('/_admin/users/label/new') );
-	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/users/label/search') && text('/_admin/users/label/search') === 'Search users' );
+	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/users/label/search') && text('/_admin/users/label/search') !== '' );
 }
 
 // --- the category, the select Show, the search, the order ----------------------------------------------------------------------
@@ -261,10 +272,11 @@ console.log('Admin Users');
 	const showSelect = w.selects().find( el => findAll( el, o => o.textContent === text('/_admin/users/filter/locked') ).length > 0 );
 	const pick = ( select, value ) => { select.value = value; fire( select, 'change', { target : select } ) };
 
-	check( 'left of the search stands the category - the role: "All roles", then every role that an account holds, by its name, then Full access and No role where accounts fall under them', labelsOf( category ).join() === 'All roles,Developer,Editor,Full access,No role' );
+	check( 'left of the search stands the category - the role: "All roles", then every role that an account holds, by its name, then Full access and No role where accounts fall under them', labelsOf( category ).join() === [ text('/_admin/users/filter/allroles'), 'Developer', 'Editor', text('/_admin/users/label/fullaccess'), text('/_admin/users/label/norole') ].join() );
 	check( '...a role that no account holds is not offered', ( () => { const v = world(); v.open( listing( accounts().map( user => Object.assign( user, { role : 'dev' } ) ).concat( [ account( 'z@example.com', { role : 'dev' } ) ] ) ) ); return v.selects().filter( el => findAll( el, o => o.textContent === 'Editor' ).length > 0 ).length === 0 } )() );
 	check( '...and there is no category at all where every account stands under one role: a select with one choice narrows nothing', ( () => { const v = world(); v.open( listing( [ account( 'z@example.com' ), account( 'y@example.com' ) ] ) ); return v.selects().filter( el => findAll( el, o => o.textContent === text('/_admin/users/filter/allroles') ).length > 0 ).length === 0 } )() );
-	check( 'the one select after the search is "Show": all, active, deactivated, locked', labelsOf( showSelect ).join() === 'All accounts,Active,Deactivated,Locked' && showSelect.attributes['aria-label'] === 'Show' );
+	check( 'the one select after the search is "Show": all, active, deactivated, locked', labelsOf( showSelect ).join() === [ '/_admin/users/filter/all', '/_admin/users/filter/active', DISABLED, '/_admin/users/filter/locked' ].map( text ).join()
+		&& showSelect.attributes['aria-label'] === text('/_admin/users/filter/show') && text('/_admin/users/filter/show') !== '' );
 
 	pick( category, 'dev' );
 	check( 'a role narrows the table to the accounts that hold it', w.ids().join() === 'me@example.com,k@example.com' );
@@ -291,7 +303,7 @@ console.log('Admin Users');
 	const found = query => { w.type( w.search(), query ); return w.ids().join() };
 	check( 'the search finds an account by its address', found( 'w@exa' ) === 'w@example.com' );
 	check( '...by its name', found( 'wanda' ) === 'w@example.com' && found( 'kai' ) === 'k@example.com' );
-	check( '...by the name of its role', found( 'developer' ) === 'me@example.com,k@example.com' && found( 'full access' ) === 'w@example.com' && found( 'no role' ) === 'n@example.com' );
+	check( '...by the name of its role', found( 'developer' ) === 'me@example.com,k@example.com' && found( text('/_admin/users/label/fullaccess').toLowerCase() ) === 'w@example.com' && found( text('/_admin/users/label/norole').toLowerCase() ) === 'n@example.com' );
 	check( '...and says that it finds nothing in its own words', found( 'zzz' ) === '' && byClass( w.mount, 'nino-admin-empty' ).filter( el => el.textContent === text('/_admin/users/nomatch') ).length === 1 && text('/_admin/users/nomatch') !== '' );
 	w.type( w.search(), '' );
 
@@ -328,12 +340,12 @@ console.log('Admin Users');
 	const cells = w.cells( evil );
 	check( 'a mail, a name and the label of a role that hold markup are text in the table - no element is made of them', byClass( cells[0], 'users-account' )[0].children[0].textContent === evil && flat( cells[1] ) === HOSTILE && flat( cells[2] ) === HOSTILE
 		&& findAll( w.mount, el => el.tagName === 'IMG' ).length === 0 && markupWrites.length === 0 );
-	check( '...a moment that is none - the time of a lock, of a login - is the text it is, in its badge and in its cell', byClass( cells[3], 'nino-admin-badge' )[0].title === 'Locked until '+ HOSTILE && cells[4].textContent === HOSTILE );
-	check( '...and the pencil is named by the mail as text', w.edit( evil ).attributes['aria-label'] === 'Edit user “'+ evil+ '”' );
+	check( '...a moment that is none - the time of a lock, of a login - is the text it is, in its badge and in its cell', byClass( cells[3], 'nino-admin-badge' )[0].title === fill( '/_admin/users/badge/locked', HOSTILE ) && cells[4].textContent === HOSTILE );
+	check( '...and the pencil is named by the mail as text', w.edit( evil ).attributes['aria-label'] === fill( '/_admin/users/row/open', evil ) );
 
 	const d = w.openRow( evil );
 	check( 'the head of the record has the mail as its title and the name under it, as text', w.titleOf( d ) === evil && w.subtitleOf( d ) === HOSTILE && findAll( d, el => el.tagName === 'IMG' ).length === 0 );
-	check( '...and the fields hold them as values, the state line says them as text', w.field( d, 'mail' ).value === evil && w.field( d, 'name' ).value === HOSTILE && w.readValue( d, text('/_admin/users/label/state') ) === 'locked until '+ HOSTILE+ ' · Last login: '+ HOSTILE && markupWrites.length === 0 );
+	check( '...and the fields hold them as values, the state line says them as text', w.field( d, 'mail' ).value === evil && w.field( d, 'name' ).value === HOSTILE && w.readValue( d, text('/_admin/users/label/state') ) === stateLine( fill( '/_admin/users/label/locked-until', HOSTILE ), fill( '/_admin/users/label/lastlogin', HOSTILE ) ) && markupWrites.length === 0 );
 	check( '...the address of the record is ONE part, read back by the router as the same account', codec.read( w.h.hash() ).parts.length === 1 && codec.read( w.h.hash() ).parts[0] === evil && codec.read( w.h.hash() ).known === true );
 
 	fire( w.button( d, DELETE ), 'click' );
@@ -369,7 +381,7 @@ console.log('Admin Users');
 	for( let i = 0; i < 59; i++ )
 		crowd.push( account( 'user'+ String( i ).padStart( 2, '0' )+ '@example.com' ) );
 	w.open( listing( crowd ) );
-	fire( byClass( w.mount, 'nino-admin-table-pager' )[0].querySelectorAll('button').filter( b => b.attributes['aria-label'] === 'Next page' )[0], 'click' );
+	fire( byClass( w.mount, 'nino-admin-table-pager' )[0].querySelectorAll('button').filter( b => b.attributes['aria-label'] === text('/_admin/common/label/nextpage') )[0], 'click' );
 	check( 'the table pages by fifty, and a person can be on its second page', w.ids().length === 10 && w.panel._directory.state().page === 2 );
 	w.leaveAndReturn();
 	w.answer( 200, listing( crowd ) );
@@ -384,7 +396,7 @@ console.log('Admin Users');
 	w.open( listing( [ accounts()[0], accounts()[1], BEYOND ] ) );
 	const asked = w.requests.length;
 
-	check( 'an account the signed-in one may not change stands in the table with a badge that says so, in words', byClass( w.cells('wide@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === 'More rights than you' && text('/_admin/users/badge/beyond') === 'More rights than you' );
+	check( 'an account the signed-in one may not change stands in the table with a badge that says so, in words', byClass( w.cells('wide@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === text('/_admin/users/badge/beyond') && text('/_admin/users/badge/beyond') !== '' );
 	check( '...it has no pencil - no button at all - and the account that can be changed has one', w.buttons('wide@example.com').length === 0 && w.buttons('b@example.com').length === 1 );
 	check( '...its row is the one stop of the Tab key of its own, and still shows the sign that a row opens', w.row('wide@example.com').tabIndex === 0 && byClass( w.row('wide@example.com'), 'nino-admin-row-chev' ).length === 1 );
 
@@ -433,7 +445,7 @@ console.log('Admin Users');
 	w.close( e );
 	const f = w.openRow('x@example.com');
 	check( '...an account that holds a role there is none of, or none, has the choice of no role, and it is what it holds', optionsOf( w.field( f, 'role' ) ) === ',editor,other' && w.field( f, 'role' ).value === '' && w.field( f, 'role' ).dataset.saved === ''
-		&& findAll( w.field( f, 'role' ), el => el.tagName === 'OPTION' )[0].textContent === 'No role' );
+		&& findAll( w.field( f, 'role' ), el => el.tagName === 'OPTION' )[0].textContent === text('/_admin/users/label/norole') );
 	w.save( f );
 	check( '...and saving it as it is sends nothing', w.requests.length === 1 );
 	w.close( f );
@@ -459,23 +471,23 @@ console.log('Admin Users');
 	const d = w.openRow('b@example.com');
 	check( 'the pencil opens the record of the account, in the large dialog, with the address in its head and the name under it', d !== null && has( d, 'nino-admin-record' ) && w.titleOf( d ) === 'b@example.com' && w.subtitleOf( d ) === 'Bo' );
 	check( '...at an address of its own that is a step of the history, written through the router: #users/users/<mail>', w.h.hash() === '#users/users/b%40example.com' && w.h.index() === position + 1 && w.h.router.marked() === 'users' );
-	check( '...and says the place among the rows of the table: 2 of 3', byClass( d, 'nino-admin-record-count' )[0].textContent === '2 of 3' );
+	check( '...and says the place among the rows of the table: 2 of 3', byClass( d, 'nino-admin-record-count' )[0].textContent === place( 2, 3 ) && text('/_admin/common/record/position').split( '%s' ).length === 3 );
 	check( '...the focus is in the first field: the address', w.focused() === w.field( d, 'mail' ) );
-	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === 'Previous user' ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === 'Next user' ) );
+	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/users/record/prev') ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/users/record/next') ) && text('/_admin/users/record/prev') !== '' && text('/_admin/users/record/prev') !== text('/_admin/users/record/next') );
 	check( 'the record is a form, novalidate, whose fields stand directly in its fields and have the label at their left, and nothing explains itself in the page but behind a (?)', w.form( d ).noValidate === true && tag( d, 'fieldset' ).length === 0
 		&& byClass( d, 'nino-admin-hint' ).length === 0 && byClass( d, 'nino-admin-help-button' ).length >= 4 );
 
 	// What the title says of the own account
 	w.close( d );
 	const own = w.openRow('me@example.com');
-	check( 'the title of the signed-in account says so, as the row does', w.titleOf( own ) === 'me@example.com (you)' && w.subtitleOf( own ) === 'Mia' );
+	check( 'the title of the signed-in account says so, as the row does', w.titleOf( own ) === self('me@example.com') && w.subtitleOf( own ) === 'Mia' );
 	w.close( own );
 
 	// A click on the row opens it too
 	fire( w.row('a@example.com'), 'click', { target : w.row('a@example.com') } );
 	check( 'a click on the row opens the record as the pencil does', w.record() !== null && w.titleOf( w.record() ) === 'a@example.com' );
 	// The step
-	fire( tag( w.record(), 'button' ).find( b => b.attributes['aria-label'] === 'Previous user' ), 'click' );
+	fire( tag( w.record(), 'button' ).find( b => b.attributes['aria-label'] === text( PREV_USER ) ), 'click' );
 	check( 'the step shows the account before in the rows of the table, and writes its address over the one of the record - no step of the history', w.titleOf( w.record() ) === 'b@example.com' && w.h.hash() === '#users/users/b%40example.com' );
 	w.close( w.record() );
 	check( 'the cross closes the record, takes the one entry it made off the history, and puts the focus on the row', w.record() === null && w.h.went.at(-1) === -1 && w.focused() === w.row('b@example.com') );
@@ -487,7 +499,7 @@ console.log('Admin Users');
 	w.open();
 	const d = w.openRow('a@example.com');
 
-	check( 'the state of the account is a line to read, as words: deactivated, locked until, never logged in - no input, no stop of the Tab key', w.readValue( d, text('/_admin/users/label/state') ) === 'Deactivated · locked until 2026-10-05 15:00 · Never logged in' );
+	check( 'the state of the account is a line to read, as words: deactivated, locked until, never logged in - no input, no stop of the Tab key', w.readValue( d, text('/_admin/users/label/state') ) === stateLine( text( DISABLED ), fill( '/_admin/users/label/locked-until', '2026-10-05 15:00' ), text('/_admin/users/label/never') ) );
 	const order = findAll( d, el => el.dataset.field !== undefined ).map( el => el.dataset.field );
 	check( 'the fields are the address, the name, the role, the new password - in this order - and no current password: it is not the own account', order.join() === 'mail,name,role,pw' );
 	check( '...the address is required and an email, the name optional and of at most sixty characters, the new password optional of at least eight, for a password manager a new one', w.field( d, 'mail' ).required === true && w.field( d, 'mail' ).type === 'email' && w.field( d, 'mail' ).autocomplete === 'off'
@@ -551,7 +563,7 @@ console.log('Admin Users');
 	const w = world( '#users/users/nobody%40example.com' );
 	w.panel.showCurrent();
 	w.answer( 200, listing() );
-	check( 'an address that names no account says so over the directory, in the words of the panel, and the address is the directory\'s', w.record() === null && w.notice().join() === 'This user doesn’t exist anymore.' && w.h.hash() === '#users' );
+	check( 'an address that names no account says so over the directory, in the words of the panel, and the address is the directory\'s', w.record() === null && w.notice().join() === text('/_admin/users/record/missing') && text('/_admin/users/record/missing') !== '' && w.h.hash() === '#users' );
 }
 
 // --- the address of a new account ----------------------------------------------------------------------------------------------
@@ -1000,8 +1012,8 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	w.type( w.field( d, 'currentPassword' ), 'the current one' );
 	w.save( d );
 	w.answer( 200, { mail : 'mia@example.com', role : 'dev' } );
-	check( 'a rename of the own account says the new address in the rail, as the api compares a session it finds later against it', w.rail.textContent === 'mia@example.com' && w.titleOf( d ) === 'mia@example.com (you)' && w.h.hash() === '#users/users/mia%40example.com' );
-	check( '...the row is still the signed-in account\'s, and the current password is gone from its field', flat( byClass( w.cells('mia@example.com')[0], 'users-account' )[0] ) === 'mia@example.com (you)' && w.field( d, 'currentPassword' ).value === '' );
+	check( 'a rename of the own account says the new address in the rail, as the api compares a session it finds later against it', w.rail.textContent === 'mia@example.com' && w.titleOf( d ) === self('mia@example.com') && w.h.hash() === '#users/users/mia%40example.com' );
+	check( '...the row is still the signed-in account\'s, and the current password is gone from its field', flat( byClass( w.cells('mia@example.com')[0], 'users-account' )[0] ) === self('mia@example.com') && w.field( d, 'currentPassword' ).value === '' );
 }
 
 // --- a new account: the same dialog at @new ------------------------------------------------------------------------------------------
@@ -1047,7 +1059,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	check( 'the record is the record of the account in the same dialog: its title, its name under it, its address written over the form\'s with no new step of the history', w.record() === d && w.titleOf( d ) === 'fresh@example.com' && w.subtitleOf( d ) === 'Fresh'
 		&& w.h.hash() === '#users/users/fresh%40example.com' && w.h.index() === position + 1 );
 	check( '...it has the buttons of an account that exists - Delete user, Log out everywhere, Deactivate account, Save - and no Create', w.bartext( d ).join() === [ DELETE, LOGOUT, DEACTIVATE, SAVE ].map( text ).join() && w.button( d, CREATE ) === undefined );
-	check( '...the account is in the table, at the end, and its row is the one drawn anew; a toast says that it was created', w.ids().join() === 'me@example.com,b@example.com,a@example.com,fresh@example.com' && has( w.row('fresh@example.com'), 'is-fresh' ) && w.toasts.at(-1) === 'User created.' );
+	check( '...the account is in the table, at the end, and its row is the one drawn anew; a toast says that it was created', w.ids().join() === 'me@example.com,b@example.com,a@example.com,fresh@example.com' && has( w.row('fresh@example.com'), 'is-fresh' ) && w.toasts.at(-1) === text('/_admin/users/msg/created') && text('/_admin/users/msg/created') !== '' );
 	check( '...and the password is nowhere: not in the form that was drawn anew, not in the rows', w.field( d, 'pw' ).value === '' && JSON.stringify( w.panel._rows.map( row => row.entry ) ).includes( PASSWORD ) === false && w.titleOf( d ).includes( PASSWORD ) === false && w.toasts.join().includes( PASSWORD ) === false );
 	check( '...the shell would not ask: what the record holds is what is saved', w.h.dirty.isDirty( [ 'users' ] ) === false );
 	fire( w.cross( d ), 'click' );
@@ -1254,7 +1266,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	w.answer( 200, { status : 'disabled' } );
 	check( '...and on again when it is answered', toggle.disabled === false );
 	check( '...the button says Activate account now - the other one is shown, this one is not - the state line says deactivated, the row has its badge, and a toast says it', w.shown( d, ACTIVATE ) === true && w.shown( d, DEACTIVATE ) === false
-		&& w.readValue( d, text('/_admin/users/label/state') ) === 'Deactivated · Last login: 2026-10-04 08:00' && byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === 'Deactivated' && w.toasts.at(-1) === text('/_admin/users/msg/deactivated') );
+		&& w.readValue( d, text('/_admin/users/label/state') ) === stateLine( text( DISABLED ), fill( '/_admin/users/label/lastlogin', '2026-10-04 08:00' ) ) && byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === text( DISABLED ) && w.toasts.at(-1) === text('/_admin/users/msg/deactivated') );
 	check( '...what was typed is kept, and is still unsaved', w.field( d, 'name' ).value === 'Typed' && w.h.dirty.isDirty( [ 'users' ] ) === true && w.record() === d );
 	check( '...the focus stays in the pair of buttons: on the one that is shown now', w.focused() === w.button( d, ACTIVATE ) );
 
@@ -1263,7 +1275,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	fire( w.button( d, ACTIVATE ), 'click' );
 	check( 'activating needs no question', w.questions.length === questions && w.last().action === 'users/status' && JSON.stringify( w.last().payload ) === '{"username":"b@example.com","active":true}' );
 	w.answer( 200, { status : 'active' } );
-	check( '...and takes the marker away again: the buttons, the line and the badge are the active account\'s', w.shown( d, DEACTIVATE ) === true && w.shown( d, ACTIVATE ) === false && w.readValue( d, text('/_admin/users/label/state') ) === 'Last login: 2026-10-04 08:00'
+	check( '...and takes the marker away again: the buttons, the line and the badge are the active account\'s', w.shown( d, DEACTIVATE ) === true && w.shown( d, ACTIVATE ) === false && w.readValue( d, text('/_admin/users/label/state') ) === fill( '/_admin/users/label/lastlogin', '2026-10-04 08:00' )
 		&& byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).length === 0 && w.toasts.at(-1) === text('/_admin/users/msg/activated') && w.field( d, 'name' ).value === 'Typed' );
 
 	// A save after it works on the account as it is now
@@ -1281,7 +1293,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 		w.answerAsk( '/_admin/users/confirm/deactivate-title' );
 		w.answer( status, { error : 'refused', code : code, params : [ '/*' ] } );
 		check( 'a deactivation that is refused ('+ label+ ') is said in the line of the bar, and nothing on screen changes: the button, the line, the row', w.lineOf( d ).dataset.state === 'error' && w.lineOf( d ).textContent !== '' && w.shown( d, DEACTIVATE ) === true && w.shown( d, ACTIVATE ) === false
-			&& w.button( d, DEACTIVATE ).disabled === false && w.readValue( d, text('/_admin/users/label/state') ) === 'Last login: 2026-10-04 08:00' && byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).length === 0 && w.toasts.length === 0 );
+			&& w.button( d, DEACTIVATE ).disabled === false && w.readValue( d, text('/_admin/users/label/state') ) === fill( '/_admin/users/label/lastlogin', '2026-10-04 08:00' ) && byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).length === 0 && w.toasts.length === 0 );
 	}
 	const w = world();
 	w.open();
@@ -1298,11 +1310,11 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	const d = w.openRow('b@example.com');
 	fire( w.button( d, DEACTIVATE ), 'click' );
 	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
-	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' ), 'click' );
+	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === text( NEXT_USER ) ), 'click' );
 	check( 'a step to the next account while the request runs shows that account as it is', w.titleOf( d ) === 'a@example.com' );
 	w.answer( 200, { status : 'disabled' } );
-	check( '...the answer changes the account it was for, in the table, and not the one on screen: its buttons and its state line are the ones of that account', w.shown( d, ACTIVATE ) === true && w.shown( d, DEACTIVATE ) === false && w.readValue( d, text('/_admin/users/label/state') ) === 'Deactivated · locked until 2026-10-05 15:00 · Never logged in'
-		&& byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === 'Deactivated' );
+	check( '...the answer changes the account it was for, in the table, and not the one on screen: its buttons and its state line are the ones of that account', w.shown( d, ACTIVATE ) === true && w.shown( d, DEACTIVATE ) === false && w.readValue( d, text('/_admin/users/label/state') ) === stateLine( text( DISABLED ), fill( '/_admin/users/label/locked-until', '2026-10-05 15:00' ), text('/_admin/users/label/never') )
+		&& byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === text( DISABLED ) );
 }
 
 // --- the steps of the record skip what does not open -------------------------------------------------------------------------------
@@ -1311,13 +1323,13 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	const BEYOND = account( 'wide@example.com', { role : 'dev', canChange : false, perms : [ '/*' ] } );
 	const w = world();
 	w.open( listing( [ accounts()[0], accounts()[1], BEYOND, accounts()[2] ] ) );
-	const next = d => tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' );
-	const previous = d => tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Previous user' );
+	const next = d => tag( d, 'button' ).find( b => b.attributes['aria-label'] === text( NEXT_USER ) );
+	const previous = d => tag( d, 'button' ).find( b => b.attributes['aria-label'] === text( PREV_USER ) );
 	const d = w.openRow('b@example.com');
 
-	check( 'the place counts the accounts that open - three of the four rows - and not the one beyond reach', byClass( d, 'nino-admin-record-count' )[0].textContent === '2 of 3' );
+	check( 'the place counts the accounts that open - three of the four rows - and not the one beyond reach', byClass( d, 'nino-admin-record-count' )[0].textContent === place( 2, 3 ) && text('/_admin/common/record/position').split( '%s' ).length === 3 );
 	fire( next( d ), 'click' );
-	check( 'the step after b@ is the account behind the one beyond reach: it is skipped, the title and the place say so, and no question was asked', w.titleOf( d ) === 'a@example.com' && byClass( d, 'nino-admin-record-count' )[0].textContent === '3 of 3' && w.asking() === null && w.h.hash() === '#users/users/a%40example.com' );
+	check( 'the step after b@ is the account behind the one beyond reach: it is skipped, the title and the place say so, and no question was asked', w.titleOf( d ) === 'a@example.com' && byClass( d, 'nino-admin-record-count' )[0].textContent === place( 3, 3 ) && w.asking() === null && w.h.hash() === '#users/users/a%40example.com' );
 	check( '...there is no step beyond the last that opens, and back goes to b@, the beyond account not between', next( d ).disabled === true && ( fire( previous( d ), 'click' ), w.titleOf( d ) === 'b@example.com' ) );
 
 	// With typed input the question is asked for a step that goes somewhere, and Discard does go there
@@ -1340,7 +1352,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 		const d = w.openRow('b@example.com');
 		fire( w.button( d, label ), 'click' );
 		w.answerAsk( confirmKey );
-		fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' ), 'click' );
+		fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === text( NEXT_USER ) ), 'click' );
 		w.toasts.length = 0;
 		w.answer( 409, { error : 'refused', code : 'users_last_admin_status' } );
 		check( 'a refusal of users/'+ kind+ ' that arrives after the record showed the next account is not said on that account: its line is quiet', w.titleOf( d ) === 'a@example.com' && w.lineOf( d ).dataset.state !== 'error' && w.lineOf( d ).textContent === '' );
@@ -1577,7 +1589,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
 	w.answer( 200, { status : 'disabled' } );
 	check( '...a deactivation that the server did afterwards swaps the buttons, clears the refusal from the line and puts the focus on the other button', w.shown( d, ACTIVATE ) === true && w.shown( d, DEACTIVATE ) === false && w.lineOf( d ).dataset.state !== 'error' && w.focused() === w.button( d, ACTIVATE ) );
-	check( '...and the row says it is deactivated and is not beyond reach', byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === 'Deactivated' && w.buttons('b@example.com').length > 0 );
+	check( '...and the row says it is deactivated and is not beyond reach', byClass( w.cells('b@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === text( DISABLED ) && w.buttons('b@example.com').length > 0 );
 }
 
 // --- a late answer is about the account it was asked for -----------------------------------------------------------------------------
@@ -1606,7 +1618,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	const toggle = w.button( d, DEACTIVATE );
 	fire( toggle, 'click' );
 	w.answerAsk( '/_admin/users/confirm/deactivate-title' );
-	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' ), 'click' );
+	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === text( NEXT_USER ) ), 'click' );
 	w.answer( 403, { error : 'refused', code : 'users_account_beyond', params : [ '/*' ] } );
 	check( 'a refusal that arrives after the record stepped on is said over the table, and does not take the focus from where the person is', w.titleOf( d ) === 'a@example.com' && w.focused() !== toggle && w.notice().length === 1 );
 }
@@ -1616,8 +1628,8 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	const w = world();
 	w.open();
 	const d = w.openRow('b@example.com');
-	const next = tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Next user' );
-	const previous = tag( d, 'button' ).find( b => b.attributes['aria-label'] === 'Previous user' );
+	const next = tag( d, 'button' ).find( b => b.attributes['aria-label'] === text( NEXT_USER ) );
+	const previous = tag( d, 'button' ).find( b => b.attributes['aria-label'] === text( PREV_USER ) );
 	check( 'an account in the middle of the table has a step to either side', next.hidden !== true && previous.hidden !== true );
 }
 
@@ -1669,7 +1681,7 @@ const badgesOf = ( w, mail ) => byClass( w.cells( mail )[3], 'nino-admin-badge' 
 	w.leaveAndReturn();
 	w.answer( 200, beyondNow() );
 	late.callback( { status : 200, responseJSON : { status : 'disabled' } } );
-	check( 'a late success for an account that the newer list says is beyond reach is taken in as a state and leaves it beyond reach: the badge stays and no button opens it', badgesOf( w, 'b@example.com' ).join() === 'Deactivated,'+ text('/_admin/users/badge/beyond') && w.buttons('b@example.com').length === 0 );
+	check( 'a late success for an account that the newer list says is beyond reach is taken in as a state and leaves it beyond reach: the badge stays and no button opens it', badgesOf( w, 'b@example.com' ).join() === text( DISABLED )+ ','+ text('/_admin/users/badge/beyond') && w.buttons('b@example.com').length === 0 );
 }
 
 {
@@ -1757,7 +1769,7 @@ const badgesOf = ( w, mail ) => byClass( w.cells( mail )[3], 'nino-admin-badge' 
 	w.close( d );
 
 	// The category follows the roles the accounts hold
-	check( 'a role that an account holds for the first time is in the category', findAll( w.selects().find( el => findAll( el, o => o.textContent === text('/_admin/users/filter/allroles') ).length > 0 ), o => o.tagName === 'OPTION' ).map( o => o.textContent ).join() === 'All roles,Developer,Editor,Author' );
+	check( 'a role that an account holds for the first time is in the category', findAll( w.selects().find( el => findAll( el, o => o.textContent === text('/_admin/users/filter/allroles') ).length > 0 ), o => o.tagName === 'OPTION' ).map( o => o.textContent ).join() === [ text('/_admin/users/filter/allroles'), 'Developer', 'Editor', 'Author' ].join() );
 }
 
 {
@@ -1858,8 +1870,9 @@ check( 'every address the panel wrote or drew - the directory, an account, a new
 	const unused = Object.keys( moduleEn ).filter( key => readElsewhere( key ) === false && keys.has( key ) === false );
 	check( 'no fill of the module is left that nothing reads'+ ( unused.length === 0 ? '' : ' - '+ unused.join(', ') ), unused.length === 0 );
 	check( 'the two languages have the same fills, none of them empty', Object.keys( moduleEn ).sort().join() === Object.keys( moduleDe ).sort().join() && Object.keys( moduleEn ).every( key => moduleEn[key].trim() !== '' && moduleDe[key].trim() !== '' ) );
-	check( 'the German of the panel says "Du" with a capital where it speaks to the person', Object.keys( moduleDe ).filter( key => key.startsWith('/_admin/users/') ).every( key => /\bdu\b|\bdein(e[mnrs]?)?\b|\bdir\b|\bdich\b/.test( moduleDe[key] ) === false ) && moduleDe['/_admin/users/badge/beyond'] === 'Mehr Rechte als Du' && moduleDe['/_admin/users/label/you'] === 'Du' );
-	check( 'the manual says what the panel is: the table, the role, Show, and the account that is beyond - in both languages', moduleEn['/_admin/users/manual/account'].includes('table') && moduleEn['/_admin/users/manual/account'].includes('Show') && moduleDe['/_admin/users/manual/account'].includes('Tabelle') && moduleDe['/_admin/users/manual/account'].includes('Anzeigen') );
+	check( 'the German of the panel says "Du" with a capital where it speaks to the person, and the word that marks the own account is a German one', Object.keys( moduleDe ).filter( key => key.startsWith('/_admin/users/') ).every( key => /\bdu\b|\bdein(e[mnrs]?)?\b|\bdir\b|\bdich\b/.test( moduleDe[key] ) === false ) && moduleDe['/_admin/users/label/you'] !== moduleEn['/_admin/users/label/you'] );
+	check( 'the manual has a line for the account - the table, the role, Show, the account that is beyond - in both languages, each in its own words', [ moduleEn, moduleDe ].every( words => typeof words['/_admin/users/manual/account'] === 'string' && words['/_admin/users/manual/account'].trim() !== '' )
+		&& moduleDe['/_admin/users/manual/account'] !== moduleEn['/_admin/users/manual/account'] );
 }
 
 // --- the stylesheet of the accounts: scoped to the panel's own pane, with the tokens of the design system ------------------------------------

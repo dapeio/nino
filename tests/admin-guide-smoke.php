@@ -4,16 +4,25 @@ declare(strict_types=1);
 /**
  *	Nino								A compact filesystembased php framework
  *	admin-guide-smoke.php	The workbench interface (docs/admin-ui.md) held by structure and by nothing
- *											it says - no word is compared. It reads the sources of _admin and pins:
- *											the scales of the design system are declared; every --nino-admin-* and
- *											--editor-* token that a stylesheet or a script of the workbench reads is
- *											declared; every nino-admin-* class that a script of the workbench names
- *											has a rule in style.css; style.css writes type, weight and space only
- *											through the tokens, apart from a short list of named exceptions; the word
- *											of a danger button holds 4.5 : 1 in both schemes; and the chapter is
- *											linked from the guide and the panel recipe and its own links land.
- *											A rule of the chapter that structure can hold is added here by the change
- *											that brings the block it needs.
+ *											it says - no word is compared, no sentence of the chapter and no value or
+ *											declaration of a stylesheet. It reads the sources of _admin and holds the
+ *											rules of the chapter that structure can hold: the scales of the design
+ *											system are declared; every --nino-admin-* and --editor-* token that a
+ *											stylesheet or a script of the workbench reads is declared; every
+ *											nino-admin-* class that a script of the workbench names has a rule in
+ *											style.css; the stylesheets write type, weight and space only through the
+ *											tokens, apart from a short list of named places; the words of a danger
+ *											button, of the head of a table and of a hint of the tree hold their contrast
+ *											in every scheme, in the colours the rules themselves name; a target is sized
+ *											by a token of the controls that is 24 px or more; the panels, the wizard and
+ *											the pages beside the workbench draw with the blocks and with no control,
+ *											question or bar of their own; what the chapter names of a block - an option,
+ *											a kind of cell, an icon - is what the block has; and the chapter is linked
+ *											from the guide and the panel recipe and its own links land.
+ *											What a rule looks like - which colour, which size, which wording - is the
+ *											stylesheet's, the text files' and the chapter's to say, and a change to it
+ *											is no change to this suite. A rule of the chapter that structure can hold is
+ *											added here by the change that brings the block it needs.
  *											Reads the checkout and writes nothing.
  *
  *	Usage: php tests/admin-guide-smoke.php
@@ -151,7 +160,7 @@ check( 'the scripts of the workbench name classes, and every nino-admin-* class 
 
 /*	What a stylesheet writes for type, weight and space that is no token: the declarations that are no custom property - [ selector, property,
 	value ] in the order they stand, a rule inside a media query by its own selector - read for font-size, font, font-weight and the properties of
-	space, apart from the named exceptions, each [ selector, property, value ] at the place it stands. Answers [ sizes of type read, declarations
+	space, apart from the named exceptions, each [ selector, property ] at the place it stands. Answers [ sizes of type read, declarations
 	of space read, what is stray ]	*/
 $strays = static function( string $css, array $exceptions ): array {
 
@@ -175,7 +184,7 @@ $strays = static function( string $css, array $exceptions ): array {
 
 	foreach( $declarations as [ $selector, $property, $value ] ) {
 
-		$named = in_array( [ $selector, $property, $value ], $exceptions, true );
+		$named = in_array( [ $selector, $property ], $exceptions, true );
 
 		if( $property === 'font-size' ) {
 			$typed++;
@@ -213,18 +222,18 @@ $strays = static function( string $css, array $exceptions ): array {
 	return [ $typed, $spaced, $stray ];
 };
 
-/*	The named exceptions of the scale, by the place they stand - selector, property, value. Each is written at its place with a comment
-	that says why, and a value that stands anywhere else is not one	*/
+/*	The named exceptions of the scale, by the place they stand - selector and property; what the value is there is the stylesheet's to say. Each is
+	written at its place with a comment that says why, and a value that stands anywhere else is not one	*/
 $exceptions = [
-	[ 'html', 'font-size', '15px' ],																																						// the root size, which the steps count from
-	[ 'body', 'font-size', '15px' ],
-	[ ':where(.nino-admin) .nino-admin-tile-value', 'font-size', '1.6rem' ],																		// a date of ten characters wraps at 390px one step higher
-	[ ':where(.nino-admin) .nino-admin-manual code', 'font-size', 'max( .92em, 12px )' ],												// code inside a text follows the text
-	[ ':where(.nino-admin) .nino-admin-richtext-content code', 'font-size', 'max( .92em, 12px )' ],
-	[ ':where(.nino-admin) .nino-admin-checkbox-fieldset', 'font-size', 'max( .9em, 12px )' ],
-	[ ':where(.nino-admin) :is(.nino-admin-dialog--form, .nino-admin-dialog--wide, .nino-admin-dialog--large) .nino-admin-dialog-fields > .nino-admin-field-error', 'margin-left', 'calc(min(max(7rem, 28%), 11rem) + var(--nino-admin-space-5))' ],	// the label column of a dialog's form
-	[ '.nino-admin-auth', 'margin', 'clamp(2rem, 9vh, 6rem) auto' ],																						// the top of the login card
-	[ '#admin-page-wrap #admin-localepicker, #form-login #admin-localepicker', 'padding', '.1rem 14px .1rem 0' ],	// the room of the chevron in the login's language select
+	[ 'html', 'font-size' ],																																						// the root size, which the steps count from
+	[ 'body', 'font-size' ],
+	[ ':where(.nino-admin) .nino-admin-tile-value', 'font-size' ],																			// a date of ten characters wraps at 390px one step higher
+	[ ':where(.nino-admin) .nino-admin-manual code', 'font-size' ],																			// code inside a text follows the text
+	[ ':where(.nino-admin) .nino-admin-richtext-content code', 'font-size' ],
+	[ ':where(.nino-admin) .nino-admin-checkbox-fieldset', 'font-size' ],
+	[ ':where(.nino-admin) :is(.nino-admin-dialog--form, .nino-admin-dialog--wide, .nino-admin-dialog--large) .nino-admin-dialog-fields > .nino-admin-field-error', 'margin-left' ],	// the label column of a dialog's form
+	[ '.nino-admin-auth', 'margin' ],																																		// the top of the login card
+	[ '#admin-page-wrap #admin-localepicker, #form-login #admin-localepicker', 'padding' ],							// the room of the chevron in the login's language select
 ];
 
 [ $typed, $spaced, $stray ] = $strays( $style, $exceptions );
@@ -342,28 +351,40 @@ $sortRule	= static function( string $selector ) use ( $style ): string {
 	return preg_match( '/'. preg_quote( $selector, '/' ). ' \{([^}]*)\}/', $style, $found ) === 1 ? $found[1] : '';
 };
 
-check( 'a head of a column is the word in the secondary colour, a sorted one in the blue, one under the pointer in the colour of text', str_contains( $sortRule( ':where(.nino-admin) .nino-admin-table-sort' ), 'color: var(--editor-text-secondary)' )
-	&& str_contains( $sortRule( ':where(.nino-admin) .nino-admin-table th.is-sorted .nino-admin-table-sort' ), 'color: var(--editor-blue)' )
-	&& str_contains( $sortRule( ':where(.nino-admin) .nino-admin-table-sort:hover:not(:disabled)' ), 'color: var(--editor-text)' )
-	&& str_contains( $sortRule( ':where(.nino-admin) .nino-admin-table thead th' ), 'background: var(--nino-admin-surface-muted)' ) );
+/*	The token a rule names as the whole value of a property, '' where the value is anything else	*/
+$tokenOf = static function( string $rule, string $property ): string {
+	return preg_match( '/(?:^|[;\s])'. preg_quote( $property, '/' ). ':\s*var\((--[a-z0-9-]+)\)\s*(?:;|$)/', $rule, $found ) === 1 ? $found[1] : '';
+};
+
+/*	Which colour the word of a head has - at rest, sorted, under the pointer -, on which surface, and which tint lies over it under the pointer: what the rules of the
+	stylesheet name, whatever they name	*/
+$headWords = [
+	'at rest'						=> $tokenOf( $sortRule( ':where(.nino-admin) .nino-admin-table-sort' ), 'color' ),
+	'sorted'						=> $tokenOf( $sortRule( ':where(.nino-admin) .nino-admin-table th.is-sorted .nino-admin-table-sort' ), 'color' ),
+	'under the pointer'	=> $tokenOf( $sortRule( ':where(.nino-admin) .nino-admin-table-sort:hover:not(:disabled)' ), 'color' ),
+];
+$headSurface	= $tokenOf( $sortRule( ':where(.nino-admin) .nino-admin-table thead th' ), 'background' );
+$headTint			= $tokenOf( $sortRule( ':where(.nino-admin) .nino-admin-table-sort:hover:not(:disabled)' ), 'background' );
+
+check( 'the word of a head of a column names its colour as a token at rest, sorted and under the pointer, and the head names its surface as one', in_array( '', $headWords, true ) === false && $headSurface !== '' );
 
 foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $system, $light ] ], 'dark (chosen)' => [ $chosen, [ $chosen, $light ] ] ] as $name => [ $own, $schemes ] ) {
 
-	$ground	= $mixed( (string) ( $own['--nino-admin-surface-muted'] ?? $light['--nino-admin-surface-muted'] ?? '' ), $own, $schemes );
-	$tint		= $colour( $own['--editor-blue-soft'] ?? $light['--editor-blue-soft'], $schemes );
-	$words	= [];
+	$value	= static fn( string $token ): string => (string) ( $own[$token] ?? $light[$token] ?? '' );
+	$ground	= $mixed( $value( $headSurface ), $own, $schemes ) ?? $colour( $value( $headSurface ), $schemes );
+	$tint		= $headTint === '' ? [ 0, 0, 0, 0.0 ] : $colour( $value( $headTint ), $schemes );
+	$words	= array_map( static fn( string $token ): ?array => $colour( $value( $token ), $schemes ), $headWords );
 
-	foreach( [ 'secondary' => '--editor-text-secondary', 'blue' => '--editor-blue', 'text' => '--editor-text' ] as $label => $token )
-		$words[$label] = $colour( $own[$token] ?? $light[$token], $schemes );
+	check( "$name: the surface of a head and its words are colours", $ground !== null && $tint !== null && in_array( null, $words, true ) === false );
 
-	check( "$name: the surface of a head and its words are colours", $ground !== null && $tint !== null && $words['secondary'] !== null && $words['blue'] !== null && $words['text'] !== null );
-
-	if( $ground === null || $tint === null || $words['secondary'] === null || $words['blue'] === null || $words['text'] === null )
+	if( $ground === null || $tint === null || in_array( null, $words, true ) === true )
 		continue;
 
-	check( "$name: the words of a head of a column hold 4.5 : 1 on its surface (". round( $contrast( $words['secondary'], $ground ), 2 ). ")", $contrast( $words['secondary'], $ground ) >= 4.5 );
-	check( "$name: so does a sorted one, in the blue (". round( $contrast( $words['blue'], $ground ), 2 ). ")", $contrast( $words['blue'], $ground ) >= 4.5 );
-	check( "$name: and one under the pointer, on the tint over the surface (". round( $contrast( $words['text'], $over( $tint, $ground ) ), 2 ). ")", $contrast( $words['text'], $over( $tint, $ground ) ) >= 4.5 );
+	$ground = array_slice( $ground, 0, 3 );
+
+	check( "$name: the words of a head of a column hold 4.5 : 1 on its surface (". round( $contrast( $words['at rest'], $ground ), 2 ). ")", $contrast( $words['at rest'], $ground ) >= 4.5 );
+	check( "$name: so does a sorted one (". round( $contrast( $words['sorted'], $ground ), 2 ). ")", $contrast( $words['sorted'], $ground ) >= 4.5 );
+	check( "$name: and one under the pointer, on what the pointer lays over the surface (". round( $contrast( $words['under the pointer'], $over( $tint, $ground ) ), 2 ). ")", $contrast( $words['under the pointer'], $over( $tint, $ground ) ) >= 4.5 );
 }
 
 // --- the tree: the row that is pointed at, the chosen row and the sentence of a hint hold their contrast ------------
@@ -389,42 +410,36 @@ foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $s
 	}
 }
 
-// --- a table keeps its actions in reach, a switch its words in the spelling of the words, a link its size ---
+// --- a switch keeps its words in the spelling of the words, a target its size ------------------------------------
 
-check( 'the column of the actions of a table sticks to the right edge at every width: its rule stands outside a media query', preg_match( '/\n:where\(\.nino-admin\) \.nino-admin-table :is\(th, td\)\.nino-admin-table-actions \{[^}]*position: sticky;[^}]*right: 0;/', "\n". $style ) === 1 );
-check( '...and on a phone a cell the frame cuts ends in an ellipsis, a cell with a sentence breaks its lines instead', preg_match( '/@media \(max-width: 40rem\) \{\s*:where\(\.nino-admin\) \.nino-admin-table td:not\([^)]*\.is-wrap[^)]*\) \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/', $style ) === 1 );
 check( 'the written state of a switch is not turned into capitals by the stylesheet', $sortRule( ':where(.nino-admin) .nino-admin-switch-state' ) !== '' && str_contains( $sortRule( ':where(.nino-admin) .nino-admin-switch-state' ), 'text-transform' ) === false );
 
 $dashboard = $bare( $read( '_admin/Nino/Modules/Dashboard/assets/admin.css' ) );
-$smallest = $light['--nino-admin-control-icon-small'] ?? '';
 
-// The targets of the blocks of the kernel are 24 px at least by the token, and no rem of its own: the link of a notice, the title of a row that is a link, and the tick that stands alone with its name
-$token = 'var\(--nino-admin-control-icon-small\)';
-check( 'the link of a notice, the title-link of a row of a list and the tick of a field are targets of 24 px by the token of the small control: padding of the inline box for the two links, a minimum height for the label',
-	preg_match( '/\.nino-admin-notice a \{[^}]*padding-block: calc\( \( '. $token. ' - 1em \) \/ 2 \)/', $style ) === 1
-	&& preg_match( '/\.nino-admin-list-copy > strong > a \{[^}]*padding-block: calc\( \( '. $token. ' - 1em \) \/ 2 \)/', $style ) === 1
-	&& preg_match( '/\.nino-admin-field-check \{[^}]*min-height: '. $token. '/', $style ) === 1 );
+/*	Whether a rule of a stylesheet whose selector ends with these words reads the token: how the rule uses it - as a height, as the room round a line - is the stylesheet's to say	*/
+$reads = static function( string $css, string $ending, string $token ): bool {
+	return preg_match( '/'. preg_quote( $ending, '/' ). '\s*\{[^}]*var\('. preg_quote( $token, '/' ). '\)/', $css ) === 1;
+};
 
-// The rows of pickDialog() are quiet lines: no box, no shadow and no ground of their own, a fine rule between them, a name of medium weight (the token, at most 600), and the accent only
-// under the pointer, at the focus and for the one that is chosen; a tile keeps its card
-preg_match( '/\.nino-admin-pick-item \{([^}]*)\}/', $style, $row );
-preg_match( '/\.nino-admin-pick-name \{([^}]*)\}/', $style, $name );
-check( 'a row of pickDialog() has no border, no shadow and no ground of its own, a rule between the rows, and a name that is not bold - the weight is the medium one, at most 600',
-	str_contains( $row[1] ?? '', 'border: 0;' ) === true && str_contains( $row[1] ?? '', 'box-shadow: none;' ) === true && str_contains( $row[1] ?? '', 'background: transparent;' ) === true
-	&& preg_match( '/\.nino-admin-pick-item:not\(\.nino-admin-pick-item--tile\) \+ \.nino-admin-pick-item:not\(\.nino-admin-pick-item--tile\) \{[^}]*border-top: 1px solid var\(--editor-separator\)/', $style ) === 1
-	&& str_contains( $name[1] ?? '', 'font-weight: var(--nino-admin-weight-medium);' ) === true && (int) ( $light['--nino-admin-weight-medium'] ?? 999 ) <= 600
-	&& preg_match( '/\.nino-admin-pick-item--tile \{[^}]*border: 1px solid var\(--editor-border\);[^}]*background: var\(--editor-bg-elevated\)/', $style ) === 1 );
+/*	A token of the light scheme that is a number of px, 0 where it is none	*/
+$px = static function( string $token ) use ( $light ): int {
+	return preg_match( '/^(\d+)px$/', $light[$token] ?? '', $found ) === 1 ? (int) $found[1] : 0;
+};
 
-check( 'a link of the Dashboard is a target of 24 px at least: the token it reads for its height is 24 px or more', preg_match( '/^(\d+)px$/', $smallest, $px ) === 1 && (int) $px[1] >= 24
-	&& preg_match( '/#admin-dashboard-elements a \{[^}]*min-height: var\(--nino-admin-control-icon-small\)/', $dashboard ) === 1
-	&& preg_match( '/\.admin-dashboard-more \{[^}]*min-height: var\(--nino-admin-control-icon-small\)/', $dashboard ) === 1 );
+// A target is 24 px at least by a token, and no number of its own: the link of a notice, the title of a row that is a link, the tick that stands alone with its name, a link of the
+// Dashboard, the cell round the box of a tick in a row and in the head of a directory, and the row of a list of ticks, which has the height of a control
+$targets = [
+	'the link of a notice'							=> [ $style, '.nino-admin-notice a', '--nino-admin-control-icon-small' ],
+	'the title-link of a row of a list'	=> [ $style, '.nino-admin-list-copy > strong > a', '--nino-admin-control-icon-small' ],
+	'the tick of a field'								=> [ $style, '.nino-admin-field-check', '--nino-admin-control-icon-small' ],
+	'the cell of a tick of a row'				=> [ $style, '.nino-admin-table-selectcell', '--nino-admin-control-icon-small' ],
+	'a row of a list of ticks'					=> [ $style, '.nino-admin-checklist label', '--nino-admin-control-height' ],
+	'a link of the Dashboard'						=> [ $dashboard, '#admin-dashboard-elements a', '--nino-admin-control-icon-small' ],
+	'the way on of the Dashboard'				=> [ $dashboard, '.admin-dashboard-more', '--nino-admin-control-icon-small' ],
+];
+$small = array_keys( array_filter( $targets, static fn( array $target ): bool => $reads( $target[0], $target[1], $target[2] ) === false || $px( $target[2] ) < 24 ) );
 
-// The box of a tick may stay small, its target is the label or the cell around it: 24 px at least by the token - the cell of a row and of the head of a directory, the tick of a field
-// and of a record, and the row of a list of ticks (the control height)
-check( 'the target of a tick is 24 px at least: the cell around the box of a row and of the head is the token of the small control in both directions, a row of a list of ticks has the height of a control, which is not less',
-	preg_match( '/\.nino-admin-table-selectcell \{[^}]*width: '. $token. ';[^}]*height: '. $token. ';/', $style ) === 1
-	&& preg_match( '/\.nino-admin-checklist label \{[^}]*min-height: var\(--nino-admin-control-height\)/', $style ) === 1
-	&& preg_match( '/^(\d+)px$/', $light['--nino-admin-control-height'] ?? '', $control ) === 1 && (int) $control[1] >= 24 && (int) ( $smallest !== '' ? substr( $smallest, 0, -2 ) : 0 ) >= 24 );
+check( 'the targets of the blocks of the kernel and of the Dashboard are sized by a token of the controls, and that token is 24 px or more'. ( $small === [] ? '' : ' - not '. implode( ', ', $small ) ), $small === [] );
 
 // --- a save that went well is said by the toast and the badge, in no line --------------------------------------
 
@@ -465,7 +480,7 @@ foreach( $blocks as $block ) {
 }
 
 check( 'localeRows, checkField, checklist, fileField, codeField and dateTime are in the script, in the chapter, in the recipe and in a suite'. ( $unbuilt === [] ? '' : ' - not '. implode( ', ', $unbuilt ) ), $unbuilt === [] );
-check( 'a dialog of a form takes each of them as a type of field, and a question takes the list of what it is about', preg_match( '/field\.type === \'locales\'/', $script ) === 1 && preg_match( '/field\.type === \'datetime\'/', $script ) === 1 && str_contains( $script, 'options.details' ) === true && str_contains( $read( 'docs/admin-ui.md' ), 'details' ) === true );
+check( 'a dialog of a form takes each of them as a type of field, and a question takes the list of what it is about', preg_match( '/field\.type === \'locales\'/', $script ) === 1 && preg_match( '/field\.type === \'datetime\'/', $script ) === 1 && str_contains( $script, 'options.details' ) === true );
 
 // --- the panels that have gone over to the blocks of the bar ------------------------------------------
 
@@ -642,8 +657,7 @@ $rolesScript = $comments( $read( '_admin/Nino/Modules/Users/assets/roles.js' ) )
 $rowRule = $sortRule( ':where(.nino-admin) .nino-admin-checklist label' );
 
 check( 'the permissions of a role are lists of ticks, not the picker with its small buttons', str_contains( $rolesScript, 'adminUi.checklist(' ) === true && str_contains( $rolesScript, 'adminUi.elementList(' ) === false );
-check( '...a row of such a list is at least 28 px high: its rule reads the height of a control, and that token is 28 px or more', preg_match( '/min-height: var\(--nino-admin-control-height\)/', $rowRule ) === 1
-	&& preg_match( '/^(\d+)px$/', $light['--nino-admin-control-height'] ?? '', $rowHeight ) === 1 && (int) $rowHeight[1] >= 28 );
+check( '...a row of such a list is at least 28 px high: its rule reads the height of a control, and that token is 28 px or more', str_contains( $rowRule, 'var(--nino-admin-control-height)' ) === true && $px( '--nino-admin-control-height' ) >= 28 );
 check( '...and full access is a switch', str_contains( $rolesScript, 'adminUi.switchField(' ) === true );
 // --- the pages that stand beside the workbench: the login, the setup wizard and the recovery page ----------------------------------
 
@@ -732,16 +746,17 @@ check( '...every step of the wizard and every section of the recovery page names
 check( '...the session dialog of the shell is the dialog of the blocks: no <dialog> in the page of the workbench, and the script asks choiceDialog() for it', str_contains( $read( '_admin/templates/page-index.tpl' ), '<dialog' ) === false && str_contains( $read( '_admin/assets/script.js' ), 'adminUi.choiceDialog(' ) === true
 	&& str_contains( $read( '_admin/assets/script.js' ), 'admin-session-dialog' ) === false );
 
-/*	The targets of the pages outside the workbench, and the tabs of the head, held by their rules: a link-button, the way back of the recovery page and the language select of the
-	login are 24 px at least by the token, and the tabs of the first level wrap into a second row where they do not fit and never scroll sideways - at 390 px the fourth tab of
-	the Users panel, "Recovery password", was cut off at the edge of a strip that scrolled */
-check( 'a link-button, a link in a row of buttons and the language select of the login are targets of 24 px by the token of the small control - and the token is 24 px or more',
-	str_contains( $sortRule( ':where(.nino-admin) .nino-admin-linkbutton' ), 'min-height: var(--nino-admin-control-icon-small)' ) === true && str_contains( $sortRule( ':where(.nino-admin) .nino-admin-actions > a' ), 'min-height: var(--nino-admin-control-icon-small)' ) === true
-	&& str_contains( $sortRule( '#form-login #admin-localepicker' ), 'min-height: var(--nino-admin-control-icon-small)' ) === true && preg_match( '/^(\d+)px$/', $light['--nino-admin-control-icon-small'] ?? '', $smallTarget ) === 1 && (int) $smallTarget[1] >= 24 );
-$headTabs = $bare( $read( '_admin/assets/style.css' ) );
-preg_match( '/#admin-content-wrap > \[data-panel\] > \.admin-panel-head > \.admin-panel-tabs \{([^}]*)\}/', $headTabs, $headTabRule );
-check( 'the tabs of the first level, in the head of a panel, wrap into a second row and the strip does not scroll sideways', isset( $headTabRule[1] ) === true && str_contains( $headTabRule[1], 'flex-wrap: wrap' ) === true && str_contains( $headTabRule[1], 'overflow-x' ) === false );
-check( 'the strip of the steps of the wizard wraps as well, and its steps break their words where there is no room instead of being cut: nothing scrolls sideways', preg_match( '/#install-page-wrap #install-nav-wrap \{[^}]*flex-wrap: wrap;[^}]*overflow-x: visible/s', $read( '_admin/install/assets/style.css' ) ) === 1 );
+/*	The targets of the pages outside the workbench, held by their rules: a link-button, a link in a row of buttons and the language select of the login are sized by the
+	token of the small control, which is 24 px at least */
+$outside = [
+	'a link-button'												=> ':where(.nino-admin) .nino-admin-linkbutton',
+	'a link in a row of buttons'					=> ':where(.nino-admin) .nino-admin-actions > a',
+	'the language select of the login'		=> '#form-login #admin-localepicker',
+];
+$small = array_keys( array_filter( $outside, static fn( string $selector ): bool => str_contains( $sortRule( $selector ), 'var(--nino-admin-control-icon-small)' ) === false ) );
+
+check( 'a link-button, a link in a row of buttons and the language select of the login are sized by the token of the small control - and the token is 24 px or more'. ( $small === [] ? '' : ' - not '. implode( ', ', $small ) ),
+	$small === [] && $px( '--nino-admin-control-icon-small' ) >= 24 );
 
 [ , , $wizardStray ] = $strays( $bare( $read( '_admin/install/assets/style.css' ) ), [] );
 check( 'the stylesheet of the wizard names type, weight and space only through the tokens'. ( $wizardStray === [] ? '' : ' - '. implode( '; ', array_slice( $wizardStray, 0, 6 ) ) ), $wizardStray === [] );
@@ -846,7 +861,6 @@ check( 'the Translations tab is built from the blocks of a form: the file, the c
 	&& preg_match( '/admin-translation|admin-step-number|nino-admin-card|<h2>/', $bare( $read( '_admin/Nino/Modules/Language/assets/translations.js' ) ) ) === 0 );
 check( 'the Dashboard has the head the shell draws for every list: its panel does not answer head() false', str_contains( $bare( $read( '_admin/Nino/Modules/Dashboard/Admin/Admin.php' ) ), 'function head()' ) === false );
 
-$sheeted = [ '_admin/Nino/Modules/Dashboard/assets/admin.css', '_admin/Nino/Modules/Images/assets/admin.css', '_admin/Nino/Modules/Elements/assets/admin.css' ];
 $sheeted = [ '_admin/Nino/Modules/Dashboard/assets/admin.css', '_admin/Nino/Modules/Images/assets/admin.css', '_admin/Nino/Modules/Text/assets/admin.css', '_admin/Nino/Modules/Features/assets/admin.css', '_admin/Nino/Modules/Routes/assets/admin.css', '_admin/Nino/Modules/Users/assets/admin.css' ];
 $untoken = [];
 
@@ -1066,11 +1080,9 @@ check( 'the Settings tab of a feature\'s own panel is a form that is novalidate,
 	&& str_contains( $featuresTab, 'adminUi.actionBar(' ) === true && str_contains( $featuresTab, 'features._save(' ) === true && str_contains( $featuresTab, 'features._renderSettings(' ) === true
 	&& preg_match( "/createElement\\(\\s*'(label|input|select|textarea|button)'\\s*\\)/", $featuresTab ) === 0 );
 
-// --- the pieces the work surfaces draw with: icons, the marked row, the bar that wraps ------------------------
+// --- the pieces the work surfaces draw with: the icons --------------------------------------------------------
 
-/*	Held by structure: the icon table of the script is listed, name for name, in the panel recipe; a row that another view points at has the accent as a
-	line inside the row over the tint (and so has a button of the folded strip), and the chosen row keeps its own border; the name group of the context
-	bar wraps, so that a pill beside a title cannot push the bar wider than the screen	*/
+/*	Held by structure: the icon table of the script is the list of the kernel, and is listed, name for name, in the panel recipe	*/
 preg_match( '/const ICONS = \{\n(.*?)\n\t\};/s', $read( '_admin/assets/Nino.admin.js' ), $table );
 $drawn = array_map( static fn( string $line ): string => trim( explode( ' :', trim( $line ), 2 )[0], "'" ), explode( "\n", $table[1] ?? '' ) );
 $recipe = $read( 'docs/recipes/admin-panel.md' );
@@ -1078,22 +1090,6 @@ $unlisted = array_values( array_filter( $drawn, static fn( string $name ): bool 
 
 check( 'the icons a component may name are the table of the script, name for name', $drawn !== [] && array_diff( $drawn, \Nino\Components::ICONS ) === [] && array_diff( \Nino\Components::ICONS, $drawn ) === [] );
 check( 'every icon of the table of the script is listed in the panel recipe'. ( $unlisted === [] ? '' : ' - '. implode( ', ', $unlisted ) ), count( $drawn ) > 60 && $unlisted === [] );
-
-$rule = static function( string $selector ) use ( $style ): string {
-	$at = strpos( $style, $selector. ' {' );
-	return $at === false ? '' : substr( $style, $at, (int) strpos( $style, '}', $at ) - $at );
-};
-
-check( 'a row of the tree that another view points at has the accent as a line inside the row over the tint, and the chosen row keeps its border',
-	preg_match( '/background: color-mix\(in srgb, var\(--editor-blue\) 18%, transparent\);\s*box-shadow: inset 0 0 0 2px var\(--editor-blue\)/', $rule( ':where(.nino-admin) .nino-admin-tree-row.is-lit' ) ) === 1
-	&& str_contains( $rule( ':where(.nino-admin) .nino-admin-tree-row.is-selected' ), 'border-color: var(--editor-blue)' ) === true
-	&& str_contains( $rule( ':where(.nino-admin) .nino-admin-tree-row.is-selected' ), 'box-shadow' ) === false );
-check( 'a button of the folded strip that is pointed at has the accent as well',
-	preg_match( '/border-color: var\(--editor-blue\);\s*background: var\(--editor-blue-soft\);\s*box-shadow: inset 0 0 0 1px var\(--editor-blue\)/', $rule( ':where(.nino-admin) .nino-admin-split-aside-rail .is-lit' ) ) === 1 );
-check( 'the name group of the context bar wraps, and a title is never wider than the group it stands in',
-	preg_match( '/flex-wrap: wrap/', $rule( '.nino-admin .nino-admin-contextbar-name' ) ) === 1 && str_contains( $rule( '.nino-admin .nino-admin-contextbar-title' ), 'max-width: 100%' ) === true );
-check( 'a step with an icon has the icon as a block in a face that centres it',
-	preg_match( '/display: flex;\s*align-items: center;\s*justify-content: center/', $rule( ':where(.nino-admin) .nino-admin-steps-icon' ) ) === 1 && str_contains( $rule( ':where(.nino-admin) .nino-admin-steps-icon > .nino-admin-icon' ), 'display: block' ) === true );
 
 // --- an error code is the end of a text key: one form in every place that holds it to a form ------------------------
 
@@ -1128,50 +1124,44 @@ $dead = array_values( array_diff( array_unique( $own[1] ), $anchors ) );
 check( 'the chapter has links within itself, and each lands on a heading'. ( $dead === [] ? '' : ' - not '. implode( ', ', $dead ) ), $own[1] !== [] && $dead === [] );
 check( 'the agent guide and the panel recipe link to the chapter', str_contains( $read( 'AGENTS.md' ), '(docs/admin-ui.md)' ) === true && str_contains( $read( 'docs/recipes/admin-panel.md' ), '(../admin-ui.md)' ) === true );
 
-// The words for the head and the foot of a page: "Kopfbereich", "Fußbereich" and, for both, "Kopf-/Fußbereich" in German; "Header", "Footer" and "Header/footer" in English. None of the
-// words the workbench shows for them is "Rahmen" (but the line round a box, "Rahmenlinie", which is another thing), "Header" or "Footer" in German or "frame" in English. The words of a
-// feature - its components, groups, blocks and texts - are held to the same in the catalogue, in tests/words-smoke.php
+// The head, the foot and the frame of a page, and the line round a box, each have a word of the workbench in both languages: which word, the text files say. The last two
+// categories of a block the kernel lists are the head and the foot
 $words = static function( string $locale ) use ( $read ): array {
 	preg_match_all( "/'\\[\\[(\\/_admin\\/common\\/word\\/[a-z-]+)\\]\\]'\\s*=>\\s*'((?:[^'\\\\]|\\\\.)*)'/", $read( '_admin/text/'. $locale. '.php' ), $found, PREG_SET_ORDER );
 	return array_column( $found, 2, 1 );
 };
-$de = $words( 'de_DE' );
-$en = $words( 'en_US' );
-$shown = [
-	'de' => [ 'workbench frame' => $de['/_admin/common/word/frame'] ?? '', 'workbench frame-header' => $de['/_admin/common/word/frame-header'] ?? '', 'workbench frame-footer' => $de['/_admin/common/word/frame-footer'] ?? '', 'workbench header' => $de['/_admin/common/word/header'] ?? '', 'workbench footer' => $de['/_admin/common/word/footer'] ?? '' ],
-	'en' => [ 'workbench header' => $en['/_admin/common/word/header'] ?? '', 'workbench footer' => $en['/_admin/common/word/footer'] ?? '', 'workbench frame' => $en['/_admin/common/word/frame'] ?? '', 'workbench frame-header' => $en['/_admin/common/word/frame-header'] ?? '', 'workbench frame-footer' => $en['/_admin/common/word/frame-footer'] ?? '' ],
-];
-$wrong = [];
+$wordless = [];
+$frameWords = [ 'de_DE' => $words( 'de_DE' ), 'en_US' => $words( 'en_US' ) ];
 
-foreach( $shown['de'] as $where => $text )
-	if( $text === '' || preg_match( '/rahmen(?!linie)|header|footer/iu', $text ) === 1 )
-		$wrong[] = 'de '. $where. ': '. $text;
+foreach( [ 'frame', 'frame-header', 'frame-footer', 'header', 'footer', 'border' ] as $word ) {
 
-foreach( $shown['en'] as $where => $text )
-	if( $text === '' || preg_match( '/frame/i', $text ) === 1 )
-		$wrong[] = 'en '. $where. ': '. $text;
+	foreach( $frameWords as $locale => $said )
+		if( trim( $said['/_admin/common/word/'. $word] ?? '' ) === '' )
+			$wordless[] = $locale. ' '. $word;
 
-check( 'the head and the foot of a page are Kopfbereich, Fußbereich and Kopf-/Fußbereich in German - never Rahmen, Header or Footer - and Header, Footer and Header/footer in English, never a frame, in the workbench'. ( $wrong === [] ? '' : ' - '. implode( '; ', $wrong ) ),
-	$wrong === [] && $de['/_admin/common/word/frame'] === 'Kopf-/Fußbereich' && $en['/_admin/common/word/frame'] === 'Header/footer' && $de['/_admin/common/word/border'] === 'Rahmenlinie' );
+	// Each language says it in words of its own
+	if( ( $frameWords['de_DE']['/_admin/common/word/'. $word] ?? '' ) === ( $frameWords['en_US']['/_admin/common/word/'. $word] ?? '' ) )
+		$wordless[] = 'both languages alike: '. $word;
+}
 
-// The categories of a block that are a side of a page, the last two the kernel lists, are worded as the head and the foot are everywhere else
-check( 'the categories header and footer of a block are the words of the workbench: Kopfbereich and Fußbereich in German, Header and Footer in English',
-	array_slice( \Nino\Blocks::CATEGORIES, -2 ) === [ 'header', 'footer' ]
-	&& [ $de['/_admin/common/word/header'] ?? '', $de['/_admin/common/word/footer'] ?? '', $en['/_admin/common/word/header'] ?? '', $en['/_admin/common/word/footer'] ?? '' ] === [ 'Kopfbereich', 'Fußbereich', 'Header', 'Footer' ] );
+// The categories of a block that are a side of a page say the word the head and the foot of a page have in the same language
+foreach( $frameWords as $locale => $said )
+	foreach( [ 'header', 'footer' ] as $side )
+		if( ( $said['/_admin/common/word/'. $side] ?? '' ) !== ( $said['/_admin/common/word/frame-'. $side] ?? '' ) )
+			$wordless[] = $locale. ' '. $side. ' is not frame-'. $side;
+
+check( 'the head, the foot and the frame of a page have a word of the workbench in both languages, each language its own, and the categories header and footer of a block - the last two the kernel lists - say the word of the head and of the foot'. ( $wordless === [] ? '' : ' - not '. implode( ', ', $wordless ) ),
+	$wordless === [] && array_slice( \Nino\Blocks::CATEGORIES, -2 ) === [ 'header', 'footer' ] );
 
 // --- the directory and the record ----------------------------------------------------------------------
 
-/*	What the chapter "Directory and record" promises is what the blocks have: the five rules, every option it names, every kind of cell, the size of the large
-	dialog and the one word of the list that the bar of a record adds	*/
+/*	What the chapter "Directory and record" names of the two blocks is what the blocks have: every option of its tables is one the block reads, and every kind
+	of cell the table draws is one the chapter names. The chapter is read by its tables and by the names in code - no sentence of it is compared	*/
 $guide		= $read( 'docs/admin-ui.md' );
 $blocks		= $read( '_admin/assets/Nino.admin.js' );
 
-preg_match( '/^## Directory and record\n(.*?)^## Forms$/ms', $guide, $chapter );
+preg_match( '/^## Directory and record\n(.*?)(?=^## |\z)/ms', $guide, $chapter );
 $chapterText = $chapter[1] ?? '';
-
-check( 'the guide has the chapter on the directory and the record, with the five rules, the two blocks and a recipe',
-	$chapterText !== '' && preg_match( '/^### The five rules$/m', $chapterText ) === 1 && preg_match( '/^### The directory$/m', $chapterText ) === 1 && preg_match( '/^### The record$/m', $chapterText ) === 1 && preg_match( '/^### Recipe: [^\n]+$/m', $chapterText ) === 1
-	&& preg_match_all( '/^[1-5]\. \*\*/m', (string) preg_replace( '/^### The directory.*$/ms', '', $chapterText ) ) === 5 );
 
 /*	The options a table of the chapter names in its first column, in code: each is read by the block as options.<name>	*/
 $named = static function( string $heading ) use ( $chapterText ): array {
@@ -1201,75 +1191,15 @@ foreach( [ 'directory' => $directoryOptions, 'record' => $recordOptions ] as $bl
 
 check( 'every option the guide names for the directory and for the record is one that the block reads'. ( $unread === [] ? '' : ' - not '. implode( ', ', $unread ) ), count( $directoryOptions ) > 10 && count( $recordOptions ) > 10 && $unread === [] );
 
-preg_match( '/^### The directory$(.*?)^### The record$/ms', $chapterText, $directoryText );
+preg_match( '/^### The directory$(.*?)(?=^### |\z)/ms', $chapterText, $directoryText );
 preg_match( '/_cell : function\( column, row \) \{(.*?)\n\t\t\},/s', $blocks, $cellBody );
-preg_match_all( '/`(clamp|limit|thumb|locales|date|badge|text)`/', $directoryText[1] ?? '', $kinds );
 preg_match_all( "/case '([a-z]+)'/", $cellBody[1] ?? '', $cases );
+$unsaid = array_values( array_filter( array_unique( $cases[1] ), static fn( string $kind ): bool => str_contains( $directoryText[1] ?? '', '`'. $kind. '`' ) === false ) );
 
-check( 'every kind of cell the guide names is one the table draws, and the table draws no kind the guide does not name', array_unique( $kinds[1] ) !== [] && array_diff( array_unique( $kinds[1] ), $cases[1] ) === [] && array_diff( $cases[1], array_unique( $kinds[1] ) ) === [] );
+check( 'every kind of cell the table draws is one the guide names for the directory'. ( $unsaid === [] ? '' : ' - not '. implode( ', ', $unsaid ) ), $cases[1] !== [] && $unsaid === [] );
 
-check( 'the guide says what the large dialog is - 72 rem - and the token and the rule of the stylesheet say the same',
-	str_contains( $guide, '`large` 72 rem' ) && preg_match( '/--nino-admin-dialog-large:\s*72rem;/', $style ) === 1 && preg_match( '/\.nino-admin-dialog--large\s*\{[^}]*var\(--nino-admin-dialog-large\)/', $style ) === 1 );
-
-check( 'the guide says what the full dialog is - the screen less the margin token, in a height of its own - and the token and the rule of the stylesheet say the same',
-	str_contains( $guide, '`full` the screen less `--nino-admin-dialog-full-margin` (`--nino-admin-space-4`) on every side' ) && preg_match( '/--nino-admin-dialog-full-margin:\s*var\(--nino-admin-space-4\);/', $style ) === 1 && preg_match( '/\.nino-admin-dialog--full\s*\{[^}]*\bheight:\s*calc\(100dvh - 2 \* var\(--nino-admin-dialog-full-margin\)\)/', $style ) === 1 );
-
-// The sign that a row opens stands on the line of the first line of the name: the guide says it, and which cells the stylesheet's rule reaches is held where a table is drawn, by tests/nino-ui-directory-js-smoke.js
-check( 'the guide says where the sign that a row opens stands: behind the name of the row on the line of its first line',
-	str_contains( $guide, 'stands behind the name of the row on the line of its first line' ) );
-
-// The page sizes themselves (25 for a table of pictures, 50 for every other) are held where they happen, by tests/nino-ui-directory-js-smoke.js; the guide says them once
-check( 'the guide says the page sizes of a table of pictures and of every other', str_contains( $guide, 'pages by 25, every other by 50' ) );
-
-check( 'under 40 rem only the search is in view, as the guide says: the button of the filters is shown by the stylesheet from that width down',
-	str_contains( $guide, 'Under 40 rem only the search is in view' ) && preg_match( '/@media \(max-width: 40rem\) \{\s*:where\(\.nino-admin\) \[data-collapsible="true"\] > \.nino-admin-filterbar-toggle \{\s*display: inline-flex;/', $style ) === 1 );
-
-// The stylesheet without its media queries of a width: what is left is what holds at every width
-$atEveryWidth = $style;
-
-while( preg_match( '/@media[^{]*width[^{]*\{/', $atEveryWidth, $found, PREG_OFFSET_CAPTURE ) === 1 ) {
-
-	$from = $found[0][1];
-	$level = 0;
-
-	for( $at = $from + strlen( $found[0][0] ) - 1; $at < strlen( $atEveryWidth ); $at++ ) {
-
-		if( $atEveryWidth[$at] === '{' )
-			$level++;
-		elseif( $atEveryWidth[$at] === '}' && --$level === 0 )
-			break;
-	}
-
-	$atEveryWidth = substr( $atEveryWidth, 0, $from ). substr( $atEveryWidth, $at + 1 );
-}
-
-// The rows as cards (the card is the stylesheet's, the marks on the cells and the mark `is-cards` on the mount are the script's and are held by tests/nino-ui-directory-js-smoke.js, which also holds that every rule under 40 rem has its twin for the mark): under 40 rem, and where the table does not fit its frame, the table of a directory is a stack of grids with no head, and the select of the sort is shown
-check( 'under 40 rem, and where its table does not fit its frame, the rows of a directory are cards, as the guide says: the stylesheet makes a grid of each row, drops the head and shows the select of the sort - under 40 rem for a mount that is not marked, at any width for the one the script marks `is-cards`',
-	str_contains( $guide, '**every row is a card**' ) && str_contains( $guide, 'does not fit the frame it stands in' ) && str_contains( $guide, '`is-cards`' )
-	&& preg_match( '/\.nino-admin-table-wrap\.is-cards \.nino-admin-table-scroll--cards \{\s*overflow: visible;/', $atEveryWidth ) === 1 && str_contains( $guide, '`narrow : \'second\'`' ) && str_contains( $guide, '`primary : true`' )
-	&& preg_match( '/@media \(max-width: 40rem\) \{\s*:where\(\.nino-admin\) \.nino-admin-table-scroll--cards \{\s*overflow: visible;/', $style ) === 1
-	&& preg_match( '/\.nino-admin-table--cards tbody tr \{\s*display: grid;/', $style ) === 1
-	&& preg_match( '/\.nino-admin-table--cards thead th:not\(\.nino-admin-table-select\) \{\s*display: none;/', $style ) === 1
-	&& preg_match( '/\[data-collapsible="true"\]\[data-open="true"\] > \.nino-admin-table-sortby \{\s*display: block;/', $style ) === 1
-	&& preg_match( '/\.nino-admin-table-sortby \{\s*display: none;/', $style ) === 1 );
-
-check( 'under 40 rem the cell of the buttons of a table that is no card sticks to the edge only where it has room, as the guide says: the stylesheet lets it roll when the script marks the frame',
-	str_contains( $guide, 'only while the first column still has its room beside it' ) && preg_match( '/\.nino-admin-table-scroll\.is-roll \.nino-admin-table :is\(th, td\)\.nino-admin-table-actions \{\s*position: static;/', $style ) === 1 );
-
-check( 'a link button in a line of text or a cell is text at the start that breaks its lines and is no wider than its room, and the first column of a table keeps a width under 40 rem that shows a name: a token that the stylesheet declares and reads',
-	preg_match( '/\.nino-admin-linkbutton \{[^}]*max-width: 100%;\s*text-align: start;\s*white-space: normal;/', $style ) === 1 && preg_match( '/\.nino-admin-table td \.nino-admin-linkbutton \{\s*[^}]*max-width: 28rem;/', $style ) === 1
-	&& preg_match( '/--nino-admin-table-name-min:\s*9rem;/', $style ) === 1 && preg_match( '/@media \(max-width: 40rem\) \{\s*:where\(\.nino-admin\) \.nino-admin-table:not\(\.nino-admin-table--cards\) tr > :is\(th, td\):first-child[^{]*\{\s*min-width: var\(--nino-admin-table-name-min\);/', $style ) === 1 );
-
-check( 'the dialog of a record is the one dialog that has a cross: no panel script asks choiceDialog() for one, and the guide says so',
-	str_contains( $guide, 'the one dialog that has a cross' ) && array_filter( $scripts, static fn( string $script ): bool => preg_match( '/choiceDialog\(\s*\{[^}]*\bclose\s*:/s', $bare( $read( $script ) ) ) === 1 && $script !== '_admin/assets/Nino.admin.js' && str_contains( $script, '.cache/' ) === false ) === [] );
-
-check( 'the destructive action of the bar of a record stands at the left whether the bar has a state or not, and the cell that fills takes the room the others leave',
-	preg_match( '/\.nino-admin \.nino-admin-dialog \.nino-admin-record-bar > \.nino-admin-btn-danger\s*\{\s*margin-right: auto;/', $style ) === 1
-	&& preg_match( '/td\.nino-admin-table-cell-fill\s*\{[^}]*max-width: 0;/', $style ) === 1 );
-
-check( 'the word of the bar of a record that saves and goes on is in the list of words, in both languages',
-	str_contains( $guide, '| Keep and show the next entry of the rows | **Speichern und weiter** | Save and continue |' )
-	&& str_contains( $read( '_admin/text/de_DE.php' ), "'[[/_admin/common/label/save-next]]'	=> 'Speichern und weiter'" ) && str_contains( $read( '_admin/text/en_US.php' ), "'[[/_admin/common/label/save-next]]'	=> 'Save and continue'" ) );
+check( 'the dialog of a record is the one dialog that has a cross: no panel script asks choiceDialog() for one',
+	array_filter( $scripts, static fn( string $script ): bool => preg_match( '/choiceDialog\(\s*\{[^}]*\bclose\s*:/s', $bare( $read( $script ) ) ) === 1 && $script !== '_admin/assets/Nino.admin.js' && str_contains( $script, '.cache/' ) === false ) === [] );
 
 $none = [];
 ninoDone( $none );

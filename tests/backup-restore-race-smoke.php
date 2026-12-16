@@ -10,6 +10,7 @@ declare(strict_types=1);
  *													that cannot be replaced and a picture of 20 MB put back in 32 MB of memory.
  *
  *	Usage: php tests/backup-restore-race-smoke.php
+ *	The two loops run a few rounds, and the many they are meant for where NINO_TEST_STRESS is set (ninoRounds()).
  *	A probe may set RACE_ROUNDS (the rounds of the first part) and RACE_REPORT (a file one json line of each round is appended to)
  */
 
@@ -661,7 +662,7 @@ function raceRound( array &$project, array $kinds ): array {
 
 echo "A restore with writers that save while it runs\n";
 
-$rounds		= (int) ( getenv( 'RACE_ROUNDS' ) ?: 20 );
+$rounds		= (int) ( getenv( 'RACE_ROUNDS' ) ?: ninoRounds( 4, 20 ) );
 $project	= raceProject( 'race' );
 $sandbox	= ninoSandboxDir( $project[0] );
 
@@ -777,7 +778,8 @@ foreach( [ 'pages-a', 'pages-b', 'roles' ] as $kind ) {
 	fgets( $loopPipes[$kind][1] );
 }
 
-$restoring	= raceStart( [ 'restores', $sandbox, $id, '30', '10' ], $restoringPipes );
+$restores		= ninoRounds( 6, 30 );
+$restoring	= raceStart( [ 'restores', $sandbox, $id, (string) $restores, '10' ], $restoringPipes );
 $answers		= json_decode( (string) stream_get_contents( $restoringPipes[1] ), true );
 proc_close( $restoring );
 
@@ -801,8 +803,8 @@ foreach( $seen as $kind => $counts )
 
 echo '  '. json_encode( $answers ). ' answered by the restores, the loops saw '. json_encode( $seen ). "\n";
 
-check( '30 restores while pages are put and removed and roles are saved all end - nothing waits for another for ever', is_array( $answers ) === true && array_sum( array_diff_key( $answers, [ 'retries' => 0, 'seconds' => 0 ] ) ) === 30 && $loopsEnded === true );
-check( '...each with 200 or with the refusal that says another request is writing', is_array( $answers ) === true && array_diff_key( $answers, [ 'true' => 0, '409 backups_restore_busy' => 0, 'retries' => 0, 'seconds' => 0 ] ) === [] && ( $answers['true'] ?? 0 ) >= 25 );
+check( $restores. ' restores while pages are put and removed and roles are saved all end - nothing waits for another for ever', is_array( $answers ) === true && array_sum( array_diff_key( $answers, [ 'retries' => 0, 'seconds' => 0 ] ) ) === $restores && $loopsEnded === true );
+check( '...each with 200 or with the refusal that says another request is writing', is_array( $answers ) === true && array_diff_key( $answers, [ 'true' => 0, '409 backups_restore_busy' => 0, 'retries' => 0, 'seconds' => 0 ] ) === [] && ( $answers['true'] ?? 0 ) >= $restores - intdiv( $restores, 6 ) );
 check( '...and no writer was thrown out of its call by it', $threw === [] && is_array( $seen['roles'] ?? null ) === true && is_array( $seen['pages-a'] ?? null ) === true );
 
 echo "\n";

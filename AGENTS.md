@@ -127,7 +127,7 @@ replaces none of them (see [Updates and Rollback](docs/deployment.md#updates-and
 | `app/` | The project's own PHP classes and runtime modules, under namespaces of their own |
 | `features/` | Installed features, one directory each with a `feature.php` manifest; the `nino` constraint it names is the kernel whose vocabulary the feature uses. A checkout ships none: they come from the catalogue [dapeio/nino-features](https://github.com/dapeio/nino-features) |
 | `docs/` | The manuals, among them [`docs/features.md`](docs/features.md), the one manual of a feature; the five extension recipes in `docs/recipes/`; and the developer guide in `docs/guide/`, the way in for a newcomer, written in German |
-| `tests/` | Standalone contract tests, one suite per module or panel (`*-smoke.php`, `*-js-smoke.js`), `harness.php` (`check()`, `ninoSandbox()`, `ninoSandboxDir()`, `ninoWarnings()`, `ninoErrors()`, `ninoCall()`, `ninoUser()`, `ninoVisit()`, `ninoDone()`), its JS counterpart `harness.js` for the JS suites, and `fixtures/` |
+| `tests/` | Standalone contract tests, one suite per module or panel (`*-smoke.php`, `*-js-smoke.js`), `harness.php` (`check()`, `ninoSandbox()`, `ninoSandboxDir()`, `ninoWarnings()`, `ninoErrors()`, `ninoCall()`, `ninoUser()`, `ninoVisit()`, `ninoRounds()`, `ninoDone()`), its JS counterpart `harness.js` for the JS suites, `run.sh`, which runs suites side by side, and `fixtures/` |
 | `history/` | The frozen `CHANGELOG.md` up to 1.7.0; from there the history is the git log and the tags |
 | `private/`, `public/` | One installation's own state, written by the wizard and tracked by nobody. `private/` is never served: `config.php`, `templates/`, `text/`, `elements/`, `assets/`, `data/`, `packages/` (the installed themes, see [Packages](docs/features.md#packages)), `.auth/`, `.logs/`, `.backups/`. `public/` is what a browser loads directly: `images/`, `fonts/`, `favicon/` and the generated `.cache/` |
 
@@ -619,10 +619,17 @@ convenience: repeat it on the server.
 
 Every test is a standalone script that creates its own isolated temporary
 project and does not rely on a previously installed working tree. The commands CI
-runs - every `tests/*-smoke.php`, the JavaScript loop, PHPStan and ESLint - are one
+runs - every `tests/*-smoke.php`, the JavaScript suites, PHPStan and ESLint - are one
 block in [docs/deployment.md](docs/deployment.md#tests-before-go-live): run the
 suite of the area you changed, and the whole block for a change to the shared
 kernel, security, the filesystem, the installer or an interface two parts share.
+`tests/run.sh` runs the suites it is given side by side, each a process with a
+sandbox of its own: a suite MUST NOT rely on another one, on the order they run
+in or on a file outside its sandbox. A loop that looks for a race takes its
+rounds from `ninoRounds( $few, $many )`: the few in every run, the many where
+`NINO_TEST_STRESS` is set, which CI does once a night. A test that needs
+another process to hold a lock holds it until it is told to let go, never for a
+length of time.
 PHPStan and ESLint MUST report nothing new: a finding listed in
 `phpstan-baseline.neon` may be fixed and its entry removed, a new finding is
 never added to the baseline. Report a check whose interpreter, extension,
@@ -643,6 +650,22 @@ rendered output, and a stable UI state after a request - on the failure branch a
 well as the happy path. It does not assert only that a method exists, snapshot an
 entire unstable page, check a CSS class with no behavioral reason, call a private
 method instead of the public flow, or pass because errors were globally suppressed.
+
+A test holds structure and function, never content. Content is what an author or
+a designer changes without changing what the code does: the wording of a text
+(`text/<locale>.php`, a mail, a label), a value or a declaration of a shipped
+stylesheet, the markup of a shipped page or template beyond what a script or the
+kernel reads, a sentence or a table row of a document, and the list of what a
+folder delivers. A change to any of these MUST NOT need an edit of a test, so a
+test MUST NOT hold a literal of shipped content: it compares with the value the
+shipped file holds for the key, states a rule over everything a folder holds
+instead of naming what it holds, draws fixtures of its own where it compares
+bytes, and asks the behaviour through the public flow instead of reading shipped
+source for a spelling. What a script, the kernel or a feature reads - an id, a
+class a script toggles, a `data-` attribute, a route, a status, an error `code`,
+a text key - is structure and is pinned. A change of content alone adds no test;
+where it turns a suite red, the suite held content and is corrected, not
+re-recorded.
 
 A test of a component by schema draws it through `\Nino\Components::render()` or `\Nino\Html::renderSource()` and
 pins what a value must not do: a value that spells a call (`[template /x]`), a fill (`[[/key]]`) and a placeholder

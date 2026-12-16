@@ -1246,8 +1246,9 @@ runs it (`NINO_ROOT=...` before it for another Nino), `php tests/features-smoke.
 is the kernel's contract test beside it. `ninoErrors()`, `ninoCall()`, `ninoUser()`
 and `ninoVisit()` are 1.8.
 
-CI runs the contract test and then every feature's own test (a loop over
-`features/*/tests/*-smoke.php`, guarded because a checkout ships no feature). The
+CI runs the contract test and then every feature's own test (`tests/run.sh` over
+`features/*/tests/*-smoke.php`; a checkout ships no feature, and a pattern that
+names no file is no suite). The
 catalogue's `bin/check.sh` does the same against a checkout of Nino: its
 `bin/applicable.php` names the features whose `nino` constraint the checkout
 satisfies, so the floor decides on which kernels a test runs.

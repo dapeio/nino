@@ -1,8 +1,17 @@
 name: CI
 
+# Every push and pull request, and once a night: the nightly run sets
+# NINO_TEST_STRESS, under which the loops that look for a race run the many
+# rounds they are meant for (ninoRounds() of tests/harness.php) - every other
+# run takes the few that show the loop holds what it pins
 on:
   push:
   pull_request:
+  schedule:
+    - cron: '23 2 * * *'
+
+env:
+  NINO_TEST_STRESS: ${{ github.event_name == 'schedule' && '1' || '' }}
 
 permissions:
   contents: read
@@ -62,49 +71,26 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx --yes eslint@9.39.0 .
 
-      # Every PHP suite of tests/ is a script named <module>-smoke.php, run in
-      # alphabetical order: a suite more is no edit of this file. Each suite
-      # runs whatever the one before it said; the loop names the red ones
-      # with their file at the end and only then fails - a bare loop would
-      # answer with the last file's status alone and report a red one in the
-      # middle as green. The line "=== <file>" tells in the log where a suite
-      # begins
+      # Every PHP suite of tests/ is a script named <module>-smoke.php: a suite
+      # more is no edit of this file. tests/run.sh runs them side by side, as
+      # many at once as the runner has processors - each suite is a process
+      # with a sandbox of its own -, shows what each said under a line
+      # "=== <file>", runs every suite whatever the one before it said, and
+      # names the red ones with their file at the end before it fails
       - name: Run the PHP smoke tests
         if: ${{ !cancelled() }}
-        run: |
-          failed=''
-          for test in tests/*-smoke.php; do
-            echo "=== $test"
-            php "$test" || failed="$failed $test"
-          done
-          for test in $failed; do echo "::error file=$test::$test failed"; done
-          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
+        run: sh tests/run.sh tests/*-smoke.php
 
       # A feature's own tests travel with it - features/<Name>/tests/ - and
       # run against this checkout (see tests/harness.php). A checkout ships
-      # no feature of its own, so the loop has to survive an empty glob
+      # no feature of its own: a pattern that names no file is no suite
       - name: Run every feature's own smoke tests
         if: ${{ !cancelled() }}
-        run: |
-          failed=''
-          for test in features/*/tests/*-smoke.php; do
-            [ -e "$test" ] || continue; echo "=== $test"
-            php "$test" || failed="$failed $test"
-          done
-          for test in $failed; do echo "::error file=$test::$test failed"; done
-          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
+        run: sh tests/run.sh features/*/tests/*-smoke.php
 
       - name: Run frontend smoke tests
         if: ${{ !cancelled() }}
-        # The loop collects the red suites like the PHP one above
-        run: |
-          failed=''
-          for test in tests/*-js-smoke.js; do
-            echo "=== $test"
-            node "$test" || failed="$failed $test"
-          done
-          for test in $failed; do echo "::error file=$test::$test failed"; done
-          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
+        run: sh tests/run.sh tests/*-js-smoke.js
 
   # The gate against a kernel change that breaks a feature: every feature of
   # the catalogue (dapeio/nino-features) is copied into this checkout and its
@@ -155,7 +141,7 @@ jobs:
           '
 
       # From here on as in the job above: every check runs whatever the one
-      # before it said, and each loop names its red suites at the end
+      # before it said, and tests/run.sh names its red suites at the end
       - name: Validate every feature's manifest against this kernel
         if: ${{ !cancelled() }}
         run: |
@@ -171,28 +157,14 @@ jobs:
 
       - name: Run every feature's own smoke tests against this checkout
         if: ${{ !cancelled() }}
-        run: |
-          failed=''
-          for test in features/*/tests/*-smoke.php; do
-            [ -e "$test" ] || continue; echo "=== $test"
-            php "$test" || failed="$failed $test"
-          done
-          for test in $failed; do echo "::error file=$test::$test failed"; done
-          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
+        run: sh tests/run.sh features/*/tests/*-smoke.php
 
       # A feature pins its browser scripts in tests/*-js-smoke.js, against the
       # scripts of the workbench in this checkout: a kernel change that breaks
       # one of them shows here, on the change itself
       - name: Run every feature's own JavaScript smoke tests against this checkout
         if: ${{ !cancelled() }}
-        run: |
-          failed=''
-          for test in features/*/tests/*-js-smoke.js; do
-            [ -e "$test" ] || continue; echo "=== $test"
-            node "$test" || failed="$failed $test"
-          done
-          for test in $failed; do echo "::error file=$test::$test failed"; done
-          [ -z "$failed" ] || { echo "Red:$failed"; exit 1; }
+        run: sh tests/run.sh features/*/tests/*-js-smoke.js
 
       - name: Analyse the features with PHPStan
         if: ${{ !cancelled() }}

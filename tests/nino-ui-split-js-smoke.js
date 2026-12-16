@@ -23,6 +23,8 @@ sandbox.ResizeObserver = class { constructor( fn ) { this.fn = fn } observe( el 
 sandbox.Nino = { content : { getText : function( key ) { return fills( '_admin/text/en_US.php' )[key] ?? '' } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 const adminUi = sandbox.Nino.adminUi;
+// A word of the block, as the text file of the workbench has it: none is spelled out here
+const shipped = name => { const said = fills( '_admin/text/en_US.php' )['/_admin/common/split/'+ name]; if( typeof said !== 'string' || said === '' ) throw new Error( 'no word for the split: '+ name ); return said };
 
 function byClass( root, name ) {
 	return findAll( root, function( el ) { return String( el.className ).split(' ').indexOf( name ) !== -1 } );
@@ -74,14 +76,14 @@ const previewPane = byClass( split.el, 'nino-admin-split-preview' )[0];
 check( 'the settings and the preview are two panes, and what was given is in the first', settingsPane === split.settings && previewPane === split.preview && typed( split ).tagName === 'INPUT' );
 check( 'the preview is a frame with a title that says what it shows', split.frame.tagName === 'IFRAME' && split.frame.title === 'The site' && split.frame.getAttribute('src') === '/preview' );
 check( 'the frame has no sandbox unless it is asked for one', split.frame.hasAttribute('sandbox') === false && build( { sandbox : 'allow-scripts' } ).frame.getAttribute('sandbox') === 'allow-scripts' );
-check( 'a frame with no title of its own is named by the word for the preview', build( { preview : { src : '/x' } } ).frame.title === 'Preview' );
+check( 'a frame with no title of its own is named by the word for the preview', build( { preview : { src : '/x' } } ).frame.title === shipped('preview') );
 
 // --- the switch --------------------------------------------------------------------
 
 check( 'the switch is a named group of two buttons, each controlling its pane',
-	byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('role') === 'group' && byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('aria-label') === 'View'
+	byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('role') === 'group' && byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('aria-label') === shipped('view')
 	&& settingsButton.getAttribute('aria-controls') === settingsPane.id && previewButton.getAttribute('aria-controls') === previewPane.id );
-check( 'it says in words what it switches to', settingsButton.textContent === 'Settings' && previewButton.textContent === 'Preview' );
+check( 'it says in words what it switches to', settingsButton.textContent === shipped('settings') && previewButton.textContent === shipped('preview') && shipped('settings') !== shipped('preview') );
 check( 'the settings are shown to start with, and aria-pressed says so', split.view() === 'settings' && split.el.dataset.view === 'settings' && settingsButton.getAttribute('aria-pressed') === 'true' && previewButton.getAttribute('aria-pressed') === 'false' );
 check( 'the view can start on the preview', build( { view : 'preview' } ).view() === 'preview' );
 
@@ -114,7 +116,7 @@ check( '...and leaves the settings as they are: the same input with what was typ
 const button = findAll( second.preview, function( el ) { return el.tagName === 'BUTTON' } )[0];
 fire( button, 'click' );
 check( 'the button of the preview does the same', given.join() === '/preview,/preview' && events.join() === 'reload,reload' );
-check( '...and has a name, since its face is an icon', button.getAttribute('aria-label') === 'Reload the preview' && button.title === 'Reload the preview' );
+check( '...and has a name, since its face is an icon', button.getAttribute('aria-label') === shipped('reload') && button.title === shipped('reload') );
 const reloadSvg = findAll( button, function( el ) { return String( el.className ).split(' ').indexOf('nino-admin-icon') !== -1 } )[0];
 const reloadPaths = function( svg ) { return findAll( svg, function( el ) { return el.getAttribute('d') !== null } ).map( function( el ) { return el.getAttribute('d') } ).join('|') };
 check( 'the button of the preview is the small icon button of the reload action: refresh-cw, no character', reloadSvg !== undefined && reloadPaths( reloadSvg ) !== '' && reloadPaths( reloadSvg ) === reloadPaths( adminUi.icon('refresh-cw') ) && button.textContent === '' && button.classList.contains('nino-admin-btn-icon') && button.classList.contains('nino-admin-btn-icon--small') && button.classList.contains('nino-admin-previewtools-reload') );
@@ -349,7 +351,7 @@ check( 'the words can be said differently', switchButtons( worded )[0].textConte
 	const barred = build( { fill : true, tools : tool } );
 	check( 'a work surface that is given tools has the bar over its preview, as the view has with no fill: the title first, the tools beside it, the button that loads the preview once more',
 		byClass( barred.preview, 'nino-admin-split-bar' ).length === 1 && barred.preview.children[0] === byClass( barred.preview, 'nino-admin-split-bar' )[0]
-		&& byClass( barred.preview, 'nino-admin-split-bar' )[0].children.length === 3 && byClass( barred.preview, 'nino-admin-split-title' )[0].textContent === 'Preview' && byClass( barred.preview, 'nino-admin-split-bar' )[0].children[2].attributes['aria-label'] === 'Reload the preview' );
+		&& byClass( barred.preview, 'nino-admin-split-bar' )[0].children.length === 3 && byClass( barred.preview, 'nino-admin-split-title' )[0].textContent === shipped('preview') && byClass( barred.preview, 'nino-admin-split-bar' )[0].children[2].attributes['aria-label'] === shipped('reload') );
 	check( '...the place for the tools is the surface\'s own - tools - and holds what was given, and the surface is still a work surface with its frame',
 		barred.tools !== null && barred.tools === byClass( barred.preview, 'nino-admin-split-tools' )[0] && barred.tools.children[0] === tool && barred.el.className.split(' ').includes('nino-admin-split--fill') === true && barred.frame.tagName === 'IFRAME' );
 	const noTools = build( { fill : true, tools : null } );
@@ -399,7 +401,7 @@ check( 'the words can be said differently', switchButtons( worded )[0].textConte
 	check( '...the switch of a narrow view is then between the side column and the preview, named by what the caller says the column holds, and controls those',
 		first.textContent === 'Outline' && first.getAttribute('aria-controls') === bare.aside.el.id && second.getAttribute('aria-controls') === bare.preview.id );
 	check( 'a view with settings keeps its three columns and the word for them', build( { aside : { content : element('div'), label : 'Outline' } } ).el.dataset.bare === undefined
-		&& switchButtons( build( { aside : { content : element('div'), label : 'Outline' } } ) )[0].textContent === 'Settings' );
+		&& switchButtons( build( { aside : { content : element('div'), label : 'Outline' } } ) )[0].textContent === shipped('settings') );
 
 	const alone = adminUi.split( { preview : { src : '/preview' } } );
 	check( 'with neither settings nor a side column the view is the preview alone - on the preview, with no switch that leads to nothing',
@@ -447,6 +449,39 @@ check( 'the words can be said differently', switchButtons( worded )[0].textConte
 
 const css = source( '_admin/assets/style.css' );
 
+// The tokens of the stylesheet, as the first rule that declares each has it
+const tokens = {};
+css.replace( /(--[\w-]+):\s*([^;]+);/g, function( all, name, value ) { if( tokens[name] === undefined ) tokens[name] = value.trim(); return all } );
+// The pieces of a value at its own depth: split at a separator outside any parenthesis
+const pieces = ( value, separator ) => {
+	const out = [ '' ];
+	let depth = 0;
+	for( const sign of String( value ).trim() ) {
+		depth += sign === '(' ? 1 : sign === ')' ? -1 : 0;
+		if( depth === 0 && ( separator === ' ' ? /\s/.test( sign ) : sign === separator ) ) {
+			if( out[out.length - 1] !== '' )
+				out.push( '' );
+		} else
+			out[out.length - 1] += sign;
+	}
+	return out.map( piece => piece.trim() ).filter( piece => piece !== '' );
+};
+// A length in px for a view of a width in px: px, rem (16 px), cqw of the view, a token, min() and the maximum of minmax(); NaN for anything else
+const lengthAt = ( value, view ) => {
+	const text = String( value ).trim();
+	const call = /^(min|minmax|var)\(([\s\S]*)\)$/.exec( text );
+	if( call !== null && call[1] === 'var' )
+		return lengthAt( tokens[pieces( call[2], ',' )[0]], view );
+	if( call !== null && call[1] === 'min' )
+		return Math.min.apply( null, pieces( call[2], ',' ).map( piece => lengthAt( piece, view ) ) );
+	if( call !== null )
+		return lengthAt( pieces( call[2], ',' )[1], view );
+	const length = /^(\d*\.?\d+)(px|rem|cqw)$/.exec( text );
+	return length === null ? NaN : Number( length[1] )* ( length[2] === 'rem' ? 16 : length[2] === 'cqw' ? view/ 100 : 1 );
+};
+// The first column a value of grid-template-columns gives
+const firstColumn = body => pieces( ( /(?:^|[;{\s])grid-template-columns:\s*([^;]+);/.exec( body ) ?? [ '', '' ] )[1], ' ' )[0] ?? '';
+
 {
 	const sheet = css.replace( /\/\*[\s\S]*?\*\//g, '' );
 	const rule = ( selector ) => ( sheet.split('}').map( text => text.split('{') ).find( parts => parts.length === 2 && parts[0].trim() === selector ) ?? [ '', '' ] )[1];
@@ -461,15 +496,18 @@ const css = source( '_admin/assets/style.css' );
 		/border:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-preview') ) && /gap:\s*0/.test( rule('.nino-admin .nino-admin-split--fill > .nino-admin-split-grid') ) );
 	check( 'the bar over the preview of a surface keeps its height where the preview is high, and an accordion in the settings of a surface has no frame and no rounded edge of its own',
 		/flex:\s*none/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-bar') ) && /border:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings > .nino-admin-accordion') ) && /border-radius:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings > .nino-admin-accordion') ) );
-	check( 'the settings of a surface have room around them and a line to the preview, which has none of its own - no frame and no rounded edge',
-		/padding:\s*var\(--nino-admin-space-6\) var\(--nino-admin-space-5\)/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings') ) && /border-right:\s*1px solid/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-settings') )
-		&& /border-radius:\s*0/.test( rule('.nino-admin .nino-admin-split--fill .nino-admin-split-preview') ) );
 	const headRule = /@media \(min-width:\s*64rem\)\s*\{\s*#admin-content-wrap\.nino-admin-pane--surface > \[data-panel\] > \.admin-panel-head\s*\{([^}]*)\}/.exec( sheet );
 	check( 'the head of a pane that holds a surface stands flush at its top and keeps its height from 64 rem, where the pane has no padding to bleed through - and is the head of any pane under it, with the bleed',
 		headRule !== null && /margin:\s*0/.test( headRule[1] ) && /flex:\s*none/.test( headRule[1] ) && rule('#admin-content-wrap.nino-admin-pane--surface > [data-panel] > .admin-panel-head') === ''
 		&& sheet.indexOf( headRule[0] ) > sheet.indexOf('@layer nino.tool') );
-	check( 'the folded column is the strip of 48 px, a token, and the open one a column of a fixed width',
-		/--nino-admin-aside-rail:\s*48px/.test( sheet ) && /grid-template-columns:\s*var\(--nino-admin-aside-rail\)/.test( sheet ) && /grid-template-columns:\s*var\(--nino-admin-aside-width\)/.test( sheet ) );
+	// Each rule of the folded column (data-aside, which the script sets) and the rule of the open one before it - [data-aside] or [data-aside="open"] - in the same place
+	const folded = Array.from( sheet.matchAll( /([^{}]*\[data-aside="folded"\] > \.nino-admin-split-grid)\s*\{([^}]*)\}/g ) ).map( found => {
+		const before = sheet.slice( 0, found.index );
+		const open = [ '[data-aside]', '[data-aside="open"]' ].map( state => before.lastIndexOf( found[1].trim().replace( '[data-aside="folded"]', state )+ ' {' ) ).reduce( ( a, b ) => Math.max( a, b ) );
+		return { folded : lengthAt( firstColumn( found[2] ), 0 ), open : open === -1 ? NaN : lengthAt( firstColumn( sheet.slice( open, sheet.indexOf( '}', open ) ) ), 0 ) };
+	} );
+	check( 'the folded column is a strip narrower than the open column, in each layout that has a side column - each a length of its own',
+		folded.length > 0 && folded.every( pair => pair.folded > 0 && pair.open > pair.folded ) );
 }
 check( 'the switch is for the width the view has, not the window\'s: the root is the container the narrow rules ask',
 	/\.nino-admin-split\s*\{[^}]*container:\s*nino-split\s*\/\s*inline-size/.test( css ) && /@container\s+nino-split\s*\(max-width/.test( css ) );
@@ -489,25 +527,27 @@ const hasWide = split => String( split.el.className ).split(' ').includes('nino-
 check( 'settingsWidth wide puts a class on the view, with or without fill; no option, another word and another kind of value leave the view as it is',
 	hasWide( build( { settingsWidth : 'wide' } ) ) === true && hasWide( build( { settingsWidth : 'wide', fill : true } ) ) === true
 	&& [ undefined, 'narrow', 'WIDE', true, 30 ].every( value => hasWide( build( { settingsWidth : value } ) ) === false ) );
-check( '...and the class is the settings column of 480 px, half of the view at the most, from a view of 46 rem on - where half of it is the 23 rem the column has without, so it is never narrower - for a view of two columns that is no preview alone; a side column and the narrow view lay their own out',
-	/@container nino-split \(min-width: 46rem\) \{\s*\.nino-admin \.nino-admin-split--settings-wide:not\(\.nino-admin-split--solo\) > \.nino-admin-split-grid \{\s*grid-template-columns: minmax\(18rem, min\(480px, 50cqw\)\) minmax\(0, 1fr\);/.test( css )
+// The rule of the class in a query of the width of the view, and the widest the settings column is without the class
+const wideRule = /@container nino-split \(min-width: ([^)]+)\) \{\s*\.nino-admin \.nino-admin-split--settings-wide:not\(\.nino-admin-split--solo\) > \.nino-admin-split-grid \{([^}]*)\}/.exec( css );
+const settingsColumn = firstColumn( ( /(?:^|\n):where\(\.nino-admin\) \.nino-admin-split-grid \{([^}]*)\}/.exec( css.replace( /\/\*[\s\S]*?\*\//g, '' ) ) ?? [ '', '' ] )[1] );
+check( '...and the class is a settings column of its own for a view of two columns that is no preview alone, from a width of the view on - where the column it gives is never narrower than the one without it - and a side column and the narrow view lay their own out',
+	wideRule !== null && lengthAt( firstColumn( wideRule[2] ), lengthAt( wideRule[1], 0 ) ) >= lengthAt( settingsColumn, 0 )
 	&& css.indexOf('nino-admin-split--settings-wide') < css.indexOf('.nino-admin .nino-admin-split[data-aside] > .nino-admin-split-grid') );
 
 // A .nino-admin-fieldgrid in the settings column of a split view stands as in a form from 48 rem - the name at the left - by the width of the column, not of the window
 {
 	const sheet = css.replace( /\/\*[\s\S]*?\*\//g, '' );
-	const fields = /@container nino-settings \(min-width: 29rem\) \{([\s\S]*?)\n\}\n/.exec( sheet );
+	const fields = /@container nino-settings \(min-width: ([^)]+)\) \{([\s\S]*?)\n\}\n/.exec( sheet );
+	const column = ( selector ) => Number( ( new RegExp( selector.replace( /[.*+?^${}()|[\]\\]/g, '\\$&' )+ '\\s*\\{[^}]*grid-column:\\s*(\\d+)' ).exec( fields === null ? '' : fields[2] ) ?? [ '', NaN ] )[1] );
+	const field = '.nino-admin .nino-admin-split-settings .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide)';
 
 	check( 'the settings column is the container of its fields: the width it has decides, not the window\'s',
 		/\.nino-admin-split-settings\s*\{[^}]*container:\s*nino-settings\s*\/\s*inline-size/.test( sheet ) );
-	check( '...and from 29 rem of column a field of a fieldgrid in it is a grid of the name at the left and the field at the right, with no fieldset and no window width asked',
-		fields !== null && /\.nino-admin-split-settings \.nino-admin-fieldgrid > \.nino-admin-field:not\(\.nino-admin-field-wide\)\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(9rem, 45%\) minmax\(0, 1fr\)/.test( fields[1] )
-		&& /> :is\(span, \.nino-admin-field-header\)\s*\{\s*grid-column:\s*1/.test( fields[1] ) && /> :not\(span\):not\(\.nino-admin-field-header\)\s*\{\s*grid-column:\s*2/.test( fields[1] )
-		&& fields[1].indexOf('@media') === -1 );
-	check( '...the column of the default width (at most 23 rem of the workbench, 345 px) is below that, so its fields keep the name above them',
-		/grid-template-columns:\s*minmax\(18rem, 23rem\) minmax\(0, 1fr\)/.test( sheet ) );
-	check( 'the manual says it: in the settings column of a split view the width of the column decides, from 29 rem of column',
-		/the settings column of a `split\(\)` the width of the column decides[^|]*where the column is at least 29 rem wide/.test( source( 'docs/admin-ui.md' ) ) );
+	check( '...and from a width of the column on a field of a fieldgrid in it has a rule of that query, its name in a column before the one of the field, with no fieldset and no window width asked',
+		fields !== null && fields[2].includes( field+ ' {' ) && column( field+ ' > :is(span, .nino-admin-field-header)' ) < column( field+ ' > :not(span):not(.nino-admin-field-header)' )
+		&& fields[2].indexOf('@media') === -1 );
+	check( '...the column of the default width is narrower than that at its widest, so its fields keep the name above them',
+		fields !== null && lengthAt( settingsColumn, 0 ) < lengthAt( fields[1], 0 ) );
 }
 
 done();

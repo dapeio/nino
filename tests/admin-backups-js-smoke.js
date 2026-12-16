@@ -251,7 +251,7 @@ check( 'a restore of a backup from another version says where it comes from, in 
 	&& dialogText( dialogs[1] ) === text('/_admin/backups/msg/restored').replace( '%s', when('2024-05-03') ) + ' '+ text('/_admin/error/backups_restored_other_version').replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' ) );
 fire( dialogButtons( dialogs[1] )[0], 'click' );
 check( '...and then does', reloaded === 1 );
-check( '...from the words of the Backups module, which has them for the code', text('/_admin/error/backups_restored_other_version') === 'The backup comes from Nino %s; this is Nino %s.' );
+check( '...from the words of the Backups module, which has them for the code', typeof moduleEn['/_admin/error/backups_restored_other_version'] === 'string' && moduleEn['/_admin/error/backups_restored_other_version'].split( '%s' ).length === 3 );
 
 /*	"Back up now": one more archive on request. It is on the list screen
 	whatever the list holds, off while it runs, and says what it made once
@@ -261,7 +261,7 @@ function nowButton() {
 }
 
 check( 'the list carries a Back up now button, the primary action', nowButton() !== null && nowButton().className === 'nino-admin-btn-primary'
-	&& nowButton().textContent === text('/_admin/backups/label/now') && text('/_admin/backups/label/now') === 'Back up now' );
+	&& nowButton().textContent === text('/_admin/backups/label/now') && text('/_admin/backups/label/now') !== '' );
 check( '...in the one action bar of the list, at its right edge, and the only main button there', findAll( mount, function( el ) { return el.className === 'nino-admin-actionbar nino-admin-list-actions' } ).length === 1
 	&& nowButton().parentNode.children[nowButton().parentNode.children.length - 1] === nowButton()
 	&& findAll( mount, function( el ) { return el.classList.contains('nino-admin-btn-primary') } ).length === 1 );
@@ -400,7 +400,8 @@ requests.length = 0;
 panel.init();
 answer( 200, { archives : [ archive('2024-05-03') ], enabled : true, missed : null, stopped : stopped( 'disk', 'manual' ) } );
 const diskText = noticeOf().length === 1 ? noticeOf()[0].textContent : '';
-check( '...a run that the disk ended says so, with the size and the number of files, in words of its own', said( noticeOf() ) && diskText !== '' && diskText !== manualTime && diskText.toLowerCase().includes( 'disk' ) );
+check( '...a run that the disk ended says so, with the size and the number of files, in words of its own', said( noticeOf() ) && diskText !== '' && diskText !== manualTime
+	&& diskText.startsWith( Nino.adminUi.format( text('/_admin/backups/msg/stopped-disk'), Nino.adminUi.dateText( new Date( 1700000000 * 1000 ) ), Nino.adminUi.megabytes( 223346688 ), 2701 ) ) && text('/_admin/backups/msg/stopped-disk').split( '%s' ).length === 4 );
 
 mount.innerHTML = '';
 requests.length = 0;
@@ -425,13 +426,13 @@ requests.length = 0;
 panel.init();
 answer( 200, { archives : [ archive('2024-05-03') ], enabled : true, missed : { reason : 'backup source could not be read: data/<b>x</b>.php', code : 'source', file : 'data/<b>x</b>.php', retry : true } } );
 const sourceText = noticeOf().length === 1 ? noticeOf()[0].textContent : '';
-check( 'a missed daily backup that a file could not be read for names the file as text and says that the next request tries once more', noticeOf().length === 1 && noticeOf()[0].children.length === 0 && sourceText.includes( 'data/<b>x</b>.php' ) && sourceText.includes( 'once more' ) );
+check( 'a missed daily backup that a file could not be read for names the file as text and says that the next request tries once more', noticeOf().length === 1 && noticeOf()[0].children.length === 0 && sourceText === text('/_admin/backups/msg/missed-source').replace( '%s', 'data/<b>x</b>.php' ) && text('/_admin/backups/msg/missed-source').includes( '%s' ) && text('/_admin/backups/msg/missed-source') !== text('/_admin/backups/msg/missed') );
 
 mount.innerHTML = '';
 requests.length = 0;
 panel.init();
 answer( 200, { archives : [ archive('2024-05-03') ], enabled : true, missed : { reason : 'backup source could not be read: data/x.php', code : 'source', file : 'data/x.php', retry : false } } );
-check( '...and after the second attempt it names the file and says that no more is made today', noticeOf().length === 1 && noticeOf()[0].textContent.includes( 'data/x.php' ) && noticeOf()[0].textContent.includes( 'by itself today' ) && noticeOf()[0].textContent !== sourceText );
+check( '...and after the second attempt it names the file and says that no more is made today', noticeOf().length === 1 && noticeOf()[0].textContent.includes( 'data/x.php' ) && noticeOf()[0].textContent === text('/_admin/backups/msg/missed').replace( '%s', text('/_admin/backups/msg/reason-source').replace( '%s', 'data/x.php' ) ) && noticeOf()[0].textContent !== sourceText );
 
 mount.innerHTML = '';
 requests.length = 0;
@@ -807,7 +808,7 @@ check( 'a restore that removed files says how many, once, in the message of the 
 // What the panel makes of each notice, as the message of the restore takes it
 check( '...and beside the notice of another version, which stays, in the singular for one file', Nino.admin.backups._noticeText( 200, { code : 'backups_restored_other_version', params : [ '1.8.0', '1.9.0' ], removed : 1 } )
 	=== ' '+ text('/_admin/error/backups_restored_other_version').replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' ) + ' '+ text('/_admin/error/backups_restore_removed_one').replace( '%s', '1' )
-	&& text('/_admin/error/backups_restore_removed_one').includes( '%s file ' ) === true && text('/_admin/error/backups_restore_removed').includes( '%s files ' ) === true );
+	&& text('/_admin/error/backups_restore_removed_one').includes( '%s' ) === true && text('/_admin/error/backups_restore_removed').includes( '%s' ) === true && text('/_admin/error/backups_restore_removed_one') !== text('/_admin/error/backups_restore_removed') );
 check( '...and beside the notice of files that were left, which has two params and is none of another version', Nino.admin.backups._noticeText( 200, { code : 'backups_restore_stale', params : [ 'assets/a.css', 'pre-restore-2024-05-03-101500' ], removed : 2 } )
 	=== ' '+ text('/_admin/error/backups_restore_stale').replace( '%s', 'assets/a.css' ).replace( '%s', 'pre-restore-2024-05-03-101500' ) + ' '+ text('/_admin/error/backups_restore_removed').replace( '%s', '2' ) );
 check( '...and the files that were left and the names the archive cannot carry are sentences of their own beside any other notice, and a notice that is one of them says it once', Nino.admin.backups._noticeText( 200, { code : 'backups_snapshot_raw', params : [ 'vault' ], kept : 'assets/a.css', snapshot : 'pre-restore-2024-05-03-101500', unfit : 'assets/q?x.css' } )

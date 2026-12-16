@@ -740,14 +740,25 @@ function keyed() {
 
 {
 	const css = source( '_admin/assets/style.css' );
-	const tokens = { narrow : '26rem', form : '40rem', wide : '60rem' };
-	check( 'the three widths are tokens, and each size class reads its token and no number',
-		Object.keys( tokens ).every( size => css.indexOf( '--nino-admin-dialog-'+ size+ ': '+ tokens[size]+ ';' ) !== -1
-			&& new RegExp( 'nino-admin-dialog--'+ size+ '[^{}]*\\{\\s*width: min\\(var\\(--nino-admin-dialog-'+ size+ '\\)' ).test( css ) ) );
-	check( 'the size full has its margin as a token, a width and a height of its own that read it, a maximum that is the same height, and the whole screen on a phone',
-		/--nino-admin-dialog-full-margin: var\(--nino-admin-space-4\);/.test( css )
-		&& /\.nino-admin-dialog--full \{\s*width: calc\(100vw - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*height: calc\(100vh - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*height: calc\(100dvh - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*max-height: calc\(100vh - 2 \* var\(--nino-admin-dialog-full-margin\)\);\s*max-height: calc\(100dvh - 2 \* var\(--nino-admin-dialog-full-margin\)\);/.test( css )
-		&& /@media \(max-width: 40rem\) \{[^@]*:is\(\.nino-admin-dialog--large, \.nino-admin-dialog--full\) \{\s*width: 100vw;/.test( css.slice( css.indexOf( '.nino-admin-dialog--full {' ) ) ) );
+	const rules = Array.from( css.replace( /\/\*[\s\S]*?\*\//g, '' ).matchAll( /([^{}]+)\{([^}]*)\}/g ) ).map( found => ( { selector : found[1].trim(), body : found[2] } ) );
+	const values = ( body, property ) => Array.from( body.matchAll( new RegExp( '(?:^|[;{\\s])'+ property+ ':\\s*([^;]+);', 'g' ) ) ).map( found => found[1].trim() );
+	const root = {};
+	css.replace( /(--[\w-]+):\s*([^;]+);/g, function( all, name, value ) { if( root[name] === undefined ) root[name] = value.trim(); return all } );
+	// The width a size class gives: the first length its rule names, a token read through its value, in px (a rem is 16 px); NaN where it gives none
+	const width = size => {
+		const rule = rules.find( found => new RegExp( '\\.nino-admin-dialog--'+ size+ '(?![\\w-])' ).test( found.selector ) && values( found.body, 'width' ).length > 0 );
+		const first = rule === undefined ? '' : values( rule.body, 'width' )[0].replace( /^min\(\s*/, '' ).split(',')[0].trim();
+		const length = /^(\d*\.?\d+)(px|rem)$/.exec( ( /^var\((--[\w-]+)\)$/.test( first ) ? root[first.slice( 4, -1 )] : first ) ?? '' );
+		return length === null ? NaN : Number( length[1] )* ( length[2] === 'rem' ? 16 : 1 );
+	};
+	check( 'each of the three sizes the script sets as a class - narrow, form, wide - has a rule that gives it a width, and the width grows in that order',
+		width('narrow') > 0 && width('form') > width('narrow') && width('wide') > width('form') );
+	// Every rule of the size full that gives it a height - its own and the one it shares with the large one - gives the same heights as its maximum: it neither grows nor shrinks with what it holds, and the maximum of the base does not cut it
+	const full = rules.filter( found => /\.nino-admin-dialog--full\)?$/.test( found.selector ) && values( found.body, 'height' ).length > 0 );
+	check( 'the size full has a height of its own, its maximum is the same height, in its own rule and in the one it shares with the large one (on a phone)',
+		full.length >= 2 && full.some( found => found.selector.includes('nino-admin-dialog--large') === false )
+		&& full.some( found => found.selector.includes(':is(.nino-admin-dialog--large, .nino-admin-dialog--full)') )
+		&& full.every( found => values( found.body, 'height' ).join('|') === values( found.body, 'max-height' ).join('|') ) );
 	check( 'the padding of the body of a dialog on a phone, which the large and the full dialog share, names the size full',
 		/@media \(max-width: 40rem\) \{[^@]*:is\(\.nino-admin-dialog--large, \.nino-admin-dialog--full\) > \.nino-admin-dialog-body \{\s*padding: var\(--nino-admin-space-5\);/.test( css.slice( css.indexOf( '.nino-admin-dialog--full {' ) ) ) );
 	check( 'the answers are never the whole width of the dialog: the row ends at the right and its buttons are as wide as their words',

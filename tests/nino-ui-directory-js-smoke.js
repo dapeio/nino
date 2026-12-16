@@ -233,19 +233,21 @@ const COLUMNS = [
 
 	check( 'a kind of cell that is none is an error of the caller, and `text` is the value as text', thrown === 'TypeError' && w.ui._cell( { key : 'a', cell : 'text' }, { a : 5 } ).text === '5' );
 
-	// Every kind the guide names is one the table draws
+	// Every kind the table draws - the cases of the switch of _cell() in the script - is named as code in the guide's section of the directory, under its heading
+	const script = source('_admin/assets/Nino.admin.js');
+	const drawer = script.slice( script.indexOf('_cell : function(') );
+	const kinds = Array.from( drawer.slice( 0, drawer.indexOf('\n\t\t},') ).matchAll( /case '([a-z]+)':/g ) ).map( match => match[1] );
 	const guide = source('docs/admin-ui.md');
-	const named = guide.slice( guide.indexOf('The cells of a column are text unless') ).split('\n')[0];
-	const kinds = Array.from( named.matchAll( /`(clamp|limit|thumb|locales|date|badge|text)`/g ) ).map( match => match[1] );
+	const section = guide.slice( guide.indexOf('\n### The directory\n') ).split( /\n#{1,3} /, 2 )[1] ?? '';
 
-	check( 'the guide names the seven kinds of cell, and each of them is drawn without an error', new Set( kinds ).size === 7 && kinds.every( kind => {
+	check( 'the guide names every kind of cell the table draws, and each of them is drawn without an error'+ ( kinds.length === 0 ? ' - no kind found' : '' ), kinds.length > 0 && kinds.every( kind => section.includes( '`'+ kind+ '`' ) && ( () => {
 		try {
 			w.ui._cell( { key : 'v', cell : kind, limit : () => 5 }, { v : kind === 'locales' ? [] : '2026-11-01' } );
 			return true;
 		} catch( error ) {
 			return false;
 		}
-	} ) );
+	} )() ) );
 }
 
 

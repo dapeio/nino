@@ -47,6 +47,18 @@ function text( key ) {
 	return moduleEn[key] ?? workbenchEn[key] ?? '';
 }
 
+// The keys of the shipped words this suite compares with, each with the number of params it is filled with: at the end each is held to be a fill that is not empty, with a place for every param
+const compared = new Map();
+
+/** What the shipped text holds for a key, its places filled in order with the params */
+function said( key, ...params ) {
+	compared.set( key, Math.max( compared.get( key ) ?? 0, params.length ) );
+	return params.reduce( ( sentence, param ) => sentence.replace( '%s', () => String( param ) ), text( key ) );
+}
+
+/** The word of the vocabulary a field key is, as the shipped text holds it */
+const vocab = key => said( '/_admin/common/word/'+ key );
+
 const has = ( el, name ) => el.classList.contains( name );
 const byClass = ( root, name ) => findAll( root, el => has( el, name ) );
 const tag = ( root, name ) => findAll( root, el => el.tagName === name.toUpperCase() );
@@ -385,7 +397,7 @@ const ANSWER = types => ( { types : types, locales : [ 'de_DE', 'en_US' ], selec
 	check( '...the list is on screen and the types are not, the address is the type\'s', w.list.classList.contains('admin-hidden') === false && w.types.classList.contains('admin-hidden') === true && w.h.hash() === '#elements/elements/roundtrip' );
 	const heads = w.heads().map( el => el.dataset.key );
 	check( '...its columns are the uri first, under a key no field can carry, then the fields a cell can show, in model order', heads.join() === [ '.uri' ].concat( COLUMNS ).join() );
-	check( '...its heads are words - a word of the vocabulary, a label, the key read as words - and never the key of a field', w.heads().map( el => ( tag( el, 'button' )[0] ?? el ).textContent ).join() === [ text('/_admin/elements/label/uri'), 'Title', 'Summary', 'Price', 'Stock', 'Active', 'Category', 'Launch', 'Starts', 'Maker', 'Related' ].join() );
+	check( '...its heads are words - a word of the vocabulary, a label, the key read as words - and never the key of a field', w.heads().map( el => ( tag( el, 'button' )[0] ?? el ).textContent ).join() === [ text('/_admin/elements/label/uri'), vocab('title'), vocab('summary'), vocab('price'), 'Stock', vocab('active'), vocab('category'), 'Launch', 'Starts', 'Maker', 'Related' ].join() );
 	check( '...a text another language holds says whose it is, beside it', byClass( w.row('hammer'), 'nino-admin-badge' ).filter( el => el.textContent === 'English (US)' ).length === 1 && byClass( w.row('saw'), 'nino-admin-badge' ).length === 0 );
 	check( '...the search stands over the full width above the table and says what it searches', w.search().attributes['aria-label'] === text('/_admin/elements/label/search') );
 	check( '...the name of a row in a card is its title, with its uri under it', w.cells('hammer')[0].textContent.indexOf('hammer') !== -1 );
@@ -404,7 +416,7 @@ const ANSWER = types => ( { types : types, locales : [ 'de_DE', 'en_US' ], selec
 	// the buttons of a row: open, duplicate, delete in red and last
 	const buttons = Array.from( w.buttons('hammer') );
 	check( 'a row has three small buttons at its end, each named by the element - open, duplicate, delete in red and last', buttons.length === 3
-		&& buttons.map( b => b.attributes['aria-label'] ).join('|') === [ 'Edit element “Hammer”', 'Duplicate element “Hammer”', 'Delete element “Hammer”' ].join('|') && has( buttons[2], 'nino-admin-btn-danger' ) );
+		&& buttons.map( b => b.attributes['aria-label'] ).join('|') === [ said( '/_admin/elements/row/open', 'Hammer' ), said( '/_admin/elements/row/duplicate', 'Hammer' ), said( '/_admin/elements/row/delete', 'Hammer' ) ].join('|') && has( buttons[2], 'nino-admin-btn-danger' ) );
 }
 
 // --- the record of an element ---------------------------------------------------------
@@ -419,13 +431,13 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 
 	check( 'a click on the pencil of a row opens the element in the large dialog over the list, with no request: the row holds all it needs', d !== null && has( d, 'nino-admin-record' ) && w.requests.length === 0 );
 	check( '...the head says the name of the element, in the language on screen, and its address under it', w.titleOf( d ) === 'Hammer' && w.subtitleOf( d ) === '/roundtrip/hammer' );
-	check( '...its place among the elements the list shows, and the two steps', w.countOf( d ) === '1 of 3' && w.button( d, '/_admin/common/record/prev' ) !== undefined && w.button( d, '/_admin/common/record/next' ) !== undefined );
+	check( '...its place among the elements the list shows, and the two steps', w.countOf( d ) === said( '/_admin/common/record/position', 1, 3 ) && w.button( d, '/_admin/common/record/prev' ) !== undefined && w.button( d, '/_admin/common/record/next' ) !== undefined );
 	check( '...and the address is the element\'s, written as one entry of the history by the person\'s own move', w.h.hash() === '#elements/elements/roundtrip/hammer' && w.moved.at(-1) === '["elements","roundtrip","hammer"]' );
 	check( '...the form is novalidate and has the bar of the record: Delete element at its left, in the danger kind, Duplicate element, Save and continue and the one main button, Save', w.form( d ).noValidate === true
 		&& w.button( d, '/_admin/elements/label/delete' ) !== undefined && has( w.button( d, '/_admin/elements/label/delete' ), 'nino-admin-btn-danger' ) && w.button( d, '/_admin/elements/label/duplicate' ) !== undefined
 		&& w.button( d, '/_admin/common/label/save-next' ) !== undefined && tag( w.barOf( d ), 'button' ).filter( b => has( b, 'nino-admin-btn-primary' ) ).map( b => b.textContent ).join() === text('/_admin/common/label/save') );
 	check( '...the dialog has no language select and no open help sentence: what a field says is behind its (?)', tag( d, 'select' ).filter( el => String( el.className ).indexOf('locale') !== -1 ).length === 0 && byClass( d, 'nino-admin-field-hint' ).length === 0 );
-	check( '...the section of the language says which language it is and the badge says it where it is not the native one: not for German', tag( d, 'legend' ).map( el => el.textContent ).join() === text('/_admin/elements/label/global')+ ',Language: Deutsch'
+	check( '...the section of the language says which language it is and the badge says it where it is not the native one: not for German', tag( d, 'legend' ).map( el => el.textContent ).join() === [ text('/_admin/elements/label/global'), said( '/_admin/elements/label/language', 'Deutsch' ) ].join()
 		&& byClass( d, 'nino-admin-locale-badge' ).length === 0 );
 	check( '...and the state of its bar says nothing until something is typed', w.stateOf( d ).textContent === '' );
 
@@ -445,7 +457,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	check( 'a number, a date and a moment have controls of their own: the unit stands beside the number', w.field( d, 'price' ).type === 'number' && w.field( d, 'price' ).step === 'any' && w.field( d, 'stock' ).step === '1' && w.field( d, 'launch' ).type === 'date'
 		&& byClass( d, 'nino-admin-field-suffix' )[0].textContent === 'EUR' && w.field( d, 'starts' ).type === 'date' );
 	check( 'a required field has its star and aria-required, which the model says and the block draws', w.field( d, 'title' ).attributes['aria-required'] === 'true' && w.field( d, 'price' ).attributes['aria-required'] === 'true' && w.field( d, 'stock' ).attributes['aria-required'] === undefined );
-	check( 'a field is named by a word in its form: the label of the price says Price, the key is no name', words( w.field( d, 'price' ).closest('label').children[0] ).indexOf('Price') === 0 );
+	check( 'a field is named by a word in its form: the label of the price says Price, the key is no name', words( w.field( d, 'price' ).closest('label').children[0] ).indexOf( vocab('price') ) === 0 );
 	const fillsButtons = byClass( d, 'nino-admin-fills-button' );
 	check( 'the "[ ]" of a field whose textfills decide stands at the fields the server names - the several lines and the rich text - and at no other', fillsButtons.length === 2 && fillsButtons.every( el => el.attributes['aria-label'] !== undefined ) );
 	check( 'the record has no image field: this model has none, and none is a bare file input', tag( d, 'input' ).filter( el => el.type === 'file' && el.parentNode !== null && has( el.parentNode, 'nino-admin-filefield-body' ) === false ).length === 0 );
@@ -527,10 +539,10 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	const w = world().start( 'roundtrip', ROWS() );
 	const d = w.openRow('saw');
 
-	check( 'the steps stand at the place of the element among the rows - the middle one has both', w.countOf( d ) === '2 of 3' && w.button( d, '/_admin/common/record/prev' ).disabled === false && w.button( d, '/_admin/common/record/next' ).disabled === false );
+	check( 'the steps stand at the place of the element among the rows - the middle one has both', w.countOf( d ) === said( '/_admin/common/record/position', 2, 3 ) && w.button( d, '/_admin/common/record/prev' ).disabled === false && w.button( d, '/_admin/common/record/next' ).disabled === false );
 	w.forget();
 	fire( w.button( d, '/_admin/common/record/next' ), 'click' );
-	check( 'a step shows the next element at once - no request - and writes its address over the one of the record, no entry added to the history', w.titleOf( d ) === 'Hobel' && w.requests.length === 0 && w.h.hash() === '#elements/elements/roundtrip/plane' && w.moved.length === 0 && w.countOf( d ) === '3 of 3' && w.button( d, '/_admin/common/record/next' ).disabled === true );
+	check( 'a step shows the next element at once - no request - and writes its address over the one of the record, no entry added to the history', w.titleOf( d ) === 'Hobel' && w.requests.length === 0 && w.h.hash() === '#elements/elements/roundtrip/plane' && w.moved.length === 0 && w.countOf( d ) === said( '/_admin/common/record/position', 3, 3 ) && w.button( d, '/_admin/common/record/next' ).disabled === true );
 	check( '...its fields are the element\'s: the price, the title, an empty summary', w.field( d, 'price' ).value === '5' && w.field( d, 'title' ).value === 'Hobel' && w.field( d, 'summary' ).value === '' );
 	d.fire && d.fire( 'keydown', {} );
 	fire( d, 'keydown', { altKey : true, shiftKey : true, key : 'ArrowLeft', preventDefault : function() {} } );
@@ -646,7 +658,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	w.forget();
 	lang('en_US');
 	check( 'a move of the language reads the list in it - the cells are of that language - and draws the open record once more: its legend and the badge saying which, the fields of that language', w.requests.length === 1 && w.requests[0].payload.locale === 'en_US' && w.requests[0].payload.full === true
-		&& tag( d, 'legend' )[1].textContent === 'Language: English (US)' && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
+		&& tag( d, 'legend' )[1].textContent === said( '/_admin/elements/label/language', 'English (US)' ) && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
 	check( '...the fields of the language are the ones of that language, not the ones that were on screen; the ones every language shares are what they were', w.field( d, 'title' ).value === '' && w.field( d, 'summary' ).value === '' && w.field( d, 'price' ).value === '9' && w.h.dirty.isDirty( [ 'elements' ] ) === false );
 	check( '...the name in the head is the title of that language, else the uri', w.titleOf( d ) === 'hammer' && w.subtitleOf( d ) === '/roundtrip/hammer' );
 
@@ -661,7 +673,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	check( '...and there is nothing to ask for in a language nobody typed into, even when nothing else was changed', w.requests.length === 0 && w.sentences( d ).length === 0 );
 	w.type( w.field( d, 'summary' ), 'A good hammer.' );
 	w.save( d );
-	check( 'a text typed in that language makes it one that is written - and then its required fields are asked for', w.requests.length === 0 && w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), 'Title' ) );
+	check( 'a text typed in that language makes it one that is written - and then its required fields are asked for', w.requests.length === 0 && w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), vocab('title') ) );
 	w.type( w.field( d, 'title' ), 'Hammer' );
 	w.save( d );
 	check( '...and only that language is written: its fields that were changed, none of those every language shares', w.requests.length === 1 && w.requests[0].payload.locale === 'en_US' && JSON.stringify( w.requests[0].payload.fields ) === JSON.stringify( { title : 'Hammer', summary : 'A good hammer.' } ) );
@@ -674,7 +686,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 
 	// a language the website does not serve is not one the record can show
 	lang('fr_FR');
-	check( 'a language the site does not serve is not drawn: the record keeps the one it has and says, by its badge, that it is not the workbench\'s', tag( d, 'legend' )[1].textContent === 'Language: Deutsch' && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
+	check( 'a language the site does not serve is not drawn: the record keeps the one it has and says, by its badge, that it is not the workbench\'s', tag( d, 'legend' )[1].textContent === said( '/_admin/elements/label/language', 'Deutsch' ) && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
 	w.type( w.field( d, 'summary' ), 'Anders.' );
 	w.forget();
 	w.save( d );
@@ -689,7 +701,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	w.type( w.field( d, '.uri' ), 'new-one' );
 	w.h.admin.workLocale.current = 'en_US';
 	w.panel._followLocale('en_US');
-	check( 'the form of a new element is drawn once more in the other language where the language moves, and says which', w.titleOf( d ) === text('/_admin/elements/label/add') && tag( d, 'legend' )[0].textContent === 'Language: English (US)' && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
+	check( 'the form of a new element is drawn once more in the other language where the language moves, and says which', w.titleOf( d ) === text('/_admin/elements/label/add') && tag( d, 'legend' )[0].textContent === said( '/_admin/elements/label/language', 'English (US)' ) && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
 }
 
 // --- what is wrong ------------------------------------------------------------------------------
@@ -702,7 +714,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	w.type( w.field( d, 'title' ), '' );
 	w.save( d );
 	check( 'a required field that is empty holds the save back: nothing is sent, the sentence stands at the field and says its name, the line says that something is wrong, the focus goes to the field', w.requests.length === 0
-		&& w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), 'Title' ) && w.field( d, 'title' ).attributes['aria-invalid'] === 'true'
+		&& w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), vocab('title') ) && w.field( d, 'title' ).attributes['aria-invalid'] === 'true'
 		&& w.lineOf( d ).textContent === text('/_admin/elements/error/fields') && w.lineOf( d ).dataset.state === 'error' && w.focused() === w.field( d, 'title' ) );
 	w.type( w.field( d, 'title' ), 'Hammer' );
 	check( 'what is typed into the field lets go of its sentence, the others stay', w.sentences( d ).length === 0 && w.field( d, 'title' ).attributes['aria-invalid'] === undefined );
@@ -710,7 +722,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	w.type( w.field( d, 'price' ), '' );
 	w.save( d );
 	check( 'a JSON text that is none and a number that is empty each say so at their own field, in the words of the guide: missing, or not valid with what is expected', w.requests.length === 0 && w.sentences( d ).length === 2
-		&& w.sentences( d ).map( el => el.textContent ).join('|') === w.h.ui.format( text('/_admin/common/error/missing'), 'Price' )+ '|'+ w.h.ui.format( text('/_admin/elements/error/invalid'), 'Meta', text('/_admin/elements/expect/json') ) && w.focused() === w.field( d, 'price' ) );
+		&& w.sentences( d ).map( el => el.textContent ).join('|') === w.h.ui.format( text('/_admin/common/error/missing'), vocab('price') )+ '|'+ w.h.ui.format( text('/_admin/elements/error/invalid'), 'Meta', text('/_admin/elements/expect/json') ) && w.focused() === w.field( d, 'price' ) );
 	w.type( w.field( d, 'meta' ), JSON.stringify( fixture.stored.global.meta ) );
 	w.type( w.field( d, 'price' ), '9' );
 
@@ -726,18 +738,18 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	w.save( d );
 	w.answer( 403, { error : 'not allowed', field : 'price', code : 'elements_fields_not_allowed', params : [ 'price' ] } );
 	check( 'a refusal that names a field by its field is said at it as well', w.sentences( d ).length === 1 && w.field( d, 'price' ).attributes['aria-invalid'] === 'true' );
-	check( '...and the sentence, at the field and in the line of the bar, names the field by its label as the form shows it, not by its key', w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/error/elements_fields_not_allowed'), 'Price' ) && w.lineOf( d ).textContent.indexOf( 'Price' ) !== -1 && w.lineOf( d ).textContent.indexOf( 'price' ) === -1 );
+	check( '...and the sentence, at the field and in the line of the bar, names the field by its label as the form shows it, not by its key', w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/error/elements_fields_not_allowed'), vocab('price') ) && w.lineOf( d ).textContent.indexOf( vocab('price') ) !== -1 && w.lineOf( d ).textContent.indexOf( 'price' ) === -1 );
 	for( const [ code, params, expected ] of [
-		[ 'elements_wrong_type', [ 'price' ], 'Price' ],
-		[ 'elements_missing_key', [ 'price' ], 'Price' ],
-		[ 'elements_value_refused', [ 'price' ], 'Price' ],
-		[ 'elements_image_upload', [ 'price' ], 'Price' ],
-		[ 'elements_image_field', [ 'price' ], 'Price' ],
-		[ 'elements_fills_unavailable', [ 'price' ], 'Price' ],
+		[ 'elements_wrong_type', [ 'price' ], vocab('price') ],
+		[ 'elements_missing_key', [ 'price' ], vocab('price') ],
+		[ 'elements_value_refused', [ 'price' ], vocab('price') ],
+		[ 'elements_image_upload', [ 'price' ], vocab('price') ],
+		[ 'elements_image_field', [ 'price' ], vocab('price') ],
+		[ 'elements_fills_unavailable', [ 'price' ], vocab('price') ],
 		// the fields a user may not change come as one text of keys; each key is a label, and the separator stays
-		[ 'elements_fields_not_allowed', [ 'price, stock' ], 'Price, Stock' ],
+		[ 'elements_fields_not_allowed', [ 'price, stock' ], vocab('price')+ ', Stock' ],
 		// a key the model has no field for stays what it is, beside the label of one it has
-		[ 'elements_fields_not_allowed', [ 'price, gone' ], 'Price, gone' ],
+		[ 'elements_fields_not_allowed', [ 'price, gone' ], vocab('price')+ ', gone' ],
 		[ 'elements_missing_key', [ 'gone' ], 'gone' ],
 		// a key that is a property of every object is no field of the model
 		[ 'elements_missing_key', [ 'constructor' ], 'constructor' ]
@@ -1323,7 +1335,7 @@ const asking = ( w ) => { const top = w.asking(); return top === null ? null : {
 	const sent = JSON.stringify( refusal );
 	w.answer( 409, refusal );
 	const q = asking( w );
-	check( 'a 409 elements_changed is one question on the record: the sentence says what happened - the field in it - and nothing about doing it once more, and the answers are Reload, Cancel and Overwrite', q !== null && q.message === w.h.ui.format( text('/_admin/error/elements_changed'), 'Price' ) && q.message.indexOf('once more') === -1
+	check( 'a 409 elements_changed is one question on the record: the sentence says what happened - the field in it - and nothing about doing it once more, and the answers are Reload, Cancel and Overwrite', q !== null && q.message === w.h.ui.format( text('/_admin/error/elements_changed'), vocab('price') ) && q.message.indexOf('once more') === -1
 		&& q.buttons.indexOf( text('/_admin/common/conflict/reload') ) !== -1 && q.buttons.indexOf( text('/_admin/common/conflict/overwrite') ) !== -1 && w.dialog() !== d );
 	check( '...the answer of the server is not changed by saying it in words: its params are still the keys, and so are field, fields and stored, which the marking of the form and the stamps read', JSON.stringify( refusal ) === sent && refusal.params[0] === 'price' );
 	check( '...the changed field is marked in the word of its own, which says it without the fields', w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === text('/_admin/elements/error/changed') && text('/_admin/elements/error/changed').indexOf('%s') === -1 && w.field( d, 'price' ).attributes['aria-invalid'] === 'true' );
@@ -1412,7 +1424,7 @@ const asking = ( w ) => { const top = w.asking(); return top === null ? null : {
 	w.reply( 200, { columns : [ 'title' ], elements : [ { uri : 'pic', label : 'Bild', values : { title : 'Bild' }, from : {}, global : { photo : 'elements/gallery/pic.400x300.jpg' }, locales : { de_DE : { title : 'Bild', caption : 'Ein Bild' } } } ] } );
 	w.forget();
 	const d = w.openRow('pic');
-	const picButtons = dlg => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'button' ).filter( b => b.textContent === text('/_admin/elements/label/image-remove') || b.textContent === 'Choose file' );
+	const picButtons = dlg => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'button' ).filter( b => b.textContent === text('/_admin/elements/label/image-remove') || b.textContent === said('/_admin/common/label/file-choose') );
 	const photoRead = { global : { photo : 'elements/gallery/pic.400x300.jpg' }, locales : { de_DE : { title : 'Bild', caption : 'Ein Bild' } }, raw : { '*' : { photo : 'elements/gallery/pic.400x300.jpg' } }, images : { global : { photo : 'S0' }, locales : {} } };
 	check( 'the record of a type that has an image field reads what the list leaves out with ONE elements/get, and the picture buttons are shut until it has answered', w.requests.length === 1 && w.requests[0].action === 'elements/get' && w.requests[0].payload.uri === 'pic'
 		&& picButtons( d ).length === 2 && picButtons( d ).every( b => b.disabled === true ) );
@@ -1620,7 +1632,7 @@ const gallery = ( model, rows ) => {
 	return w;
 };
 const stamps = ( photoStamp, extra ) => ( { global : { photo : photoStamp }, locales : { de_DE : { title : 'x', caption : 'c' } }, raw : {}, images : { global : { photo : photoStamp }, locales : {} } } );
-const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'button' ).filter( b => b.textContent === text('/_admin/elements/label/image-remove') || b.textContent === 'Choose file' );
+const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'button' ).filter( b => b.textContent === text('/_admin/elements/label/image-remove') || b.textContent === said('/_admin/common/label/file-choose') );
 
 {
 	const w = gallery();
@@ -1992,7 +2004,7 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 		return { w : w, d : d };
 	};
 	const a = make();
-	check( 'a copy is unsaved input as soon as its form is drawn - no timer is waited for - and the line says that it is a copy', a.w.h.dirty.isDirty( [ 'elements' ] ) === true && a.w.stateOf( a.d ).textContent.indexOf('Changed') !== -1 && a.w.lineOf( a.d ).textContent === text('/_admin/elements/msg/duplicated') );
+	check( 'a copy is unsaved input as soon as its form is drawn - no timer is waited for - and the line says that it is a copy', a.w.h.dirty.isDirty( [ 'elements' ] ) === true && a.w.stateOf( a.d ).textContent.indexOf( said('/_admin/common/savebar/changed') ) !== -1 && a.w.lineOf( a.d ).textContent === text('/_admin/elements/msg/duplicated') );
 
 	fire( a.d, 'keydown', { key : 'Escape', preventDefault : () => {} } );
 	check( '...Escape asks about it', a.w.asking() !== null );
@@ -2016,12 +2028,12 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 	w.type( w.field( d, 'stock' ), '6' );
 	w.forget();
 	lang('en_US');
-	check( 'a move of the language under a record that holds input asks about it before the record is drawn in the other language', w.asking() !== null && w.field( d, 'stock' ).value === '6' && tag( d, 'legend' )[1].textContent !== 'Language: English (US)' );
+	check( 'a move of the language under a record that holds input asks about it before the record is drawn in the other language', w.asking() !== null && w.field( d, 'stock' ).value === '6' && tag( d, 'legend' )[1].textContent !== said( '/_admin/elements/label/language', 'English (US)' ) );
 	w.answerAsk('/_admin/common/label/cancel');
 	check( '...Cancel keeps what was typed', w.asking() === null && w.field( d, 'stock' ).value === '6' );
 	lang('en_US');
 	w.answerAsk('/_admin/common/label/discard');
-	check( '...Discard draws the record in the other language, with nothing unsaved', tag( d, 'legend' )[1].textContent === 'Language: English (US)' && w.h.dirty.isDirty( [ 'elements' ] ) === false );
+	check( '...Discard draws the record in the other language, with nothing unsaved', tag( d, 'legend' )[1].textContent === said( '/_admin/elements/label/language', 'English (US)' ) && w.h.dirty.isDirty( [ 'elements' ] ) === false );
 }
 
 // --- a list that was asked before a write and comes after it ---------------------------------------------------------------------
@@ -2443,6 +2455,8 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 const script = fs.readFileSync( path.join( __dirname, '../_admin/Nino/Modules/Elements/assets/admin.js' ), 'utf8' );
 check( 'what an element holds is put on screen as text or as the value of a control: the script assigns no markup to anything but to empty it', ( script.match( /\.innerHTML\s*=\s*(?!'')\S/g ) || [] ).length === 0 );
 check( '...and no image url is built under a /uploads directory: a stored image lives under /images', /(?:asset|public)Url\(\s*'\/uploads\//.test( script ) === false && /publicUrl\(\s*'\/images\/'\+ state\.value\s*\)/.test( script ) === true );
+
+check( 'every shipped word this suite compares with is a fill that is not empty, with a place for each param it is filled with', compared.size > 10 && [ ...compared ].every( ( [ key, params ] ) => text( key ).trim() !== '' && text( key ).split( '%s' ).length > params ) );
 
 // --- the words are in both languages ---------------------------------------------------------------------------------------
 

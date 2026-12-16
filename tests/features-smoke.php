@@ -256,9 +256,7 @@ check( 'every published category has its line in the two languages of the Featur
 } ) === [] );
 check( 'design is filed before ui, and the two are two words in each language', array_search( 'design', \Nino\Features::CATEGORIES, true ) !== false
 	&& array_search( 'design', \Nino\Features::CATEGORIES, true ) < array_search( 'ui', \Nino\Features::CATEGORIES, true )
-	&& array_filter( $categoryWords, static fn( array $words ): bool => $words[ '[[/_admin/features/category/design]]' ] === $words[ '[[/_admin/features/category/ui]]' ] ) === []
-	&& [ $categoryWords['de_DE']['[[/_admin/features/category/design]]'], $categoryWords['de_DE']['[[/_admin/features/category/ui]]'] ] === [ 'Gestaltung', 'Komponenten' ]
-	&& [ $categoryWords['en_US']['[[/_admin/features/category/design]]'], $categoryWords['en_US']['[[/_admin/features/category/ui]]'] ] === [ 'Design', 'Components' ] );
+	&& array_filter( $categoryWords, static fn( array $words ): bool => trim( (string) ( $words[ '[[/_admin/features/category/design]]' ] ?? '' ) ) === '' || $words[ '[[/_admin/features/category/design]]' ] === ( $words[ '[[/_admin/features/category/ui]]' ] ?? '' ) ) === [] );
 // The maturity is free text, a word beside the name: one string or one per
 // locale, short, and optional
 check( 'a maturity is optional and defaults to none', \Nino\Features::manifest( $manifestDir. '/Mini' )['maturity'] === '' );

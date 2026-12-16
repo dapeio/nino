@@ -274,16 +274,24 @@ function errorText( locale, status, response, key ) {
 	return s.Nino.adminUi.api.errorText( status, response, key );
 }
 
-check( 'a code the interface has words for is said in them, with its params', errorText( 'en_US', 400, { error : 'image too large', code : 'image_too_large', params : [ 8 ] } ) === 'The image is larger than 8 MB.' );
-check( '...in German too', errorText( 'de_DE', 400, { error : 'x', code : 'image_too_many_pixels', params : [ 20 ] } ) === 'Das Bild hat mehr als 20 Megapixel.' );
+check( 'every sentence of the workbench this suite compares with is a fill in both languages, none of them empty', [ '/_admin/error/image_too_large', '/_admin/error/image_too_many_pixels', '/_admin/error/not_allowed', '/_admin/error/wrong_password', '/_admin/common/error/save', '/_admin/common/error/request', '/_admin/common/error/offline', '/_admin/common/msg/saving', '/_admin/common/msg/dirty', '/_admin/common/msg/saved', '/_admin/common/hint/upload' ]
+	.every( key => [ 'en_US', 'de_DE' ].every( l => typeof TEXT[l][key] === 'string' && TEXT[l][key].trim() !== '' ) ) );
+
+// What the text file of a language says for a key, with its params put in the way the workbench puts them in: no sentence is spelled out here
+function worded( locale, key, ...params ) {
+	return sandboxFor( locale ).Nino.adminUi.format( TEXT[locale][key], ...params );
+}
+
+check( 'a code the interface has words for is said in them, with its params', errorText( 'en_US', 400, { error : 'image too large', code : 'image_too_large', params : [ 8 ] } ) === worded( 'en_US', '/_admin/error/image_too_large', 8 ) && worded( 'en_US', '/_admin/error/image_too_large', 8 ).includes( '8' ) );
+check( '...in German too', errorText( 'de_DE', 400, { error : 'x', code : 'image_too_many_pixels', params : [ 20 ] } ) === worded( 'de_DE', '/_admin/error/image_too_many_pixels', 20 ) && worded( 'de_DE', '/_admin/error/image_too_many_pixels', 20 ).includes( '20' ) );
 check( '...without the status number: the sentence says what happened', errorText( 'en_US', 413, { error : 'x', code : 'upload_too_large', params : [ 2 ] } ).includes( '(413)' ) === false );
-check( 'a 403 "not allowed" is told in the sentence of the workbench, in both languages, without the status number and the English word of the server', errorText( 'en_US', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === 'Your account doesn\'t have permission for this. Reload the page to see your current permissions.'
-	&& errorText( 'de_DE', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === 'Dafür fehlt Deinem Konto die Berechtigung. Lade die Seite neu, um Deine aktuellen Rechte zu sehen.' );
-check( 'params are never read as replacement patterns', errorText( 'en_US', 400, { error : 'x', code : 'image_too_large', params : [ '$&' ] } ) === 'The image is larger than $& MB.' );
+check( 'a 403 "not allowed" is told in the sentence of the workbench, in both languages, without the status number and the English word of the server', errorText( 'en_US', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === TEXT.en_US['/_admin/error/not_allowed'] && TEXT.en_US['/_admin/error/not_allowed'] !== TEXT.de_DE['/_admin/error/not_allowed'] && /403|not allowed/.test( TEXT.en_US['/_admin/error/not_allowed'] ) === false
+	&& errorText( 'de_DE', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === TEXT.de_DE['/_admin/error/not_allowed'] && /403|not allowed/.test( TEXT.de_DE['/_admin/error/not_allowed'] ) === false );
+check( 'params are never read as replacement patterns', errorText( 'en_US', 400, { error : 'x', code : 'image_too_large', params : [ '$&' ] } ) === TEXT.en_US['/_admin/error/image_too_large'].split( '%s' ).join( '$&' ) && TEXT.en_US['/_admin/error/image_too_large'].includes( '%s' ) );
 check( 'a code without words falls to the server\'s own message, with the status', errorText( 'en_US', 400, { error : 'a veto the project wrote', code : 'no_such_code_yet' }, '/_admin/common/error/save' ) === '(400) a veto the project wrote' );
-check( 'a body without a message falls to the panel\'s own sentence, with the status', errorText( 'en_US', 500, null, '/_admin/common/error/save' ) === '(500) Couldn\'t save. Try again in a moment.' );
+check( 'a body without a message falls to the panel\'s own sentence, with the status', errorText( 'en_US', 500, null, '/_admin/common/error/save' ) === '(500) '+ TEXT.en_US['/_admin/common/error/save'] );
 check( '...a key or literal text alike', errorText( 'en_US', 500, {}, 'Could not do that.' ) === '(500) Could not do that.' );
-check( '...and the generic request failure when it has neither', errorText( 'en_US', 502, undefined ) === '(502) The request failed. Try again in a moment.' );
+check( '...and the generic request failure when it has neither', errorText( 'en_US', 502, undefined ) === '(502) '+ TEXT.en_US['/_admin/common/error/request'] );
 check( 'a request that never arrived is told as that, without a status', errorText( 'en_US', 500, { code : 'offline' }, '/_admin/common/error/save' ) === TEXT.en_US['/_admin/common/error/offline'] );
 // Sentences under every form a code could take, so that a lookup that is made shows: only a hyphen is let into a code besides the letters, digits and underscores
 [ 'probe_files-many', 'a/b', 'a.b', '../x', 'a[[b', 'A', 'a b', '-a', '_a', 'a-' ].forEach( code => { TEXT.en_US['/_admin/error/'+ code] = 'SENTENCE %s' } );
@@ -318,7 +326,7 @@ status.bind( form );
 status.saved( new Date( 2026, 0, 5, 9, 4 ) );
 check( 'saved: an empty line with its data-state and a polite status role', line.textContent === '' && line.dataset.state === 'saved' && line.attributes.role === 'status' && line.attributes['aria-live'] === 'polite' && line.classList.contains('nino-admin-status') );
 fire( form, 'input' );
-check( 'typing into the form turns saved into unsaved changes', line.dataset.state === 'dirty' && line.textContent === 'Unsaved changes' );
+check( 'typing into the form turns saved into unsaved changes', line.dataset.state === 'dirty' && line.textContent === TEXT.en_US['/_admin/common/msg/dirty'] );
 const upload = element('input');
 upload.type = 'file';
 status.saved( new Date( 2026, 0, 5, 9, 4 ) );
@@ -363,9 +371,9 @@ status.saved( new Date( 2026, 0, 5, 9, 4 ) );
 fire( form, 'input', { target : pw } );
 status.saving();
 fire( form, 'change' );
-check( 'a save in flight stays "saving" whatever is typed', line.dataset.state === 'saving' && line.textContent === 'Saving …' );
+check( 'a save in flight stays "saving" whatever is typed', line.dataset.state === 'saving' && line.textContent === TEXT.en_US['/_admin/common/msg/saving'] );
 status.saved( new Date( 2026, 0, 5, 9, 5 ) );
-check( '...but what was typed meanwhile is not in what was saved: the line ends in unsaved changes', line.dataset.state === 'dirty' && line.textContent === 'Unsaved changes' );
+check( '...but what was typed meanwhile is not in what was saved: the line ends in unsaved changes', line.dataset.state === 'dirty' && line.textContent === TEXT.en_US['/_admin/common/msg/dirty'] );
 status.saving();
 status.saved( new Date( 2026, 0, 5, 9, 6 ) );
 check( 'a save nothing was typed during ends in saved, as before', line.dataset.state === 'saved' && line.textContent === '' );
@@ -382,11 +390,11 @@ status.saved( new Date( 2026, 0, 5, 9, 8 ) );
 check( '...as is what was typed during a save that failed, once the next save starts', line.dataset.state === 'saved' );
 
 status.error( 401, { error : 'wrong current password', code : 'wrong_password', field : 'currentPassword' }, '/_admin/users/error/save' );
-check( 'an error says what failed, as an alert', line.dataset.state === 'error' && line.textContent === 'The current password is wrong.' && line.attributes.role === 'alert' && line.attributes['aria-live'] === 'assertive' );
+check( 'an error says what failed, as an alert', line.dataset.state === 'error' && line.textContent === TEXT.en_US['/_admin/error/wrong_password'] && line.attributes.role === 'alert' && line.attributes['aria-live'] === 'assertive' );
 check( '...marks the field the server named (by name or data-field) invalid and focuses it', pw.attributes['aria-invalid'] === 'true' && pw.focused === true && mail.attributes['aria-invalid'] === undefined );
 fire( pw, 'input' );
 check( '...and lets it go at the next thing typed', pw.attributes['aria-invalid'] === undefined );
-check( '...while the refusal itself stays on screen until the next save', line.dataset.state === 'error' && line.textContent === 'The current password is wrong.' );
+check( '...while the refusal itself stays on screen until the next save', line.dataset.state === 'error' && line.textContent === TEXT.en_US['/_admin/error/wrong_password'] );
 
 status.error( 400, { error : 'x', code : 'users_invalid_mail', field : 'mail' } );
 check( 'a field is found by data-field too', mail.attributes['aria-invalid'] === 'true' );
@@ -471,11 +479,17 @@ check( 'limits() of a page that carries none are 0 - no check', JSON.stringify( 
 check( 'megabytes() rounds to one decimal', ui.megabytes( 8388608 ) === 8 && ui.megabytes( 2097152 ) === 2 && ui.megabytes( 524288 ) === 0.5 );
 
 const hint = ui.uploadHint();
-check( 'the upload hint names the size and the megapixels, permanently', hint.textContent === 'Up to 2 MB and 20 megapixels.' && hint.className === 'nino-admin-hint' );
+// The sentence of the hint as the text file of a language holds it, with its two places filled by the size and the megapixels
+function uploadHinted( locale ) {
+	return TEXT[locale]['/_admin/common/hint/upload'].replace( '%s', '2' ).replace( '%s', '20' );
+}
+check( 'the upload hint names the size and the megapixels, permanently', hint.textContent === uploadHinted( 'en_US' ) && TEXT.en_US['/_admin/common/hint/upload'].split( '%s' ).length === 3 && hint.className === 'nino-admin-hint' );
 check( '...and is not drawn where the limits are unknown', sandboxFor( 'en_US', { limits : { uploadBytes : '0', uploadPixels : '0' } } ).Nino.adminUi.uploadHint() === null );
-check( '...in German too', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint().textContent === 'Bis zu 2 MB und 20 Megapixel.' );
-check( 'a place that scales its photos says so, not the limits', ui.uploadHint( { scaled : true } ).textContent === 'Large photos are scaled down on upload.' && ui.uploadHint( { scaled : true } ).className === 'nino-admin-hint' );
-check( '...in German too, and the same hint is drawn for an option that is not set', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint( { scaled : true } ).textContent === 'Große Fotos werden beim Hochladen verkleinert.' && ui.uploadHint( {} ).textContent === 'Up to 2 MB and 20 megapixels.' );
+check( '...in German too', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint().textContent === uploadHinted( 'de_DE' ) && TEXT.de_DE['/_admin/common/hint/upload'].split( '%s' ).length === 3 && uploadHinted( 'de_DE' ) !== uploadHinted( 'en_US' ) );
+// The hint of a place that scales its photos is another sentence of the workbench than the one of the limits, in each language
+const SCALED = '/_admin/common/hint/upload-scaled';
+check( 'a place that scales its photos says so, not the limits', ui.uploadHint( { scaled : true } ).textContent === TEXT.en_US[SCALED] && TEXT.en_US[SCALED].trim() !== '' && TEXT.en_US[SCALED] !== uploadHinted( 'en_US' ) && ui.uploadHint( { scaled : true } ).className === 'nino-admin-hint' );
+check( '...in German too, and the hint of the limits is drawn for an option that is not set', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint( { scaled : true } ).textContent === TEXT.de_DE[SCALED] && TEXT.de_DE[SCALED].trim() !== '' && TEXT.de_DE[SCALED] !== TEXT.en_US[SCALED] && ui.uploadHint( {} ).textContent === uploadHinted( 'en_US' ) );
 check( '...and is not drawn where the limits are unknown', sandboxFor( 'en_US', { limits : { uploadBytes : '0', uploadPixels : '0' } } ).Nino.adminUi.uploadHint( { scaled : true } ) === null );
 
 let rejected = 'unset';
@@ -670,7 +684,7 @@ async function fitImages() {
 	withCanvas( fitDe, () => 1000 );
 	const heic = { size : 300000, type : 'image/heic', name : 'IMG_1.HEIC' };
 	const refusedHeic = await ask( fitDe, heic, null );
-	check( 'a HEIC the browser cannot decode is refused with the sentence that says what to do', refusedHeic.file === null && refusedHeic.rejection.code === 'image_heic' && refusedHeic.rejection.params.length === 0 && refusedHeic.rejection.error === TEXT.de_DE['/_admin/common/error/image-heic'] && refusedHeic.rejection.error.indexOf( 'HEIC' ) !== -1 );
+	check( 'a HEIC the browser cannot decode is refused with the sentence that says what to do', refusedHeic.file === null && refusedHeic.rejection.code === 'image_heic' && refusedHeic.rejection.params.length === 0 && refusedHeic.rejection.error === TEXT.de_DE['/_admin/common/error/image-heic'] && TEXT.de_DE['/_admin/common/error/image-heic'].trim() !== '' && TEXT.de_DE['/_admin/common/error/image-heic'] !== TEXT.en_US['/_admin/common/error/image-heic'] );
 	const named = { size : 300000, type : '', name : 'no-extension', slice : () => ( { arrayBuffer : () => Promise.resolve( new Uint8Array( bytesOf( '\0\0\0\x18ftypheic\0\0\0\0mif1heic' ) ).buffer ) } ) };
 	const byBytes = await ask( fitDe, named, null );
 	check( '...by its first bytes where the name and the type say nothing', byBytes.file === null && byBytes.rejection.code === 'image_heic' );

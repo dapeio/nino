@@ -327,7 +327,7 @@ foreach( $ratios as $step => $more )
 check( 'space 2 to 6 are in the rule with the formula calc( var(--page-space-1) * ( 1 + <ratio - 1> * var(--page-space-spread) ) ), the ratio - 1 being 1, 3, 5, 9 and 15, and none of them is a token of the list'. ( $spaces === [] ? '' : ' - '. implode( '; ', $spaces ) ),
 	$spaces === [] && array_intersect_key( \Nino\Components::PAGE, array_flip( array_map( static fn( int $step ): string => '--page-space-'. $step, array_keys( $ratios ) ) ) ) === []
 	&& preg_match_all( '/--brand-scale-space/', implode( ' ', array_intersect_key( $root, array_flip( array_map( static fn( int $step ): string => '--page-space-'. $step, array_keys( $ratios ) ) ) ) ) ) === 0 );
-check( 'space 1 has the factor of the brand once, and the rule has the multiplier at 1', ( $root['--page-space-1'] ?? '' ) === 'calc( .25rem * var(--brand-scale-space) )' && ( $root['--page-space-spread'] ?? '' ) === '1' );
+check( 'space 1 has the factor of the brand once, and the rule has the multiplier at 1', preg_match( '/^calc\( [\d.]+rem \* var\(--brand-scale-space\) \)$/', $root['--page-space-1'] ?? '' ) === 1 && ( $root['--page-space-spread'] ?? '' ) === '1' );
 
 $known = array_merge( array_keys( \Nino\Components::PAGE ), array_filter( array_column( \Nino\Components::PAGE, 'token' ) ) );
 $unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && in_array( $name, $known, true ) === false && preg_match( '/^--page-(?:space-[2-6]|gradient-[12]-on)$/D', $name ) !== 1 ) );

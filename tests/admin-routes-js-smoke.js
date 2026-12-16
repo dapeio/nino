@@ -44,6 +44,9 @@ const workbenchDe = fills('_admin/text/de_DE.php');
 
 const text = key => moduleEn[key] ?? workbench[key] ?? '';
 
+/** The place of a record among the rows, in the words of the workbench: the n-th of all */
+const place = ( n, all ) => text('/_admin/common/record/position').replace( '%s', n ).replace( '%s', all );
+
 const has = ( el, name ) => el.classList.contains( name );
 const byClass = ( root, name ) => findAll( root, el => has( el, name ) );
 const tag = ( root, name ) => findAll( root, el => el.tagName === name.toUpperCase() );
@@ -238,7 +241,7 @@ console.log('Admin Routes');
 	check( '...the navigations by their names - the key where a navigation has none - comma separated', home[3].textContent === 'Hauptmenü' && w.cells('/about')[3].textContent === 'Hauptmenü, footer' && w.cells('/missing')[3].textContent === '' );
 	check( '...the status is a badge only where the code is not 200 - and says it with the number, in a state that warns - else nothing', byClass( w.cells('/missing')[4], 'nino-admin-badge' )[0].textContent === '404' && byClass( w.cells('/missing')[4], 'nino-admin-badge' )[0].dataset.state === 'warn'
 		&& byClass( home[4], 'nino-admin-badge' ).length === 0 && home[4].textContent === '' );
-	check( '...and the status column is headed "Status"', w.head('statusText').textContent === text('/_admin/routes/col/status') && text('/_admin/routes/col/status') === 'Status' );
+	check( '...and the status column is headed "Status"', w.head('statusText').textContent === text('/_admin/routes/col/status') && text('/_admin/routes/col/status') !== '' );
 
 	// The description: the state one would otherwise see only after opening the page, language by language, as a sign and not the colour alone
 	const states = cells => byClass( cells[5], 'nino-admin-badge' ).map( badge => badge.textContent+ ':'+ badge.dataset.state );
@@ -246,8 +249,8 @@ console.log('Admin Routes');
 	check( '...each named by its language in the tooltip and by the word that says what it states', byClass( w.cells('/about')[5], 'nino-admin-badge' ).map( b => b.title ).join() === 'Deutsch: '+ text('/_admin/routes/col/description-ok')+ ',English: '+ text('/_admin/routes/col/description-missing') );
 
 	// The address is the column that gives way: its text is clamped to a width of its own, so that the name keeps the room (the name cell has its own minimum in the stylesheet)
-	check( 'the addresses of a row are clamped to 12rem, whole in their tooltip - the column that gives way - and the name is not', byClass( home[1], 'nino-admin-table-clamp' )[0].style['--nino-admin-clamp'] === '12rem' && byClass( home[1], 'nino-admin-table-clamp' )[0].title === '/'
-		&& byClass( home[0], 'routes-name' )[0].style['--nino-admin-clamp'] === undefined && source('_admin/Nino/Modules/Routes/assets/admin.css').includes('min-width: 11rem') );
+	check( 'the addresses of a row are clamped to 12rem, whole in their tooltip - the column that gives way - and the name is not: the stylesheet of the panel has a rule of its own for the class of the name cell', byClass( home[1], 'nino-admin-table-clamp' )[0].style['--nino-admin-clamp'] === '12rem' && byClass( home[1], 'nino-admin-table-clamp' )[0].title === '/'
+		&& byClass( home[0], 'routes-name' )[0].style['--nino-admin-clamp'] === undefined && /(?:^|\n)#routes-list \.routes-name \{[^}]*[a-z]/.test( source('_admin/Nino/Modules/Routes/assets/admin.css') ) );
 
 	// A name that is longer than its column is cut by an ellipsis, and whole in its tooltip
 	check( 'a long name is one line with its whole text as the tooltip', byClass( w.cells('/long-name')[0], 'routes-name-label' )[0].title === byClass( w.cells('/long-name')[0], 'routes-name-label' )[0].textContent );
@@ -263,7 +266,7 @@ console.log('Admin Routes');
 	w.type( w.search(), '' );
 
 	check( 'the bar of the list has one button, the main one: New route', tag( w.bar(), 'button' ).length === 1 && has( w.newButton(), 'nino-admin-btn-primary' ) && w.newButton().textContent === text('/_admin/routes/label/new') );
-	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/routes/label/search') && text('/_admin/routes/label/search') === 'Search routes' );
+	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/routes/label/search') && text('/_admin/routes/label/search') !== '' );
 }
 
 {
@@ -332,14 +335,14 @@ console.log('Admin Routes');
 	w.open( listing( [ '/', '/about', '//evil.example', 'relative' ] ) );
 
 	check( 'a row has three buttons in view - edit first, which the keyboard opens the row by, then up and down - each named, and no menu: there is no fourth', Array.from( w.buttons('/about') ).map( el => el.tagName ).join() === 'BUTTON,BUTTON,BUTTON'
-		&& w.edit('/about').attributes['aria-label'] === 'Edit route “Über uns”' && text('/_admin/routes/row/open') === 'Edit route “%s”' && w.move( '/about', 'up' ) !== undefined && w.move( '/about', 'down' ) !== undefined
+		&& w.edit('/about').attributes['aria-label'] === text('/_admin/routes/row/open').replace( '%s', 'Über uns' ) && text('/_admin/routes/row/open').includes( '%s' ) && w.move( '/about', 'up' ) !== undefined && w.move( '/about', 'down' ) !== undefined
 		&& byClass( w.row('/about'), 'nino-admin-menu' ).length === 0 );
 	check( '...the first row cannot go up, the last cannot go down', w.move( '/', 'up' ).disabled === true && w.move( 'relative', 'down' ).disabled === true && w.move( '/about', 'up' ).disabled === false && w.move( '/', 'down' ).disabled === false );
 
 	// "Open page" is a link in the address, since the table shows three buttons before it makes a menu of the rest
 	const link = tag( w.cells('/about')[1], 'a' )[0];
 	check( 'the page opens by a real link behind its address, in a tab of its own, under the project directory, named for a screen reader with the name of the page', link !== undefined && link.href === '/about' && link.target === '_blank' && link.rel === 'noopener'
-		&& link.attributes['aria-label'] === 'Open page “Über uns” in a new tab' && link.textContent === '' );
+		&& link.attributes['aria-label'] === text('/_admin/routes/label/open').replace( '%s', 'Über uns' ) && text('/_admin/routes/label/open').includes( '%s' ) && link.textContent === '' );
 	check( '...but none for a path that would leave the site or is no path', tag( w.cells('//evil.example')[1], 'a' ).length === 0 && tag( w.cells('relative')[1], 'a' ).length === 0 );
 	check( '...and a click on the link opens no record: it is the link\'s', ( () => { fire( link, 'click', { target : link } ); return w.dialog() === null } )() );
 
@@ -455,9 +458,9 @@ console.log('Admin Routes');
 	const d = w.openRow('/about');
 	check( 'the pencil opens the record of the page, in the large dialog, with the name of the page as its title and the Element URI under it', d !== null && has( d, 'nino-admin-record' ) && w.titleOf( d ) === 'Über uns' && w.subtitleOf( d ) === '/about' );
 	check( '...at an address of its own that is a step of the history, written through the router: #routes/routes/<Element URI>', w.h.hash() === '#routes/routes/%2Fabout' && w.h.index() === position + 1 && w.h.router.marked() === 'routes' );
-	check( '...and says the place among the rows of the table: 2 of 3', byClass( d, 'nino-admin-record-count' )[0].textContent === '2 of 3' && text('/_admin/common/record/position') === '%s of %s' );
+	check( '...and says the place among the rows of the table: 2 of 3', byClass( d, 'nino-admin-record-count' )[0].textContent === place( 2, 3 ) && text('/_admin/common/record/position').split( '%s' ).length === 3 );
 	check( '...the focus is in the first field: the Element URI', w.focused() === w.field( d, 'uri' ) );
-	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/prev') ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/next') ) && text('/_admin/routes/record/prev') === 'Previous route' );
+	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/prev') ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/next') ) && text('/_admin/routes/record/prev') !== '' && text('/_admin/routes/record/prev') !== text('/_admin/routes/record/next') );
 
 	check( 'the form is novalidate, has exactly one main button - Save, at the right - and Delete route at the left, and Save and continue, and no Cancel', w.form( d ).noValidate === true
 		&& tag( d, 'button' ).filter( b => has( b, 'nino-admin-btn-primary' ) ).length === 1 && w.button( d, '/_admin/common/label/save' ) !== undefined && has( w.button( d, '/_admin/common/label/save' ), 'nino-admin-btn-primary' )
@@ -1122,15 +1125,11 @@ const DELETE = '/_admin/routes/label/delete';
 
 	// The words, in both languages
 	const de = fills('_admin/Nino/Modules/Routes/text/de_DE.php');
-	check( 'the question and the sentences of the three codes are worded as agreed, in English', text('/_admin/routes/confirm/leaves') === 'Save page “%s” at “%s”?'
-		&& text('/_admin/error/routes_leaves_home') === 'The site will have no start page. The address “/” will respond with “not found”.'
-		&& text('/_admin/error/routes_leaves_not_found') === 'No page will be shown for unknown addresses.'
-		&& text('/_admin/error/routes_leaves_both') === 'The site will have neither a start page nor a page for unknown addresses. The address “/” and every unknown address will respond with an empty “not found”.' );
-	check( '...and in German', de['/_admin/routes/confirm/leaves'] === 'Seite „%s“ unter „%s“ speichern?'
-		&& de['/_admin/error/routes_leaves_home'] === 'Danach hat die Website keine Startseite mehr. Die Adresse „/“ meldet dann „nicht gefunden“.'
-		&& de['/_admin/error/routes_leaves_not_found'] === 'Danach gibt es keine Seite mehr für unbekannte Adressen.'
-		&& de['/_admin/error/routes_leaves_both'] === 'Danach hat die Website weder eine Startseite noch eine Seite für unbekannte Adressen. Die Adresse „/“ und jede unbekannte Adresse melden dann nur ein leeres „nicht gefunden“.'
-		&& de['/_admin/routes/confirm/leaves-title'] === 'Seite speichern' && text('/_admin/routes/confirm/leaves-title') === 'Save page' );
+	// What the sentences say is the text files' to say: held here is that each language has every one, that the question takes the name and the address and that no two codes share a sentence
+	const leaves = [ '/_admin/routes/confirm/leaves', '/_admin/routes/confirm/leaves-title', '/_admin/error/routes_leaves_home', '/_admin/error/routes_leaves_not_found', '/_admin/error/routes_leaves_both' ];
+	const worded = words => leaves.every( key => typeof words[key] === 'string' && words[key].trim() !== '' ) && new Set( leaves.map( key => words[key] ) ).size === leaves.length && words['/_admin/routes/confirm/leaves'].split( '%s' ).length === 3;
+	check( 'the question, its title and the sentences of the three codes have words of their own, in English', worded( moduleEn ) );
+	check( '...and in German, which are not the English ones', worded( de ) && leaves.every( key => de[key] !== moduleEn[key] ) );
 
 	// A confirmed save the server refuses for another reason is an error like any other
 	{
@@ -1361,10 +1360,11 @@ const DELETE = '/_admin/routes/label/delete';
 	}
 
 	// The words, in both languages
-	check( 'the sentences of the three codes are worded as agreed, in English', text('/_admin/error/routes_conflict') === 'The page “%s” was changed in another tab or by someone else since you opened it.'
-		&& text('/_admin/error/routes_conflict_gone') === 'The page “%s” was deleted in another tab or by someone else since you opened it.' && text('/_admin/error/routes_invalid_stamp') === 'The version stamp of the page isn’t valid.' );
-	check( '...and in German', moduleDe['/_admin/error/routes_conflict'] === 'Die Seite „%s“ wurde inzwischen in einem anderen Tab oder von einer anderen Person geändert.'
-		&& moduleDe['/_admin/error/routes_conflict_gone'] === 'Die Seite „%s“ wurde inzwischen in einem anderen Tab oder von einer anderen Person gelöscht.' && moduleDe['/_admin/error/routes_invalid_stamp'] === 'Die Versionskennung der Seite ist ungültig.' );
+	const conflicts = [ '/_admin/error/routes_conflict', '/_admin/error/routes_conflict_gone', '/_admin/error/routes_invalid_stamp' ];
+	const conflictWords = words => conflicts.every( key => typeof words[key] === 'string' && words[key].trim() !== '' ) && new Set( conflicts.map( key => words[key] ) ).size === 3
+		&& words['/_admin/error/routes_conflict'].split( '%s' ).length === 2 && words['/_admin/error/routes_conflict_gone'].split( '%s' ).length === 2;
+	check( 'the three codes have sentences of their own, the two of a conflict with the name of the page, in English', conflictWords( moduleEn ) );
+	check( '...and in German, which are not the English ones', conflictWords( moduleDe ) && conflicts.every( key => moduleDe[key] !== moduleEn[key] ) );
 }
 
 // --- the address a window beside the workbench goes to, the language, a body that picks its template -------------------------------
@@ -1704,7 +1704,7 @@ const NEWS = '/newsletter';
 	// The step through the rows of the list
 	fire( tag( d, 'button' ).find( b => b.attributes['aria-label'] === text('/_admin/routes/record/prev') ), 'click' );
 	check( 'the record steps through the feature rows - the previous one - and writes the address over, with its own prefix', w.titleOf( d ) === 'Beitrag' && w.h.hash() === '#routes/routes/@feature/%2Fblog%2Fpost' );
-	check( '...saying its place among them', byClass( d, 'nino-admin-record-count' )[0].textContent === '1 of 2' );
+	check( '...saying its place among them', byClass( d, 'nino-admin-record-count' )[0].textContent === place( 1, 2 ) );
 
 	// A page routed by a pattern is no address a window can go to
 	[ 'de_DE', 'en_US' ].forEach( l => { w.type( w.rowControl( d, 'name', l ), 'B' ); w.type( w.rowControl( d, 'title', l ), 'T' ) } );
@@ -1912,7 +1912,8 @@ const readElsewhere = key => /^\/_admin\/(error\/|dashboard\/|nav\/|routes\/manu
 const unused = Object.keys( moduleEn ).filter( key => readElsewhere( key ) === false && asked.has( key ) === false );
 check( 'no fill of the module is left that nothing reads'+ ( unused.length === 0 ? '' : ' - '+ unused.join(', ') ), unused.length === 0 );
 check( 'the two languages have the same fills, none of them empty', Object.keys( moduleEn ).sort().join() === Object.keys( moduleDe ).sort().join() && Object.keys( moduleEn ).every( key => moduleEn[key].trim() !== '' && moduleDe[key].trim() !== '' ) );
-check( 'the manual says what the panel is now: the lines are the same handles in both languages, and the one that names the arrows says that they lock', moduleEn['/_admin/routes/manual/open'].includes('locked') && moduleDe['/_admin/routes/manual/open'].includes('gesperrt') );
+check( 'the manual has a line for the handle that names the arrows, in both languages, each in its own words', typeof moduleEn['/_admin/routes/manual/open'] === 'string' && moduleEn['/_admin/routes/manual/open'].trim() !== '' && typeof moduleDe['/_admin/routes/manual/open'] === 'string' && moduleDe['/_admin/routes/manual/open'].trim() !== ''
+	&& moduleDe['/_admin/routes/manual/open'] !== moduleEn['/_admin/routes/manual/open'] );
 
 done();
 

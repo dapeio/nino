@@ -690,8 +690,8 @@ toInactive();
 	from = requests.length;
 	before = reloads;
 	activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : OFFER } );
-	check( 'a field "editor" asks the second question: level big, the title says "Editor", the name of the feature is in the sentence, the answers are worded for it and it says nothing about visitors',
-		asked.length === 2 && asked[1].level === 'big' && asked[1].options.title === fill( '/_admin/features/confirm/editor-title', 'Editor' ) && moduleDe['/_admin/features/confirm/editor-title'].replace( '%s', 'Editor' ) === 'Auch für die Rolle Editor freigeben?' && asked[1].options.message === fill( '/_admin/features/confirm/editor', 'Editor', 'Fresh' ) && asked[1].options.yes === text('/_admin/features/confirm/editor-yes') && asked[1].options.no === text('/_admin/features/confirm/editor-no')
+	check( 'a field "editor" asks the second question: level big, the title names the role in both languages, the name of the feature is in the sentence, the answers are worded for it and it says nothing about visitors',
+		asked.length === 2 && asked[1].level === 'big' && asked[1].options.title === fill( '/_admin/features/confirm/editor-title', 'Editor' ) && text('/_admin/features/confirm/editor-title').includes('%s') && moduleDe['/_admin/features/confirm/editor-title'].includes('%s') && moduleDe['/_admin/features/confirm/editor-title'] !== moduleEn['/_admin/features/confirm/editor-title'] && asked[1].options.message === fill( '/_admin/features/confirm/editor', 'Editor', 'Fresh' ) && asked[1].options.yes === text('/_admin/features/confirm/editor-yes') && asked[1].options.no === text('/_admin/features/confirm/editor-no')
 		&& asked[1].options.visitors === false && asked[1].options.kind !== 'danger' );
 	check( 'Yes reads the role first and reloads nothing yet', actions( from ) === 'features/activate,roles/list' && reloads === before );
 	answer( 200, { roles : [ { id : 'dev', label : 'Dev', perms : [ '/*' ], stamp : 'x' }, ROLE ] } );

@@ -270,7 +270,8 @@ check( 'the form is novalidate, shows the type\'s name and identifier in the bar
 	&& findAll( form, function( el ) { return el.classList.contains('nino-admin-back-link') } ).length === 1
 	&& findAll( form, function( el ) { return el.classList.contains('nino-admin-contextbar-title') } )[0].textContent === 'Round trip' && findAll( form, function( el ) { return el.classList.contains('nino-admin-contextbar-code') } )[0].textContent === '/roundtrip' );
 check( 'every field of the model is a card: a fieldset with its legend, in the order of the model', cards().length === Object.keys( MODEL ).length && cards().every( function( card ) { return card.tagName === 'FIELDSET' } )
-	&& cards().map( function( card ) { return findAll( card, function( el ) { return el.tagName === 'LEGEND' } )[0].textContent } ).slice( 0, 3 ).join() === 'Title,summary,body' );
+	&& cards().map( function( card ) { return findAll( card, function( el ) { return el.tagName === 'LEGEND' } )[0].textContent } ).slice( 0, 3 ).join() === [ text('/_admin/common/word/title'), 'summary', 'body' ].join()
+	&& text('/_admin/common/word/title').trim() !== '' && text('/_admin/common/word/title') !== 'title' );
 
 // the label at the left: every control has a name
 const card0 = cards()[0];
@@ -290,7 +291,8 @@ check( 'what a field does is behind a (?): the card has no paragraph of help tha
 
 // types are words
 const typeSelect = ofCard( card0, 'type' );
-check( 'the types of a field are words of the workbench, in the order the server lists them, never the raw name of the type', typeSelect.children.map( function( option ) { return option.textContent } ).join() === 'Text,Whole number,Decimal number,Yes or no,List,Date,Date and time,Image,Reference to an element'
+check( 'the types of a field are words of the workbench, in the order the server lists them, never the raw name of the type', typeSelect.children.map( function( option ) { return option.textContent } ).join() === TYPELIST.fieldTypes.map( function( type ) { return text('/_admin/types/option/type/'+ type) } ).join()
+	&& TYPELIST.fieldTypes.every( function( type ) { return text('/_admin/types/option/type/'+ type).trim() !== '' && text('/_admin/types/option/type/'+ type) !== type } )
 	&& typeSelect.value === 'string' );
 check( '...and so are the words of the names a field is offered: the key of a field that is one of the usual ones is a word, an own key is chosen with the word Own name', ofCard( card0, 'name' ).children.slice( -1 )[0].textContent === text('/_admin/types/label/ownkey') && ofCard( card0, 'name' ).value === 'title' );
 

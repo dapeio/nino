@@ -37,6 +37,7 @@ declare(strict_types=1);
  *								ninoCounterSet()	A counter put into the state a test needs, entry by entry into the file of its client
  *								ninoCountersReset()	Every counter that was tried, as if none had been
  *								ninoCatalogue()	The json of a catalogue of format 2, from entries of features written flat
+ *								ninoRounds()		How often a loop that looks for a race runs: a few times, or the many of NINO_TEST_STRESS
  *								ninoDone()			The summary and its seconds, the sandbox removed
  *
  *	Usage: require it, build a sandbox with ninoSandbox(), check() away,
@@ -79,6 +80,20 @@ function check( string $label, bool $condition ): void {
 
 	$GLOBALS['ninoFailures']++;
 	echo "FAIL  - $label\n";
+}
+
+/**
+ *	How many rounds a loop runs that looks for a race or wears something down: the few of every run - enough to see that the loop holds
+ *	what it pins -, or the many where NINO_TEST_STRESS is set: the nightly run of CI, and the run of whoever changes what the loop is about
+ *
+ *	@param		int				$few
+ *	@param		int				$many
+ *
+ *	@return 	int
+ */
+function ninoRounds( int $few, int $many ): int {
+
+	return in_array( getenv( 'NINO_TEST_STRESS' ), [ false, '', '0' ], true ) === true ? $few : $many;
 }
 
 /**

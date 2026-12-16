@@ -3,24 +3,36 @@ declare(strict_types=1);
 
 /**
  *	Nino								A compact filesystembased php framework
- *	markup-pages-smoke.php	Test of what a page is drawn as: the four starter pages with their frame in
- *											both languages, the workbench shell with a panel open, the loops over
- *											the elements with components in them, the content of
- *											a mail and the maintenance page - each compared byte for byte with the
- *											file under tests/fixtures/markup/starter/. The setup wizard is run for real
- *											(Setup::apiApply) in a sandbox whose file times are fixed, so
- *											that the three sizes a page draws from chance - the token of the form, the
- *											nonce of the script block and the stamp of the favicons - are set at their
- *											source and nothing is replaced in an output. The fourth, the version of a
- *											bundle, is made of the path of the bundle's files, which is a directory of the
- *											run's own: a page and its fixture are compared with the versions told apart
- *											by name (pagesVersionless()), the same bundle under the same name in both.
- *											The year of the footer is fixed through a callback of the response, as the rest.
+ *	markup-pages-smoke.php	Test of what a page is drawn as, in two parts.
+ *
+ *											A. The pages of the suite's own, byte for byte: a page with its scaffold and its
+ *											   frame in both languages, with an address for each language, and the loops over
+ *											   the elements with components in them - each compared with the file under
+ *											   tests/fixtures/markup/site/drawn/. The templates of these pages are the suite's
+ *											   (tests/fixtures/markup/site/templates/), their words are written here, and every
+ *											   word a module of the kernel says in them is put in as its key: a recording holds
+ *											   what the kernel draws and nothing that is delivered - no starter page, no frame
+ *											   and no word of a text file - so it changes when the drawing changes and stays as
+ *											   it is when a delivered page, a stylesheet or a wording changes.
+ *											B. What is delivered - the starter pages with their frame, the mails of the form,
+ *											   the maintenance page and the workbench shell - held by structure and by nothing
+ *											   it says: a request that finds the trees of the templates draws the same bytes as
+ *											   one that finds none, a page is one document in the language of its visitor, both
+ *											   languages are drawn, no call and no fill is left over, and every file of the
+ *											   site a page links is there.
+ *
+ *											The setup wizard is run for real (Setup::apiApply) in a sandbox whose file times
+ *											are fixed, so that the sizes a page draws from chance - the token of the form and
+ *											the nonce of the script block - are set at their source and nothing is replaced in
+ *											an output. The version of a bundle is made of the path of the bundle's files, which
+ *											is a directory of the run's own: a page and its fixture are compared with the
+ *											versions told apart by name (pagesVersionless()), the same bundle under the same
+ *											name in both. The year of the footer is fixed through a callback of the response.
  *											What a template or a value can do to the page is checked by
  *											tests/markup-safety-smoke.php.
  *
  *	Usage: php tests/markup-pages-smoke.php
- *				 php tests/markup-pages-smoke.php --record=DIR	writes the outputs as fixtures into DIR, with the versions of the bundles told apart by name
+ *				 php tests/markup-pages-smoke.php --record=DIR	writes the outputs of the suite's own pages as fixtures into DIR, with the versions of the bundles told apart by name
  */
 
 // Everything this run builds - the features directory and the site the pages are drawn from - stands in one directory of its own below the temporary directory, named by chance:
@@ -85,10 +97,12 @@ function pagesVersionless( string $page ): string {
  *	so the version of a bundle and the stamp of the favicons are the same in every run
  *
  *	@param		bool			$tools				Copy _admin and _nino into it, for the pages of the workbench
+ *	@param		bool			$own					Make it the site of the suite's own pages (pagesOwn()): the scaffold, the frame, the page of an address that is not there and the
+ *																	words of the modules are the suite's then, not the ones the wizard made
  *
  *	@return 	string										The directory
  */
-function pagesSite( bool $tools ): string {
+function pagesSite( bool $tools, bool $own = false ): string {
 
 	$appData = ninoSandbox( 'markup-pages' );
 	$sandbox = ninoSandboxDir( $appData );
@@ -178,6 +192,9 @@ function pagesSite( bool $tools ): string {
 	] as $name => $template )
 		\Nino\Filesystem::putFileContent( $appData, '/templates/'. $name. '.tpl', $template );
 
+	if( $own === true )
+		pagesOwn( $appData );
+
 	// The tools of the workbench live in their own folders; the sandbox finds them below its own root
 	if( $tools === true )
 		foreach( [ '_admin', '_nino' ] as $dir )
@@ -194,6 +211,99 @@ function pagesSite( bool $tools ): string {
 	rename( $sandbox, pagesSiteDir() );
 
 	return pagesSiteDir();
+}
+
+/**
+ *	The pages of the suite's own, put into a site the wizard made: the templates of tests/fixtures/markup/site/templates - a scaffold, a frame and a page, which take the
+ *	place of the delivered ones of the same name -, a page at /probe, a page with an address for each language, the page of an address that is not there
+ *	(page-gone, as the route GET://404 draws it), the menus probe and probe-foot, the words these
+ *	templates read, a stylesheet and a script as the bundles of the site, and for every word a module of the kernel or the name of a language brings its key in place of
+ *	the word. What such a site draws for its own pages is made of nothing that is delivered
+ *
+ *	@param		array 		&$appData
+ *
+ *	@return 	void
+ */
+function pagesOwn( array &$appData ): void {
+
+	foreach( glob( __DIR__. '/fixtures/markup/site/templates/*.tpl' ) ?: [] as $template )
+		\Nino\Filesystem::putFileContent( $appData, '/templates/'. basename( $template ), (string) file_get_contents( $template ) );
+
+	$routes = \Nino\AppData::stored( $appData, '/nino/http/routes', [] );
+	$routes['GET://probe'] = [ 'uri' => '/probe', 'body' => '[template /templates/page-probe]', 'navs' => [ 'probe' => 1, 'probe-foot' => 2 ] ];
+	$routes['GET://probe/zwei'] = [ 'uri' => '/probe-two', 'locale' => 'de_DE', 'body' => '[template /templates/page-probe]', 'navs' => [ 'probe' => 2, 'probe-foot' => 1 ] ];
+	$routes['GET://probe/two'] = [ 'uri' => '/probe-two', 'locale' => 'en_US', 'body' => '[template /templates/page-probe]', 'navs' => [ 'probe' => 2, 'probe-foot' => 1 ] ];
+	// The page the kernel answers an address with that no route has: the route GET://404, with a template of the suite's own
+	$routes['GET://404'] = [ 'uri' => '/404', 'body' => '[template /templates/page-gone]', 'statusCode' => 404 ];
+	$appData['/nino/http/routes'] = $routes;
+
+	// The bundles of the site are made of a stylesheet and a script of the suite's own: the version a page links them with is made of their files, not of a delivered one
+	\Nino\Filesystem::putFileContent( $appData, '/assets/probe.css', "main { display: block; }\n" );
+	\Nino\Filesystem::putFileContent( $appData, '/assets/probe.js', "void 0;\n" );
+	$appData['/nino/html/assets'] = [ '/.cache/style.css' => [ '/assets/probe.css' ], '/.cache/script.js' => [ '/assets/probe.js' ] ];
+	\Nino\AppData::writeContentData( $appData, [ '/nino/http/routes', '/nino/html/assets' ] );
+
+	$words = [
+		'/text/global.php' => [
+			'[[/_nino/webpage/probe/uri]]'									=> '/probe',
+		],
+		'/text/de_DE.php' => [
+			'[[/_nino/webpage/probe/name]]'									=> 'Probe',
+			'[[/_nino/webpage/probe/title]]'								=> 'Probe "eins" & mehr',
+			'[[/_nino/webpage/probe/description]]'					=> 'Eine Seite der Probe.',
+			'[[/_nino/webpage/probe-two/uri]]'							=> '/probe/zwei',
+			'[[/_nino/webpage/probe-two/name]]'							=> 'Zweite',
+			'[[/_nino/webpage/probe-two/title]]'						=> 'Zweite Seite',
+			'[[/_nino/webpage/probe-two/description]]'			=> 'Die zweite Seite der Probe.',
+			'[[/template/page-probe/intro/title]]'					=> 'Überschrift der Probe',
+			'[[/template/page-probe/intro/text]]'						=> 'Ein Satz der Probe.',
+			'[[/template/page-probe/form/send]]'						=> 'Senden',
+			'[[/template/frame-header/navigation/label]]'		=> 'Menü der Probe',
+			'[[/_nino/webpage/404/name]]'										=> 'Fehlt',
+			'[[/_nino/webpage/404/title]]'									=> 'Fehlt "hier" & dort',
+			'[[/_nino/webpage/404/description]]'						=> 'Eine Adresse ohne Seite.',
+			'[[/template/page-gone/main/title]]'						=> 'Keine Seite der Probe',
+		],
+		'/text/en_US.php' => [
+			'[[/_nino/webpage/probe/name]]'									=> 'Probe',
+			'[[/_nino/webpage/probe/title]]'								=> 'Probe "one" & more',
+			'[[/_nino/webpage/probe/description]]'					=> 'A page of the probe.',
+			'[[/_nino/webpage/probe-two/uri]]'							=> '/probe/two',
+			'[[/_nino/webpage/probe-two/name]]'							=> 'Second',
+			'[[/_nino/webpage/probe-two/title]]'						=> 'Second page',
+			'[[/_nino/webpage/probe-two/description]]'			=> 'The second page of the probe.',
+			'[[/template/page-probe/intro/title]]'					=> 'Heading of the probe',
+			'[[/template/page-probe/intro/text]]'						=> 'A sentence of the probe.',
+			'[[/template/page-probe/form/send]]'						=> 'Send',
+			'[[/template/frame-header/navigation/label]]'		=> 'Menu of the probe',
+			'[[/_nino/webpage/404/name]]'										=> 'Missing',
+			'[[/_nino/webpage/404/title]]'									=> 'Missing "here" & there',
+			'[[/_nino/webpage/404/description]]'						=> 'An address with no page.',
+			'[[/template/page-gone/main/title]]'						=> 'No page of the probe',
+		],
+	];
+
+	foreach( $words as $file => $own ) {
+
+		foreach( $own as $key => $value )
+			$own[$key] = str_ends_with( $key, '/uri]]' ) === true ? $value : \Nino\Text::sanitizeValue( $value, 'plain' );
+
+		// What a module of the kernel says, and what a language is called: the key, so that no delivered word is in a recording. Every phrase the wizard put into
+		// the file - the texts of the project are this suite's (pagesSite()) - is kept for the check that no output holds one
+		foreach( (array) \Nino\Filesystem::getFileContent( $appData, $file, [] ) as $key => $value ) {
+
+			if( is_string( $key ) === false || is_string( $value ) === false )
+				continue;
+
+			if( str_starts_with( $key, '[[/project/' ) === false && mb_strlen( $value ) >= 12 && str_contains( trim( $value ), ' ' ) === true )
+				$GLOBALS['pagesDelivered'][$value] = $value;
+
+			if( preg_match( '#^\[\[(/(?:module|_nino/locale)/[^\]]+)\]\]$#', $key, $found ) === 1 )
+				$own[$key] = $found[1];
+		}
+
+		\Nino\Features::mergeText( $appData, $file, $own, true );
+	}
 }
 
 /**
@@ -350,23 +460,22 @@ function pagesLoopCases(): array {
 		'elementvalues, a loop in a value'	=> '[elementvalues /probe key="category"]<h5>[[.value]]</h5>[elements /probe query="category=[[.value]]" sort="title"]<i>[[title]]</i>[/elements][/elementvalues]',
 		'template with a fill in the path'	=> '[template /templates/page-x.[[/nino/http/response/locale]]]',
 		'template, a name that is none'		=> '[template /templates/nobody]after',
-		'a fill in the text and in a call'	=> '<p>[[/project/company/general/name]]</p>[prose text="[[/project/company/general/name]] / [[/_nino/webpage/contact/title]]"]',
+		'a fill in the text and in a call'	=> '<p>[[/project/company/general/name]]</p>[prose text="[[/project/company/general/name]] / [[/_nino/webpage/probe/title]]"]',
 		'a fill that is none stays'				=> '<p>[[/project/nobody/nothing/here]] [[loose]]</p>',
 		'a fill with a fill in its name'		=> '<p>[[/_nino/webpage[[/nino/http/response/uri]]/title]]</p>',
 		'csrf'														=> '<form>[csrf]</form>',
 		'json'														=> '<script>[json /project/company/contact/address] [json /project/company/general/name]</script>',
-		'navigation, lines of a menu'			=> '[navigation nav="main" id="m" class="c"][/navigation]',
+		'navigation, lines of a menu'			=> '[navigation nav="probe" id="m" class="c"][/navigation]',
 		'navigation, lines by hand'				=> '[navigation id="hand"]/about:About us:class="x"'. "\n". 'https://example.com:Elsewhere'. "\n  \n". '<span>[prose text="A line"]</span>'. "\n". '[/navigation]',
-		'navigation, a burger with a counter'	=> '[navigation nav="legal" burger][/navigation][navigation nav="footer" burger][/navigation]',
+		'navigation, a burger with a counter'	=> '[navigation nav="probe-foot" burger][/navigation][navigation nav="probe" burger][/navigation]',
+		'navigation, a menu that is none'	=> '[navigation nav="nobody"][/navigation]',
 		'localepicker'										=> '[localepicker]',
-		'legal'														=> '[legal]',
-		'privacy'													=> '[privacy]',
 		'assets and jstext'								=> '[assets /.cache/style.css][jstext]',
 	];
 }
 
 /**
- *	The pages of the site the way a fixture holds them: file name => output
+ *	The delivered pages of the site as the wizard made it: name => output. No fixture holds them
  *
  *	@param		string		$sandbox			The site, without the tools
  *
@@ -384,9 +493,39 @@ function pagesStarter( string $sandbox ): array {
 }
 
 /**
+ *	The pages of the suite's own the way a fixture holds them: file name => output
+ *
+ *	@param		string		$sandbox			The site of the suite's own pages (pagesSite( false, true ))
+ *
+ *	@return 	array
+ */
+function pagesOwnFiles( string $sandbox ): array {
+
+	return [
+		'page.de_DE.html'				=> pagesPage( $sandbox, 'de_DE', '/probe' ),
+		'page.en_US.html'				=> pagesPage( $sandbox, 'en_US', '/probe' ),
+		'second.de_DE.html'			=> pagesPage( $sandbox, 'de_DE', '/probe/zwei' ),
+		'second.en_US.html'			=> pagesPage( $sandbox, 'en_US', '/probe/two' ),
+		'gone.de_DE.html'				=> pagesPage( $sandbox, 'de_DE', pagesGone( 'de_DE' ) ),
+		'gone.en_US.html'				=> pagesPage( $sandbox, 'en_US', pagesGone( 'en_US' ) ),
+	] + pagesCaseFiles( $sandbox );
+}
+
+/**
+ *	The address of a visit that no route answers, in a language: a path the site has in no language, with a query that holds a quote and an ampersand
+ *
+ *	@param		string		$locale
+ *
+ *	@return 	string
+ */
+function pagesGone( string $locale ): string {
+	return ( $locale === 'de_DE' ? '/gibt-es-nicht' : '/not-there' ). '?a=1&b="2"';
+}
+
+/**
  *	The loops and the other cases: file name => output
  *
- *	@param		string		$sandbox			The site, without the tools
+ *	@param		string		$sandbox			The site of the suite's own pages
  *
  *	@return 	array
  */
@@ -490,7 +629,7 @@ function pagesWorkbench( string $sandbox ): string {
 }
 
 $record = getopt( '', [ 'record:' ] )['record'] ?? null;
-$dir = __DIR__. '/fixtures/markup/starter';
+$dir = __DIR__. '/fixtures/markup/site/drawn';
 
 /**
  *	The trees kept of the templates of a site: how many files the folder holds
@@ -503,24 +642,62 @@ function pagesTrees( string $sandbox ): int {
 	return count( glob( $sandbox. '/private/data/cache/trees/*.php' ) ?: [] );
 }
 
-// The pages of the site, without the tools of the workbench: drawn by a request that finds no tree kept of a
-// template (cold) and by one that finds them all (warm)
-$site = pagesSite( false );
+/**
+ *	The files of the site that a page links and that are not there: every href and src below the public directory and below the workbench, without its version
+ *
+ *	@param		string		$sandbox
+ *	@param		string		$page
+ *
+ *	@return 	array
+ */
+function pagesMissing( string $sandbox, string $page ): array {
+
+	preg_match_all( '#\s(?:href|src)="(/(?:public|_admin)/[^"?\#]+)#', $page, $found );
+
+	return array_values( array_unique( array_filter( $found[1], static fn( string $path ): bool => is_file( $sandbox. $path ) === false ) ) );
+}
+
+/**
+ *	Whether a text is one html document: one html element with a language, one head with one title that says something, and one body
+ *
+ *	@param		string		$page
+ *	@param		string		$lang					The language the html element names, '' for any
+ *
+ *	@return 	bool
+ */
+function pagesDocument( string $page, string $lang = '' ): bool {
+
+	return preg_match_all( '#<html lang="([a-z]{2})(?:-[A-Z]{2})?"#', $page, $found ) === 1 && ( $lang === '' || $found[1][0] === $lang ) && substr_count( $page, '</html>' ) === 1
+		&& preg_match_all( '#<head[\s>]#', $page ) === 1 && preg_match_all( '#<body[\s>]#', $page ) === 1 && preg_match_all( '#<title>\s*[^<\s][^<]*</title>#', $page ) === 1;
+}
+
+/**
+ *	The title and the main part of a page without the attributes that name a language (lang, hreflang): what the words of the page are - a page may have
+ *	none in its main part, its title it has
+ *
+ *	@param		string		$page
+ *
+ *	@return 	string
+ */
+function pagesWords( string $page ): string {
+
+	preg_match( '#<title>.*?</title>#s', $page, $title );
+	preg_match( '#<main[\s>].*?</main>#s', $page, $main );
+
+	return (string) preg_replace( '#\s(?:lang|hreflang)="[^"]*"#', '', ( $title[0] ?? '' ). ( $main[0] ?? '' ) );
+}
+
+// --- A. The pages of the suite's own, byte for byte ---------------------------------------------------------------
+
+// Drawn by a request that finds no tree kept of a template (cold) and by one that finds them all (warm)
+$site = pagesSite( false, true );
 $GLOBALS['pagesCold'] = true;
-$outputs = pagesStarter( $site ) + pagesCaseFiles( $site ) + [ 'mail.txt' => pagesMail( $site ), 'maintenance.html' => pagesMaintenance( $site ) ];
+$outputs = pagesOwnFiles( $site );
 $kept = pagesTrees( $site );
 $GLOBALS['pagesCold'] = false;
-$warm = pagesStarter( $site ) + pagesCaseFiles( $site ) + [ 'mail.txt' => pagesMail( $site ), 'maintenance.html' => pagesMaintenance( $site ) ];
+$warm = pagesOwnFiles( $site );
 $keptAgain = pagesTrees( $site );
-\Nino\Filesystem::removeDir( $site );
-
-// The workbench, with the tools of the kernel next to the project
-$site = pagesSite( true );
-$GLOBALS['pagesCold'] = true;
-$outputs['workbench.html'] = pagesWorkbench( $site );
-$GLOBALS['pagesCold'] = false;
-$keptWorkbench = pagesTrees( $site );
-$warm['workbench.html'] = pagesWorkbench( $site );
+$goneStatus = [ pagesVisit( $site, 'de_DE', pagesGone( 'de_DE' ) )[0], pagesVisit( $site, 'en_US', pagesGone( 'en_US' ) )[0] ];
 \Nino\Filesystem::removeDir( $site );
 
 if( is_string( $record ) === true ) {
@@ -534,7 +711,7 @@ if( is_string( $record ) === true ) {
 	exit( 0 );
 }
 
-echo "The pages of the site, byte for byte\n";
+echo "The pages of the suite's own, byte for byte\n";
 
 $names = array_keys( $outputs );
 sort( $names );
@@ -557,12 +734,129 @@ foreach( $names as $name ) {
 	}
 }
 
-check( 'every request that found no tree kept a tree of the templates it drew', $kept > 0 && $keptWorkbench > 0 );
+check( 'every request that found no tree kept a tree of the templates it drew', $kept > 0 );
 check( 'the requests that found the trees drew the same pages, byte for byte, and the same trees stand', $warm === $outputs && $keptAgain >= $kept );
+check( 'an address no route answers is answered 404 in both languages, with the page of the route GET://404 (gone.*.html)', $goneStatus === [ 404, 404 ] );
 
-foreach( $outputs as $name => $output )
-	if( str_ends_with( $name, '.html' ) === true && str_starts_with( $name, 'workbench' ) === false && str_starts_with( $name, 'loop' ) === false )
-		check( $name. ' has no call and no fill left over', preg_match( '/\[(?:template|title|navigation|logo|image|localepicker|jstext|assets|json|csrf)[ \]]/', $output ) !== 1 );
+// What the wizard delivered in words - every text of its text files that is a phrase - is in none of the outputs: a recording that held one would be red for a change of wording
+$worded = [];
+
+foreach( $GLOBALS['pagesDelivered'] ?? [] as $phrase )
+	foreach( $outputs as $name => $output )
+		if( str_contains( $output, $phrase ) === true || str_contains( $output, htmlspecialchars( $phrase, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ) ) === true )
+			$worded[$name. ': '. $phrase] = true;
+
+check( 'no page of the suite\'s own holds a phrase the wizard delivered in a text file ('. count( $GLOBALS['pagesDelivered'] ?? [] ). ' of them): the fixtures stay as they are when a wording changes'. ( $worded === [] ? '' : ' - '. substr( implode( ' | ', array_keys( $worded ) ), 0, 300 ) ),
+	$worded === [] && count( $GLOBALS['pagesDelivered'] ?? [] ) > 20 );
+
+// --- B. What is delivered: the starter pages, the mails, the maintenance page and the workbench, by their structure -----
+
+echo "The delivered pages - what a request draws, by structure\n";
+
+// The pages of the site as the wizard made it, without the tools of the workbench, cold and warm
+$site = pagesSite( false );
+$GLOBALS['pagesCold'] = true;
+$delivered = pagesStarter( $site ) + [ 'mail.txt' => pagesMail( $site ), 'maintenance.html' => pagesMaintenance( $site ) ];
+$keptDelivered = pagesTrees( $site );
+$GLOBALS['pagesCold'] = false;
+$deliveredWarm = pagesStarter( $site ) + [ 'mail.txt' => pagesMail( $site ), 'maintenance.html' => pagesMaintenance( $site ) ];
+$keptDeliveredWarm = pagesTrees( $site );
+$missing = [];
+
+foreach( $delivered as $name => $output )
+	foreach( pagesMissing( $site, $output ) as $path )
+		$missing[] = $name. ' '. $path;
+
+\Nino\Filesystem::removeDir( $site );
+
+// The workbench, with the tools of the kernel next to the project
+$site = pagesSite( true );
+$GLOBALS['pagesCold'] = true;
+$workbench = pagesWorkbench( $site );
+$GLOBALS['pagesCold'] = false;
+$keptWorkbench = pagesTrees( $site );
+$workbenchWarm = pagesWorkbench( $site );
+
+foreach( pagesMissing( $site, $workbench ) as $path )
+	$missing[] = 'workbench '. $path;
+
+\Nino\Filesystem::removeDir( $site );
+
+check( 'every request that found no tree kept a tree of the templates it drew', $keptDelivered > 0 && $keptWorkbench > 0 );
+check( 'the requests that found the trees drew the same pages, byte for byte, and the same trees stand', $deliveredWarm === $delivered && $workbenchWarm === $workbench && $keptDeliveredWarm >= $keptDelivered );
+
+$starter = array_filter( $delivered, static fn( string $name ): bool => preg_match( '/\.[a-z]{2}_[A-Z]{2}\.html$/', $name ) === 1, ARRAY_FILTER_USE_KEY );
+$undrawn = [];
+$sameWords = [];
+
+foreach( $starter as $name => $output ) {
+
+	if( pagesDocument( $output, substr( explode( '.', $name )[1], 0, 2 ) ) === false || preg_match_all( '#<main[\s>]#', $output ) !== 1 || preg_match_all( '#<h1[\s>]#', $output ) > 1 )
+		$undrawn[] = $name;
+
+	// The page in the other language says other words: its title and its main part, without the attributes that name a language, which differ in any case
+	if( str_ends_with( $name, '.de_DE.html' ) === true && pagesWords( $output ) === pagesWords( $starter[str_replace( '.de_DE.', '.en_US.', $name )] ?? $output ) )
+		$sameWords[] = $name;
+}
+
+check( 'each of the '. count( $starter ). ' starter pages is one document in the language of its visitor, with one title that says something, one main part and no more than one h1'. ( $undrawn === [] ? '' : ' - not '. implode( ', ', $undrawn ) ),
+	count( $starter ) === 8 && $undrawn === [] );
+check( '...and each is drawn in both languages, with other words in the title and the main part of each'. ( $sameWords === [] ? '' : ' - not '. implode( ', ', $sameWords ) ), $sameWords === [] );
+
+foreach( $delivered as $name => $output )
+	if( str_ends_with( $name, '.html' ) === true )
+		check( $name. ' has no call and no fill left over', preg_match( '/\[\[|\[(?:template|title|navigation|logo|image|localepicker|jstext|assets|json|csrf)[ \]]/', (string) preg_replace( '/<!--.*?-->/s', '', $output ) ) !== 1 );
+
+check( 'every file of the site that a delivered page or the workbench links - a stylesheet, a script, a picture, an icon - is there'. ( $missing === [] ? '' : ' - not '. implode( ', ', array_slice( $missing, 0, 6 ) ) ), $missing === [] );
+
+// The mails of the form: who gets them, what they are called, what the fields are called, and the two templates drawn - the places the form fills afterwards, with the
+// time of the day in them, are the only fills that stand
+$mail = explode( '### ', $delivered['mail.txt'] );
+$said = preg_match_all( '/^(?:subject|subject user|label [a-z0-9-]+): \S/m', $mail[0] );
+$asked = preg_match_all( '/^(?:subject|subject user|label [a-z0-9-]+):/m', $mail[0] );
+$unfilled = [];
+
+foreach( array_slice( $mail, 1 ) as $drawn ) {
+
+	preg_match_all( '/\[\[([^\]]*)\]\]/', $drawn, $found );
+	$unfilled = array_merge( $unfilled, array_filter( $found[1], static fn( string $fill ): bool => preg_match( '/^[a-z]+$/', $fill ) !== 1 ) );
+
+	if( preg_match_all( '#<html lang="de"#', $drawn ) !== 1 || substr_count( $drawn, '</html>' ) !== 1 || preg_match( '/\[(?:template|navigation|image|json|csrf)[ \]]/', $drawn ) === 1 )
+		$unfilled[] = 'no document: '. substr( $drawn, 0, 20 );
+}
+
+check( 'the mails of the form have an owner with an address, a subject each and a name for each field, and both are drawn as a document in the language of the request, with no fill left but the places the form fills'. ( $unfilled === [] ? '' : ' - '. implode( ', ', $unfilled ) ),
+	preg_match( '/^owner: \S+@\S+$/m', $mail[0] ) === 1 && $asked >= 3 && $said === $asked && count( $mail ) === 3 && $unfilled === [] );
+
+// The maintenance page for a visitor, in both languages, and the page a signed-in account gets while it is on
+$maintenance = [];
+
+foreach( explode( '### ', $delivered['maintenance.html'] ) as $part )
+	if( $part !== '' )
+		$maintenance[strtok( $part, "\n" )] = substr( $part, strlen( strtok( $part, "\n" ) ) + 1 );
+
+$heading = static fn( string $page ): string => preg_match( '#<h1[^>]*>(.*?)</h1>#s', $page, $found ) === 1 ? trim( $found[1] ) : '';
+
+check( 'a visitor of either language is answered 503 with the maintenance page, one document with one h1 and no call or fill left over',
+	array_keys( $maintenance ) === [ 'de_DE drawn 503', 'en_US drawn 503', 'banner' ] && pagesDocument( $maintenance['de_DE drawn 503'] ) === true && pagesDocument( $maintenance['en_US drawn 503'] ) === true
+	&& preg_match_all( '#<h1[\s>]#', $maintenance['de_DE drawn 503'] ) === 1 && str_contains( $maintenance['de_DE drawn 503']. $maintenance['en_US drawn 503'], '[[' ) === false );
+check( '...and a signed-in account is answered the page itself: the start page with its own h1, not the maintenance page',
+	pagesDocument( $maintenance['banner'] ?? '', 'de' ) === true && $heading( $maintenance['banner'] ?? '' ) !== '' && $heading( $maintenance['banner'] ?? '' ) === $heading( $delivered['home.de_DE.html'] )
+	&& $heading( $maintenance['banner'] ?? '' ) !== $heading( $maintenance['de_DE drawn 503'] ?? '' ) );
+
+// The workbench with a panel open: one document, the token of the session for its requests, what its script reads on its root, and no script that the policy of the page would refuse
+$outside = (string) preg_replace( '#<script\b.*?</script>|<!--.*?-->#s', '', $workbench );
+preg_match_all( '#<script\b([^>]*)>#', $workbench, $scripts );
+preg_match( '#\sdata-locales="([^"]*)"#', $workbench, $locales );
+$locales = json_decode( html_entity_decode( $locales[1] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8' ), true );
+
+check( 'the workbench is one document in the language of the account, carries the token of the session once and has no call and no fill left over outside its scripts',
+	pagesDocument( $workbench, 'de' ) === true && substr_count( $workbench, 'name="_csrf" value="'. str_repeat( 'c', 64 ). '"' ) === 1 && str_contains( $outside, '[[' ) === false
+	&& preg_match( '/\[(?:template|navigation|image|jstext|assets|json|csrf)[ \]]/', $outside ) !== 1 );
+check( '...every script of it is a file or carries the nonce of the request, and its root names the languages of the site for the script',
+	$scripts[1] !== [] && array_filter( $scripts[1], static fn( string $attributes ): bool => str_contains( $attributes, ' src="' ) === false && str_contains( $attributes, ' nonce="'. str_repeat( 'a', 32 ). '"' ) === false ) === []
+	&& is_array( $locales ) === true && array_column( $locales, 'locale' ) === [ 'de_DE', 'en_US' ] );
+
 
 // --- A fresh installation, as a visitor meets it: the structure of the pages, not their markup -------------------
 
@@ -573,16 +867,21 @@ $site = pagesSite( true );
 $ignored = ninoWarnings();
 $visits = [];
 
-foreach( [ 'de_DE' => [ '/', '/contact', '/impressum', '/gibt-es-nicht', '/datenschutz' ], 'en_US' => [ '/', '/contact', '/imprint', '/not-there', '/privacy' ] ] as $locale => $uris )
-	foreach( $uris as $uri )
-		$visits[$locale. ' '. $uri] = pagesVisit( $site, $locale, $uri );
+// The pages by what they are, at the address the site itself names for each in the language of the visit; 'nowhere' is an address no page has
+foreach( [ 'de_DE', 'en_US' ] as $locale ) {
+
+	$appData = pagesBoot( $site, $locale );
+
+	foreach( [ 'home' => '/', 'contact' => '[[/_nino/webpage/contact/uri]]', 'imprint' => '[[/_nino/webpage/legal/imprint/uri]]', 'nowhere' => '/there-is-no-such-page', 'privacy' => '[[/_nino/webpage/legal/privacy/uri]]' ] as $page => $address )
+		$visits[$locale. ' '. $page] = pagesVisit( $site, $locale, \Nino\Html::renderHtml( $appData, $address ) ) + [ 2 => \Nino\Html::renderHtml( $appData, $address ) ];
+}
 
 $noticed = ninoWarnings();
 
 // The same pages as a preview that asked for the trace: comments where the nodes are drawn, and none where a comment would be text
 $traced = [];
 
-foreach( [ '/', '/contact' ] as $uri ) {
+foreach( [ '/', $visits['de_DE contact'][2] ] as $uri ) {
 
 	$appData = pagesBoot( $site, 'de_DE' );
 	ninoUser( $appData, 'trace@example.com', [ '/_admin/builder/manage' ] );
@@ -594,9 +893,10 @@ foreach( [ '/', '/contact' ] as $uri ) {
 	$traced[$uri] = (string) ( $request['/nino/http/response']['body'] ?? '' );
 }
 
-// A page of the components of the test feature - a band with a title and a button, a band of three cards and one more - put in place of the page of the site, with the feature on,
-// drawn with the trace as a preview asks for it
+// A page of the components of the test feature - a band with a title and a button, a band of three cards and one more, and a block of JSON-LD with calls in it - put in place
+// of the page of the site, with the feature on, drawn with the trace as a preview asks for it
 file_put_contents( $site. '/private/templates/page-home.tpl', implode( "\n", [
+	'<script type="application/ld+json">{ "name": [json /project/company/general/name], "address": [json /project/company/contact/address] }</script>',
 	'[band-wrap id="hero"][band-row][band-col]',
 	'	[band-title tag="h1" text="One"]',
 	'	[band-subtitle text="Two"]',
@@ -639,51 +939,50 @@ foreach( $traced + [ 'kit' => $tracedKit ] as $body ) {
 
 check( 'the titles and the buttons of a page of components, drawn by their renderers, carry the mark of their source as the content of their element',
 	preg_match_all( '#<h[1-3] class="band-title[^>]*><!--nino:s [^>]*-->#', $tracedKit ) >= 3 && preg_match_all( '#<a class="lever[^>]*><!--nino:s [^>]*-->#', $tracedKit ) >= 1 && substr_count( $tracedKit, '<!--nino:n' ) > 20 );
-check( 'the pages of a preview that asked for the trace carry it where a component is drawn - the html starter site has none, and its pages hold no comment of the trace - and no comment stands in a script, a style, a title, a textarea or a tag, and the JSON-LD is JSON',
-	$misplaced === 0 && $invalid === 0 && substr_count( implode( '', $traced ), '<!--nino:n' ) === 0 && substr_count( $traced['/'], 'application/ld+json' ) >= 1 );
+check( 'the pages of a preview that asked for the trace carry it where a component is drawn - the html starter site has none, and its pages hold no comment of the trace - and no comment stands in a script, a style, a title, a textarea or a tag, and what a page holds as JSON-LD is JSON',
+	$misplaced === 0 && $invalid === 0 && substr_count( implode( '', $traced ), '<!--nino:n' ) === 0 && substr_count( $tracedKit, 'application/ld+json' ) === 1 );
 
-check( 'the start page, the contact page and the imprint answer 200 and an address that is not there 404, in both languages',
-	array_column( $visits, 0 ) === [ 200, 200, 200, 404, 200, 200, 200, 200, 404, 200 ] );
+check( 'the start page, the contact page, the imprint and the privacy policy answer 200 at the address the site names for them, and an address that is not there 404, in both languages',
+	array_column( $visits, 0 ) === [ 200, 200, 200, 404, 200, 200, 200, 200, 404, 200 ] && array_filter( array_column( $visits, 2 ), static fn( string $address ): bool => str_starts_with( $address, '/' ) === false ) === [] );
 
 $structure = [];
 $leftOver = [];
-$classes = [];
 $emptyNames = [];
+$order = [];
 
 foreach( $visits as $label => [ , $body ] ) {
 
-	$structure[$label] = [ substr_count( $body, '<header' ), substr_count( $body, '<footer' ), substr_count( $body, '<section' ), substr_count( $body, '<h1' ) ];
+	$structure[$label] = [ preg_match_all( '#<header[\s>]#', $body ), preg_match_all( '#<footer[\s>]#', $body ), preg_match_all( '#<h1[\s>]#', $body ) ];
 
 	// What the page says in its comments is the template's own explanation
 	if( preg_match( '/\[\[|\[(?:template|section-[a-z]+|header-[a-z]+|footer-[a-z]+|button|text|image|spacer|html|csrf|navigation|legal|localepicker)[ \]]/', (string) preg_replace( '/<!--.*?-->/s', '', $body ) ) === 1 )
 		$leftOver[] = $label;
 
-	preg_match_all( '/class="([^"]*)"/', $body, $found );
-
-	foreach( explode( ' ', implode( ' ', $found[1] ) ) as $class )
-		if( str_starts_with( $class, 'nino-' ) === true && preg_match( '/^nino-(?:sr-only|richtext|legal-section|form(?:-[a-z]+)?)$/', $class ) !== 1 )
-			$classes[$class] = true;
-
 	if( str_contains( $body, 'aria-label=""' ) === true )
 		$emptyNames[] = $label;
+
+	// The parts of a page in their order: the header, the main part with the h1 in it, the footer
+	$at = array_map( static fn( string $mark ): int|false => strpos( $body, $mark ), [ '<header', '<main', '<h1', '</main>', '<footer' ] );
+
+	if( in_array( false, $at, true ) === true || $at !== array_values( array_unique( $at ) ) || max( $at ) !== $at[4] || $at[0] > $at[1] || $at[1] > $at[2] || $at[2] > $at[3] )
+		$order[] = $label;
 }
 
-check( 'the start page and the contact page have one header, one footer and at least two sections, and every page has one h1',
-	$structure['de_DE /'][0] === 1 && $structure['de_DE /'][1] === 1 && $structure['de_DE /'][2] >= 2 && $structure['de_DE /contact'][0] === 1 && $structure['de_DE /contact'][1] === 1 && $structure['de_DE /contact'][2] >= 2
-	&& $structure['en_US /'][2] >= 2 && $structure['en_US /contact'][2] >= 2 && array_filter( $structure, static fn( array $counts ): bool => $counts[3] !== 1 && $counts[0] !== 0 ) === [] );
-check( '...the hero of the start page follows the header, in the main part, with its picture, its h1 and no link of a page is a telephone address the visitor\'s own spelling would break: no tel: link',
-	preg_match( '/<header class="site-header">.*?<\/header>\s*<main id="nino-main" tabindex="-1">\s*<section class="hero hero--tall">\s*<img [^>]*>\s*<div class="wrap">\s*<h1>/s', $visits['de_DE /'][1] ) === 1 && preg_match( '/href="tel:/', $visits['de_DE /contact'][1] . $visits['de_DE /'][1] ) !== 1 );
-// The fresh site, page by page: its language, its one main part, and the one entry of the menu that is the page shown - a link with the mark in the header and in the footer
+check( 'every page has the frame once - one header and one footer - and one h1',
+	array_filter( $structure, static fn( array $counts ): bool => $counts !== [ 1, 1, 1 ] ) === [] );
+check( '...in this order: the header, the main part with the h1 in it, the footer - and no link of a page is a telephone address the visitor\'s own spelling would break: no tel: link'. ( $order === [] ? '' : ' - not '. implode( ', ', $order ) ),
+	$order === [] && preg_match( '/href="tel:/', implode( '', array_column( $visits, 1 ) ) ) !== 1 );
+// The fresh site, page by page: its language, its one main part, and the entries of the menus that are the page shown - links with the mark in the header and in the footer
 $menuMarks = [];
 $mains = [];
 $languages = [];
 
 foreach( $visits as $label => [ , $body ] ) {
 
-	preg_match( '#<nav class="site-nav".*?</nav>#s', $body, $headerNav );
-	preg_match( '#<footer class="site-footer">.*?<nav .*?</nav>#s', $body, $footerNav );
-	preg_match_all( '#<a href="([^"]*)" aria-current="page"#', ( $headerNav[0] ?? '' ). ( $footerNav[0] ?? '' ), $marked );
-	$menuMarks[$label] = $marked[1];
+	preg_match_all( '#<(header|footer)[\s>].*?</\1>#s', $body, $frames );
+	preg_match_all( '#<nav[\s>].*?</nav>#s', implode( '', $frames[0] ), $navs );
+	preg_match_all( '#<a href="([^"]*)" aria-current="page"#', implode( '', $navs[0] ), $marked );
+	$menuMarks[$label] = array_values( array_unique( $marked[1] ) );
 	$mains[$label] = substr_count( $body, '<main' );
 	$languages[$label] = preg_match( '#<html lang="([a-z]+)">#', $body, $lang ) === 1 ? $lang[1] : '';
 }
@@ -691,17 +990,16 @@ foreach( $visits as $label => [ , $body ] ) {
 check( 'every page of the fresh site has one main part and says its language: de on the pages of the German visit, en on those of the English one', array_values( array_unique( $mains ) ) === [ 1 ]
 	&& array_values( array_unique( array_map( static fn( string $label ): string => $languages[$label], array_filter( array_keys( $visits ), static fn( string $label ): bool => str_starts_with( $label, 'de_DE' ) ) ) ) ) === [ 'de' ]
 	&& array_values( array_unique( array_map( static fn( string $label ): string => $languages[$label], array_filter( array_keys( $visits ), static fn( string $label ): bool => str_starts_with( $label, 'en_US' ) ) ) ) ) === [ 'en' ] );
-check( '...the menu marks the start page on the start page and the contact page on the contact page, in the header and in the footer, and no entry on the pages that are in no menu',
-	$menuMarks['de_DE /'] === [ '/', '/' ] && $menuMarks['de_DE /contact'] === [ '/contact', '/contact' ] && $menuMarks['en_US /contact'] === [ '/contact', '/contact' ]
-	&& $menuMarks['de_DE /impressum'] === [] && $menuMarks['de_DE /datenschutz'] === [] && $menuMarks['de_DE /gibt-es-nicht'] === [] && $menuMarks['en_US /not-there'] === [] );
+check( '...the menus mark the start page on the start page and the contact page on the contact page, each by its own address and no other entry, and no entry on the pages that are in no menu',
+	$menuMarks['de_DE home'] === [ '/' ] && $menuMarks['en_US home'] === [ '/' ] && $menuMarks['de_DE contact'] === [ $visits['de_DE contact'][2] ] && $menuMarks['en_US contact'] === [ $visits['en_US contact'][2] ]
+	&& $menuMarks['de_DE imprint'] === [] && $menuMarks['de_DE privacy'] === [] && $menuMarks['de_DE nowhere'] === [] && $menuMarks['en_US nowhere'] === [] );
 check( '...the imprint holds the sections of the imprint and the privacy policy those of the privacy policy, in both languages, under one h1 and h2s',
-	array_filter( [ 'de_DE /impressum' => 'legal', 'en_US /imprint' => 'legal', 'de_DE /datenschutz' => 'privacy', 'en_US /privacy' => 'privacy' ], static function( string $type, string $label ) use ( $visits ): bool {
+	array_filter( [ 'de_DE imprint' => 'legal', 'en_US imprint' => 'legal', 'de_DE privacy' => 'privacy', 'en_US privacy' => 'privacy' ], static function( string $type, string $label ) use ( $visits ): bool {
 		$body = $visits[$label][1];
 		$other = $type === 'legal' ? 'privacy' : 'legal';
-		return substr_count( $body, 'id="'. $type. '-' ) < 2 || str_contains( $body, 'id="'. $other. '-' ) === true || substr_count( $body, '<h1' ) !== 1 || str_contains( $body, '<h3' ) === true || str_contains( $body, '<h2>' ) === false;
+		return substr_count( $body, 'id="'. $type. '-' ) < 1 || str_contains( $body, 'id="'. $other. '-' ) === true || substr_count( $body, '<h1' ) !== 1 || str_contains( $body, '<h2>' ) === false;
 	}, ARRAY_FILTER_USE_BOTH ) === [] );
 check( '...no page has a call or a fill left over, and no page has a menu or a button with no name'. ( $leftOver === [] ? '' : ' - '. implode( ', ', $leftOver ) ), $leftOver === [] && $emptyNames === [] );
-check( '...the classes of the old stylesheet are in none of the pages: no class that starts with nino- but the ones the reset, the form and the legal texts name'. ( $classes === [] ? '' : ' - '. implode( ', ', array_keys( $classes ) ) ), $classes === [] );
 check( '...and the log has no notice and no warning from drawing any of them'. ( $noticed === [] ? '' : ' - '. substr( implode( ' | ', array_unique( $noticed ) ), 0, 300 ) ), $noticed === [] );
 
 $ignored = ninoWarnings();

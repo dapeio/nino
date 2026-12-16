@@ -1778,7 +1778,7 @@ These precautions do not absolve project code of responsibility. Data from reque
 
 ## Tests and Change Workflow
 
-Nino uses standalone smoke tests without PHPUnit: each file under `tests/` creates an isolated temporary project and checks one area, and every PHP suite loads `tests/harness.php` for the sandbox, `check()` and the summary. The commands CI runs - every `tests/*-smoke.php`, the JavaScript loop, PHPStan and ESLint - are the one block in [Deployment](deployment.md#tests-before-go-live), and the [agent guide](../AGENTS.md#10-tests-and-validation) says when to run the whole block. A feature's own test, `features/<Name>/tests/<key>-smoke.php`, loads `tests/harness.php` from the checkout three levels up, or from the one `NINO_ROOT` names - which is how the same test runs against another Nino version; the [feature manual](features.md#the-features-own-test) writes one.
+Nino uses standalone smoke tests without PHPUnit: each file under `tests/` creates an isolated temporary project and checks one area, and every PHP suite loads `tests/harness.php` for the sandbox, `check()` and the summary. The commands CI runs - every `tests/*-smoke.php`, the JavaScript suites, PHPStan and ESLint - are the one block in [Deployment](deployment.md#tests-before-go-live), and the [agent guide](../AGENTS.md#10-tests-and-validation) says when to run the whole block. A feature's own test, `features/<Name>/tests/<key>-smoke.php`, loads `tests/harness.php` from the checkout three levels up, or from the one `NINO_ROOT` names - which is how the same test runs against another Nino version; the [feature manual](features.md#the-features-own-test) writes one.
 
 For changes to the kernel or a module, the following workflow is recommended:
 
@@ -1788,7 +1788,7 @@ For changes to the kernel or a module, the following workflow is recommended:
 4. For changes to routes, files, or callbacks, also adjust the corresponding documentation.
 5. Explicitly justify security-relevant exceptions such as `csrf => false`, unlocked HTML, or additional CSP sources.
 
-Avoid assertions that only fix internal intermediate steps. A good smoke test checks the visible contract: response, saved data, permissions, lock behavior, or generated project structure.
+Avoid assertions that only fix internal intermediate steps. A good smoke test checks the visible contract: response, saved data, permissions, lock behavior, or generated project structure. It holds structure and function, never content: a changed wording, a changed value of a stylesheet, a rewritten sentence of a manual or one more delivered block needs no edit of a test, because no test holds a literal of them - a test compares with the value the shipped file holds for a key, states a rule over everything a folder holds and draws fixtures of its own where it compares bytes (the [agent guide](../AGENTS.md#10-tests-and-validation) has the rule in full).
 
 ---
 
