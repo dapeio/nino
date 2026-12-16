@@ -1790,36 +1790,36 @@ $loopRenderer = static function( array &$appData, array $args, string $content, 
 	foreach( $rounds as $round )
 		$items .= '<li>'. \Nino\Components::render( $appData, $nodes, [ 'fills' => [ '[[n]]' => $round ] ] + $context ). '</li>';
 
-	return \Nino\Components::fill( $appData, 'loop', $args, $items, [] );
+	return \Nino\Components::fill( $appData, 'rounder', $args, $items, [] );
 };
-$clean = \Nino\Components::validate( 'loop', $loop );
-check( 'validate() accepts children => nodes and answers it, which it accepts as it is; anything else is refused, with a reason', is_array( $clean ) === true && $clean['children'] === 'nodes' && \Nino\Components::validate( 'loop', $clean ) === $clean
-	&& isset( \Nino\Components::validate( 'loop', [ 'children' => null ] + $loop )['children'] ) === false
+$clean = \Nino\Components::validate( 'rounder', $loop );
+check( 'validate() accepts children => nodes and answers it, which it accepts as it is; anything else is refused, with a reason', is_array( $clean ) === true && $clean['children'] === 'nodes' && \Nino\Components::validate( 'rounder', $clean ) === $clean
+	&& isset( \Nino\Components::validate( 'rounder', [ 'children' => null ] + $loop )['children'] ) === false
 	&& str_contains( $whyNot( [ 'children' => 'draw' ] + $loop ), '"children"' ) === true && str_contains( $whyNot( [ 'children' => true ] + $loop ), '"children"' ) === true && str_contains( $whyNot( [ 'children' => [ 'nodes' ] ] + $loop ), '"children"' ) === true
 	&& str_contains( $whyNot( [ 'children' => 'Nodes' ] + $loop ), '"children"' ) === true && str_contains( $whyNot( [ 'children' => '' ] + $loop ), '"children"' ) === true );
-ninoErrors( function() use ( &$appData, $loop ) { \Nino\Components::addComponent( $appData, 'loop', $loop ); }, $failure );
-check( 'addComponent() refuses it without a renderer: the nodes are for it to draw - a Failure, nothing registered', $failure instanceof \Nino\Failure && str_contains( $failure->getMessage(), 'renderer' ) === true && isset( \Nino\Components::components( $appData )['loop'] ) === false );
-\Nino\Components::addComponent( $appData, 'loop', $loop, $loopRenderer );
-check( '...and registers it with one', ( \Nino\Components::components( $appData )['loop']['children'] ?? '' ) === 'nodes' );
+ninoErrors( function() use ( &$appData, $loop ) { \Nino\Components::addComponent( $appData, 'rounder', $loop ); }, $failure );
+check( 'addComponent() refuses it without a renderer: the nodes are for it to draw - a Failure, nothing registered', $failure instanceof \Nino\Failure && str_contains( $failure->getMessage(), 'renderer' ) === true && isset( \Nino\Components::components( $appData )['rounder'] ) === false );
+\Nino\Components::addComponent( $appData, 'rounder', $loop, $loopRenderer );
+check( '...and registers it with one', ( \Nino\Components::components( $appData )['rounder']['children'] ?? '' ) === 'nodes' );
 
 $seen->exchangeArray( [] );
-$said = $logged( function() use ( &$html, $draw ) { $html = $draw( '[loop anchor="hero"][text ~title][probe-echo ~a][nobody][/loop]', [ 'template' => 'page-x', 'scope' => 'above', 'depth' => 2 ] ); } );
+$said = $logged( function() use ( &$html, $draw ) { $html = $draw( '[rounder anchor="hero"][text ~title][probe-echo ~a][nobody][/rounder]', [ 'template' => 'page-x', 'scope' => 'above', 'depth' => 2 ] ); } );
 $context = $handed[0][2];
 $nodes = $context['children'];
 unset( $context['children'] );
 check( 'the register does not draw what such a component holds: no child is drawn - none of them is asked, and a name nobody registered is not said - the renderer is handed \'\' as the content and the nodes as the children of its context',
 	count( $seen ) === 0 && $said === [] && $handed[0][1] === '' && array_column( $nodes, 'n' ) === [ 'text', 'probe-echo' ] && $nodes[1]['c'][0]['n'] === 'nobody' );
-check( '...and the context to draw them in: the scope its own id makes, the template, the place its name, the root, one deeper, the element and the fills of the call', $context === [ 'template' => 'page-x', 'scope' => 'hero', 'place' => 'loop', 'root' => 'loop', 'element' => null, 'fills' => [], 'depth' => 3 ] );
+check( '...and the context to draw them in: the scope its own id makes, the template, the place its name, the root, one deeper, the element and the fills of the call', $context === [ 'template' => 'page-x', 'scope' => 'hero', 'place' => 'rounder', 'root' => 'rounder', 'element' => null, 'fills' => [], 'depth' => 3 ] );
 check( '...so that it draws them as often as it likes, each time in a context of its own', $html === '<ul id="hero"><li><p class="text">'. $title. '</p></li><li><p class="text">'. $title. '</p></li></ul>' );
 $rounds->exchangeArray( [ 'x' ] );
-$html = $draw( '[loop][text ~title][/loop]', [ 'template' => 'page-x', 'scope' => 'hero', 'element' => $element, 'fills' => [ '[[o]]' => 'outer' ] ] );
+$html = $draw( '[rounder][text ~title][/rounder]', [ 'template' => 'page-x', 'scope' => 'hero', 'element' => $element, 'fills' => [ '[[o]]' => 'outer' ] ] );
 check( 'what the call stands in is handed on: the element of a loop and its tokens', $handed[1][2]['element'] === $element && $handed[1][2]['fills'] === [ '[[o]]' => 'outer' ] && $html === '<ul><li><p class="text">'. $title. '</p></li></ul>' );
-$draw( '[loop]' );
+$draw( '[rounder]' );
 check( 'a call that holds nothing is handed no nodes', $handed[2][2]['children'] === [] && $handed[2][1] === '' );
 $rounds->exchangeArray( [ 'a' ] );
-$deep = '[loop]'. str_repeat( '[loop]', 5 ). '[text ~title]'. str_repeat( '[/loop]', 6 );
+$deep = '[rounder]'. str_repeat( '[rounder]', 5 ). '[text ~title]'. str_repeat( '[/rounder]', 6 );
 check( 'a loop in a loop draws, and the depth of what is drawn is counted all the way down', $draw( $deep, [ 'template' => 'page-x', 'scope' => 'hero' ] ) === str_repeat( '<ul><li>', 6 ). '<p class="text">'. $title. '</p>'. str_repeat( '</li></ul>', 6 ) );
-$tooDeep = \Nino\Components::render( $appData, \Nino\Markup::parse( '[loop][text ~title][/loop]', \Nino\Components::containers( $appData ) ), [ 'template' => 'page-x', 'scope' => 'hero', 'depth' => \Nino\Markup::MAX_DEPTH ] );
+$tooDeep = \Nino\Components::render( $appData, \Nino\Markup::parse( '[rounder][text ~title][/rounder]', \Nino\Components::containers( $appData ) ), [ 'template' => 'page-x', 'scope' => 'hero', 'depth' => \Nino\Markup::MAX_DEPTH ] );
 check( '...and a tree that is too deep draws nothing, there as everywhere', $tooDeep === '<ul><li></li></ul>' );
 
 echo "\n";
@@ -2010,7 +2010,7 @@ check( '...and the text of the first word, a key or a field, is read as it was: 
 check( 'a text that is a reference stays one: a field, a key and a ~name are read where the text starts with them, and the token is no reference', $loopDraw( '[tokened caption=".title" label="[[title]]"][/tokened]', [ 'title' => 'T' ] ) === '<a l="T" c="T" h="" p="" m="a" n="3" o="0"></a>' );
 
 // The children of a loop in a loop: the round that is nearest wins, and what is in a round is in every call of it
-$inner = $leaf( '[loop][tokened label="[[n]]-[[title]]"][/tokened][/loop]', [ 'template' => 'page-x', 'scope' => 'hero' ] + $loopRound( [ 'title' => 'T' ] ) );
+$inner = $leaf( '[rounder][tokened label="[[n]]-[[title]]"][/tokened][/rounder]', [ 'template' => 'page-x', 'scope' => 'hero' ] + $loopRound( [ 'title' => 'T' ] ) );
 check( 'a call in the children of a component that draws its children in rounds of its own has the tokens of the round its component hands it - a token of the round outside it is the text it is written as, for the renderer made the fills of the round alone', $inner === '<ul><li><a l="a-[[title]]" c="" h="" p="" m="a" n="3" o="0"></a></li></ul>' );
 
 

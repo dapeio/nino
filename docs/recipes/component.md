@@ -76,7 +76,12 @@ return [
 ```
 
 `in` says where a tool offers the component - `page` is the page itself, `flow`
-the flow of content - and changes nothing about the drawing. A container may add
+the flow of content, `loop` what a container offers to a loop - and changes nothing about the drawing. A container that
+lists `loop` in `offers` says that its renderer copes with children that come from a loop; a loop
+with `through` that lists `loop` in its `in` may then stand in it, and holds what the container holds
+(`offers: [ 'loop', … ]` in the container, `in: [ 'loop', … ]` in the loop). No component is named `loop`.
+
+A container may add
 `'deep' => [ 'place' ]`: the places it offers to every container of the flow below it,
 however deep - a column of a row, a card in a column -, so that a component that names the
 place in its `in` stands in each of them and in no container of a page - `header-wrap` does so for

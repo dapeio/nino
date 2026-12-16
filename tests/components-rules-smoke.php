@@ -7,7 +7,8 @@ declare(strict_types=1);
  *															finds wrong in a tree - and for the layout of a tree that is new:
  *
  *																A. Components::offer(): the places of allowed(), and the rules on top of them: once, depth, a container
- *																	 of the flow in itself, a loop that is through more than one level, html as a reason of its own
+ *																	 of the flow in itself, a loop that is through more than one level, html as a reason of its own, and the place loop: what a
+ *																	 loop holds that stands in a container offering it - also a loop in a loop and a loop behind a filter
  *																B. Components::check(): one finding for each rule - unknown, bare, look, outside, foreign, place,
  *																	 once, depth, self, duplicate, free - at the position the trace uses; and the templates of the
  *																	 test feature, which have nothing against them
@@ -62,6 +63,18 @@ function rulesSite( bool $own ): array {
 	\Nino\Components::addComponent( $appData, 'rule-bare', [ 'label' => 'Bare', 'in' => [ 'band-row' ], 'offers' => [], 'through' => true, 'children' => 'nodes', 'template' => '' ], static fn(): string => '' );
 	\Nino\Components::addComponent( $appData, 'rule-named', [ 'label' => 'Named', 'in' => [ 'band-row', 'rule-bare' ], 'template' => '<i></i>' ] );
 	\Nino\Html::addShortcode( $appData, 'rule-short', static fn(): string => '', true );
+
+	// The place 'loop': a box that offers it says its renderer copes with children from a loop; a loop that names it may stand there.
+	// A loop that does not name it, a box that does not offer it, and the owner of a place that a box of the flow below it offers
+	\Nino\Components::addComponent( $appData, 'rule-box', [ 'label' => 'Box', 'in' => [ 'flow' ], 'offers' => [ 'flow', 'loop' ], 'template' => '<div>[[content]]</div>' ] );
+	\Nino\Components::addComponent( $appData, 'rule-plain', [ 'label' => 'Plain', 'in' => [ 'flow' ], 'offers' => [ 'flow' ], 'template' => '<div>[[content]]</div>' ] );
+	\Nino\Components::addComponent( $appData, 'rule-item', [ 'label' => 'Item', 'in' => [ 'rule-box' ], 'template' => '<i></i>' ] );
+	\Nino\Components::addComponent( $appData, 'rule-plainitem', [ 'label' => 'Plain item', 'in' => [ 'rule-plain' ], 'template' => '<i></i>' ] );
+	\Nino\Components::addComponent( $appData, 'rule-roundabout', [ 'label' => 'Roundabout', 'in' => [ 'flow', 'loop' ], 'offers' => [ 'flow' ], 'through' => true, 'children' => 'nodes', 'template' => '' ], static fn(): string => '' );
+	\Nino\Components::addComponent( $appData, 'rule-roundnot', [ 'label' => 'Round not', 'in' => [ 'rule-box', 'flow' ], 'offers' => [ 'flow' ], 'through' => true, 'children' => 'nodes', 'template' => '' ], static fn(): string => '' );
+	\Nino\Components::addComponent( $appData, 'rule-gate', [ 'label' => 'Gate', 'in' => [ 'flow' ], 'offers' => [ 'flow' ], 'through' => true, 'children' => 'nodes', 'template' => '' ], static fn(): string => '' );
+	\Nino\Components::addComponent( $appData, 'rule-holder', [ 'label' => 'Holder', 'in' => [ 'flow' ], 'offers' => [ 'flow' ], 'deep' => [ 'rule-spot' ], 'template' => '<div>[[content]]</div>' ] );
+	\Nino\Components::addComponent( $appData, 'rule-spotted', [ 'label' => 'Spotted', 'in' => [ 'rule-spot' ], 'template' => '<i></i>' ] );
 
 	return $appData;
 }
@@ -178,6 +191,12 @@ check( 'deep: a schema names it for a container, as a list of places that is not
 	&& count( array_filter( [ $schemaOf( [ 'deep' => 'place' ] ), $schemaOf( [ 'deep' => [] ] ), $schemaOf( [ 'deep' => [ 'Place' ] ] ), $schemaOf( [ 'deep' => [ 'a', 'a' ] ] ), $schemaOf( [ 'deep' => [ 1 ] ] ), \Nino\Components::validate( 'deep-probe', [ 'label' => 'x', 'deep' => [ 'place' ] ] ), $schemaOf( [ 'deep' => null ] ), $schemaOf( [ 'deep' => [ 'page' ] ] ), $schemaOf( [ 'deep' => [ 'ok', 'flow' ] ] ) ], 'is_string' ) ) === 9 );
 
 
+check( 'deep: a place of the kernel - page, flow, loop - is refused, and the reason names all three',
+	array_reduce( [ 'page', 'flow', 'loop' ], static fn( bool $all, string $place ): bool => $all && is_string( $schemaOf( [ 'deep' => [ $place ] ] ) ) === true && str_contains( $schemaOf( [ 'deep' => [ $place ] ] ), 'page and flow and loop' ), true ) );
+check( 'a component is not named for a place of the kernel: page, flow and loop are refused, with the place in the reason',
+	array_reduce( [ 'page', 'flow', 'loop' ], static fn( bool $all, string $name ): bool => $all && is_string( \Nino\Components::validate( $name, [ 'label' => 'x' ] ) ) === true && str_contains( \Nino\Components::validate( $name, [ 'label' => 'x' ] ), '"'. $name. '" is a place of the kernel' ), true ) );
+
+
 // block: the root of a block, of the side of a page the word says, for a container that stands in the page; and the two flags, markup and logo
 $rootOf = static fn( array $more ): array|string => \Nino\Components::validate( 'block-probe', [ 'label' => 'x', 'in' => [ 'page' ], 'offers' => [] ] + $more );
 $sidesTaken = [];
@@ -244,6 +263,33 @@ check( 'a loop that stands directly in the page offers the places of the page', 
 $flat = \Nino\Components::offer( $appData, [ 'band-wrap', 'band-row', 'band-col', 'rule-card', 'rule-deep', 'rule-loop' ], [] );
 check( 'a container that draws nothing is no level', $flat['prose'] === true );
 
+// The place loop: offer() asks the same of a loop the box offers it to as of the box
+$cell = [ 'band-wrap', 'band-row', 'band-col' ];
+$boxOffer = \Nino\Components::offer( $appData, [ ...$cell, 'rule-box' ], [] );
+$boxLoop = \Nino\Components::offer( $appData, [ ...$cell, 'rule-box', 'rule-roundabout' ], [] );
+check( 'loop (a): a loop that names the place, in a box that offers it, holds all that the box holds - it is cut by nothing',
+	$boxLoop['rule-item'] === true && $boxLoop['rule-roundabout'] === 'self' && array_keys( $boxLoop ) === array_keys( $boxOffer ) && $boxOffer['rule-item'] === true );
+$plainLoop = \Nino\Components::offer( $appData, [ ...$cell, 'rule-plain', 'rule-roundabout' ], [] );
+check( 'loop (b): the same loop in a box that does not offer the place is cut: what the box holds and the loop does not name stays out',
+	isset( $plainLoop['rule-plainitem'] ) === false && isset( $plainLoop['rule-item'] ) === false && \Nino\Components::offer( $appData, [ ...$cell, 'rule-plain' ], [] )['rule-plainitem'] === true );
+$notLoop = \Nino\Components::offer( $appData, [ ...$cell, 'rule-box', 'rule-roundnot' ], [] );
+check( 'loop (c): a loop that does not name the place, in a box that offers it, is cut by what it names: the item of the box stays out',
+	isset( $notLoop['rule-item'] ) === false && $boxOffer['rule-item'] === true );
+$filterInBox = \Nino\Components::offer( $appData, [ ...$cell, 'rule-box', 'rule-filter' ], [] );
+check( 'loop: a filter that does not name the place holds only what names it or stands at a place it offers, in a box that offers the place as in any other', isset( $filterInBox['rule-item'] ) === false );
+$nested = \Nino\Components::offer( $appData, [ ...$cell, 'rule-box', 'rule-roundabout', 'rule-roundabout' ], [] );
+$gated = \Nino\Components::offer( $appData, [ ...$cell, 'rule-box', 'rule-gate', 'rule-roundabout' ], [] );
+check( 'loop: a loop in a loop and a loop behind a filter in a box that offers the place hold what the box holds - the container is the one the loops stand in, not the one next to them',
+	$nested['rule-item'] === true && $gated['rule-item'] === true && array_keys( $nested ) === array_keys( $boxOffer ) && array_keys( $gated ) === array_keys( $boxOffer ) );
+$deepBox = \Nino\Components::offer( $appData, [ ...$cell, 'rule-holder', 'rule-box', 'rule-roundabout' ], [] );
+$deepNo = \Nino\Components::offer( $appData, [ ...$cell, 'rule-holder', 'rule-box' ], [] );
+check( 'loop (d): a place a container offers to the flow below it is offered to a loop in a box that offers the place as to the box, and the item of the box too',
+	$deepBox['rule-spotted'] === true && $deepNo['rule-spotted'] === true && array_keys( $deepBox ) === array_keys( $deepNo ) && $deepBox['rule-item'] === true );
+$deepPlain = \Nino\Components::offer( $appData, [ ...$cell, 'rule-holder', 'rule-plain', 'rule-roundabout' ], [] );
+$deepRound = \Nino\Components::offer( $appData, [ ...$cell, 'rule-holder', 'rule-box', 'rule-roundnot' ], [] );
+check( 'loop (d): without the place in the box, or without the name of the place in the loop, the place of the holder is cut as every other',
+	isset( $deepPlain['rule-spotted'] ) === false && isset( $deepRound['rule-spotted'] ) === false );
+
 $column = \Nino\Components::offer( $appData, [ 'band-wrap', 'band-row', 'band-col' ], [] );
 check( 'html is told by its name, the reason of a component that is otherwise offered', $column['raw'] === 'html' && $column['prose'] === true );
 
@@ -289,6 +335,17 @@ check( 'two containers that draw nothing in a row are checked against what the r
 check( 'a column in a container that names no column is at the wrong place, what names it is not', rulesCodes( $appData, '[band-wrap][band-row][rule-bare][band-col /][rule-named /][/rule-bare][/band-row][/band-wrap]' ) === [ '0.0.0.0' => [ 'place' ] ] );
 check( 'a container that draws nothing in itself, through another, is found', rulesCodes( $appData, '[band-wrap][band-row][rule-filter][rule-loop][rule-filter][/rule-filter][/rule-loop][/rule-filter][/band-row][/band-wrap]' ) === [ '0.0.0.0.0' => [ 'self' ] ] );
 check( 'a container that draws nothing in the page leaves the page its places', rulesCodes( $appData, '[rule-loop][band-col /][/rule-loop]' ) === [ '0.0' => [ 'place' ] ] );
+$boxed = static fn( string $inner ): string => '[band-wrap][band-row][band-col]'. $inner. '[/band-col][/band-row][/band-wrap]';
+check( 'loop (a): a loop that names the place, in a box that offers it, holds what the box holds', rulesCodes( $appData, $boxed( '[rule-box][rule-roundabout][rule-item /][/rule-roundabout][/rule-box]' ) ) === [] );
+check( 'loop (b): the same loop in a box that does not offer the place is cut: the item of the box is at the wrong place', rulesCodes( $appData, $boxed( '[rule-plain][rule-roundabout][rule-plainitem /][/rule-roundabout][/rule-plain]' ) ) === [ '0.0.0.0.0.0' => [ 'place' ] ] );
+check( 'loop (c): a loop that does not name the place is not let in by it - nor is what only the box holds', rulesCodes( $appData, $boxed( '[rule-box][rule-roundnot][rule-item /][/rule-roundnot][/rule-box]' ) ) === [ '0.0.0.0.0.0' => [ 'place' ] ] );
+check( 'loop: a filter in a box that offers the place holds only what names it', rulesCodes( $appData, $boxed( '[rule-box][rule-filter][rule-item /][/rule-filter][/rule-box]' ) ) === [ '0.0.0.0.0.0' => [ 'place' ] ] );
+check( 'loop: the same for check() - the item of the box in a loop in a loop, and in a loop behind a filter, in a box that offers the place',
+	rulesCodes( $appData, $boxed( '[rule-box][rule-roundabout][rule-roundabout][rule-item /][/rule-roundabout][/rule-roundabout][/rule-box]' ) ) === [ '0.0.0.0.0.0' => [ 'self' ] ]
+	&& rulesCodes( $appData, $boxed( '[rule-box][rule-gate][rule-roundabout][rule-item /][/rule-roundabout][/rule-gate][/rule-box]' ) ) === [] );
+check( 'loop (d): what a holder offers to the flow below it stands in a loop in a box that offers the place, and does not where the box does not',
+	rulesCodes( $appData, $boxed( '[rule-holder][rule-box][rule-roundabout][rule-spotted /][rule-item /][/rule-roundabout][/rule-box][/rule-holder]' ) ) === []
+	&& rulesCodes( $appData, $boxed( '[rule-holder][rule-plain][rule-roundabout][rule-spotted /][/rule-roundabout][/rule-plain][/rule-holder]' ) ) === [ '0.0.0.0.0.0.0' => [ 'place' ] ] );
 check( 'a container that draws nothing is no level for K5', rulesCodes( $appData, '[band-wrap][band-row][band-col][rule-card][rule-deep][rule-loop][prose /][/rule-loop][/rule-deep][/rule-card][/band-col][/band-row][/band-wrap]' ) === [] );
 check( 'an id that stands twice is found at the second', rulesCodes( $appData, '[band-wrap id="a"][/band-wrap][band-wrap id="a"][/band-wrap]' ) === [ '1' => [ 'duplicate' ] ] );
 check( 'html between the calls is free, a call of html is told by its name, and what it holds is its content', rulesCodes( $appData, '<p>[raw]<b>x</b>[/raw]' ) === [ '0' => [ 'free' ], '1' => [ 'html' ] ] );

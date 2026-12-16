@@ -25,11 +25,17 @@ namespace Nino {
 	 *
 	 *											'label'			a text, or a locale => text map
 	 *											'group'			a slug a tool offers the component under
-	 *											'in'				the places it may stand in; 'page' and 'flow' are the kernel's
+	 *											'in'				the places it may stand in; 'page', 'flow' and 'loop' are the kernel's. A container that offers 'loop'
+	 *																	says that its renderer copes with children that come from a loop, and a loop that names 'loop' in its
+	 *																	own 'in' may stand in it: what stands in the loop is then what the container holds
 	 *											'offers'		the places it offers to what it holds - present, even as [],
 	 *																	makes it a container; its own name is always one of them
 	 *											'once'			true: once in a container, which the caller of a tool enforces
-	 *											'deep'			a container only: places it offers to every container of the flow below it, however deep
+	 *											'through'		true: a container that draws no element of its own, a loop or a filter, and its renderer draws what it holds
+	 *																	(it needs 'offers' and 'children' => 'nodes'); what may stand in it is what the container it stands in
+	 *																	allows, cut by what the loop lets in - but not where both name 'loop' (a place of the kernel)
+	 *											'deep'			a container only: places it offers to every container of the flow below it, however deep, whether a loop stands
+	 *																	between the containers or not ('page', 'flow' and 'loop' are the kernel's, no places for it)
 	 *																	(a column of a row, a card in it: the place header of a header-wrap), except below a container
 	 *																	of the flow that names it in its own 'in' - a part of its own, which keeps what it offers - and
 	 *																	in that part's own flow. allowed() without a path does not know them, offer() and check() do
@@ -232,9 +238,10 @@ namespace Nino {
 		// The pictures a tool draws a component as
 		public const array PREVIEWS = [ 'title', 'text', 'image', 'button', 'block', 'cells', 'table' ];
 
-		// The two places the kernel knows - directly in the page, and in the flow of content - which no component
-		// may be named for: allowed() reads a name that is none of a component as a place
-		public const array PLACES = [ 'page', 'flow' ];
+		// The three places the kernel knows - directly in the page, in the flow of content, and in a loop, which a container
+		// offers when its renderer copes with children that come from one - which no component may be named for: allowed()
+		// reads a name that is none of a component as a place
+		public const array PLACES = [ 'page', 'flow', 'loop' ];
 
 		// The names an attribute may not take: what the drawing writes besides the attributes
 		// (the fixed text is read from 'text' by a component whose source is a text), and the two marks a tool writes at the root
@@ -2703,7 +2710,8 @@ namespace Nino {
 		 *	that the columns of a loop in a row are the columns of the row, and not every place the loop offers
 		 *	where it is not asked for. A tool that knows the container says it, the nearest one that is not
 		 *	'through' itself (for a loop in a loop, the one the outer loop stands in); without one the answer is
-		 *	what the places it offers say, as for every container
+		 *	what the places it offers say, as for every container. A loop that stands in a container which offers 'loop' and names
+		 *	'loop' in its own 'in' is cut by nothing in offer() and check(); allowed() does not cut a loop at all
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$parent				The name of a container, a place, or '' for the page
@@ -2750,7 +2758,7 @@ namespace Nino {
 		 *	The path is where the container stands - the names of the components from the page to it, [] for the page - and the
 		 *	siblings are what it holds, the nodes \Nino\Markup::parse() answers. A container that is 'through' stands where the
 		 *	nearest one before it on the path that is not stands, as allowed() has it: a loop of columns in a row offers the
-		 *	columns of the row, and so does a row of loops, one in the next. What may stand in such a container is the cut of that and of what the container lets in: what names it in 'in', and what stands at a place it offers, so that a filter with no 'offers' holds only what names it. A path of nothing but such containers is the page. Every name on the path is a level but a 'through' one.
+		 *	columns of the row, and so does a row of loops, one in the next. What may stand in such a container is the cut of that and of what the container lets in: what names it in 'in', and what stands at a place it offers, so that a filter with no 'offers' holds only what names it. There is no cut where the container it stands in offers 'loop' and the loop names 'loop' in its 'in': that container's renderer copes with children from a loop, and the loop holds all that the container holds. A path of nothing but such containers is the page. Every name on the path is a level but a 'through' one.
 		 *	Nothing is read but the register and the names; check() finds wrong what is not offered here
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -2898,7 +2906,8 @@ namespace Nino {
 		 *	The components that may stand directly in the container at the end of a path: what allowed() says of the container
 		 *	they stand at - the nearest on the path that is no 'through' - and, where the container itself is 'through', only those
 		 *	of them it lets in: the ones that name it in their 'in', and the ones that stand at a place it offers. A filter that offers
-		 *	nothing holds what names it and nothing else. What is in a container that is 'through' is the cut of what its container
+		 *	nothing holds what names it and nothing else. A loop that names 'loop' in its 'in' and stands in a container that offers 'loop' is cut by
+		 *	nothing: the container says that its renderer copes with children that come from a loop, and the loop holds all that the container holds. What is in a container that is 'through' is the cut of what its container
 		 *	offers and what it lets in, and a container in another is placed by the cut of that one
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -2943,6 +2952,11 @@ namespace Nino {
 			$names = array_map( 'strval', $names );
 
 			if( ( $registry[$last]['through'] ?? false ) !== true )
+				return $names;
+
+			// 'loop': the container the loop stands in says its renderer copes with children that come from a loop, and the loop says it may
+			// stand there, so nothing is cut. Both must say it: a filter that does not name 'loop' keeps the cut
+			if( $parent !== '' && in_array( 'loop', (array) ( $registry[$parent]['offers'] ?? [] ), true ) === true && in_array( 'loop', (array) ( $registry[$last]['in'] ?? [] ), true ) === true )
 				return $names;
 
 			$offers = (array) ( $registry[$last]['offers'] ?? [] );
