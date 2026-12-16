@@ -215,6 +215,11 @@ check( '...in every depth below the loop, in a loop inside a loop too',
 	loopDraw( $site, '[probe-loop /tags limit="1"][probe-loop /tags limit="1"][probe-box id="deep"][probe-box id="deeper"]i[/probe-box][/probe-box][/probe-loop][/probe-loop]' )
 	=== '<r m="-"><r m="-"><aside id=""><aside id="">i</aside></aside></r></r>' );
 
+$notes = [];
+$nodes = \Nino\Markup::parse( '[probe-box id="a"][probe-box id="b"]i[/probe-box][/probe-box]', \Nino\Components::containers( $site ), $notes );
+check( 'unid() hands a feature with a loop of its own the nodes without the ids, in every depth',
+	\Nino\Components::render( $site, \Nino\Modules\Elements::unid( $site, $nodes ), [ 'template' => 'page-x' ] ) === '<aside id=""><aside id="">i</aside></aside>' );
+
 \Nino\Components::addComponent( $site, 'probe-late', [ 'label' => 'Late', 'in' => [ 'page' ], 'offers' => [ 'page' ], 'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '', 'label' => 'Id' ] ] ],
 	static fn( array &$appData, array $args, string $content, array $context ): string => '<late id="'. $args['id']. '">'. $content. '</late>' );
 

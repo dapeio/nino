@@ -509,14 +509,15 @@ namespace Nino\Modules {
 		/**
 		 *	The nodes of a loop without the attributes of the type id, in every node below it: in a loop a component carries no
 		 *	id, since it would stand once for each element in the page, and a ~name of it reads the section outside the loop.
-		 *	Which attribute is an id is the register's to say
+		 *	Which attribute is an id is the register's to say. A feature that draws the rounds of its own loop takes its nodes
+		 *	from here, so that its rounds carry the ids as the rounds of rounds() do
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array			$nodes
 		 *
 		 *	@return 	array
 		 */
-		private static function _unid( array &$appData, array $nodes ): array {
+		public static function unid( array &$appData, array $nodes ): array {
 
 			// The map of the ids is the register's, so it is rebuilt where the register is another one. A component may be
 			// added in the same request (measured: the version changes, a map that was made before does not know the
@@ -539,7 +540,7 @@ namespace Nino\Modules {
 		}
 
 		/**
-		 *	The nodes without the attributes that are ids, as the map of _unid() says
+		 *	The nodes without the attributes that are ids, as the map of unid() says
 		 *
 		 *	@param		array			$ids					name => the attributes of the type id
 		 *	@param		array			$nodes
@@ -648,7 +649,7 @@ namespace Nino\Modules {
 
 			// The rounds are counted before they are drawn: the loops inside them draw from what is left
 			$appData[self::STATE. 'rounds'] = self::ROUNDS - $left + count( $elements );
-			$nodes = self::_unid( $appData, $nodes );
+			$nodes = self::unid( $appData, $nodes );
 			$model ??= \Nino\Elements::getElementModel( $appData, $uri );
 			$fills = is_array( $context['fills'] ?? null ) === true ? $context['fills'] : [];
 			$field = isset( $fills[self::MARK] ) === true ? (string) $fills[self::MARK] : '';
