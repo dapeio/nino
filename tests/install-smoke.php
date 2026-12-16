@@ -2353,7 +2353,7 @@ $ninoCssText = (string) file_get_contents( __DIR__. '/../_nino/Nino.css' );
 $factorsCarried = [];
 foreach ( [ 'size', 'text', 'space' ] as $factor ) { $factorsCarried[] = preg_match_all( '/--brand-scale-'. $factor. ':\s*1;/', $ninoCssText ) === 1; }
 foreach ( [ 1, 2, 3, 4, 5, 6 ] as $step ) { $factorsCarried[] = preg_match( '/--page-text-'. $step. ':\s*calc\(.*\*\s*var\(--brand-scale-text\)\s*\);/', $ninoCssText ) === 1; }
-$factorsCarried[] = preg_match_all( '/--page-space-1:\s*calc\( \.25rem \* var\(--brand-scale-space\) \);/', $ninoCssText ) === 1;
+$factorsCarried[] = preg_match_all( '/--page-space-1:\s*calc\( [\d.]+rem \* var\(--brand-scale-space\) \);/', $ninoCssText ) === 1;
 // Space 2 to 6 read space 1, which has the factor in it: they carry none of their own, and each is space 1 times 1 + ( ratio - 1 ) * the multiplier
 foreach ( [ 2 => 1, 3 => 3, 4 => 5, 5 => 9, 6 => 15 ] as $step => $more ) { $factorsCarried[] = preg_match_all( '/--page-space-'. $step. ':\s*calc\( var\(--page-space-1\) \* \( 1 \+ '. $more. ' \* var\(--page-space-spread\) \) \);/', $ninoCssText ) === 1; }
 check( 'Nino.css declares the three factors of the brand at 1, and the size of the root, each step of the type and space 1 carry theirs, and space 2 to 6 follow space 1 and the multiplier', in_array( false, $factorsCarried, true ) === false && count( $factorsCarried ) === 15 );

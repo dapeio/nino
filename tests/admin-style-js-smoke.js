@@ -64,10 +64,11 @@ function px( value ) {
 function small( value ) {
 
 	const given = value.trim();
-	const guard = /^max\(\s*([^,]+?)\s*,\s*12px\s*\)$/.exec( given );
+	// max( size, floor ): the second length is what the size is at the least, whatever the sheet writes for it
+	const guard = /^max\(\s*([^,]+?)\s*,\s*(\d+(?:\.\d+)?)px\s*\)$/.exec( given );
 
 	if( guard !== null )
-		return false;
+		return parseFloat( guard[2] ) < FLOOR;
 
 	const first = /^clamp\(\s*([^,]+?)\s*,/.exec( given );
 
@@ -106,14 +107,14 @@ const under = found.filter( function( entry ) { return small( entry.value ) } );
 check( 'the sheets of the workbench are found: its design system and the sheets of its panels, with sizes in them', sheets().length > 7 && found.length > 120 );
 check( 'no size in them is under 12px at the root size of the workbench - one that is stands in max( size, 12px )',
 	under.length === 0 || ( console.log( under.map( function( entry ) { return '    '+ entry.file+ ':'+ entry.line+ '  '+ entry.value } ).join('\n') ) && false ) );
-check( 'the sizes under the floor are written max( size, 12px ), so that the root size above them still counts: the smallest step of type, and the sizes of the panel sheets',
-	/--nino-admin-text-xs\s*:\s*max\(\s*[^,]+,\s*12px\s*\)/.test( source( '_admin/assets/style.css' ) ) === true
+check( 'the sizes under the floor are written max( size, floor ), so that the root size above them still counts: the smallest step of type, and the sizes of the panel sheets',
+	( function( step ) { return step !== null && small( step[1] ) === false && /^max\(/.test( step[1].trim() ) === true } )( /--nino-admin-text-xs\s*:\s*([^;]+);/.exec( source( '_admin/assets/style.css' ) ) ) === true
 	&& found.filter( function( entry ) { return /^max\(/.test( entry.value.trim() ) } ).length > 0 );
 
 // The reading of a size is itself checked, on the forms the sheets use
 check( 'a size is small by its form: rem and px under the floor, an em under 1, the first of a clamp()',
-	[ '.72rem', '.78rem', '11px', '.9em', 'clamp(.7rem, 2vw, 1rem)' ].every( small ) === true
-	&& [ '.8rem', '.8125rem', '12px', '1em', 'max( .72rem, 12px )', 'clamp(1.15rem, 2vw, 1.4rem)', 'inherit', 'var(--x)', '0' ].some( small ) === false );
+	[ '.72rem', '.78rem', '11px', '.9em', 'max( .72rem, 11px )', 'clamp(.7rem, 2vw, 1rem)' ].every( small ) === true
+	&& [ '.8rem', '.8125rem', '12px', '1em', 'max( .72rem, 12px )', 'max( .72rem, 13px )', 'clamp(1.15rem, 2vw, 1.4rem)', 'inherit', 'var(--x)', '0' ].some( small ) === false );
 
 // --- the green of a word ---------------------------------------------------------------------------------
 
