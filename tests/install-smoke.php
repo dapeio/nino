@@ -661,11 +661,51 @@ check( 'the contact form is one the shared form script finds - class nino-form -
 
 // Nino.css is the reset and nothing else: its size, the tokens a part reads and no class of a component
 $ninoCss = (string) file_get_contents( __DIR__. '/../_nino/Nino.css' );
-check( 'Nino.css is the reset: under 15 KB, with the tokens of the brand and of the page and the contract of the grounds - a dark ground is any element whose class ends in --ground-dark, the class a part sets -, and no rule of a component and no script beside it',
-	strlen( $ninoCss ) < 15 * 1024 && str_contains( $ninoCss, '--brand-color-1:' ) === true && str_contains( $ninoCss, '--page-width:' ) === true
+check( 'Nino.css is the reset: at most 16 KB, with the tokens of the brand and of the page and the contract of the grounds - a dark ground is any element whose class ends in --ground-dark, the class a part sets -, and no rule of a component and no script beside it',
+	strlen( $ninoCss ) <= 16 * 1024 && str_contains( $ninoCss, '--brand-color-1:' ) === true && str_contains( $ninoCss, '--page-width:' ) === true
 	&& preg_match( '/\[class\$=\s*"--ground-dark"\s*\]/', $ninoCss ) === 1
 	&& preg_match( '/\[class\*="--ground-[a-z]+"\]/', $ninoCss ) !== 1
 	&& preg_match( '/\.nino-(?!sr-only|richtext)[a-z]/', $ninoCss ) !== 1 && is_file( __DIR__. '/../_nino/Nino.ui.js' ) === false );
+
+// Every rule of the two gradient grounds - its own rule of each and the one they share - stands before the reset of the grounds, whose last selector is the ground with a picture: behind it a gradient would
+// win the roles of that ground. Each selector of them meets the word whole, and the shared rule paints the colour of the ground, so that the writing is on a ground when the brand has no gradient
+preg_match_all( '/\n\t(:where\( [^{]*\)) \{([^{}]*)\}/', $ninoCss, $groundRules, PREG_SET_ORDER );
+$gradientRules = [];
+$resetAt = -1;
+$wholeWords = true;
+foreach( $groundRules as $at => $groundRule ) {
+
+	if( $resetAt < 0 && str_contains( $groundRule[1], '[class*="--ground-"]:has( > [class$="-wrap-image"] )' ) === true && str_contains( $groundRule[2], '--brand-ground: var(--brand-ground-base);' ) === true )
+		$resetAt = $at;
+
+	if( str_contains( $groundRule[1], '--ground-gradient-' ) === true ) {
+
+		$gradientRules[$at] = $groundRule;
+
+		foreach( explode( ', ', substr( $groundRule[1], 8, -2 ) ) as $selector )
+			if( preg_match( '/^\[class\$="--ground-gradient-[12]"\]$|^\[class\*="--ground-gradient-[12] "\]$/D', $selector ) !== 1 )
+				$wholeWords = false;
+	}
+}
+
+$ownRules = array_filter( $gradientRules, static fn( array $rule ): bool => str_contains( $rule[2], 'background-image: var(--page-gradient-' ) === true );
+$sharedRules = array_filter( $gradientRules, static fn( array $rule ): bool => str_contains( $rule[2], 'background-color: var(--brand-ground);' ) === true && str_contains( $rule[2], 'color: var(--brand-ink);' ) === true );
+check( 'Nino.css: every rule of the gradient grounds - one of each word with the picture of the brand and the one they share - stands before the reset of the grounds that includes the ground with a picture',
+	$resetAt >= 0 && count( $ownRules ) === 2 && count( $sharedRules ) === 1 && count( $gradientRules ) === 3 && max( array_keys( $gradientRules ) ) < $resetAt );
+check( 'Nino.css: each selector of the gradient grounds is the word whole, [class$="--ground-gradient-<n>"] or [class*="--ground-gradient-<n> "], so that --ground-gradient-10 is no gradient ground',
+	$wholeWords === true && count( $gradientRules ) === 3 );
+
+// The colours of the brand for the two gradients: gradient 1 runs from colour 1 to colour 2, gradient 2 back, the writing is the one of the colour it starts on, and no light-dark() turns them
+$brandGradient = [
+	'--brand-gradient-1-from' => 'var(--brand-color-1)', '--brand-gradient-1-to' => 'var(--brand-color-2, var(--brand-second-from-1))', '--brand-on-gradient-1' => 'var(--brand-on-color-1)', '--brand-gradient-1-under' => 'var(--brand-gradient-1-from)',
+	'--brand-gradient-2-from' => 'var(--brand-color-2, var(--brand-second-from-1))', '--brand-gradient-2-to' => 'var(--brand-color-1)', '--brand-on-gradient-2' => 'var(--brand-on-color-2, #fff)', '--brand-gradient-2-under' => 'var(--brand-gradient-2-from)',
+];
+$brandWrong = [];
+foreach( $brandGradient as $name => $value )
+	if( preg_match_all( '/\n\t\t'. preg_quote( $name, '/' ). ': ([^;]*);/', $ninoCss, $brandFound ) !== 1 || $brandFound[1][0] !== $value )
+		$brandWrong[] = $name;
+
+check( 'Nino.css: the eight colours of the two gradients are as the brand has them, gradient 1 from colour 1 to 2 and gradient 2 from 2 to 1, with the ink of the colour it starts on and no light-dark()'. ( $brandWrong === [] ? '' : ' - '. implode( ', ', $brandWrong ) ), $brandWrong === [] );
 
 // What the reset does for every page that a rule can hold - how it does it, which value and which declaration, is the stylesheet's to say: it answers a visitor who asked
 // for less motion, a control that has the focus has a ring in a colour of the brand, and no rule of it is !important, so that every later layer can overrule it
@@ -676,6 +716,9 @@ $ninoRules = static function( string $selector ) use ( $ninoCss ): string {
 check( 'a visitor who asked for less motion is answered: the reset has a block for prefers-reduced-motion', preg_match( '/@media \(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[^{}]*\{[^{}]+\}/', $ninoCss ) === 1 );
 check( 'every control that has the focus has a ring in a colour of the brand', preg_match( '/outline:[^;]*var\(--brand-[a-z0-9-]+\)/', $ninoRules( ':focus-visible' ) ) === 1 );
 check( 'no rule of the reset is !important: a later layer overrules it with a plain selector', str_contains( (string) preg_replace( '~/\*.*?\*/~s', '', $ninoCss ), '!important' ) === false );
+$bodyRule = preg_match( '/\n\tbody \{\n(.*?)\n\t\}/s', $ninoCss, $bodyFound ) === 1 ? $bodyFound[1] : '';
+check( 'body paints the colour of the ground and not the whole background: the shorthand would reset the picture of a page look on a gradient ground',
+	preg_match( '/\n\t\tbackground-color:\s*var\(--brand-ground\);/', $bodyRule ) === 1 && preg_match( '/(?<![-\w])background:/', $bodyRule ) !== 1 );
 
 echo "\n";
 
@@ -2504,10 +2547,10 @@ foreach( glob( __DIR__. '/fixtures/kit/Kit/groups/*/part/part.css' ) ?: [] as $f
 // The lines of the parts that are the parts' alone: a line the reset or the site's own stylesheet says as well is no mark of a feature
 $sharedCss = (string) file_get_contents( dirname( __DIR__ ). '/_nino/Nino.css' ). $baseCss;
 $partRules = array_filter( array_map( 'trim', explode( "\n", $partCss ) ), static fn( string $line ): bool => strlen( $line ) > 30 && preg_match( '/^[.a-z:][^{]*\{.*\}$/', $line ) === 1 && str_contains( $sharedCss, $line ) === false );
-check( 'the style bundle of a fresh starter site is the reset and the stylesheet of the site: no look of the form, no group of a feature is registered, it carries no line of a part of one ('. count( $partRules ). ' lines of the parts of the test feature looked for), and it is at most 20 KB (20303 bytes measured); Nino.css alone is at most 13 KB; the look of the form is the bundle of the module',
-	strlen( $keysBundle ) > 15000 && strlen( $keysBundle ) <= 20 * 1024 && str_contains( $keysBundle, '.site-header' ) === true && str_contains( $keysBundle, '.nino-form' ) === false && str_contains( $keysFormBundle, '.nino-form' ) === true && str_contains( $keysBundle, '--brand-color-1' ) === true
+check( 'the style bundle of a fresh starter site is the reset and the stylesheet of the site: no look of the form, no group of a feature is registered, it carries no line of a part of one ('. count( $partRules ). ' lines of the parts of the test feature looked for), and it is at most 23 KB (22910 bytes measured); Nino.css alone is at most 16 KB; the look of the form is the bundle of the module',
+	strlen( $keysBundle ) > 15000 && strlen( $keysBundle ) <= 23 * 1024 && str_contains( $keysBundle, '.site-header' ) === true && str_contains( $keysBundle, '.nino-form' ) === false && str_contains( $keysFormBundle, '.nino-form' ) === true && str_contains( $keysBundle, '--brand-color-1' ) === true
 	&& \Nino\Components::groups( $keysBuilt ) === [] && count( $partRules ) > 10 && array_filter( $partRules, static fn( string $line ): bool => str_contains( $keysBundle, $line ) === true ) === []
-	&& filesize( dirname( __DIR__ ). '/_nino/Nino.css' ) <= 13 * 1024 );
+	&& filesize( dirname( __DIR__ ). '/_nino/Nino.css' ) <= 16 * 1024 );
 // The look of the fields: the bundle of the form module gives a field the four tokens of the page, the fill by a style query for each word but ground, and the button and the message the radius of the page; the form, its label and its fields have no weight of their own, so that a part that carries .nino-form wins
 $fieldRule = preg_match( '/\n(:where\( \.nino-form \) :where\( input[^{]*\) \{[^}]*\})/', $keysFormBundle, $fieldFound ) === 1 ? $fieldFound[1] : '';
 $submitRule = preg_match( '/\n(\.nino-form-submit \{[^}]*\})/', $keysFormBundle, $submitFound ) === 1 ? $submitFound[1] : '';

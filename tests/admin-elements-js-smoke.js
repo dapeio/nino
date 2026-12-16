@@ -1461,6 +1461,29 @@ const asking = ( w ) => { const top = w.asking(); return top === null ? null : {
 	check( 'a file the server refuses is said at the file field, the picture that was there stays and no toast says anything; what was typed stays', w.sentences( d ).length === 1 && w.sentences( d )[0].parentNode !== null && tag( ff(), 'p' ).concat( byClass( ff(), 'nino-admin-field-error' ) ).length > 0 && previews()[0].src === '/images/elements/gallery/pic.400x300.png' && w.toasts.length === 0
 		&& w.requests[0].payload.stamp === 'S1' && w.field( d, 'title' ).value === 'Bild 2' );
 
+	// a photo is scaled down by fitImage() before it is sent: the field sets no byte limit of its own, says so as its note, and sends the file fitImage() gives
+	const noteOf = byClass( ff(), 'nino-admin-field-note' )[0].textContent;
+	check( 'the note of an image field is the size of the picture and the sentence that large photos are scaled down - joined by one full stop, no double one - and not the limits', noteOf === text('/_admin/common/label/image-target')+ ' 400 × 300 px. '+ text('/_admin/common/hint/upload-scaled') && noteOf.indexOf('..') === -1 );
+	w.forget();
+	const big = { name : 'big.jpg', size : 5000, type : 'image/jpeg' };
+	choose( big );
+	check( 'a file above the limit of the server is not refused by the field for its weight: it is the check of the building block that says so, with the sentence of the server', w.requests.length === 0 && w.sentences( d ).length === 1
+		&& w.sentences( d )[0].textContent === w.h.ui.api.errorText( 400, { code : 'image_too_large', params : [ w.h.ui.megabytes( 1000 ) ] } ) && w.sentences( d )[0].textContent !== w.h.ui.format( text('/_admin/common/error/file-too-large'), w.h.ui.megabytes( 1000 ) ) );
+
+	const fitImage = w.h.ui.fitImage;
+	const smaller = { name : 'big.jpg', size : 400, type : 'image/jpeg' };
+	let wanted = 'none';
+	w.h.ui.fitImage = ( file, want, done ) => { wanted = want; done( smaller, null ) };
+	w.forget();
+	choose( big );
+	check( 'the file that is sent is the one fitImage() gives, and the size it is asked for is the one of the field', w.requests.length === 1 && w.requests[0].file === smaller && wanted?.width === 400 && wanted?.height === 300 );
+	shoot( 400, { error : 'the image was refused', code : 'image_type' } );
+	w.h.ui.fitImage = ( file, want, done ) => done( null, { code : 'image_heic', params : [], error : 'HEIC sentence' } );
+	w.forget();
+	choose( { name : 'a.heic', size : 400, type : 'image/heic' } );
+	check( 'a refusal with the code image_heic is said as it stands, and nothing is sent', w.requests.length === 0 && byClass( ff(), 'nino-admin-field-error' ).some( el => el.textContent === 'HEIC sentence' ) && byClass( ff(), 'nino-admin-btn-secondary' )[0].disabled === false );
+	w.h.ui.fitImage = fitImage;
+
 	// another window changed the picture meanwhile: the question
 	w.forget();
 	choose( { name : 'b2.jpg', size : 1000, type : 'image/jpeg' } );
@@ -1470,12 +1493,16 @@ const asking = ( w ) => { const top = w.asking(); return top === null ? null : {
 	w.answerAsk('/_admin/common/label/cancel');
 	check( 'Cancel sends nothing, and keeps what was typed', w.requests.length === 1 && w.field( d, 'title' ).value === 'Bild 2' && byClass( ff(), 'nino-admin-btn-secondary' )[0].disabled === false );
 	w.forget();
+	const conflictCopy = { name : 'b2.jpg', size : 400, type : 'image/jpeg' };
+	w.h.ui.fitImage = ( file, want, done ) => done( conflictCopy, null );
 	choose( { name : 'b2.jpg', size : 1000, type : 'image/jpeg' } );
 	check( '...and the same file chosen once more is compared with what the record was drawn from, a conflict once more', w.requests[0].payload.stamp === 'S1' );
 	shoot( 409, { error : 'changed since it was read: photo', code : 'elements_image_changed', params : [ 'photo' ], field : 'photo', stored : { photo : 'S2' } } );
 	w.forget();
 	w.answerAsk('/_admin/common/conflict/overwrite');
 	check( 'Overwrite sends the file once more with what the refusal said the server holds, the decision to go ahead', w.requests.length === 1 && w.requests[0].action === 'elements/uploadimage' && w.requests[0].payload.stamp === 'S2' && w.requests[0].file.name === 'b2.jpg' );
+	check( '...and it is the copy fitImage() gave that goes out with the retry, not the file that was chosen', w.requests[0].file === conflictCopy );
+	w.h.ui.fitImage = fitImage;
 	shoot( 200, { filename : 'elements/gallery/pic.400x300.png', url : '/images/elements/gallery/pic.400x300.png', stamp : 'S3' } );
 	check( '...the upload is done, the record is open, and the title that was typed is still there, unsaved', w.toasts.indexOf( text('/_admin/elements/msg/image-added') ) !== -1 && w.field( d, 'title' ).value === 'Bild 2' && w.h.dirty.isDirty( [ 'elements' ] ) === true && w.panel._imageStampOf( 'photo', 'de_DE' ) === 'S3' );
 	w.answer( 200, { columns : [ 'title' ], elements : [] } );

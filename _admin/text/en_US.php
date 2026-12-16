@@ -206,6 +206,8 @@ return [
 	'[[/_admin/common/error/manual]]'	=> 'The manual could not be loaded.',
 	'[[/_admin/common/error/offline]]'	=> 'No connection to the server. Check your network and try again.',
 	'[[/_admin/common/hint/upload]]'	=> 'Up to %s MB and %s megapixels.',
+	'[[/_admin/common/hint/upload-scaled]]'	=> 'Large photos are scaled down on upload.',
+	'[[/_admin/common/error/image-heic]]'	=> 'This format (HEIC) can\'t be read here. On your iPhone, set Settings › Camera › Formats to “Most Compatible”, or send the image as a JPEG.',
 	'[[/_admin/common/session/title]]'	=> 'Session expired',
 	'[[/_admin/common/session/expired]]'	=> 'Your session has expired. Log in again – your input is kept.',
 	'[[/_admin/common/session/user]]'	=> 'Email',

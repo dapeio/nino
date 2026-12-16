@@ -207,6 +207,8 @@ return [
 	'[[/_admin/common/error/manual]]'	=> 'Das Handbuch konnte nicht geladen werden.',
 	'[[/_admin/common/error/offline]]'	=> 'Keine Verbindung zum Server. Prüfe Deine Internetverbindung und versuch es noch einmal.',
 	'[[/_admin/common/hint/upload]]'	=> 'Bis zu %s MB und %s Megapixel.',
+	'[[/_admin/common/hint/upload-scaled]]'	=> 'Große Fotos werden beim Hochladen verkleinert.',
+	'[[/_admin/common/error/image-heic]]'	=> 'Dieses Format (HEIC) kann hier nicht gelesen werden. Stell auf dem iPhone unter Einstellungen › Kamera › Formate „Maximale Kompatibilität“ ein oder sende das Bild als JPEG.',
 	'[[/_admin/common/session/title]]'	=> 'Sitzung abgelaufen',
 	'[[/_admin/common/session/expired]]'	=> 'Deine Sitzung ist abgelaufen. Melde Dich erneut an – Deine Eingaben bleiben erhalten.',
 	'[[/_admin/common/session/user]]'	=> 'E-Mail',

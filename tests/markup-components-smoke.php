@@ -610,6 +610,11 @@ check( 'mod: a word of the answer of a component is the word of that component a
 $looked = \Nino\Components::looks( $appData, 'section-wrap' );
 check( 'looks() names the additions the component has, in the order of Components::MODS and each once; a component the hook gives none has an empty list',
 	$looked['mods'] === [ 'dense', 'airy', 'pill', 'caps', 'shadow' ] && \Nino\Components::looks( $appData, 'section-row' )['mods'] === [] && array_keys( $looked ) === [ 'standard', 'looks', 'grounds', 'mods' ] );
+// A word is the class <name>--mod-<word> and a call says one word per axis: a word that stood in two axes would be one class for both
+$modWords = array_merge( ...array_values( \Nino\Components::MODS ) );
+$modTwice = array_keys( array_filter( array_count_values( $modWords ), static fn( int $count ): bool => $count > 1 ) );
+check( 'MODS: a word stands in one axis only, and is a word of lower case letters, digits and hyphens'. ( $modTwice === [] ? '' : ' - in two axes: '. implode( ', ', $modTwice ) ),
+	$modTwice === [] && array_filter( $modWords, static fn( string $word ): bool => preg_match( '/^[a-z][a-z0-9-]*$/D', $word ) !== 1 ) === [] );
 $modHooked( [ 'caps', 'caps', 'pill' ] );
 check( 'mod: ...a word the answer names twice is one', \Nino\Components::looks( $appData, 'section-wrap' )['mods'] === [ 'pill', 'caps' ] );
 $said = $logged( static function() use ( $draw, &$out ): void {
@@ -1821,6 +1826,19 @@ $deep = '[rounder]'. str_repeat( '[rounder]', 5 ). '[text ~title]'. str_repeat( 
 check( 'a loop in a loop draws, and the depth of what is drawn is counted all the way down', $draw( $deep, [ 'template' => 'page-x', 'scope' => 'hero' ] ) === str_repeat( '<ul><li>', 6 ). '<p class="text">'. $title. '</p>'. str_repeat( '</li></ul>', 6 ) );
 $tooDeep = \Nino\Components::render( $appData, \Nino\Markup::parse( '[rounder][text ~title][/rounder]', \Nino\Components::containers( $appData ) ), [ 'template' => 'page-x', 'scope' => 'hero', 'depth' => \Nino\Markup::MAX_DEPTH ] );
 check( '...and a tree that is too deep draws nothing, there as everywhere', $tooDeep === '<ul><li></li></ul>' );
+
+echo "\nA container whose text is optional\n";
+check( 'validate() takes optional for a container of a text only, as true or false', ( \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'text', 'optional' => true ] )['optional'] ?? null ) === true
+	&& array_key_exists( 'optional', (array) \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'text', 'optional' => false ] ) ) === false
+	&& str_contains( (string) \Nino\Components::validate( 'x', [ 'label' => 'X', 'source' => 'text', 'optional' => true ] ), '"optional"' ) === true
+	&& str_contains( (string) \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'link', 'optional' => true ] ), '"optional"' ) === true
+	&& str_contains( (string) \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'text', 'optional' => 'yes' ] ), '"optional"' ) === true );
+\Nino\Components::addComponent( $appData, 'sheet', [ 'label' => 'Sheet', 'in' => [ 'flow' ], 'offers' => [], 'source' => 'text', 'optional' => true, 'format' => 'lines', 'template' => '<table data-v="[[value]]">[[content]]</table>' ] );
+\Nino\Components::addComponent( $appData, 'sheet-row', [ 'label' => 'Row', 'in' => [ 'sheet' ], 'template' => '<tr></tr>' ] );
+\Nino\Components::addComponent( $appData, 'note', [ 'label' => 'Note', 'in' => [ 'flow' ], 'source' => 'text', 'template' => '<i>[[value]]</i>' ] );
+check( 'a container whose text is optional and that holds something draws what it holds where its text is empty, with an empty value', $draw( '[sheet][sheet-row][/sheet]' ) === '<table data-v=""><tr></tr></table>' && $draw( '[sheet text=""][sheet-row][/sheet]' ) === '<table data-v=""><tr></tr></table>' );
+check( '...and draws its text and what it holds where it has both', $draw( '[sheet text="a"][sheet-row][/sheet]' ) === '<table data-v="a"><tr></tr></table>' );
+check( '...but draws nothing where it holds nothing and its text is empty, and a component whose text is not optional draws nothing for an empty text', $draw( '[sheet][/sheet]' ) === '' && $draw( '[sheet]' ) === '' && $draw( '[note]' ) === '' && $draw( '[note text=""]' ) === '' );
 
 echo "\n";
 
