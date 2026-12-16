@@ -2851,16 +2851,34 @@
 		 *	objects - shared by the Form and Newsletter modules' panels (see
 		 *	their assets/admin.js), no server endpoint needed since both panels
 		 *	already have the full entries array loaded for their list view.
-		 *	Column order follows the order the keys first appear in
+		 *	Column order follows the order the keys first appear in, or the
+		 *	order of options.columns where the caller names them.
+		 *
+		 *	A cell is decoded by default (see csvCell()), which is right for
+		 *	values stored escaped. A caller whose values are stored as they are
+		 *	- the source of a html field, a text with an '&' - passes
+		 *	{ decode : false } and gets every cell, the head included, with its
+		 *	entities as written (line breaks as LF, see csvCell()).
+		 *
+		 *	Without options.columns, no rows write no file. With it, the file has
+		 *	exactly that head, also for no rows; a key a row does not have is an
+		 *	empty cell, and a key of a row that the columns do not name is left out.
+		 *	With options.columns a row may also be an array of cells, in the order of the
+		 *	columns: its cells are written as they are, any number of them, more or fewer
+		 *	than the head, so that a head with two columns of one name, or none, loses nothing.
 		 *
 		 *	@param		{string}	filename			Download filename (eg. "newsletter.csv")
-		 *	@param		{Array}		rows					Array of plain objects; rows may differ in shape
+		 *	@param		{Array}		rows					Array of plain objects (rows may differ in shape), or with options.columns arrays of cells
+		 *	@param		{Object}	options				decode (default true): decode the entities of every cell; columns: the keys of the columns, in order
 		 *
 		 *	@return		void
 		 */
-		exportCsv : function( filename, rows ) {
+		exportCsv : function( filename, rows, options ) {
 
-			if( rows.length === 0 )
+			const cellOptions = { decode : options?.decode !== false };
+			const columns = Array.isArray( options?.columns ) ? options.columns : null;
+
+			if( rows.length === 0 && columns === null )
 				return;
 
 			// The union of every row's keys, in the order they first appear,
@@ -2870,15 +2888,19 @@
 			// forms carry and it does not was dropped from the export without
 			// a word, and one entry recorded before ids existed - no 'id', no
 			// 'form' - took those two columns down for every row below it
-			const headers = [];
-			rows.forEach( function( row ) {
-				Object.keys( row ).forEach( function( key ) {
-					if( headers.indexOf( key ) === -1 )
-						headers.push( key );
+			const headers = columns !== null ? columns.slice() : [];
+			if( columns === null )
+				rows.forEach( function( row ) {
+					Object.keys( row ).forEach( function( key ) {
+						if( headers.indexOf( key ) === -1 )
+							headers.push( key );
+					} );
 				} );
-			} );
-			const lines = [ headers.map( Nino.admin.csvCell ).join(',') ].concat(
-				rows.map( function( row ) { return headers.map( function( key ) { return Nino.admin.csvCell( row[key] ) } ).join(',') } )
+			const lines = [ headers.map( function( key ) { return Nino.admin.csvCell( key, cellOptions ) } ).join(',') ].concat(
+				rows.map( function( row ) {
+					const cells = columns !== null && Array.isArray( row ) ? row : headers.map( function( key ) { return row[key] } );
+					return cells.map( function( cell ) { return Nino.admin.csvCell( cell, cellOptions ) } ).join(',');
+				} )
 			);
 
 			// Leading BOM so Excel (still the most common CSV consumer) detects
@@ -2899,12 +2921,22 @@
 		 *	apostrophe is the convention spreadsheet apps use for explicit text;
 		 *	it also covers formula markers hidden behind whitespace.
 		 *
+		 *	The entities of the value are decoded first, for values stored escaped
+		 *	(a submission, a newsletter entry). A value stored as it is - the source
+		 *	of a html field, 'R&D' - is passed with { decode : false } and keeps its
+		 *	entities as written, its line breaks as LF; the formula guard and the quoting apply either way.
+		 *
 		 *	@param		{*}	value
+		 *	@param		{Object}	options				decode (default true): decode the entities of the value
 		 *
 		 *	@return		{string}
 		 */
-		csvCell : function( value ) {
-			let str = Nino.admin.decodeEntities( String( value ?? '' ) );
+		csvCell : function( value, options ) {
+			const text = String( value ?? '' );
+			// The decoded cell comes out of a textarea (see decodeEntities()), which turns CRLF and a lone CR into LF
+			// and drops NUL - measured in Chromium. A cell written as stored goes through the same two steps and
+			// nothing else, so that the bytes of a file do not depend on whether its cell was decoded
+			let str = options?.decode === false ? text.replace( /\r\n?/g, '\n' ).replace( /\0/g, '' ) : Nino.admin.decodeEntities( text );
 			if( /^[\t\r\n ]*[=+\-@]/.test( str ) === true )
 				str = "'"+ str;
 			return /["\r\n,]/.test( str ) ? '"'+ str.replace( /"/g, '""' )+ '"' : str;

@@ -2507,7 +2507,7 @@ namespace Nino {
 		 *	says. With $forPath the name is made into the path of a picture: it is then held to the rule of a new
 		 *	element's name, which keeps a '..' or a control character out of a file name
 		 *
-		 *	@internal	Internal to the kernel and the workbench's Elements panel
+		 *	A feature that makes elements of its own asks it too: $forPath is the rule of the name of a new element
 		 *
 		 *	@param		string		$slug					The element's name within the type
 		 *	@param		bool			$forPath			true where a file name is made of it

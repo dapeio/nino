@@ -156,6 +156,50 @@ editor.exportCsv( 'submissions.csv', [
 check( 'a csv export carries every row\'s columns, not the first row\'s',
 	exported === '\uFEFFid,form,name,company,note\r\n1,contact,Ada,,\r\n2,quote,,Acme,\r\n,,,,written before ids existed' );
 
+/*	A cell as stored. csvCell() decodes the entities of a value stored escaped (a submission); a value stored as it is - the source of
+	a html field, 'R&D' - is passed with { decode : false } and is the cell as written. The decoder here is the one of the shell's own
+	decodeEntities() for these entities	*/
+editor.decodeEntities = function( value ) { return value.replace( /&lt;/g, '<' ).replace( /&gt;/g, '>' ).replace( /&amp;/g, '&' ) };
+check( 'a cell decodes its entities by default', editor.csvCell('<p>a &amp; b</p>') === '<p>a & b</p>' && editor.csvCell('R&amp;D') === 'R&D' && editor.csvCell('&lt;b&gt;x&lt;/b&gt;') === '<b>x</b>' );
+check( 'a cell with decode false is written as it is', editor.csvCell( '<p>a &amp; b</p>', { decode : false } ) === '<p>a &amp; b</p>' && editor.csvCell( 'R&D', { decode : false } ) === 'R&D' && editor.csvCell( '<b>x</b>', { decode : false } ) === '<b>x</b>' );
+check( 'the formula guard and the quoting apply to a literal cell too', editor.csvCell( '=1,"2"', { decode : false } ) === '"\'=1,""2"""' && editor.csvCell( '&#61;x', { decode : false } ) === '&#61;x' );
+
+editor.exportCsv( 'a.csv', [ { html : '<p>a &amp; b</p>', t : 'R&D' } ], { decode : false } );
+check( 'an export with decode false writes the cells as stored', exported === '\uFEFFhtml,t\r\n<p>a &amp; b</p>,R&D' );
+editor.exportCsv( 'a.csv', [ { html : '<p>a &amp; b</p>', t : 'R&amp;D' } ] );
+check( '...and an export without options decodes them', exported === '\uFEFFhtml,t\r\n<p>a & b</p>,R&D' );
+
+exported = 'untouched';
+editor.exportCsv( 'a.csv', [] );
+editor.exportCsv( 'a.csv', [], {} );
+check( 'no rows and no columns write no file', exported === 'untouched' );
+editor.exportCsv( 'a.csv', [], { columns : [ 'uri', 'title' ] } );
+check( 'columns and no rows write a file with only the head', exported === '\uFEFFuri,title' );
+editor.exportCsv( 'a.csv', [ { title : 'T', extra : 'x' }, { uri : '/a' } ], { columns : [ 'uri', 'title' ] } );
+check( 'with columns they decide the columns and their order; a key a row lacks is an empty cell', exported === '\uFEFFuri,title\r\n,T\r\n/a,' );
+editor.exportCsv( 'a.csv', [ [ 'a', 'b', 'c' ], [ 'd' ], [ 'x&y', '=z' ] ], { columns : [ '', '', 'n,n' ], decode : false } );
+check( 'with columns a row may be an array of cells, any number of them, and a head may repeat or lack a name',
+	exported === '\uFEFF,,"n,n"\r\na,b,c\r\nd\r\nx&y,\'=z' );
+
+/*	The decoded cell of a textarea has LF for CRLF and for a lone CR, and no NUL (measured in Chromium); a cell as stored has the same */
+const lit = { decode : false };
+check( 'a literal cell has the line breaks of a decoded one: CRLF and a lone CR are LF',
+	editor.csvCell( 'line1\r\nline2', lit ) === '"line1\nline2"' && editor.csvCell( 'a\rb', lit ) === '"a\nb"' && editor.csvCell( 'a\r', lit ) === '"a\n"' );
+check( '...a break before a formula marker is still guarded', editor.csvCell( '\r\n=x', lit ) === "\"'\n=x\"" );
+check( '...and NUL is dropped', editor.csvCell( 'a\0b', lit ) === 'ab' );
+
+check( 'array rows without columns are padded to the union of their keys',
+	( function() { editor.exportCsv( 'a.csv', [ [ 'a' ], [ 'b', 'c', 'd' ] ] ); return exported === '\uFEFF0,1,2\r\na,,\r\nb,c,d' } )() );
+
+editor.exportCsv( 'a.csv', [], { columns : [ 'a &amp; b', 'R&D' ] } );
+check( 'a head cell is decoded by default', exported === '\uFEFFa & b,R&D' );
+editor.exportCsv( 'a.csv', [], { columns : [ 'a &amp; b', 'R&D' ], decode : false } );
+check( '...and kept as it is with decode false', exported === '\uFEFFa &amp; b,R&D' );
+editor.exportCsv( 'a.csv', [ [ 'a', 'b', 'c' ] ], { columns : [ 'x' ] } );
+check( 'an array row with more cells than the head is written whole', exported === '\uFEFFx\r\na,b,c' );
+editor.exportCsv( 'a.csv', [ [ null, 'b', undefined ] ], { columns : [ 'x', 'y', 'z' ], decode : false } );
+check( 'null and undefined in a literal array row are empty cells', exported === '\uFEFFx,y,z\r\n,b,' );
+
 /*	The workbench listens for input, change and click on the page wrap, not on the pane alone: the record dialog of
 	Nino.adminUi.record() hangs in #admin-page-wrap, outside #admin-content-wrap. A page of its own with both wraps,
 	the real scripts, and a bubbling that walks the parents of the target the way a browser does	*/
