@@ -610,6 +610,11 @@ check( 'mod: a word of the answer of a component is the word of that component a
 $looked = \Nino\Components::looks( $appData, 'section-wrap' );
 check( 'looks() names the additions the component has, in the order of Components::MODS and each once; a component the hook gives none has an empty list',
 	$looked['mods'] === [ 'dense', 'airy', 'pill', 'caps', 'shadow' ] && \Nino\Components::looks( $appData, 'section-row' )['mods'] === [] && array_keys( $looked ) === [ 'standard', 'looks', 'grounds', 'mods' ] );
+// A word is the class <name>--mod-<word> and a call says one word per axis: a word that stood in two axes would be one class for both
+$modWords = array_merge( ...array_values( \Nino\Components::MODS ) );
+$modTwice = array_keys( array_filter( array_count_values( $modWords ), static fn( int $count ): bool => $count > 1 ) );
+check( 'MODS: a word stands in one axis only, and is a word of lower case letters, digits and hyphens'. ( $modTwice === [] ? '' : ' - in two axes: '. implode( ', ', $modTwice ) ),
+	$modTwice === [] && array_filter( $modWords, static fn( string $word ): bool => preg_match( '/^[a-z][a-z0-9-]*$/D', $word ) !== 1 ) === [] );
 $modHooked( [ 'caps', 'caps', 'pill' ] );
 check( 'mod: ...a word the answer names twice is one', \Nino\Components::looks( $appData, 'section-wrap' )['mods'] === [ 'pill', 'caps' ] );
 $said = $logged( static function() use ( $draw, &$out ): void {

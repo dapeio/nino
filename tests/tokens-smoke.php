@@ -192,6 +192,26 @@ check( '...and nothing else: no colour value, no other role, no other font, no v
 check( 'a kind that is none, or no kind, has no value',
 	\Nino\Components::validValue( [ 'kind' => 'size', 'default' => '1rem' ], '1rem' ) === false && \Nino\Components::validValue( [ 'default' => '1rem' ], '1rem' ) === false && \Nino\Components::validValue( [ 'kind' => 5 ], '1rem' ) === false );
 
+// A gradient is none, or a gradient of the page: its value is the word and what is written is none or var(--page-gradient-<n>), and beside it the writing that is readable on it
+$gradient = tokenOf( 'gradient', 'none', [ 'token' => '--tidy-gradient' ] );
+
+check( 'a gradient is none, gradient-1 or gradient-2, written as none or var(--page-gradient-<n>), and nothing else: no other word, no value of a gradient, no number, no other spelling',
+	array_filter( [ 'none' => 'none', 'gradient-1' => 'var(--page-gradient-1)', 'gradient-2' => 'var(--page-gradient-2)' ], static fn( string $written, string $word ): bool => \Nino\Components::validValue( $gradient, $word ) !== true || \Nino\Components::written( $gradient, $word ) !== $written, ARRAY_FILTER_USE_BOTH ) === []
+	&& array_filter( [ 'gradient-3', 'gradient', 'Gradient-1', 'gradient-1 ', 'initial', 'linear-gradient(red, blue)', 'var(--page-gradient-1)', '1', '', "gradient-1\n" ], static fn( string $value ): bool => \Nino\Components::validValue( $gradient, $value ) === true ) === []
+	&& array_filter( [ 1, null, true, [ 'none' ] ], static fn( mixed $value ): bool => \Nino\Components::validValue( $gradient, $value ) === true ) === []
+	&& tokenWritten( $gradient, 'gradient-3' ) === \InvalidArgumentException::class );
+check( '...siblings(): a gradient has the writing on it, --<token>-on, var(--page-gradient-<n>-on) for a gradient and initial for none - a custom property is inherited, so that none that left it out would keep the writing of :root',
+	\Nino\Components::siblings( $gradient, 'gradient-1' ) === [ '--tidy-gradient-on' => 'var(--page-gradient-1-on)' ] && \Nino\Components::siblings( $gradient, 'gradient-2' ) === [ '--tidy-gradient-on' => 'var(--page-gradient-2-on)' ]
+	&& \Nino\Components::siblings( $gradient, 'none' ) === [ '--tidy-gradient-on' => 'initial' ] );
+check( '...and every other kind has none: a space, a text, a length, a number, a time, a choice, a colour and a font give an empty list, and a value that is none throws like written() does',
+	\Nino\Components::siblings( tokenOf( 'space' ), '120%' ) === [] && \Nino\Components::siblings( tokenOf( 'text' ), '2rem' ) === [] && \Nino\Components::siblings( tokenOf( 'length' ), '2px' ) === []
+	&& \Nino\Components::siblings( tokenOf( 'number', '1', [ 'min' => 1, 'max' => 2, 'step' => 1 ] ), '2' ) === [] && \Nino\Components::siblings( tokenOf( 'time' ), '1s' ) === [] && \Nino\Components::siblings( $choice, 'none' ) === []
+	&& \Nino\Components::siblings( tokenOf( 'colour' ), 'ink' ) === [] && \Nino\Components::siblings( tokenOf( 'font' ), 'mono' ) === []
+	&& ( static function() use ( $gradient ): string { try { \Nino\Components::siblings( $gradient, 'gradient-3' ); } catch( \InvalidArgumentException ) { return 'thrown'; } return 'silent'; } )() === 'thrown' );
+check( 'validateGroup() takes a token of the kind gradient with no key but token, label and kind, and keeps it',
+	is_array( $group( 'gradient' ) ) === true && array_keys( $group( 'gradient' )['tokens']['one.name'] ) === [ 'token', 'label', 'kind' ] && is_string( $group( 'gradient', [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] ) ) === true
+	&& is_string( $group( 'gradient', [ 'min' => 0 ] ) ) === true && str_contains( (string) $group( 'nothing' ), 'gradient' ) === true );
+
 echo "\n";
 echo "Components::written() - the tokens of a group as the register gives them, and the tokens of the page\n";
 
@@ -205,11 +225,11 @@ check( 'a token as the register gives it - with the default of the first :root r
 
 $page = \Nino\Components::PAGE;
 
-check( 'the page has 22 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, a choice has options, no other has either',
-	count( $page ) === 22 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
-	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['min'] ) === true ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text' ]
-	&& array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text' ]
-	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['options'] ) === true ) ) === [ '--page-field-fill' ] && array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'choice' ) ) === [ '--page-field-fill' ]
+check( 'the page has 30 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, a choice has options, no other has either',
+	count( $page ) === 30 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['min'] ) === true ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end' ]
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end' ]
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['options'] ) === true ) ) === [ '--page-field-fill', '--page-gradient-1', '--page-gradient-2' ] && array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'choice' ) ) === [ '--page-field-fill', '--page-gradient-1', '--page-gradient-2' ]
 	&& array_keys( $page )[4] === '--page-space-spread' && array_keys( $page )[3] === '--page-space-1' && array_intersect_key( $page, array_flip( [ '--page-space-2', '--page-space-3', '--page-space-4', '--page-space-5', '--page-space-6' ] ) ) === []
 	&& $page['--page-space-spread']['min'] === .25 && $page['--page-space-spread']['max'] === 2 && $page['--page-space-spread']['step'] === .05 && $page['--page-space-spread']['value'] === '1'
 	&& $page['--page-leading']['min'] === .8 && $page['--page-leading']['max'] === 2.4 && $page['--page-leading']['step'] === .05 && $page['--page-weight-title']['min'] === 100 && $page['--page-weight-text']['max'] === 900 && $page['--page-weight-text']['step'] === 100 );
@@ -284,10 +304,13 @@ foreach( \Nino\Components::PAGE as $name => $token ) {
 	// Space 1 and the six texts are written with the factor of the brand of their kind; the others - the gutter and the scroll pad, which read a space that has it - as they are
 	$expected = preg_match( '/^--page-(?:(space)-1|(text)-\d)$/D', $name, $kind ) === 1 ? 'calc( '. $token['value']. ' * var(--brand-scale-'. ( $kind[1] !== '' ? $kind[1] : $kind[2] ). ') )' : $token['value'];
 
-	if( isset( $root[$name] ) === false )
-		$missing[] = $name;
-	elseif( $root[$name] !== $expected )
-		$differing[] = $name. ': "'. $root[$name]. '" is not "'. $expected. '"';
+	// An entry whose custom property is not its key says 'token': the switch of a gradient is read at --page-gradient-<n>-off, and its key is the gradient that Nino.css works out
+	$property = $token['token'] ?? $name;
+
+	if( isset( $root[$property] ) === false )
+		$missing[] = $property;
+	elseif( $root[$property] !== $expected )
+		$differing[] = $property. ': "'. $root[$property]. '" is not "'. $expected. '"';
 }
 
 check( 'every token of the list is in the first :root rule of Nino.css'. ( $missing === [] ? '' : ' - missing: '. implode( ', ', $missing ) ), $missing === [] );
@@ -306,10 +329,20 @@ check( 'space 2 to 6 are in the rule with the formula calc( var(--page-space-1) 
 	&& preg_match_all( '/--brand-scale-space/', implode( ' ', array_intersect_key( $root, array_flip( array_map( static fn( int $step ): string => '--page-space-'. $step, array_keys( $ratios ) ) ) ) ) ) === 0 );
 check( 'space 1 has the factor of the brand once, and the rule has the multiplier at 1', ( $root['--page-space-1'] ?? '' ) === 'calc( .25rem * var(--brand-scale-space) )' && ( $root['--page-space-spread'] ?? '' ) === '1' );
 
-$unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && isset( \Nino\Components::PAGE[$name] ) === false && preg_match( '/^--page-(?:space-[2-6]|gradient-[12](?:-angle|-start|-end)?)$/D', $name ) !== 1 ) );
+$known = array_merge( array_keys( \Nino\Components::PAGE ), array_filter( array_column( \Nino\Components::PAGE, 'token' ) ) );
+$unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && in_array( $name, $known, true ) === false && preg_match( '/^--page-(?:space-[2-6]|gradient-[12]-on)$/D', $name ) !== 1 ) );
+// The writing on a gradient of the page is no token of the list either: Nino.css sets it to the writing of the brand, the switch of the gradient sets it beside itself (siblings())
+$gradientInk = [];
 
-check( 'every token of the page in that rule is in the list, but space 2 to 6 and the gradients (shape and value)'. ( $unknown === [] ? '' : ' - not in it: '. implode( ', ', $unknown ) ), $unknown === [] );
-// The gradients of the page are no tokens of the list either: the shape is three numbers each, the value is worked out of them and the colours of the brand, a no of the brand before a no of the page
+foreach( [ 1, 2 ] as $number )
+	if( ( $root['--page-gradient-'. $number. '-on'] ?? '' ) !== 'var(--brand-on-gradient-'. $number. ')' || isset( \Nino\Components::PAGE['--page-gradient-'. $number. '-on'] ) === true )
+		$gradientInk[] = '--page-gradient-'. $number. '-on: "'. ( $root['--page-gradient-'. $number. '-on'] ?? 'missing' ). '"';
+
+check( 'the writing on each gradient of the page is --page-gradient-<n>-on in the rule, var(--brand-on-gradient-<n>), and no token of the list'. ( $gradientInk === [] ? '' : ' - '. implode( '; ', $gradientInk ) ), $gradientInk === [] );
+
+check( 'every token of the page in that rule is in the list - by its key, or by its token where the entry says one - but space 2 to 6'. ( $unknown === [] ? '' : ' - not in it: '. implode( ', ', $unknown ) ), $unknown === [] );
+// The gradients of the page: the shape is three numbers each, the value is worked out of them and the colours of the brand, a no of the brand before a no of the page, and the entry of the list that
+// has the key of the value is the switch, which sets the no of the page
 $gradientShape = [];
 $gradientValues = [];
 
@@ -325,10 +358,22 @@ foreach( [ 1, 2 ] as $number ) {
 		$gradientValues[] = '--page-gradient-'. $number. ': "'. ( $root['--page-gradient-'. $number] ?? 'missing' ). '"';
 }
 
-check( 'the gradients of the page: angle 135, start 0 and end 100 without a unit, in the rule and not in the list'. ( $gradientShape === [] ? '' : ' - '. implode( '; ', $gradientShape ) ),
-	$gradientShape === [] && array_intersect_key( \Nino\Components::PAGE, array_flip( [ '--page-gradient-1', '--page-gradient-2', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end' ] ) ) === [] );
-check( 'each gradient of the page is the linear gradient of the shape (the unit in the value) and the colours of the brand, behind the no of the brand and the no of the page, which stand with a fallback only, none of the four set in the rule'. ( $gradientValues === [] ? '' : ' - '. implode( '; ', $gradientValues ) ),
-	$gradientValues === [] && array_intersect_key( $root, array_flip( [ '--brand-gradient-1-off', '--brand-gradient-2-off', '--page-gradient-1-off', '--page-gradient-2-off' ] ) ) === [] );
+$gradientEntries = array_intersect_key( \Nino\Components::PAGE, array_flip( [ '--page-gradient-1', '--page-gradient-2', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end' ] ) );
+$gradientKinds = array_map( static fn( array $token ): string => $token['kind']. ' '. ( $token['token'] ?? '' ). ' '. $token['value'], $gradientEntries );
+
+check( 'the gradients of the page: angle 135, start 0 and end 100 without a unit, in the rule, and in the list as numbers of 0 to 360 and 0 to 100 by 1 and as the switch of each gradient, a choice of initial and none that sets --page-gradient-<n>-off'. ( $gradientShape === [] ? '' : ' - '. implode( '; ', $gradientShape ) ),
+	$gradientShape === [] && array_values( $gradientKinds ) === [ 'choice --page-gradient-1-off initial', 'number  135', 'number  0', 'number  100', 'choice --page-gradient-2-off initial', 'number  135', 'number  0', 'number  100' ]
+	&& array_keys( $gradientEntries['--page-gradient-1']['options'] ) === [ 'initial', 'none' ] && array_keys( $gradientEntries['--page-gradient-2']['options'] ) === [ 'initial', 'none' ]
+	&& $gradientEntries['--page-gradient-1-angle']['min'] === 0 && $gradientEntries['--page-gradient-1-angle']['max'] === 360 && $gradientEntries['--page-gradient-2-end']['max'] === 100 && $gradientEntries['--page-gradient-2-start']['step'] === 1 );
+check( 'each gradient of the page is the linear gradient of the shape (the unit in the value) and the colours of the brand, behind the no of the brand and the no of the page: the page says initial, which leaves the fallback, the brand sets no no'. ( $gradientValues === [] ? '' : ' - '. implode( '; ', $gradientValues ) ),
+	$gradientValues === [] && array_intersect_key( $root, array_flip( [ '--brand-gradient-1-off', '--brand-gradient-2-off' ] ) ) === [] && ( $root['--page-gradient-1-off'] ?? '' ) === 'initial' && ( $root['--page-gradient-2-off'] ?? '' ) === 'initial' );
+check( 'a switch of the gradients of the page takes initial and none, and a theme can set none: the word is written as it is, and no other word, nor the gradient itself, is a value',
+	array_filter( [ '--page-gradient-1', '--page-gradient-2' ], static fn( string $key ): bool => \Nino\Components::validValue( $gradientEntries[$key], 'initial' ) !== true || \Nino\Components::validValue( $gradientEntries[$key], 'none' ) !== true
+		|| \Nino\Components::written( $gradientEntries[$key], 'none' ) !== 'none' || \Nino\Components::written( $gradientEntries[$key], 'initial' ) !== 'initial' || \Nino\Components::validValue( $gradientEntries[$key], 'inherit' ) !== false
+		|| \Nino\Components::validValue( $gradientEntries[$key], 'linear-gradient(red, blue)' ) !== false || \Nino\Components::siblings( $gradientEntries[$key], 'none' ) !== [ '--page-gradient-'. $key[-1]. '-on' => 'initial' ] || \Nino\Components::siblings( $gradientEntries[$key], 'initial' ) !== [ '--page-gradient-'. $key[-1]. '-on' => 'var(--brand-on-gradient-'. $key[-1]. ')' ] ) === []
+	&& \Nino\Components::validValue( $gradientEntries['--page-gradient-1-angle'], '90' ) === true && \Nino\Components::validValue( $gradientEntries['--page-gradient-1-angle'], '361' ) === false
+	&& \Nino\Components::validValue( $gradientEntries['--page-gradient-1-angle'], '90deg' ) === false && \Nino\Components::validValue( $gradientEntries['--page-gradient-1-start'], '0' ) === true
+	&& \Nino\Components::validValue( $gradientEntries['--page-gradient-1-end'], '101' ) === false && \Nino\Components::written( $gradientEntries['--page-gradient-2-end'], '60' ) === '60' );
 check( '...what the rules of Nino.css set outside of it, --page-bleed and --page-motion under reduced motion, are no tokens of the list', isset( \Nino\Components::PAGE['--page-bleed'] ) === false && isset( $root['--page-bleed'] ) === false );
 
 ninoDone( $app );

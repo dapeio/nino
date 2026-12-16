@@ -139,8 +139,12 @@ namespace Nino {
 		public const int TOKENS = 24;
 		public const int FORM = 2;
 
-		// The kinds of a token: what a theme may set as its value, see validValue() and written()
-		public const array KINDS = [ 'space', 'text', 'length', 'number', 'time', 'choice', 'colour', 'font' ];
+		// The kinds of a token: what a theme may set as its value, see validValue() and written(). A token of the kind gradient takes none or one of
+		// the two gradients of the page, GRADIENTS, and writes the writing that stands on it beside it, see siblings()
+		public const array KINDS = [ 'space', 'text', 'length', 'number', 'time', 'choice', 'colour', 'font', 'gradient' ];
+
+		// The words a token of the kind gradient takes: none, or the gradient of the page of that number
+		public const array GRADIENTS = [ 'none', 'gradient-1', 'gradient-2' ];
 
 		// The words a token of the kind colour and a token of the kind font take: each is written as the custom property of the brand of its name
 		public const array COLOURS = [ 'ink', 'ink-quiet', 'accent', 'second', 'line', 'ground' ];
@@ -166,7 +170,12 @@ namespace Nino {
 		// The tokens of the page - the first :root rule of Nino.css - by name: the kind, the words, and the value Nino.css gives the token before
 		// the factor of the brand (--brand-scale-text, --brand-scale-space) is put on it. A token cannot be worked out of itself, so that the
 		// value is held here, and written() writes it out. Space 2 to 6 are no tokens: Nino.css works them out of space 1 and the multiplier
-		// --page-space-spread. A token of the kind choice (--page-field-fill) has 'options', its words to a label: a word is no CSS value, so that a part reads it with a style query. A suite holds Nino.css and this list to each other
+		// --page-space-spread. A token of the kind choice (--page-field-fill) has 'options', its words to a label: a word is no CSS value, so that a part reads it with a style query. A suite holds Nino.css and this list to each other.
+		// The two gradients of the page are the custom properties --page-gradient-<n>, which Nino.css works out of the angle and the two stops, three numbers with no unit,
+		// and of the colours of the brand. A theme sets those three and a switch. An entry says 'token' where the custom property it sets is not its key: the switch of a gradient
+		// is the entry --page-gradient-<n> (its name as a token of a theme is page.gradient-<n>) and sets --page-gradient-<n>-off, initial for on and none for off, never the
+		// gradient itself, so that a no of the theme is a word and no value that could be wrong
+		// and says 'beside' for the writing on the gradient, --page-gradient-<n>-on, which Nino.css sets to the writing of the brand and which siblings() sets to initial where the switch is off
 		public const array PAGE = [
 			'--page-size'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Schriftgröße der Seite', 'en_US' => 'Size of the page' ], 'value' => '100%' ],
 			'--page-width'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Breite der Seite', 'en_US' => 'Width of the page' ], 'value' => '72rem' ],
@@ -193,6 +202,16 @@ namespace Nino {
 				'ink' => [ 'de_DE' => 'Tinte', 'en_US' => 'Ink' ], 'none' => [ 'de_DE' => 'Nur Linie unten', 'en_US' => 'Line below only' ] ] ],
 			'--page-motion'	=> [ 'kind' => 'time', 'label' => [ 'de_DE' => 'Dauer der Bewegung', 'en_US' => 'Duration of motion' ], 'value' => '.15s' ],
 			'--page-scroll-pad'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand beim Anspringen', 'en_US' => 'Distance kept from the top when jumping to a place' ], 'value' => 'calc( 3rem + 2 * var(--page-space-3) )' ],
+			'--page-gradient-1'	=> [ 'kind' => 'choice', 'token' => '--page-gradient-1-off', 'beside' => [ 'property' => '--page-gradient-1-on', 'on' => 'var(--brand-on-gradient-1)' ], 'label' => [ 'de_DE' => 'Verlauf 1', 'en_US' => 'Gradient 1' ], 'value' => 'initial', 'options' => [
+				'initial' => [ 'de_DE' => 'An', 'en_US' => 'On' ], 'none' => [ 'de_DE' => 'Aus', 'en_US' => 'Off' ] ] ],
+			'--page-gradient-1-angle'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Winkel von Verlauf 1', 'en_US' => 'Angle of gradient 1' ], 'value' => '135', 'min' => 0, 'max' => 360, 'step' => 1 ],
+			'--page-gradient-1-start'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Beginn von Verlauf 1', 'en_US' => 'Start of gradient 1' ], 'value' => '0', 'min' => 0, 'max' => 100, 'step' => 1 ],
+			'--page-gradient-1-end'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Ende von Verlauf 1', 'en_US' => 'End of gradient 1' ], 'value' => '100', 'min' => 0, 'max' => 100, 'step' => 1 ],
+			'--page-gradient-2'	=> [ 'kind' => 'choice', 'token' => '--page-gradient-2-off', 'beside' => [ 'property' => '--page-gradient-2-on', 'on' => 'var(--brand-on-gradient-2)' ], 'label' => [ 'de_DE' => 'Verlauf 2', 'en_US' => 'Gradient 2' ], 'value' => 'initial', 'options' => [
+				'initial' => [ 'de_DE' => 'An', 'en_US' => 'On' ], 'none' => [ 'de_DE' => 'Aus', 'en_US' => 'Off' ] ] ],
+			'--page-gradient-2-angle'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Winkel von Verlauf 2', 'en_US' => 'Angle of gradient 2' ], 'value' => '135', 'min' => 0, 'max' => 360, 'step' => 1 ],
+			'--page-gradient-2-start'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Beginn von Verlauf 2', 'en_US' => 'Start of gradient 2' ], 'value' => '0', 'min' => 0, 'max' => 100, 'step' => 1 ],
+			'--page-gradient-2-end'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Ende von Verlauf 2', 'en_US' => 'End of gradient 2' ], 'value' => '100', 'min' => 0, 'max' => 100, 'step' => 1 ],
 		];
 
 		// How many levels a block may have, from its first component down: Wrap > Row > Column > Card > Title is five
@@ -533,7 +552,7 @@ namespace Nino {
 		 *	'<component>.<name>' => [ 'token' => '--<component>-<name>', 'label' => text or map, 'kind' => one of KINDS ], of a component of
 		 *	the group, at most TOKENS for a component. A token of the kind number says 'min', 'max' and 'step' as well, one of the kind choice
 		 *	its 'options' - a word => label map of 2 to CHOICES words, one of the kind length may say 'signed' => true,
-		 *	which lets a fixed value have a minus. The value a token has without a theme is not said here: it is the line
+		 *	which lets a fixed value have a minus. A token of the kind gradient takes none of those keys. The value a token has without a theme is not said here: it is the line
 		 *	the first :root rule of the part of the group has for it, see defaults()
 		 *
 		 *	@param		string		$group				The group, a slug
@@ -711,7 +730,7 @@ namespace Nino {
 		 *	What is wrong with a default, which written() puts into the css as it is: it is held to a safe shape for every kind, and to its kind
 		 *
 		 *	- not empty, at most 120 characters of letters, digits, spaces and . , % ( ) + * / # -, every bracket closed, no comment, no url()
-		 *	- choice: one of its options; colour: var(--brand-<role>); font: var(--brand-font-<word>); time: a time; number: a value of the token, or one
+		 *	- choice: one of its options; colour: var(--brand-<role>); font: var(--brand-font-<word>); gradient: none, a gradient is none until a theme sets it; time: a time; number: a value of the token, or one
 		 *	  var(--page-...) of a token of the page that is a number (a weight that reads the weight of the page); space, text and length: the shape alone
 		 *
 		 *	@param		array			$token				The token, with no 'default' yet
@@ -755,6 +774,9 @@ namespace Nino {
 
 				case 'time':
 					return preg_match( self::TIME, $default ) === 1 ? null : 'is no time, a number with s or ms';
+
+				case 'gradient':
+					return $default === 'none' ? null : 'is not none: a gradient is none without a theme';
 
 				case 'space':
 				case 'text':
@@ -891,7 +913,7 @@ namespace Nino {
 		 *	- number: a number from 'min' to 'max' that is a whole number of 'step' above 'min'
 		 *	- time: a number with s or ms
 		 *	- choice: one of the words of 'options'
-		 *	- colour: one of COLOURS; font: one of FONTS
+		 *	- colour: one of COLOURS; font: one of FONTS; gradient: one of GRADIENTS
 		 *
 		 *	@param		array			$token				A token of a group, as groups() gives it (with its 'default'), or an entry of PAGE
 		 *	@param		mixed			$value
@@ -947,6 +969,9 @@ namespace Nino {
 
 				case 'font':
 					return in_array( $value, self::FONTS, true );
+
+				case 'gradient':
+					return in_array( $value, self::GRADIENTS, true );
 			}
 
 			return false;
@@ -961,7 +986,7 @@ namespace Nino {
 		 *	- a length of the kind space or text in rem, px, ch, vw or vh: calc( <length> * var(--brand-scale-space) ), and --brand-scale-text for text,
 		 *	  so that a fixed value grows with the brand as well; em, which follows the size of the text already, and every length of the kind length,
 		 *	  a signed one included, as written; 0 is written 0px
-		 *	- number, time and choice as written; colour var(--brand-<word>), font var(--brand-font-<word>)
+		 *	- number, time and choice as written; colour var(--brand-<word>), font var(--brand-font-<word>); gradient none, or var(--page-<word>)
 		 *
 		 *	@param		array			$token				See validValue()
 		 *	@param		string		$value				A value validValue() takes
@@ -1007,9 +1032,41 @@ namespace Nino {
 
 				case 'font':
 					return 'var(--brand-font-'. $value. ')';
+
+				case 'gradient':
+					return $value === 'none' ? 'none' : 'var(--page-'. $value. ')';
 			}
 
 			return $value;
+		}
+
+		/**
+		 *	The custom properties that are written beside a token for a value, property => text: a token of the kind gradient has the writing
+		 *	that is readable on it, <token>-on, var(--page-<word>-on) for a gradient - the writing on the gradient as the page has it - and initial for none.
+		 *	The switch of a gradient of the page ('beside' in its entry) writes that writing too: --page-<word>-on is initial where the gradient is off, so that a
+		 *	token on it falls back to its own writing, and var(--brand-on-<word>) where it is on. initial is written and not left out: a
+		 *	custom property is inherited, so that a look that sets the token to none would keep the writing of the gradient of :root. Every other kind has none
+		 *
+		 *	@param		array			$token				See validValue()
+		 *	@param		string		$value				A value validValue() takes
+		 *
+		 *	@return 	array<string, string>
+		 *
+		 *	@throws		\InvalidArgumentException		Where validValue() says no: callers ask it first
+		 */
+		public static function siblings( array $token, string $value ): array {
+
+			if( self::validValue( $token, $value ) === false )
+				throw new \InvalidArgumentException( 'Components: "'. self::_shown( $value ). '" is no value of the token "'. self::_shown( (string) ( $token['token'] ?? '' ) ). '"' );
+
+			// The switch of a gradient of the page names the writing on that gradient: off leaves it initial, which no token that reads it can use
+			if( is_array( $token['beside'] ?? null ) === true )
+				return [ $token['beside']['property'] => $value === 'none' ? 'initial' : $token['beside']['on'] ];
+
+			if( $token['kind'] !== 'gradient' )
+				return [];
+
+			return [ $token['token']. '-on' => $value === 'none' ? 'initial' : 'var(--page-'. $value. '-on)' ];
 		}
 
 		/**

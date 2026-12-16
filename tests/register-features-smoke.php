@@ -1065,6 +1065,10 @@ $kinds = [
 	'a number that is a length of the page'	=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], 'var(--page-radius)', false ],
 	'a number that is a token of nobody'	=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], 'var(--page-nothing)', false ],
 	'a number that is a calc()'					=> [ [ 'kind' => 'number', 'min' => 100, 'max' => 900, 'step' => 100 ], 'calc( var(--page-weight-title) + 100 )', false ],
+	'a number that is the angle of a gradient of the page'	=> [ [ 'kind' => 'number', 'min' => 0, 'max' => 360, 'step' => 1 ], 'var(--page-gradient-1-angle)', true ],
+	'a gradient that is none'						=> [ [ 'kind' => 'gradient' ], 'none', true ],
+	'a gradient that is a gradient of the page'	=> [ [ 'kind' => 'gradient' ], 'gradient-1', false ],
+	'a gradient that is the custom property of one'	=> [ [ 'kind' => 'gradient' ], 'var(--page-gradient-1)', false ],
 	'a time'														=> [ [ 'kind' => 'time' ], '.2s', true ],
 	'a time that is none'								=> [ [ 'kind' => 'time' ], '2', false ],
 ];
@@ -1078,7 +1082,7 @@ foreach( $kinds as $what => [ $token, $line, $good ] ) {
 		$badKind[] = $what;
 }
 
-check( 'a default is held to the kind of its token: an option, a role of the brand, a font of the brand, a number of its grid or a number of the page, a time'. ( $badKind === [] ? '' : ' - taken: '. implode( ' | ', $badKind ) ), $badKind === [] );
+check( 'a default is held to the kind of its token: an option, a role of the brand, a font of the brand, a number of its grid or a number of the page, a time, a gradient that is none and no other'. ( $badKind === [] ? '' : ' - taken: '. implode( ' | ', $badKind ) ), $badKind === [] );
 
 $result = $defaulted( "\xEF\xBB\xBF:root { --tidy-space: 1rem; --tidy-gap: 2rem; }" );
 check( 'a part.css that begins with a byte order mark has its first :root rule read all the same, as css reads it', $defaultsOf( $result ) === [ 'tidy.space' => '1rem', 'tidy.gap' => '2rem' ] );
@@ -1163,7 +1167,7 @@ check( 'validateGroup() answers the label and the tokens it took, a token of a c
 	&& $group( [ 'label' => 'Tidy', 'tokens' => $numberOf() ] ) === [ 'label' => 'Tidy', 'tokens' => $numberOf() ] && $group( [ 'label' => 'Tidy', 'tokens' => $choiceOf() ] ) === [ 'label' => 'Tidy', 'tokens' => $choiceOf() ]
 	&& $group( [ 'label' => 'Tidy', 'tokens' => $numberOf( [ 'min' => .8, 'max' => 2.4, 'step' => .05 ] ) ] )['tokens']['tidy.weight']['step'] === .05
 	&& array_keys( $group( [ 'label' => 'Tidy', 'tokens' => $numberOf() ] )['tokens']['tidy.weight'] ) === [ 'token', 'label', 'kind', 'min', 'max', 'step' ]
-	&& array_map( static fn( string $kind ): bool => is_array( $group( [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.one', [ 'kind' => $kind ] + ( $kind === 'number' ? [ 'min' => 0, 'max' => 1, 'step' => .5 ] : ( $kind === 'choice' ? [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] : [] ) ) ) ] ) ), \Nino\Components::KINDS ) === array_fill( 0, 8, true ) );
+	&& array_map( static fn( string $kind ): bool => is_array( $group( [ 'label' => 'Tidy', 'tokens' => registerToken( 'tidy.one', [ 'kind' => $kind ] + ( $kind === 'number' ? [ 'min' => 0, 'max' => 1, 'step' => .5 ] : ( $kind === 'choice' ? [ 'options' => [ 'a' => 'A', 'b' => 'B' ] ] : [] ) ) ) ] ) ), \Nino\Components::KINDS ) === array_fill( 0, 9, true ) );
 
 $refused = [
 	'no array'								=> 'x',
@@ -1209,7 +1213,7 @@ foreach( $refused as $what => $declared ) {
 check( 'the sentences say what is wrong: a key of a group that is none, a key of a token that is none, a kind that is none, a choice of one word',
 	str_contains( (string) $group( [ 'label' => 'T', 'colour' => 'red' ] ), '"colour" is no key of a group - there are label, tokens' ) === true
 	&& str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $tokenOf( [ 'default' => 1 ] ) ] ), '"default" is no key of a token of the kind space - there are token, label, kind' ) === true
-	&& str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $tokenOf( [ 'kind' => 'size' ] ) ] ), '"kind" is one of space, text, length, number, time, choice, colour, font' ) === true
+	&& str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $tokenOf( [ 'kind' => 'size' ] ) ] ), '"kind" is one of space, text, length, number, time, choice, colour, font, gradient' ) === true
 	&& str_contains( (string) $group( [ 'label' => 'T', 'tokens' => $choiceOf( [ 'options' => [ 'a' => 'A' ] ] ) ] ), '"options" is a map of 2 to 12 words to a label' ) === true );
 
 $tokens = [];

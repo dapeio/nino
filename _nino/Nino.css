@@ -89,9 +89,13 @@
 		--page-motion: .15s;
 		--page-weight-title: 700;
 		--page-weight-text: 400;
+		--page-gradient-1-off: initial;
+		--page-gradient-1-on: var(--brand-on-gradient-1);
 		--page-gradient-1-angle: 135;
 		--page-gradient-1-start: 0;
 		--page-gradient-1-end: 100;
+		--page-gradient-2-off: initial;
+		--page-gradient-2-on: var(--brand-on-gradient-2);
 		--page-gradient-2-angle: 135;
 		--page-gradient-2-start: 0;
 		--page-gradient-2-end: 100;
