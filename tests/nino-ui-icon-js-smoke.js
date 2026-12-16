@@ -47,7 +47,7 @@ const NAMES = [ 'trash-2', 'copy', 'arrow-up', 'arrow-down', 'plus', 'x', 'code'
 const BUILDER = [ 'smartphone', 'tablet', 'monitor', 'align-left', 'align-center', 'align-right', 'align-justify', 'align-start-horizontal', 'align-center-horizontal', 'align-end-horizontal', 'stretch-horizontal', 'stretch-vertical', 'align-start-vertical', 'align-center-vertical', 'align-end-vertical', 'align-horizontal-space-between', 'arrow-left', 'arrow-right', 'arrow-left-right' ];
 
 // The ones the components of the catalogue name: a component whose icon the table lacks draws the neutral square
-const CATALOGUE = [ 'square-split-horizontal', 'timer', 'play', 'text-cursor-input', 'images', 'clock', 'sun-moon', 'mail', 'newspaper', 'share-2', 'move-horizontal', 'contact', 'hand', 'cookie', 'gauge' ];
+const CATALOGUE = [ 'square-split-horizontal', 'timer', 'play', 'text-cursor-input', 'images', 'clock', 'sun-moon', 'mail', 'newspaper', 'share-2', 'move-horizontal', 'contact', 'hand', 'cookie', 'gauge', 'music', 'film', 'quote' ];
 
 // The ones a feature that keeps dates and feeds names: a date, a date to add, a feed
 const DATES = [ 'calendar', 'calendar-plus', 'rss' ];
