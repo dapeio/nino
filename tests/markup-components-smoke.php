@@ -1827,6 +1827,19 @@ check( 'a loop in a loop draws, and the depth of what is drawn is counted all th
 $tooDeep = \Nino\Components::render( $appData, \Nino\Markup::parse( '[rounder][text ~title][/rounder]', \Nino\Components::containers( $appData ) ), [ 'template' => 'page-x', 'scope' => 'hero', 'depth' => \Nino\Markup::MAX_DEPTH ] );
 check( '...and a tree that is too deep draws nothing, there as everywhere', $tooDeep === '<ul><li></li></ul>' );
 
+echo "\nA container whose text is optional\n";
+check( 'validate() takes optional for a container of a text only, as true or false', ( \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'text', 'optional' => true ] )['optional'] ?? null ) === true
+	&& array_key_exists( 'optional', (array) \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'text', 'optional' => false ] ) ) === false
+	&& str_contains( (string) \Nino\Components::validate( 'x', [ 'label' => 'X', 'source' => 'text', 'optional' => true ] ), '"optional"' ) === true
+	&& str_contains( (string) \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'link', 'optional' => true ] ), '"optional"' ) === true
+	&& str_contains( (string) \Nino\Components::validate( 'x', [ 'label' => 'X', 'offers' => [], 'source' => 'text', 'optional' => 'yes' ] ), '"optional"' ) === true );
+\Nino\Components::addComponent( $appData, 'sheet', [ 'label' => 'Sheet', 'in' => [ 'flow' ], 'offers' => [], 'source' => 'text', 'optional' => true, 'format' => 'lines', 'template' => '<table data-v="[[value]]">[[content]]</table>' ] );
+\Nino\Components::addComponent( $appData, 'sheet-row', [ 'label' => 'Row', 'in' => [ 'sheet' ], 'template' => '<tr></tr>' ] );
+\Nino\Components::addComponent( $appData, 'note', [ 'label' => 'Note', 'in' => [ 'flow' ], 'source' => 'text', 'template' => '<i>[[value]]</i>' ] );
+check( 'a container whose text is optional and that holds something draws what it holds where its text is empty, with an empty value', $draw( '[sheet][sheet-row][/sheet]' ) === '<table data-v=""><tr></tr></table>' && $draw( '[sheet text=""][sheet-row][/sheet]' ) === '<table data-v=""><tr></tr></table>' );
+check( '...and draws its text and what it holds where it has both', $draw( '[sheet text="a"][sheet-row][/sheet]' ) === '<table data-v="a"><tr></tr></table>' );
+check( '...but draws nothing where it holds nothing and its text is empty, and a component whose text is not optional draws nothing for an empty text', $draw( '[sheet][/sheet]' ) === '' && $draw( '[sheet]' ) === '' && $draw( '[note]' ) === '' && $draw( '[note text=""]' ) === '' );
+
 echo "\n";
 
 

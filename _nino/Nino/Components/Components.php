@@ -49,7 +49,10 @@ namespace Nino {
 	 *																	name of an attribute - a choice or a string, whose default is a menu - that names the menu of a call, and the default
 	 *																	is the menu where the call names none ] or [ 'name' => the menu it draws whatever the call says ]. A menu is a key
 	 *																	of the menus of the project, a lower case word that may hold hyphens and underscores; menus() answers what a source draws
-	 *											'source'		text, image, link or none (the default): what its first word is
+	 *											'source'		text, image, link or none (the default): what its first word is. A component whose source draws
+	 *																	nothing draws nothing, and what it holds is not drawn either
+	 *											'optional'	true: a container of a text that draws what it holds where its text is empty - a table whose rows
+	 *																	come from a loop, or from a text; it draws nothing where it holds nothing as well
 	 *											'format'		for a text: plain (the default), inline, lines or blocks; an attribute named
 	 *																	format - a choice among them - says it for each call
 	 *											'children'	'nodes': the register does not draw what the component holds, its renderer does
@@ -289,7 +292,7 @@ namespace Nino {
 		public const array SIDES = [ 'page', 'header', 'footer' ];
 
 		// The keys of a schema and of an attribute, which is all validate() accepts
-		private const array KEYS = [ 'label', 'group', 'in', 'offers', 'once', 'through', 'deep', 'block', 'markup', 'logo', 'menu', 'source', 'format', 'children', 'attributes', 'looks', 'labels', 'template', 'icon', 'preview' ];
+		private const array KEYS = [ 'label', 'group', 'in', 'offers', 'once', 'through', 'deep', 'block', 'markup', 'logo', 'menu', 'source', 'optional', 'format', 'children', 'attributes', 'looks', 'labels', 'template', 'icon', 'preview' ];
 		private const array ATTRIBUTE_KEYS = [ 'type', 'default', 'options', 'min', 'max', 'responsive', 'class', 'label', 'hint', 'input', 'labels' ];
 
 		// A component's and a place's name; an attribute's name, lowerCamel - \Nino\Markup reads more words than that (Markup::ATTRIBUTE);
@@ -2484,6 +2487,17 @@ namespace Nino {
 			if( isset( $clean['logo'] ) === true && $source !== 'image' )
 				return $what. ': "logo" is for a component whose source is an image';
 
+			if( isset( $schema['optional'] ) === true && is_bool( $schema['optional'] ) === false )
+				return $what. ': "optional" must be true or false';
+
+			if( ( $schema['optional'] ?? false ) === true ) {
+
+				if( $source !== 'text' || isset( $clean['offers'] ) === false )
+					return $what. ': "optional" is for a container whose source is a text';
+
+				$clean['optional'] = true;
+			}
+
 			if( isset( $schema['format'] ) === true ) {
 
 				if( $source !== 'text' )
@@ -3999,16 +4013,20 @@ namespace Nino {
 				else
 					$resolved = self::_reference( $appData, $run, $schema['source'], $source, true, $here, $format, $lang );
 
-				if( $resolved === null || $resolved === '' )
+				// A container whose text is optional and that holds something draws what it holds where its text is empty: a table whose rows
+				// come from a loop. Any other component whose source draws nothing draws nothing
+				if( ( $resolved === null || $resolved === '' ) && ( ( $schema['optional'] ?? false ) !== true || is_array( $node['c'] ?? null ) === false || $node['c'] === [] ) )
 					return '';
+
+				$resolved ??= '';
 
 				// For a preview: the value of a text between two comments that say where it came from - where the template writes it as the
 				// content of an element and no renderer is handed it. Not a link or a picture: their value stands in an attribute or is looked up
-				$value = $path !== null && $schema['source'] === 'text' && isset( $run['renderers'][$name] ) === false && ( $run['marks'][$name] ??= self::_valueIsContent( $schema['template'] ) ) === true
+				$value = $resolved !== '' && $path !== null && $schema['source'] === 'text' && isset( $run['renderers'][$name] ) === false && ( $run['marks'][$name] ??= self::_valueIsContent( $schema['template'] ) ) === true
 					? self::_traced( 's', $fixed !== null ? 'text' : $source, $resolved ) : $resolved;
 
 				// A renderer is handed the value as it is; where it has the template of its component filled by fill(), fill() marks the value there
-				if( $path !== null && $schema['source'] === 'text' && isset( $run['renderers'][$name] ) === true )
+				if( $resolved !== '' && $path !== null && $schema['source'] === 'text' && isset( $run['renderers'][$name] ) === true )
 					$marked = self::_traced( 's', $fixed !== null ? 'text' : $source, $resolved );
 			}
 
