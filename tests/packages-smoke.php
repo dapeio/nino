@@ -200,6 +200,8 @@ $faults = [
 	'a folder below variants/'									=> [ [ 'blocks/probe/variants/more/wide.tpl' => $variantTpl ], 'not-allowed', 'blocks/probe/variants/more/wide.tpl' ],
 	'a template of a variant that is too long'	=> [ [ 'blocks/probe/block.json' => $variantJson, 'blocks/probe/variants/wide.tpl' => $variantTpl. str_repeat( ' ', \Nino\Blocks::MAX_TEMPLATE ) ], 'long', 'blocks/probe/variants/wide.tpl' ],
 	'a php file'												=> [ [ 'evil.php' => '<?php echo 1;' ], 'not-allowed', 'evil.php' ],
+	'a part below a block of the package'				=> [ [ 'blocks/probe/parts/lever/part.json' => '{}' ], 'not-allowed', 'blocks/probe/parts/lever/part.json' ],
+	'a look below a block of the package'				=> [ [ 'blocks/probe/parts/lever/looks/crown-wrap.stacked.css' => '.lever { color: red; }' ], 'not-allowed', 'blocks/probe/parts/lever/looks/crown-wrap.stacked.css' ],
 	'a php file below a part'						=> [ [ 'parts/lever/x.php' => '<?php' ], 'not-allowed', 'parts/lever/x.php' ],
 	'an @import'												=> [ [ 'parts/lever/part.css' => "@import 'x.css';\n.lever { color: red; }" ], 'css', 'parts/lever/part.css' ],
 	'a token of another group, read'		=> [ [ 'parts/lever/part.css' => '.lever { color: var(--crown-wrap-ink); }' ], 'css', 'parts/lever/part.css' ],

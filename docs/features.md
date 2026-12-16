@@ -1293,7 +1293,7 @@ The theme answers for the looks of the page to the callbacks of `/nino/component
 A block is `block.json`, `block.tpl`, `text/<xx_XX>.json`, for each variant `block.json` names its template `variants/<name>.tpl` (the name a slug) and, for a slot of
 `block.json` that has a picture of its own, `images/<slot>.svg`, `.webp`, `.png` or `.jpg`. A block of a theme is checked by `\Nino\Blocks::validate()` with its variants: a name of
 `block.json` without its file, a file without its name or a template that is none is refused as the block (`block`), as a broken `block.tpl` is. The list is a list of paths, not of endings: a file that no path of the list names - a php file, an `.htaccess`, a script, a hidden file, a part
-file that nobody reads - is refused with its path, and a theme with one such file is refused as a whole; nothing of it is written.
+file that nobody reads - is refused with its path, and a theme with one such file is refused as a whole; nothing of it is written. A block of a feature or of the project may bring `parts/` (see [Blocks](development.md#blocks)); a block inside a theme package may not - `blocks/<key>/parts/…` is no path of the list, and `Packages::check()` refuses it as `not-allowed`; the parts of a theme are its own `parts/`.
 Names are lower case words joined by hyphens (a locale is `xx_XX`), no name stands twice in another spelling (a Mac folds the case), every text is UTF-8
 without a null byte, and every JSON is a map of at most eight levels and at most 32 KB (a block's own files by the limits of `\Nino\Blocks`).
 

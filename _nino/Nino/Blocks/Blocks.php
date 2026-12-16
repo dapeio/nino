@@ -19,6 +19,7 @@ namespace Nino {
 	 *		variants/<name>.tpl	optional: one more template for each variant that block.json names, of the same kind as block.tpl
 	 *		text/<locale>.json	the words of the sources the templates read with ~name, one file for each language
 	 *		images/<name>.<ext>	optional: the picture of a slot of block.json, svg, webp, png or jpg, at most one for a slot
+	 *		parts/<group>/		optional: the styles of the parts of the block in the form of the parts of a theme, part.json and looks/<component>.<look>.css
 	 *
 	 *	Blocks are read from three places: the folder blocks/ of every feature that is on, the folder blocks/ of the project's private tree, and the roots that a callback of the hook
 	 *	'/nino/blocks' adds - it is handed a list and answers it with [ 'dir' => the absolute path of a folder of blocks, 'origin'
@@ -33,6 +34,10 @@ namespace Nino {
 	 *	  block.json, block.tpl, text/ and, where a slot has a picture, images/, where block.json names variants, variants/ - and nothing else - no php,
 	 *	  whatever it is called - and text/ holds <locale>.json (xx_XX) and nothing else, en_US among them, and variants/ holds <name>.tpl and nothing
 	 *	  else; a name that begins with a dot is the file system's, not read
+	 *	- a block may bring parts/ in the form of the parts of a theme: at most PART_GROUPS and at least one folder of a group, each with part.json and,
+	 *	  optionally, looks/ of at most PART_LOOKS files, the names those \Nino\Packages::shape() gives a theme, part.json at most MAX_JSON and a look at most
+	 *	  \Nino\Packages::MAX_CSS bytes. The kernel checks only this shape - nothing of it is read into the block, validate(), all() and get() know
+	 *	  nothing of it, and nothing is drawn from it; whoever takes the styles checks them, \Nino\Packages::check() when they are imported
 	 *	- block.json and the texts are json of a depth and a length that are limited, keys that are words, the same keys in every language,
 	 *	  and no control character, no < and no [[ in any text
 	 *	- each template - block.tpl and every variants/<name>.tpl - is at most MAX_TEMPLATE bytes of utf-8, is read by \Nino\Markup with no note and written
@@ -126,6 +131,10 @@ namespace Nino {
 		private const int DEPTH = 5;
 		private const int ID_LENGTH = 32;
 
+		// How many groups parts/ may hold and how many files the looks/ of a group
+		private const int PART_GROUPS = 16;
+		private const int PART_LOOKS = 16;
+
 		// The file names of a block; the key of a block, the root of a folder, a locale, an id, the name of a text or a slot and the name of a source
 		private const string ID = '/^[a-z][a-z0-9-]*$/D';
 		private const string LOCALE = '/^[a-z]{2}_[A-Z]{2}$/D';
@@ -133,8 +142,8 @@ namespace Nino {
 		private const string SOURCE = '/^~[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 		private const string PICTURE = '/^([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|webp|png|jpg)$/D';
 
-		// The shape of a block, in the hash of the rules: what was kept without the standard form, the hidden forms and the key unlisted is read once more
-		private const string SHAPE = 'blocks-can-be-unlisted';
+		// The shape of a block, in the hash of the rules: what was kept without the standard form, the hidden forms, the key unlisted and the folder parts/ is read once more
+		private const string SHAPE = 'blocks-can-bring-parts';
 
 		// What no folder of a block holds, whatever the name is spelt like
 		private const string CODE = '/\.(?:php\d?|phtml|phar|inc)(?:\.|$)/i';
@@ -864,7 +873,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	The files of a folder of a block, read: block.json, block.tpl, text/<locale>.json, images/ and variants/<name>.tpl
+		 *	The files of a folder of a block, read: block.json, block.tpl, text/<locale>.json, images/ and variants/<name>.tpl; the shape of parts/ is checked, nothing of it is read
 		 *
 		 *	@param		array			$root					An entry of roots()
 		 *	@param		string		$name					The name of the folder
@@ -986,8 +995,15 @@ namespace Nino {
 						$parts['variants'][$match[1]] = $read;
 					}
 				}
+				else if( $entry === 'parts' ) {
+
+					$refusal = self::_parts( $path. '/parts' );
+
+					if( $refusal !== null )
+						return $refusal;
+				}
 				else
-					return 'the folder holds "'. self::_shown( $entry ). '": there are block.json, block.tpl, text/, images/ and variants/';
+					return 'the folder holds "'. self::_shown( $entry ). '": there are block.json, block.tpl, text/, images/, variants/ and parts/';
 			}
 
 			foreach( [ 'block.json', 'block.tpl', 'text' ] as $needed )
@@ -995,6 +1011,131 @@ namespace Nino {
 					return 'the folder has no '. $needed;
 
 			return $parts;
+		}
+
+		/**
+		 *	What is wrong with the shape of parts/ of a block, if anything: groups, each with part.json and optionally looks/, by the names and the sizes of \Nino\Packages
+		 *	for a theme. Nothing is read, only listed and measured, and a folder is counted while it is walked - the walk ends where a limit is passed
+		 *
+		 *	@param		string		$path					The absolute path of parts/ inside the folder of a block
+		 *
+		 *	@return 	string|null								What is wrong, or null
+		 */
+		private static function _parts( string $path ): ?string {
+
+			if( is_dir( $path ) === false || realpath( $path ) !== $path )
+				return 'parts is a link, or no folder';
+
+			$groups = 0;
+
+			foreach( @scandir( $path ) ?: [] as $group ) {
+
+				if( $group === '.' || $group === '..' )
+					continue;
+
+				if( preg_match( self::CODE, $group ) === 1 )
+					return 'parts/ holds "'. self::_shown( $group ). '": a block is data and has no code';
+
+				if( $group[0] === '.' )
+					continue;
+
+				if( ++$groups > self::PART_GROUPS )
+					return 'parts/ holds more than '. self::PART_GROUPS. ' groups of parts';
+
+				if( is_dir( $path. '/'. $group ) === false || realpath( $path. '/'. $group ) !== $path. '/'. $group )
+					return 'parts/'. self::_shown( $group ). ' is a link or no folder: parts/ holds folders, one for each group of parts, and nothing else';
+
+				if( \Nino\Packages::shape( \Nino\Packages::THEME, 'parts/'. $group. '/part.json' ) !== 'part-json' )
+					return 'parts/'. self::_shown( $group ). ': the name of a group of parts is a slug of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters';
+
+				$has = false;
+
+				foreach( @scandir( $path. '/'. $group ) ?: [] as $entry ) {
+
+					if( $entry === '.' || $entry === '..' )
+						continue;
+
+					if( preg_match( self::CODE, $entry ) === 1 )
+						return 'parts/'. $group. '/ holds "'. self::_shown( $entry ). '": a block is data and has no code';
+
+					if( $entry[0] === '.' )
+						continue;
+
+					if( $entry === 'part.json' ) {
+
+						if( self::_sized( $path. '/'. $group. '/part.json', self::MAX_JSON ) === false )
+							return 'parts/'. $group. '/part.json is a link, no file or longer than '. self::MAX_JSON. ' bytes';
+
+						$has = true;
+					}
+					else if( $entry === 'looks' ) {
+
+						$refusal = self::_looks( $path. '/'. $group. '/looks', $group );
+
+						if( $refusal !== null )
+							return $refusal;
+					}
+					else
+						return 'parts/'. $group. '/'. self::_shown( $entry ). ': a group of parts holds part.json and looks/';
+				}
+
+				if( $has === false )
+					return 'parts/'. $group. ' has no part.json';
+			}
+
+			return $groups === 0 ? 'parts/ holds no group: there are one to '. self::PART_GROUPS. ' folders, one for each group of parts' : null;
+		}
+
+		/**
+		 *	What is wrong with the looks/ of a group of parts: files of the form <component>.<look>.css of a theme, at most PART_LOOKS of at most \Nino\Packages::MAX_CSS bytes
+		 *
+		 *	@param		string		$path					The absolute path of looks/
+		 *	@param		string		$group					The name of the group, for the sentence
+		 *
+		 *	@return 	string|null								What is wrong, or null
+		 */
+		private static function _looks( string $path, string $group ): ?string {
+
+			if( is_dir( $path ) === false || realpath( $path ) !== $path )
+				return 'parts/'. $group. '/looks is a link, or no folder';
+
+			$looks = 0;
+
+			foreach( @scandir( $path ) ?: [] as $file ) {
+
+				if( $file === '.' || $file === '..' )
+					continue;
+
+				if( preg_match( self::CODE, $file ) === 1 )
+					return 'parts/'. $group. '/looks/ holds "'. self::_shown( $file ). '": a block is data and has no code';
+
+				if( $file[0] === '.' )
+					continue;
+
+				if( ++$looks > self::PART_LOOKS )
+					return 'parts/'. $group. '/looks/ holds more than '. self::PART_LOOKS. ' files';
+
+				if( \Nino\Packages::shape( \Nino\Packages::THEME, 'parts/'. $group. '/looks/'. $file ) !== 'part-look' )
+					return 'parts/'. $group. '/looks/'. self::_shown( $file ). ': there are <component>.<look>.css files, the names slugs of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters each, and nothing else';
+
+				if( self::_sized( $path. '/'. $file, \Nino\Packages::MAX_CSS ) === false )
+					return 'parts/'. $group. '/looks/'. $file. ' is a link, no file or longer than '. \Nino\Packages::MAX_CSS. ' bytes';
+			}
+
+			return null;
+		}
+
+		/**
+		 *	Whether a path is a file of its own and not longer than it may be - by its size, nothing is read
+		 *
+		 *	@param		string		$file
+		 *	@param		int				$limit				In bytes
+		 *
+		 *	@return 	bool
+		 */
+		private static function _sized( string $file, int $limit ): bool {
+
+			return is_file( $file ) === true && realpath( $file ) === $file && filesize( $file ) <= $limit;
 		}
 
 		/**
@@ -1050,10 +1191,50 @@ namespace Nino {
 							$stamp[$path. $entry] = $time === false ? 0 : $time + (int) @filesize( $path. $entry ) * 10000000000;
 						}
 					}
+
+					// parts/ is checked by shape, so every entry of it, of each group and of each looks/ is stamped with time and size like those of text/: a file rewritten in
+					// place with another size or an x.php that comes must read the block once more. Only up to the limit plus one entry of a folder - a block over the limit
+					// stays refused while it is over, and the one more entry is what changes the count; a name with a dot is not stamped, the time of its folder is
+					foreach( self::_stampParts( $stamp, $root['dir']. '/'. $name. '/parts/', self::PART_GROUPS ) as $group ) {
+
+						$inside = self::_stampParts( $stamp, $root['dir']. '/'. $name. '/parts/'. $group. '/', 2 );
+
+						if( in_array( 'looks', $inside, true ) === true )
+							self::_stampParts( $stamp, $root['dir']. '/'. $name. '/parts/'. $group. '/looks/', self::PART_LOOKS );
+					}
 				}
 			}
 
 			return $stamp;
+		}
+
+		/**
+		 *	The time and the size of the entries of a folder inside parts/ put into a stamp, up to $limit + 1 of them
+		 *
+		 *	@param		array			&$stamp				(reference) The stamp
+		 *	@param		string		$path					The folder, with a / behind it
+		 *	@param		int				$limit				How many entries it may have
+		 *
+		 *	@return 	array											The names stamped
+		 */
+		private static function _stampParts( array &$stamp, string $path, int $limit ): array {
+
+			$names = [];
+
+			foreach( @scandir( $path ) ?: [] as $entry ) {
+
+				if( $entry[0] === '.' )
+					continue;
+
+				$time = @filemtime( $path. $entry );
+				$stamp[$path. $entry] = $time === false ? 0 : $time + (int) @filesize( $path. $entry ) * 10000000000;
+				$names[] = $entry;
+
+				if( count( $names ) > $limit )
+					break;
+			}
+
+			return $names;
 		}
 
 		/**

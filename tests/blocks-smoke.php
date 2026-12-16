@@ -10,6 +10,7 @@ declare(strict_types=1);
  *											C. what a folder may hold - code, links, a name that is none - read from the project, a hook and a feature
  *											D. what is kept: the cache of what was read, the log that says it once, a file that changed
  *											E. variants: a template of their own, named in block.json - their files, the rules each is held to, the texts and slots of the block, the answer
+ *											H. parts/: the shape of the folder a block may bring, taken or refused with its sentence, and kept in the stamp - nothing of it is read
  *
  *											The blocks are those of tests/fixtures/kit/Kit; what is told of the eight of Basis is in the suites of the feature Basis in the catalogue.
  *
@@ -1414,6 +1415,184 @@ check( 'reads() answers the keys of a block by the side of its root: the header 
 \Nino\Html::addFills( $rootSite, [ '/project/company/general/description' => 'Acme' ], '*' );
 check( 'a block of such a root is drawn by its own component, with the text of the site in it', str_starts_with( blocksDraw( $rootSite, $whole( 'probe-head-block' )['source'] ), '<div id="x" class="probe-head">' ) === true
 	&& str_contains( blocksDraw( $rootSite, $whole( 'probe-foot-block' )['source'] ), 'Acme' ) === true );
+
+// --- H. a block may bring parts/ ---------------------------------------------------------------------------
+
+echo "\nH. The folder parts/ of a block: its shape is checked, nothing of it is read\n";
+
+$partsSite = blocksSite();
+$partsOwn = ninoSandboxDir( $partsSite ). '/private/blocks';
+$partsElsewhere = ninoSandboxDir( $partsSite ). '/elsewhere-parts';
+mkdir( $partsElsewhere. '/a', 0755, true );
+file_put_contents( $partsElsewhere. '/a/part.json', '{}' );
+file_put_contents( $partsElsewhere. '/file.css', 'a{}' );
+
+/**	A block with the files of parts/ below it: a path => its bytes, a path that ends in / is a folder, and a link => the path it leads to	*/
+$partsBlock = static function( string $dir, string $key, array $files, array $links = [] ): bool {
+
+	blocksWrite( $dir, $key, blocksParts() );
+	$linked = true;
+
+	foreach( $files as $path => $bytes ) {
+
+		if( str_ends_with( $path, '/' ) === true ) {
+
+			mkdir( $dir. '/'. $key. '/'. $path, 0755, true );
+			continue;
+		}
+
+		@mkdir( dirname( $dir. '/'. $key. '/'. $path ), 0755, true );
+		file_put_contents( $dir. '/'. $key. '/'. $path, $bytes );
+	}
+
+	foreach( $links as $path => $target ) {
+
+		@mkdir( dirname( $dir. '/'. $key. '/'. $path ), 0755, true );
+		$linked = @symlink( $target, $dir. '/'. $key. '/'. $path ) && $linked;
+	}
+
+	return $linked;
+};
+
+$groupSentence = ' is a link or no folder: parts/ holds folders, one for each group of parts, and nothing else';
+$jsonLimit = ' is a link, no file or longer than '. \Nino\Blocks::MAX_JSON. ' bytes';
+$lookLimit = ' is a link, no file or longer than '. \Nino\Packages::MAX_CSS. ' bytes';
+$lookName = ': there are <component>.<look>.css files, the names slugs of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters each, and nothing else';
+$seventeen = [];
+$sixteen = [];
+
+for( $number = 1; $number <= 17; $number++ ) {
+
+	$seventeen['parts/g'. $number. '/part.json'] = '{}';
+	$sixteen['parts/g'. $number. '/part.json'] = '{}';
+}
+
+unset( $sixteen['parts/g17/part.json'] );
+$looks = [ 'parts/a/part.json' => '{}' ];
+
+for( $number = 1; $number <= 17; $number++ )
+	$looks['parts/a/looks/c'. $number. '.round.css'] = 'a{}';
+
+$sixteenLooks = $looks;
+unset( $sixteenLooks['parts/a/looks/c17.round.css'] );
+
+// A block with parts/ is a block that has none: the answer is the one of the same block without it, array for array, and it is drawn the same
+$partsBlock( $partsOwn, 'plain', [] );
+$partsBlock( $partsOwn, 'brings', [ 'parts/a/part.json' => '{"x":1}', 'parts/a/looks/button.round.css' => 'a{}', 'parts/b/part.json' => '{}' ] );
+blocksRequest( $partsSite );
+$listed = \Nino\Blocks::all( $partsSite );
+$plain = \Nino\Blocks::get( $partsSite, 'plain' );
+$brings = \Nino\Blocks::get( $partsSite, 'brings' );
+check( 'a block that brings parts/ with two groups is listed, and its answer is the answer of the same block without parts/, whole array for whole array - but for its key', isset( $listed['brings'] ) === true && array_merge( $listed['brings'], [ 'key' => 'plain' ] ) === $listed['plain']
+	&& is_array( $brings ) === true && array_merge( $brings, [ 'key' => 'plain' ] ) === $plain && \Nino\Blocks::rejected( $partsSite ) === [] );
+check( 'it is drawn the same: get() gives the tree of the block without parts/', is_array( $brings ) === true && blocksDraw( $partsSite, $brings['source'] ) === blocksDraw( $partsSite, (string) ( $plain['source'] ?? '' ) ) );
+
+// Shapes the kernel takes: the limits themselves, an empty looks/, what the file system hides
+$partsBlock( $partsOwn, 'limit-groups', $sixteen );
+$partsBlock( $partsOwn, 'limit-looks', $sixteenLooks );
+$partsBlock( $partsOwn, 'empty-looks', [ 'parts/a/part.json' => '{}', 'parts/a/looks/' => '' ] );
+$partsBlock( $partsOwn, 'dot-names', [ 'parts/a/part.json' => '{}', 'parts/.keep' => '', 'parts/.hidden/' => '', 'parts/a/.keep' => '', 'parts/a/looks/' => '', 'parts/a/looks/.keep' => '' ] );
+$partsBlock( $partsOwn, 'limit-size', [ 'parts/a/part.json' => str_repeat( 'x', \Nino\Blocks::MAX_JSON ), 'parts/a/looks/button.round.css' => str_repeat( 'x', \Nino\Packages::MAX_CSS ) ] );
+blocksRequest( $partsSite );
+$listed = \Nino\Blocks::all( $partsSite );
+$taken = [ 'limit-groups' => '16 groups of parts', 'limit-looks' => '16 looks in a group', 'empty-looks' => 'an empty looks/', 'dot-names' => 'names that begin with a dot, which the file system keeps', 'limit-size' => 'a part.json and a look of the size that is the limit' ];
+
+foreach( $taken as $key => $label )
+	check( 'parts/ with '. $label. ' is taken', isset( $listed[$key] ) === true && ( \Nino\Blocks::rejected( $partsSite )['project/'. $key] ?? '' ) === '' );
+
+// Shapes the kernel refuses, each with its sentence
+$cases = [
+	'a file in parts/'													=> [ [ 'parts/a/part.json' => '{}', 'parts/stray.txt' => 'x' ], [], 'parts/stray.txt'. $groupSentence ],
+	'parts that is a file'											=> [ [ 'parts' => 'x' ], [], 'parts is a link, or no folder' ],
+	'parts that is a link'											=> [ [], [ 'parts' => $partsElsewhere ], 'parts is a link, or no folder' ],
+	'a group that is a link'										=> [ [ 'parts/b/part.json' => '{}' ], [ 'parts/a' => $partsElsewhere. '/a' ], 'parts/a'. $groupSentence ],
+	'a part.json that is a link'								=> [ [ 'parts/a/' => '' ], [ 'parts/a/part.json' => $partsElsewhere. '/a/part.json' ], 'parts/a/part.json'. $jsonLimit ],
+	'a look that is a link'											=> [ [ 'parts/a/part.json' => '{}' ], [ 'parts/a/looks/button.round.css' => $partsElsewhere. '/file.css' ], 'parts/a/looks/button.round.css'. $lookLimit ],
+	'a group without part.json'									=> [ [ 'parts/a/looks/button.round.css' => 'a{}' ], [], 'parts/a has no part.json' ],
+	'a part.css in a group'											=> [ [ 'parts/a/part.json' => '{}', 'parts/a/part.css' => 'a{}' ], [], 'parts/a/part.css: a group of parts holds part.json and looks/' ],
+	'another file in a group'										=> [ [ 'parts/a/part.json' => '{}', 'parts/a/readme.txt' => 'x' ], [], 'parts/a/readme.txt: a group of parts holds part.json and looks/' ],
+	'a look with the name button.css'						=> [ [ 'parts/a/part.json' => '{}', 'parts/a/looks/button.css' => 'a{}' ], [], 'parts/a/looks/button.css'. $lookName ],
+	'a look that is a php file'									=> [ [ 'parts/a/part.json' => '{}', 'parts/a/looks/x.php' => '<?php' ], [], 'parts/a/looks/ holds "x.php": a block is data and has no code' ],
+	'a folder in looks/'												=> [ [ 'parts/a/part.json' => '{}', 'parts/a/looks/button.round.css/' => '' ], [], 'parts/a/looks/button.round.css'. $lookLimit ],
+	'17 groups'																	=> [ $seventeen, [], 'parts/ holds more than '. 16 .' groups of parts' ],
+	'17 looks in a group'												=> [ $looks, [], 'parts/a/looks/ holds more than '. 16 .' files' ],
+	'a part.json over the limit'								=> [ [ 'parts/a/part.json' => str_repeat( 'x', \Nino\Blocks::MAX_JSON + 1 ) ], [], 'parts/a/part.json'. $jsonLimit ],
+	'a look over the limit'											=> [ [ 'parts/a/part.json' => '{}', 'parts/a/looks/button.round.css' => str_repeat( 'x', \Nino\Packages::MAX_CSS + 1 ) ], [], 'parts/a/looks/button.round.css'. $lookLimit ],
+	'an empty parts/'														=> [ [ 'parts/' => '' ], [], 'parts/ holds no group: there are one to 16 folders, one for each group of parts' ],
+	'a group that is a php name'								=> [ [ 'parts/a/part.json' => '{}', 'parts/x.php/' => '' ], [], 'parts/ holds "x.php": a block is data and has no code' ],
+	'a hidden php file in parts/'								=> [ [ 'parts/a/part.json' => '{}', 'parts/.x.php' => '<?php' ], [], 'parts/ holds ".x.php": a block is data and has no code' ],
+	'a hidden php file in a group'							=> [ [ 'parts/a/part.json' => '{}', 'parts/a/.x.php' => '<?php' ], [], 'parts/a/ holds ".x.php": a block is data and has no code' ],
+	'a group with a name that is no slug'				=> [ [ 'parts/Bad/part.json' => '{}' ], [], 'parts/Bad: the name of a group of parts is a slug of lower case letters, digits and hyphens, at most '. \Nino\Components::NAME_LENGTH. ' characters' ],
+	'a looks that is a file'										=> [ [ 'parts/a/part.json' => '{}', 'parts/a/looks' => 'x' ], [], 'parts/a/looks is a link, or no folder' ],
+	'a looks that is a link'										=> [ [ 'parts/a/part.json' => '{}' ], [ 'parts/a/looks' => $partsElsewhere ], 'parts/a/looks is a link, or no folder' ],
+	'a hidden php file in looks/'								=> [ [ 'parts/a/part.json' => '{}', 'parts/a/looks/.x.php' => '<?php' ], [], 'parts/a/looks/ holds ".x.php": a block is data and has no code' ],
+];
+$notRun = [];
+$keys = [];
+$number = 0;
+
+foreach( $cases as $label => [ $files, $links, $sentence ] ) {
+
+	$key = 'refused-'. ++$number;
+	$keys[$label] = $key;
+
+	if( $partsBlock( $partsOwn, $key, $files, $links ) === false )
+		$notRun[$label] = true;
+}
+
+blocksRequest( $partsSite );
+$listed = \Nino\Blocks::all( $partsSite );
+$rejected = \Nino\Blocks::rejected( $partsSite );
+ninoWarnings();
+
+foreach( $cases as $label => [ $files, $links, $sentence ] )
+	check( 'parts/ with '. $label. ' is refused: "'. $sentence. '"'. ( isset( $notRun[$label] ) === true ? ' (no links here: not run)' : '' ),
+		isset( $notRun[$label] ) === true || ( isset( $listed[$keys[$label]] ) === false && ( $rejected['project/'. $keys[$label]] ?? '' ) === $sentence ) );
+
+// What is kept: the stamp holds what parts/ is made of
+$cache = \Nino\Filesystem::path( $partsSite, \Nino\Blocks::CACHE );
+blocksRequest( $partsSite );
+\Nino\Blocks::all( $partsSite );
+check( 'what was read is kept, with parts/ of a block among it', is_file( $cache ) === true && isset( \Nino\Blocks::all( $partsSite )['brings'] ) === true );
+
+file_put_contents( $partsOwn. '/brings/parts/a/x.php', '<?php echo 1;' );
+blocksRequest( $partsSite );
+check( 'a php file that comes into a group of a block that was read is seen by the next request: the block is refused', isset( \Nino\Blocks::all( $partsSite )['brings'] ) === false
+	&& ( \Nino\Blocks::rejected( $partsSite )['project/brings'] ?? '' ) === 'parts/a/ holds "x.php": a block is data and has no code' );
+unlink( $partsOwn. '/brings/parts/a/x.php' );
+blocksRequest( $partsSite );
+check( 'and it is a block when the file goes', isset( \Nino\Blocks::all( $partsSite )['brings'] ) === true );
+
+// A look written over in place: the folders keep their time, the file changes its size
+$look = $partsOwn. '/brings/parts/a/looks/button.round.css';
+$times = [ filemtime( $partsOwn. '/brings' ), filemtime( $partsOwn. '/brings/parts' ), filemtime( $partsOwn. '/brings/parts/a' ), filemtime( $partsOwn. '/brings/parts/a/looks' ) ];
+$time = filemtime( $look );
+file_put_contents( $look, str_repeat( 'x', \Nino\Packages::MAX_CSS + 1 ) );
+touch( $look, $time );
+touch( $partsOwn. '/brings', $times[0] );
+touch( $partsOwn. '/brings/parts', $times[1] );
+touch( $partsOwn. '/brings/parts/a', $times[2] );
+touch( $partsOwn. '/brings/parts/a/looks', $times[3] );
+blocksRequest( $partsSite );
+check( 'a look written over in place with a size over the limit - the folders and the file keep their time - is seen by the next request: the block is refused', isset( \Nino\Blocks::all( $partsSite )['brings'] ) === false
+	&& ( \Nino\Blocks::rejected( $partsSite )['project/brings'] ?? '' ) === 'parts/a/looks/button.round.css'. $lookLimit );
+file_put_contents( $look, 'a{}' );
+touch( $look, $time );
+blocksRequest( $partsSite );
+\Nino\Blocks::all( $partsSite );
+
+// A file kept by the rules of the blocks before they took parts/: the block is marked as refused with the sentence of that time, and the stamp is the stamp of the files
+$kept = (array) include $cache;
+$kept['rules'] = sha1( serialize( [ \Nino\Blocks::CATEGORIES, [ 'header', 'footer' ], 'blocks-can-be-unlisted' ] ) );
+unset( $kept['blocks']['brings'] );
+$kept['rejected']['project/brings'] = 'the folder holds "parts": there are block.json, block.tpl, text/, images/ and variants/';
+\Nino\Filesystem::putFileContent( $partsSite, \Nino\Blocks::CACHE, $kept, true );
+unset( $partsSite['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $partsSite );
+check( 'a file kept by the rules of the blocks before they took parts/, with a block that has it marked as refused, is read once more, though its stamp is the stamp of the files: the block is listed', isset( \Nino\Blocks::all( $partsSite )['brings'] ) === true
+	&& isset( \Nino\Blocks::rejected( $partsSite )['project/brings'] ) === false );
+
+\Nino\Filesystem::removeDir( ninoSandboxDir( $partsSite ) );
 
 \Nino\Filesystem::removeDir( ninoSandboxDir( $rootSite ) );
 \Nino\Filesystem::removeDir( ninoSandboxDir( $bare ) );
