@@ -1396,9 +1396,115 @@ namespace Nino\Modules\Features {
 
 			// An update is activating again, and can switch on a requirement the
 			// new version added - so this is not empty only for a first Activate
+			$switchedOn = $on === true ? self::_switchedOn( $appData, $wasOn, $key ) : [];
+
 			self::_answer( $appData, $request, $key, $on === true
-				? [ 'switchedOn' => self::_switchedOn( $appData, $wasOn, $key ), 'skipped' => self::_skipped( $appData, $key, $report ) ] + self::_menusAnswer( self::_menus( $appData, $key, $report ) )
+				? [ 'switchedOn' => $switchedOn, 'skipped' => self::_skipped( $appData, $key, $report ) ] + self::_menusAnswer( self::_menus( $appData, $key, $report ) ) + self::_editorAnswer( $appData, $key, $wasOn, $switchedOn )
 				: [ 'found' => $names === [] ? [] : self::_occurrences( $appData, $names ), 'privacy' => self::_privacy( $appData, $key ) ] );
+		}
+
+		/**
+		 *	The offer to give the Editor role the panels of a content feature that was just switched on: the field 'editor' of the answer of
+		 *	an activation, { label, perms } with the permissions the role lacks - or nothing. It stands only when the feature was off before
+		 *	(an update posts the same action), is of the category 'content', the project has the role 'editor' and it lacks one of the
+		 *	permissions, and the signed-in account may save that role with them: holding Roles::MANAGE_PERM is not enough, roles/save also
+		 *	refuses a role that holds more than the account (beyond(), heldBeyond()) and a permission the account does not hold (notHeld()),
+		 *	so the offer is made only where the save would be accepted. The Users module may be absent, and then there is no offer. The
+		 *	answer carries no role the account may not read: a session that only switches features never gets the field
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key					The feature that was switched on
+		 *	@param		array 		$wasOn				The keys of the features that were on before
+		 *	@param		array 		$switchedOn		What _switchedOn() lists: [ { key, name } ]
+		 *
+		 *	@return 	array										[ 'editor' => [ label, perms ] ], [] for no offer
+		 */
+		private static function _editorAnswer( array &$appData, string $key, array $wasOn, array $switchedOn ): array {
+
+			if( in_array( $key, $wasOn, true ) === true || class_exists( '\\Nino\\Modules\\Users\\Roles' ) === false )
+				return [];
+
+			$role = \Nino\Modules\Users\Roles::all( $appData )['editor'] ?? null;
+
+			if( $role === null )
+				return [];
+
+			$all			= \Nino\Features::all( $appData );
+			$perms		= [];
+			$pressed	= false;
+
+			foreach( $all as $feature ) {
+
+				if( $feature['category'] !== 'content' || in_array( $feature['key'], array_column( $switchedOn, 'key' ), true ) === false )
+					continue;
+
+				$pressed = $pressed || $feature['key'] === $key;
+				$perms = array_merge( $perms, self::_panelPerms( $appData, $feature['module'] ) );
+			}
+
+			// The pressed feature decides: one that is switched on as a requirement of another does not ask by itself
+			if( $pressed === false )
+				return [];
+
+			$missing = [];
+
+			foreach( array_unique( $perms ) as $perm )
+				if( \Nino\Auth::holds( $role['perms'], $perm ) === false )
+					$missing[] = $perm;
+
+			if( $missing === [] )
+				return [];
+
+			// The same bounds as roles/save, asked before the offer is made
+			if( \Nino\Auth::checkPermission( $appData, \Nino\Modules\Users\Roles::MANAGE_PERM ) === false
+				|| \Nino\Modules\Users\Roles::beyond( $appData, 'editor' ) !== ''
+				|| \Nino\Modules\Users\Roles::heldBeyond( $appData, 'editor' ) !== ''
+				|| \Nino\Modules\Users\Roles::notHeld( $appData, array_merge( $role['perms'], $missing ), $role['perms'] ) !== '' )
+				return [];
+
+			return [ 'editor' => [ 'label' => $role['label'], 'perms' => $missing ] ];
+		}
+
+		/**
+		 *	The permissions of the panels and tabs a feature's module brings, asked of the classes: a feature that is off has no panel in the
+		 *	registry, but adminPanels(), perm() and tabs() answer all the same. Left out: the empty permission, anything under
+		 *	/_admin/features/ (the Settings tab the registry adds to a panel carries /_admin/features/manage, and no other account than one
+		 *	that switches features may hold it), a string that is no permission (Roles::isPermShape()) and a wildcard
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$module				The feature's module class
+		 *
+		 *	@return 	array										Permission strings, [] for none
+		 */
+		private static function _panelPerms( array &$appData, string $module ): array {
+
+			if( class_exists( $module ) === false || method_exists( $module, 'adminPanels' ) === false )
+				return [];
+
+			$perms = [];
+
+			foreach( (array) $module::adminPanels( $appData ) as $panel ) {
+
+				if( is_string( $panel ) === false || class_exists( $panel ) === false )
+					continue;
+
+				$classes = [ $panel ];
+
+				if( method_exists( $panel, 'tabs' ) === true )
+					foreach( (array) $panel::tabs() as $tab )
+						if( is_string( $tab ) === true && class_exists( $tab ) === true && $tab !== \Nino\Modules\Features\Settings::class )
+							$classes[] = $tab;
+
+				foreach( $classes as $class ) {
+
+					$perm = method_exists( $class, 'perm' ) === true ? $class::perm() : '';
+
+					if( is_string( $perm ) === true && $perm !== '' && str_starts_with( $perm, '/_admin/features/' ) === false && str_ends_with( $perm, '*' ) === false && \Nino\Modules\Users\Roles::isPermShape( $perm ) === true )
+						$perms[] = $perm;
+				}
+			}
+
+			return array_values( array_unique( $perms ) );
 		}
 
 		/**

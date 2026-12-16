@@ -253,7 +253,7 @@ check( 'the panel is a system entry with the nav uri the script speaks and two m
 	admin.includes( "return [ 'features', '/_admin/nav/features', 15, 'system' ];" ) && admin.includes( "return [ 'features-list', 'features-detail' ];" )
 	&& script.includes( "'features-list'" ) && script.includes( "'features-detail'" )
 	&& ( admin.match( /guardPerm\( \$appData, \$request, self::MANAGE_PERM \)/g ) || [] ).length === 16 );
-check( 'the script posts the eleven actions of the panel and no other',
+check( 'the script posts the eleven actions of the panel through _apiCall and no other',
 	script.includes( "Nino.adminUi.api.call( 'features/'+ endpoint" )
 	&& [ 'list', 'settings', 'catalogue', 'install', 'remove', 'application-plan', 'application-apply', 'deactivate-refused', 'reapply' ].every( function( action ) { return script.includes( "_apiCall( '"+ action+ "'" ) } )
 	&& script.includes( "? 'deactivate' : 'activate'" ) && ( script.match( /_apiCall\( /g ) || [] ).length === 11 );
@@ -661,6 +661,112 @@ check( 'an activation that put a page into a menu says which page and which menu
 	&& panel._menusText( {} ) === '' && panel._menusText( { menus : [], menusRefused : [] } ) === ''
 	&& panel._menusText( { menusRefused : [ { key : 'plain', name : 'Plain' } ] } ) === ' ' + text('/_admin/features/msg/menu-refused').replace( '%s', 'Plain' ) );
 check( 'a page that is entered and has no name is said apart: it waits for its name', panel._menusText( { menusUnnamed : [ { key : 'plain', name : 'Plain', page : '/blog', menu : 'main' } ] } ) === ' ' + text('/_admin/features/msg/menu-unnamed').replace( '%s', '/blog' ).replace( '%s', 'main' ) );
+
+// The offer to the Editor role: a second question after an activation that carries the field 'editor', and only then
+toInactive();
+{
+	const OFFER = { label : 'Editor', perms : [ '/_admin/gal/manage', '/_admin/text/manage' ] };
+	const ROLE = { id : 'editor', label : 'Editor', perms : [ '/_admin/text/manage', '/_admin/users/own' ], users : 1, stamp : 'stamp-1', canChange : true, heldBeyond : false };
+	const original = Nino.adminUi.confirm;
+	let editorAnswer = true;
+	Nino.adminUi.confirm = function( level, options ) { asked.push( { level : level, options : options } ); options.onChoose( options.yes === text('/_admin/features/confirm/editor-yes') ? editorAnswer : true ); return true };
+
+	/** Press Activate on 'fresh' and answer the activation with the body given */
+	const activateFresh = function( body ) {
+		panel._renderPanel();
+		asked.length = 0;
+		fire( byTag( row( mount, 'fresh' ), 'button' )[0], 'click' );
+		answer( 200, body );
+	};
+	const fill = function( key, ...values ) { return values.reduce( function( out, value ) { return out.replace( '%s', value ) }, text( key ) ) };
+	const actions = function( from ) { return requests.slice( from ).map( function( request ) { return request.action } ).join() };
+
+	let from = requests.length;
+	let before = reloads;
+	activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ] } );
+	check( 'an activation whose answer carries no field "editor" asks nothing more and reloads at once', asked.length === 1 && reloads === before + 1 && actions( from ) === 'features/activate'
+		&& kept[kept.length - 1].text === text('/_admin/features/msg/active').replace( '%s', 'Fresh' ) );
+
+	from = requests.length;
+	before = reloads;
+	activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : OFFER } );
+	check( 'a field "editor" asks the second question: level big, the title says "Editor", the name of the feature is in the sentence, the answers are worded for it and it says nothing about visitors',
+		asked.length === 2 && asked[1].level === 'big' && asked[1].options.title === fill( '/_admin/features/confirm/editor-title', 'Editor' ) && moduleDe['/_admin/features/confirm/editor-title'].replace( '%s', 'Editor' ) === 'Auch für die Rolle Editor freigeben?' && asked[1].options.message === fill( '/_admin/features/confirm/editor', 'Editor', 'Fresh' ) && asked[1].options.yes === text('/_admin/features/confirm/editor-yes') && asked[1].options.no === text('/_admin/features/confirm/editor-no')
+		&& asked[1].options.visitors === false && asked[1].options.kind !== 'danger' );
+	check( 'Yes reads the role first and reloads nothing yet', actions( from ) === 'features/activate,roles/list' && reloads === before );
+	answer( 200, { roles : [ { id : 'dev', label : 'Dev', perms : [ '/*' ], stamp : 'x' }, ROLE ] } );
+	const save = requests[requests.length - 1];
+	check( 'then writes the role with the action of the roles view: its label and stamp, and what it holds plus what it lacks, each once',
+		save.action === 'roles/save' && save.payload.id === 'editor' && save.payload.label === 'Editor' && save.payload.stamp === 'stamp-1' && save.payload.create === undefined
+		&& save.payload.perms.join() === '/_admin/text/manage,/_admin/users/own,/_admin/gal/manage' && reloads === before );
+	answer( 200, { stamp : 'stamp-2' } );
+	check( '...and reloads after the answer, with the toast of the activation and the sentence that says what the role sees',
+		reloads === before + 1 && kept[kept.length - 1].text === text('/_admin/features/msg/active').replace( '%s', 'Fresh' ) + ' ' + fill( '/_admin/features/msg/editor-done', 'Editor', 'Fresh' ) );
+
+	from = requests.length;
+	before = reloads;
+	editorAnswer = false;
+	activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : OFFER } );
+	check( 'No sends nothing more and reloads as an activation does', asked.length === 2 && actions( from ) === 'features/activate' && reloads === before + 1
+		&& kept[kept.length - 1].text === text('/_admin/features/msg/active').replace( '%s', 'Fresh' ) );
+	editorAnswer = true;
+
+	// The role may have been renamed: the server's label is what the question and the toast call it, as text
+	from = requests.length;
+	activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : { label : 'Redaktion <b>', perms : OFFER.perms } } );
+	answer( 200, { roles : [ ROLE ] } );
+	answer( 200, { stamp : 'stamp-3' } );
+	check( 'the question and the toast call the role by the label the server sends, not by "Editor", and the label is not read as markup',
+		asked[1].options.title === fill( '/_admin/features/confirm/editor-title', 'Redaktion <b>' ) && asked[1].options.title.indexOf( 'Redaktion' ) !== -1 && asked[1].options.message === fill( '/_admin/features/confirm/editor', 'Redaktion <b>', 'Fresh' )
+		&& kept[kept.length - 1].text.endsWith( fill( '/_admin/features/msg/editor-done', 'Redaktion <b>', 'Fresh' ) ) && kept[kept.length - 1].text.indexOf( 'Editor' ) === -1);
+
+	// No question was put (another one stands open, or the workbench asked nothing): the role is left as it is and the page reloads all the same
+	{
+		const keepConfirm = Nino.adminUi.confirm;
+		Nino.adminUi.confirm = function( level, options ) { if( options.yes !== text('/_admin/features/confirm/editor-yes') ) return keepConfirm( level, options ); asked.push( { level : level, options : options } ); return false };
+		from = requests.length;
+		before = reloads;
+		activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : OFFER } );
+		check( 'a question that cannot be put because another stands open leaves the role alone and reloads, once', asked.length === 2 && actions( from ) === 'features/activate' && reloads === before + 1
+			&& kept[kept.length - 1].text === text('/_admin/features/msg/active').replace( '%s', 'Fresh' ) );
+		Nino.adminUi.confirm = keepConfirm;
+	}
+
+	// A role that is refused is not written: the activation stays, and the reload says the role is as it was
+	for( const [ refusal, status ] of [ [ 'the role changed meanwhile', 409 ], [ 'the account may not change the role', 403 ] ] ) {
+		before = reloads;
+		activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : OFFER } );
+		answer( 200, { roles : [ ROLE ] } );
+		answer( status, { error : 'no', code : status === 409 ? 'roles_conflict' : 'roles_role_beyond' } );
+		check( 'a save that is refused ('+ refusal+ ') is told after the activation and the reload still happens, once',
+			reloads === before + 1 && kept[kept.length - 1].text === text('/_admin/features/msg/active').replace( '%s', 'Fresh' ) + ' ' + fill( '/_admin/features/error/editor-kept', 'Editor' ) );
+	}
+
+	from = requests.length;
+	before = reloads;
+	activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : OFFER } );
+	answer( 403, { error : 'no', code : 'not_allowed' } );
+	check( 'a role that cannot be read is not written: no save is sent, the reload tells that the role is as it was', actions( from ) === 'features/activate,roles/list' && reloads === before + 1
+		&& kept[kept.length - 1].text.endsWith( fill( '/_admin/features/error/editor-kept', 'Editor' ) ) );
+
+	// The client asks for nothing it was not offered: an update, a deactivation, a field of the wrong shape
+	for( const bad of [ { perms : [] }, { label : 'Editor' }, 'yes', null ] ) {
+		from = requests.length;
+		activateFresh( { switchedOn : [ { key : 'fresh', name : 'Fresh' } ], editor : bad } );
+		check( 'a field "editor" that is no offer ('+ JSON.stringify( bad )+ ') is not asked about', asked.length === 1 && actions( from ) === 'features/activate' );
+	}
+	toInactive();
+	activeList();
+	panel._renderPanel();
+	asked.length = 0;
+	from = requests.length;
+	fire( byTag( row( mount, 'plain' ), 'button' )[0], 'click' );
+	answer( 200, { switchedOn : [], editor : OFFER } );
+	check( 'an update is not asked about the role even where the answer carries the field', asked.length === 1 && asked[0].options.title === text('/_admin/features/confirm/update-title') && actions( from ) === 'features/activate' );
+
+	Nino.adminUi.confirm = original;
+}
+toInactive();
 
 // Uninstall: destructive, says what goes and what stays, then the list is read again and the row after it takes the focus
 toInactive();

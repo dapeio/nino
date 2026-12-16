@@ -2242,11 +2242,77 @@
 
 				// The panel a feature brings only appears - or goes - once the
 				// shell is built again, on the level it was pressed on
-				Nino.admin.features._reload(
-					( what === 'update' ? Nino.adminUi.format( Nino.content.getText('/_admin/features/msg/updated'), feature.name ) : Nino.admin.features._activatedText( feature.name, response.switchedOn || [], feature.key ) )+ Nino.admin.features._skippedText( response.skipped )+ Nino.admin.features._menusText( response ),
-					{ focus : what === 'activate' ? Nino.admin.features._nextToActivate( feature.key ) : '', parts : inView === true ? [ feature.key ] : undefined }
-				);
+				const reload = function( more ) {
+					Nino.admin.features._reload(
+						( what === 'update' ? Nino.adminUi.format( Nino.content.getText('/_admin/features/msg/updated'), feature.name ) : Nino.admin.features._activatedText( feature.name, response.switchedOn || [], feature.key ) )+ Nino.admin.features._skippedText( response.skipped )+ Nino.admin.features._menusText( response )+ more,
+						{ focus : what === 'activate' ? Nino.admin.features._nextToActivate( feature.key ) : '', parts : inView === true ? [ feature.key ] : undefined }
+					);
+				};
+
+				// The server names the offer only where this account may save the role with it (see
+				// _editorAnswer()); the field is checked as a shape all the same, since nothing is sent without it
+				const offer = response.editor;
+
+				if( what === 'activate' && typeof offer === 'object' && offer !== null && typeof offer.label === 'string' && Array.isArray( offer.perms ) === true && offer.perms.length > 0 )
+					Nino.admin.features._offerEditor( feature, offer.label, offer.perms, reload );
+				else
+					reload( '' );
 			} );
+		},
+
+		/**
+		 *	The question after the activation of a content feature: whether the role 'editor' may have its panels. Yes
+		 *	is the answer in focus and writes the permissions the role lacks through roles/save, the action the roles
+		 *	view sends, so the server records the change in its log itself; No changes nothing. The answer ends in the
+		 *	reload either way - a role that could not be saved is told in the line after the toast, and the feature stays on
+		 *
+		 *	In the mode 'development' the question asks nothing and answers Yes (see the documentation of confirm in Nino.admin.js): the role is
+		 *	widened there without a question. That is the rule of the mode, wanted - a project in development has no
+		 *	editors to ask - and not something this question works around
+		 *
+		 *	@param		{Object}		feature				{ key, name }
+		 *	@param		{string}		label					The name of the role as the server has it - the role may have been renamed - set as text
+		 *	@param		{Array}			missing				The permissions the role lacks, as the answer of the activation lists them
+		 *	@param		{Function}	done					Called once with the sentence that is added to the toast, '' for none
+		 *
+		 *	@return		void
+		 */
+		_offerEditor : function( feature, label, missing, done ) {
+
+			const asked = Nino.adminUi.confirm( 'big', {
+				title			: Nino.adminUi.format( Nino.content.getText('/_admin/features/confirm/editor-title'), label ),
+				message		: Nino.adminUi.format( Nino.content.getText('/_admin/features/confirm/editor'), label, feature.name ),
+				yes				: Nino.content.getText('/_admin/features/confirm/editor-yes'),
+				no				: Nino.content.getText('/_admin/features/confirm/editor-no'),
+				visitors	: false,
+				onChoose	: function( ok ) {
+
+					if( ok !== true )
+						return done( '' );
+
+					// The role as it stands at the time of the save is read here: the save carries its stamp, and a role another session changed is refused, not written over
+					Nino.adminUi.api.call( 'roles/list', {}, function( status, response ) {
+
+						const role = status === 200 && response !== null && Array.isArray( response.roles ) === true ? response.roles.filter( function( entry ) { return entry.id === 'editor' } )[0] : undefined;
+
+						if( role === undefined )
+							return done( ' '+ Nino.adminUi.format( Nino.content.getText('/_admin/features/error/editor-kept'), label ) );
+
+						Nino.adminUi.api.call( 'roles/save', {
+							id			: 'editor',
+							label		: role.label,
+							perms		: role.perms.concat( missing.filter( function( perm ) { return role.perms.indexOf( perm ) === -1 } ) ),
+							stamp		: role.stamp,
+						}, function( saved ) {
+							done( saved === 200 ? ' '+ Nino.adminUi.format( Nino.content.getText('/_admin/features/msg/editor-done'), label, feature.name ) : ' '+ Nino.adminUi.format( Nino.content.getText('/_admin/features/error/editor-kept'), label ) );
+						} );
+					} );
+				},
+			} );
+
+			// Another question is open: nothing was asked, and the role is left as it is
+			if( asked === false )
+				done( '' );
 		},
 
 		/**

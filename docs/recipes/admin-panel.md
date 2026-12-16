@@ -105,7 +105,10 @@ request:
   The **Editor** role the wizard writes is every `content` panel's `perm()`
   at that moment (`Roles::defaults()`); a content panel a module brings later
   is offered on the roles tab like every other, and so is a feature's under
-  the `features` group.
+  the `features` group. A feature of the category `content` is also offered
+  to the role when it is activated: the Features panel asks whether the
+  Editor role may have its panels and, on Yes, adds their `perm()` to the
+  role through `roles/save` (see [the workbench](../_admin.md)).
 - `weight` orders the navigation within the group, lowest first, stable for
   equal weights. Core content panels sit at 0 (Dashboard), 20 (Elements), 30
   (Text), 40 (Images) and 90 (Logs); structure at 20 (Routes); system at

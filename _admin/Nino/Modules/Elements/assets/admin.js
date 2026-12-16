@@ -94,6 +94,8 @@
 		_stamp					: {},
 		// The form is a copy nobody has saved (see _blankRow()): it holds the languages the original has
 		_copy						: false,
+		// The uri of the form on screen was typed by a person (and is not empty): the title does not write it (see _uriFromTitle())
+		_uriByHand					: false,
 		// The field of every key on screen, by key: { el, controls, read(), empty(), compare(), error( text ), focus() }
 		_fields					: {},
 		// The rows of the open type, as the directory shows them: { '.uri', '.from', '.element', <column> : value } - the
@@ -2306,12 +2308,75 @@
 		 *	@return		{Array<string>}
 		 */
 		_keys : function() {
-			return Nino.admin.elements._globalKeys.concat( Nino.admin.elements._localeKeys );
+
+			const elements = Nino.admin.elements;
+			const global = elements._ordered( elements._globalKeys );
+			const locale = elements._ordered( elements._localeKeys );
+
+			return elements._titleFirst() === true && locale.indexOf('title') !== -1 ? locale.concat( global ) : global.concat( locale );
+		},
+
+		/**
+		 *	Whether the form on screen starts with the title: a new element of a type that does not number its elements
+		 *	and has a text field `title` (a field that holds no html and is no choice: an address made of markup would need
+		 *	a conversion to text first, and a choice is no title typed). Its uri follows the title (see _uriFromTitle()). Where the type has no such field, or numbers its elements, or the element exists, the form
+		 *	starts with its uri or has none
+		 *
+		 *	@return		{boolean}
+		 */
+		_titleFirst : function() {
+
+			const elements = Nino.admin.elements;
+			const field = ( elements._currentModel ?? {} ).title;
+
+			return elements._isNew === true && elements._isNumbered() === false && field !== undefined && field !== null && field.type === 'string' && field.html !== true
+				&& ( Array.isArray( field.options ) === false || field.options.length === 0 );
+		},
+
+		/**
+		 *	The keys of one box of the form in the order they stand: the title first where the form starts with it
+		 *
+		 *	@param		{Array<string>}	keys
+		 *
+		 *	@return		{Array<string>}
+		 */
+		_ordered : function( keys ) {
+			return Nino.admin.elements._titleFirst() === true && keys.indexOf('title') > 0 ? [ 'title' ].concat( keys.filter( function( key ) { return key !== 'title' } ) ) : keys;
+		},
+
+		/**
+		 *	The address an element gets from its title: lower case, `ä ö ü ß` as `ae oe ue ss`, other letters without
+		 *	their marks (é as e), every run of anything else as one `-`, none at either end, at most 80 characters
+		 *	(cut at the last `-` within them, else hard). What is left is empty or passes the check of the uri that
+		 *	_validate() and \Nino\Elements make: a letter or digit first, then letters, digits, `_` and `-`
+		 *
+		 *	@param		{string}		title
+		 *
+		 *	@return		{string}
+		 */
+		_uriFromTitle : function( title ) {
+
+			let slug = String( title ?? '' ).normalize('NFC').toLowerCase()
+				.replace( /\u00e4/g, 'ae' ).replace( /\u00f6/g, 'oe' ).replace( /\u00fc/g, 'ue' ).replace( /\u00df/g, 'ss' )
+				.normalize('NFD').replace( /[\u0300-\u036f]/g, '' )
+				.replace( /[^a-z0-9]+/g, '-' ).replace( /^-+|-+$/g, '' );
+
+			if( slug.length > 80 ) {
+
+				// A cut at a hyphen or in a run without one cannot leave a hyphen at its end: there is no hyphen beside another
+				const head = slug.slice( 0, 81 );
+				const cut = head.lastIndexOf('-');
+
+				slug = cut > 0 ? head.slice( 0, cut ) : slug.slice( 0, 80 );
+			}
+
+			return slug;
 		},
 
 		/**
 		 *	Everything that holds this save back, in the order the form shows it: the uri of a new element, then the
-		 *	global fields in model order and the fields of the language on screen. Each problem is { key, kind, label } -
+		 *	global fields in model order and the fields of the language on screen - in a form that starts with the title
+		 *	(see _titleFirst()) the title comes before the uri. Each problem is { key, kind, label } -
 		 *	key is '.uri' for the uri, kind is 'required' for an empty required field, 'json' for a list or object text
 		 *	that does not parse, 'number' for a number control that holds no number, 'uri' for an element name that is no
 		 *	slug and 'taken' for one the type has already.
@@ -2331,6 +2396,7 @@
 			const problems = [];
 
 			const uriInput = dc.getElementById('elements-form-uri');
+			let uriProblem = null;
 
 			if( elements._isNew === true && elements._isNumbered() === false && uriInput !== null ) {
 
@@ -2338,16 +2404,25 @@
 				const label = Nino.content.getText('/_admin/elements/label/uri');
 
 				if( uri === '' )
-					problems.push( { key : '.uri', kind : 'required', label : label } );
+					uriProblem = { key : '.uri', kind : 'required', label : label };
 				else if( /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test( uri ) === false )
-					problems.push( { key : '.uri', kind : 'uri', label : label } );
+					uriProblem = { key : '.uri', kind : 'uri', label : label };
 				else if( elements._rows.some( function( row ) { return row['.uri'] === uri } ) === true )
-					problems.push( { key : '.uri', kind : 'taken', label : label } );
+					uriProblem = { key : '.uri', kind : 'taken', label : label };
 			}
+
+			// The first problem is the first on screen, and the focus goes there: the uri stands among the fields where the form
+			// draws it (see _drawFields()), which is before all of them unless the form starts with the title
+			const before = elements._keysBeforeUri();
 
 			const untouched = elements._untouchedLocale();
 
 			elements._keys().forEach( function( key ) {
+
+				if( uriProblem !== null && before.indexOf( key ) === -1 ) {
+					problems.push( uriProblem );
+					uriProblem = null;
+				}
 
 				const definition = model[key];
 				const handle = elements._fields[key];
@@ -2371,7 +2446,26 @@
 					problems.push( { key : key, kind : kind, label : elements._fieldLabel( key ) } );
 			} );
 
+			if( uriProblem !== null )
+				problems.push( uriProblem );
+
 			return problems;
+		},
+
+		/**
+		 *	The keys that stand before the uri in the form on screen: none, unless the form starts with the title - then
+		 *	the fields of the language when the title is one of them (their box comes first), else the title alone
+		 *
+		 *	@return		{Array<string>}
+		 */
+		_keysBeforeUri : function() {
+
+			const elements = Nino.admin.elements;
+
+			if( elements._titleFirst() === false )
+				return [];
+
+			return elements._localeKeys.indexOf('title') !== -1 ? elements._localeKeys : [ 'title' ];
 		},
 
 		/**
@@ -2575,6 +2669,9 @@
 		 */
 		_resetEdits : function() {
 			Nino.admin.elements._copy			= false;
+			// Every form that is drawn starts untouched: a language that moved, "Create and add another" and a copy draw it
+			// once more, and what was typed into the form before is not in the new one
+			Nino.admin.elements._uriByHand		= false;
 			Nino.admin.elements._baseline	= { uri : null, fields : {} };
 		},
 
@@ -2762,6 +2859,10 @@
 			const withLocale = elements._localeKeys.length > 0;
 			elements._locale = locale;
 
+			// A form that starts with the title and holds it in the box of the language starts with that box
+			const localeFirst = elements._titleFirst() === true && withLocale === true && elements._localeKeys.indexOf('title') !== -1;
+			let lateBox = null;
+
 			// The fields of every language: the uri of a new element, which is how it gets its identifier, and the
 			// fields the type does not write per language
 			if( elements._globalKeys.length > 0 || elements._isNew === true ) {
@@ -2770,18 +2871,29 @@
 				globalWrap.id = 'elements-form-global';
 				globalWrap.appendChild( Nino.adminUi.el( 'legend', '', Nino.content.getText( withLocale === true ? '/_admin/elements/label/global' : '/_admin/elements/label/content' ) ) );
 
-				if( elements._isNew === true )
-					globalWrap.appendChild( elements._uriField() );
-				else
-					wrap.appendChild( elements._hiddenUri() );
+				// A form that starts with the title has its uri after it: in this box where the title is one of its fields,
+				// else after the box of the language, which then comes first
+				const uriRow = elements._isNew === true ? elements._uriField() : null;
+				const titleHere = elements._titleFirst() === true && elements._globalKeys.indexOf('title') !== -1;
 
-				elements._globalKeys.forEach( function( key ) {
+				if( uriRow === null )
+					wrap.appendChild( elements._hiddenUri() );
+				else if( titleHere === false )
+					globalWrap.appendChild( uriRow );
+
+				elements._ordered( elements._globalKeys ).forEach( function( key ) {
 					elements._stamp[key] = elements._stampOf( elements._globalValues[key] );
 					elements._fields[key] = elements._makeField( key, elements._currentModel[key], elements._globalValues[key] ?? null );
 					globalWrap.appendChild( elements._fields[key].el );
+
+					if( titleHere === true && key === 'title' )
+						globalWrap.appendChild( uriRow );
 				} );
 
-				wrap.appendChild( globalWrap );
+				if( localeFirst === true )
+					lateBox = globalWrap;
+				else
+					wrap.appendChild( globalWrap );
 			}
 			else
 				wrap.appendChild( elements._hiddenUri() );
@@ -2798,7 +2910,7 @@
 
 				elements._paintBadge( legend, locale );
 
-				elements._localeKeys.forEach( function( key ) {
+				elements._ordered( elements._localeKeys ).forEach( function( key ) {
 					elements._stamp[key] = owed === true ? null : elements._stampOf( values[key] );
 					elements._fields[key] = elements._makeField( key, elements._currentModel[key], values[key] ?? null );
 					localeWrap.appendChild( elements._fields[key].el );
@@ -2806,6 +2918,9 @@
 
 				wrap.appendChild( localeWrap );
 			}
+
+			if( lateBox !== null )
+				wrap.appendChild( lateBox );
 
 			// What is actually on disk, folded away - a manager's view
 			const raw = elements._renderRaw( view );
@@ -2824,8 +2939,23 @@
 
 				const uri = dc.getElementById('elements-form-uri');
 
-				if( uri !== null && ev.target === uri )
+				// A uri that was typed stays what it is. One that was emptied is untouched: the title writes it at its next input
+				if( uri !== null && ev.target === uri ) {
+					elements._uriByHand = uri.value !== '';
 					elements._clearError('.uri');
+				}
+
+				// The uri of a new element follows its title until a person has typed into the uri. It is written by an
+				// input into the title, never by the form being drawn: a copy carries the title of its original, and the uri made
+				// of that title would often be one the type has, or not the one wanted. Only a change of the title says that
+				// the copy is an element of its own, so the uri of a copy stays empty until then. Every
+				// form that is drawn starts untouched (see _resetEdits()): one drawn for another language or for the next element
+				// is written by its own title, whatever was typed into the form before it
+				if( uri !== null && elements._uriByHand === false && elements._titleFirst() === true && elements._fields.title !== undefined
+					&& elements._within( elements._fields.title.el, ev.target ) === true ) {
+					uri.value = elements._uriFromTitle( elements._fields.title.read() );
+					elements._clearError('.uri');
+				}
 
 				Object.keys( elements._fields ).forEach( function( key ) {
 					if( elements._within( elements._fields[key].el, ev.target ) === true )

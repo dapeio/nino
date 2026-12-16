@@ -73,6 +73,12 @@ const COLUMNS = [ 'title', 'summary', 'price', 'stock', 'active', 'category', 'l
 const TYPES = [
 	{ type : 'roundtrip', title : 'Round trip', count : 1, model : MODEL, rights : { insert : true, delete : true, update : {} }, fills : { summary : 'textfill', body : 'textfill' }, autoincrement : false, nextUri : '' },
 	{ type : 'plain', title : 'Plain', count : 0, model : { name : { type : 'string' } }, rights : { insert : false, delete : false, update : {} }, fills : {}, autoincrement : true, nextUri : '00007' },
+	{ type : 'place', title : 'Place', count : 0, model : { name : { type : 'string', required : true }, note : { type : 'string' } }, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : false, nextUri : '' },
+	{ type : 'social', title : 'Social', count : 0, model : { icon : { type : 'string' }, title : { type : 'string', required : true }, link : { type : 'string' } }, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : false, nextUri : '' },
+	{ type : 'ledger', title : 'Ledger', count : 0, model : { title : { type : 'string', required : true }, scan : { type : 'image' } }, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : true, nextUri : '00009' },
+	{ type : 'article', title : 'Article', count : 0, model : { title : { type : 'string', locale : true, required : true }, lead : { type : 'string', locale : true, required : true } }, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : false, nextUri : '' },
+	{ type : 'markup', title : 'Markup', count : 0, model : { title : { type : 'string', html : true, required : true }, note : { type : 'string' } }, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : false, nextUri : '' },
+	{ type : 'choice', title : 'Choice', count : 0, model : { title : { type : 'string', options : [ 'first', 'second' ] }, note : { type : 'string' } }, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : false, nextUri : '' },
 ];
 
 /** One element as elements/list answers it with `full`: its row, and its values - the buckets and the stamps of the pictures are what elements/get answers */
@@ -205,6 +211,8 @@ function world( hash ) {
 		titleOf : d => byClass( d, 'nino-admin-dialog-title' )[0]?.textContent ?? null,
 		subtitleOf : d => byClass( d, 'nino-admin-dialog-subtitle' )[0]?.textContent ?? '',
 		countOf : d => byClass( d, 'nino-admin-record-count' )[0]?.textContent ?? '',
+		// The keys of the fields of the record in the order they stand in it: a model key, or .uri
+		order : d => findAll( d, el => el.dataset.field !== undefined ).map( el => el.dataset.field ),
 		field : ( d, name ) => findAll( d, el => el.dataset.field === name )[0],
 		sentences : d => byClass( d, 'nino-admin-field-error' ),
 		lineOf : d => byClass( d, 'nino-admin-status' )[0],
@@ -278,7 +286,7 @@ console.log('Admin Elements');
 	check( 'the panel asks for the types', w.requests.length === 1 && w.requests[0].action === 'elements/types' );
 	w.answer( 200, { types : TYPES, locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
 
-	check( 'the types are the standard directory of the workbench, a row each, in the order the server gave, and no record under it', w.typeIds().join() === 'roundtrip,plain' && byClass( w.types, 'nino-admin-directory' ).length === 1 );
+	check( 'the types are the standard directory of the workbench, a row each, in the order the server gave, and no record under it', w.typeIds().join() === 'roundtrip,plain,place,social,ledger,article,markup,choice' && byClass( w.types, 'nino-admin-directory' ).length === 1 );
 	check( '...its columns are the title, the identifier and the number of elements, the heads words of the vocabulary', w.typeHeads().map( el => el.dataset.key ).join() === 'title,type,count'
 		&& w.typeHeads().map( el => ( tag( el, 'button' )[0] ?? el ).textContent ).join() === [ text('/_admin/types/label/title'), text('/_admin/types/label/uri'), text('/_admin/nav/elements') ].join() );
 	check( '...a row says the title of the type, its identifier and how many elements it holds', w.typeTexts('roundtrip').join('|') === 'Round trip|roundtrip|1' && w.typeTexts('plain').join('|') === 'Plain|plain|0' );
@@ -294,7 +302,7 @@ console.log('Admin Elements');
 	w.type( w.typeSearch(), 'zzz' );
 	check( '...and says in the words of the types that it finds none', w.typeIds().length === 0 && byClass( w.types, 'nino-admin-empty' ).some( el => el.textContent === text('/_admin/elements/no-match-types') ) );
 	w.type( w.typeSearch(), '' );
-	check( '...and with the search emptied every type is back in the rows', w.typeIds().join() === 'roundtrip,plain' );
+	check( '...and with the search emptied every type is back in the rows', w.typeIds().join() === 'roundtrip,plain,place,social,ledger,article,markup,choice' );
 
 	// a type opens by the keyboard as by a click, and Back leaves the directory as it was, the focus on the row
 	w.type( w.typeSearch(), 'plai' );
@@ -357,7 +365,7 @@ const ANSWER = types => ( { types : types, locales : [ 'de_DE', 'en_US' ], selec
 	check( 'a types request that fails says so in place of the directory', byClass( w.types, 'nino-admin-error' ).length === 1 && w.typeRows().length === 0 );
 	w.panel.showCurrent();
 	w.answer( 200, ANSWER( TYPES ) );
-	check( '...and the next answer draws the directory with its rows, the error gone', w.typeIds().join() === 'roundtrip,plain' && byClass( w.types, 'nino-admin-error' ).length === 0 );
+	check( '...and the next answer draws the directory with its rows, the error gone', w.typeIds().join() === 'roundtrip,plain,place,social,ledger,article,markup,choice' && byClass( w.types, 'nino-admin-error' ).length === 0 );
 }
 
 {
@@ -693,7 +701,7 @@ const ROWS = () => [ entry('hammer'), entry('saw', { global : { price : 3 }, loc
 	w.type( w.field( d, '.uri' ), 'new-one' );
 	w.h.admin.workLocale.current = 'en_US';
 	w.panel._followLocale('en_US');
-	check( 'the form of a new element is drawn once more in the other language where the language moves, and says which', w.titleOf( d ) === text('/_admin/elements/label/add') && tag( d, 'legend' )[1].textContent === said( '/_admin/elements/label/language', 'English (US)' ) && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
+	check( 'the form of a new element is drawn once more in the other language where the language moves, and says which', w.titleOf( d ) === text('/_admin/elements/label/add') && tag( d, 'legend' )[0].textContent === said( '/_admin/elements/label/language', 'English (US)' ) && byClass( d, 'nino-admin-locale-badge' ).length === 1 );
 }
 
 // --- what is wrong ------------------------------------------------------------------------------
@@ -780,14 +788,20 @@ const SAVED = ( uri, extra ) => ( { element : Object.assign( { '.uri' : '/roundt
 
 	check( 'New element opens the form of a new element in the same dialog, at the address #elements/elements/<type>/@new - never one an element called new could have', w.h.hash() === '#elements/elements/roundtrip/@new' && w.moved.at(-1) === '["elements","roundtrip",{"word":"@new"}]' && w.requests.length === 0 );
 	check( '...its head says New element and has no identifier, no steps and no place', w.titleOf( d ) === text('/_admin/elements/label/add') && w.subtitleOf( d ) === '' && w.countOf( d ) === '' );
-	check( '...the Element URI is the first field, required, and the main button creates the element; there is no Delete, no Duplicate, no Save and continue', w.field( d, '.uri' ) !== undefined && w.field( d, '.uri' ).attributes['aria-required'] === 'true'
+	check( '...the title is the first field and the Element URI follows the fields of the language, both required, and the main button creates the element; there is no Delete, no Duplicate, no Save and continue', w.field( d, '.uri' ) !== undefined && w.field( d, '.uri' ).attributes['aria-required'] === 'true' && w.field( d, 'title' ).attributes['aria-required'] === 'true'
+		&& w.order( d ).join() === 'title,summary,.uri,price,stock,active,featured,category,tags,meta,launch,starts,maker,related'
 		&& tag( w.barOf( d ), 'button' ).filter( b => has( b, 'nino-admin-btn-primary' ) ).map( b => b.textContent ).join() === text('/_admin/elements/label/create')
 		&& [ '/_admin/elements/label/delete', '/_admin/elements/label/duplicate', '/_admin/common/label/save-next' ].every( key => w.button( d, key ).hidden === true ) );
 	check( '...and Create and add another stands beside it', w.button( d, '/_admin/elements/label/create-another' ) !== undefined && text('/_admin/elements/label/create-another') !== '' && moduleDe['/_admin/elements/label/create-another'] !== undefined );
 	check( '...and the form of an input nobody made holds nothing unsaved', w.h.dirty.isDirty( [ 'elements' ] ) === false && w.field( d, 'price' ).value === '' );
 
 	w.save( d );
-	check( 'the uri is the first thing a save asks for, and what it says is the guide\'s sentence', w.requests.length === 0 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), text('/_admin/elements/label/uri') ) && w.focused() === w.field( d, '.uri' ) );
+	check( 'the title is the first thing a save asks for, the uri the second: the first sentence is the guide\'s sentence for the title and the focus is there', w.requests.length === 0 && w.sentences( d ).length === 3 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), w.panel._fieldLabel('title') ) && w.focused() === w.field( d, 'title' )
+		&& w.sentences( d )[1].textContent === w.h.ui.format( text('/_admin/common/error/missing'), text('/_admin/elements/label/uri') ) );
+	w.type( w.field( d, 'title' ), 'Bohrer' );
+	w.type( w.field( d, '.uri' ), '' );
+	w.save( d );
+	check( 'the uri is the first thing a save asks for where the title is filled, and what it says is the guide\'s sentence', w.requests.length === 0 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), text('/_admin/elements/label/uri') ) && w.focused() === w.field( d, '.uri' ) );
 	w.type( w.field( d, '.uri' ), 'Not A Slug' );
 	w.save( d );
 	check( 'a uri that is no slug is not valid', w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/elements/error/invalid'), text('/_admin/elements/label/uri'), text('/_admin/elements/expect/uri') ) );
@@ -828,10 +842,215 @@ const SAVED = ( uri, extra ) => ( { element : Object.assign( { '.uri' : '/roundt
 	check( 'Create and add another sends the same save as Create', w.requests.length === 1 && w.requests[0].payload.isNew === true && w.requests[0].payload.uri === 'one' );
 	w.answer( 200, SAVED( 'one', { price : 1, title : 'Eins' } ) );
 	check( '...and opens the blank form of the next element in the same dialog: the address stays @new, the fields are empty, the focus is in the first field and the history got nothing', w.dialog() === d && w.h.hash() === '#elements/elements/roundtrip/@new' && w.field( d, '.uri' ).value === '' && w.field( d, 'title' ).value === ''
-		&& w.titleOf( d ) === text('/_admin/elements/label/add') && w.focused() === w.field( d, '.uri' ) && w.moved.length === 0 );
+		&& w.titleOf( d ) === text('/_admin/elements/label/add') && w.focused() === w.field( d, 'title' ) && w.moved.length === 0 );
 	check( '...the element that was made is in the list, and the blank form says nothing of a saving that nobody did', w.ids().indexOf('one') !== -1 && w.stateOf( d ).textContent === '' && w.h.dirty.isDirty( [ 'elements' ] ) === false );
 	w.close( d );
 	check( '...the cross closes it, to the address of the type', w.dialog() === null && w.h.hash() === '#elements/elements/roundtrip' );
+}
+
+// --- the uri of a new element follows its title ------------------------------------------------------
+
+{
+	// the rule of the address a title makes: what it makes is empty, or the uri the server and the form accept
+	const slug = title => world().panel._uriFromTitle( title );
+	const URI = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+	check( 'a title makes its address: lower case, a hyphen for what is not a letter or digit', slug('Weinlese 2026') === 'weinlese-2026' && slug('Café & Bühne') === 'cafe-buehne' );
+	check( '...ä ö ü ß are ae oe ue ss, in capitals and as ẞ too, composed or taken apart', slug('Grüße aus Köln!') === 'gruesse-aus-koeln' && slug('ÄÖÜ äöü') === 'aeoeue-aeoeue' && slug('ẞ') === 'ss' && slug('März') === 'maerz' && slug('Résumé') === 'resume' );
+	check( '...a run of what is not a letter or digit is one hyphen, and there is none at either end', slug('--a--') === 'a' && slug('a_b') === 'a-b' && slug('  a   b  ') === 'a-b' && slug('(a)') === 'a' );
+	check( '...what has no letter or digit makes nothing', [ '', '   ', '😀', '!?.,', 'مرحبا بالعالم', null, undefined ].every( title => slug( title ) === '' ) );
+	check( '...a digit may come first', slug('1. Erster') === '1-erster' );
+	check( '...a long title is cut at its last hyphen within 80 characters, not in the middle of a word', slug('Große Weinlese im Herbst 2026 mit anschließender Verkostung im alten Gewölbekeller des Weinguts') === 'grosse-weinlese-im-herbst-2026-mit-anschliessender-verkostung-im-alten' );
+	check( '...and a word that ends at the 80th character stays whole: the hyphen behind it is the 81st', slug('Einladung zur großen Weinlese mit anschließender Verkostung im Gewölbekeller1 des Weinguts') === 'einladung-zur-grossen-weinlese-mit-anschliessender-verkostung-im-gewoelbekeller1' );
+	check( '...it is cut at the last hyphen within 80 characters, or at 80 where there is none, and ends in none', slug('x'.repeat( 300 ) ) === 'x'.repeat( 80 ) && slug('wort '.repeat( 60 ) ) === Array( 16 ).fill('wort').join('-') && slug( 'x'.repeat( 79 )+ ' y' ) === 'x'.repeat( 79 ) && slug( 'x'.repeat( 80 )+ ' y' ) === 'x'.repeat( 80 ) );
+	check( '...whatever a title is, what comes of it is empty or a uri of the form, of at most 80 characters, that does not begin or end with a hyphen',
+		[ 'ÄÖÜ', 'äöüß', 'ẞ', '😀😀😀', '😀 a 😀', '...', 'x'.repeat( 300 ), 'wort '.repeat( 60 ), 'ab-'.repeat( 100 ), 'a '+ 'b'.repeat( 90 ), '1 2 3', 'مرحبا', 'a مرحبا b', '   ', '', '--a--', 'a_b', '_a_', 'Ça va ?', 'İstanbul', 'ǅ', '\u0000a‮b' ]
+			.every( title => { const out = slug( title ); return out === '' || ( URI.test( out ) === true && out.length <= 80 && out[0] !== '-' && out.at( -1 ) !== '-' ) } ) );
+}
+
+{
+	// a new element of a type with a title for each language: the box of the language comes first, the title is the first field and the focus is in it
+	const w = world().start( 'roundtrip', ROWS() );
+	fire( w.newButton(), 'click' );
+	const d = w.dialog();
+	const uri = w.field( d, '.uri' );
+	const title = w.field( d, 'title' );
+
+	check( 'the form starts with the box of the language, then the box of all languages: the title is the first field, the uri follows the fields of the language, and the focus is in the title', tag( d, 'fieldset' ).map( el => el.id ).join() === 'elements-form-locale,elements-form-global'
+		&& w.order( d )[0] === 'title' && w.focused() === title );
+	check( '...and what holds a save back is listed in the order of the screen: the title, the uri, then the fields of all languages', w.panel._validate().map( problem => problem.key ).join() === 'title,.uri,price' );
+	w.type( title, 'Weinlese 2026' );
+	check( '...what is typed in the title is written as the uri', uri.value === 'weinlese-2026' );
+	w.type( title, 'Grüße aus Köln!' );
+	check( '...with every input, as far as the title goes', uri.value === 'gruesse-aus-koeln' );
+	check( '...the uri written by the title is no input of a person: the form holds what was typed and nothing else is unsaved', w.h.dirty.isDirty( [ 'elements' ] ) === true );
+	w.type( uri, 'my-own' );
+	w.type( title, 'Weinlese 2027' );
+	check( 'a uri a person typed in is what it is: the title writes no more', uri.value === 'my-own' );
+	w.type( uri, '' );
+	check( '...and a uri that was emptied is untouched: it is the title that writes it, at the next input', uri.value === '' );
+	w.type( title, 'Weinlese 2028' );
+	check( '...so the next input into the title writes it', uri.value === 'weinlese-2028' );
+	w.type( title, '!!!' );
+	check( '...a title that makes no address leaves the uri empty', uri.value === '' );
+
+	// what the save held back at the uri is gone with the uri the title writes, as with a uri that is typed
+	w.type( title, '' );
+	w.save( d );
+	check( 'a save of the empty form says what is missing in the order of the screen: title, uri, price - the title is first and has the focus', w.sentences( d ).length === 3 && w.focused() === title
+		&& w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), w.panel._fieldLabel('title') ) && w.sentences( d )[1].textContent === w.h.ui.format( text('/_admin/common/error/missing'), text('/_admin/elements/label/uri') ) );
+	w.type( title, 'Hobel' );
+	check( 'the title that writes the uri takes the sentence of the uri away with its own, and the others stay', uri.value === 'hobel' && w.sentences( d ).length === 1 && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), w.panel._fieldLabel('price') ) && uri.attributes['aria-invalid'] !== 'true' );
+
+	// the uri a title makes that the type has already: the save says so, nothing is numbered
+	w.type( title, 'Hammer' );
+	w.type( w.field( d, 'price' ), '3' );
+	w.forget();
+	w.save( d );
+	check( 'a uri the title wrote that is taken is said by the save as for any uri, and nothing is sent', uri.value === 'hammer' && w.requests.length === 0 && w.sentences( d ).length === 1
+		&& w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/elements/error/taken'), text('/_admin/elements/label/uri') ) && w.focused() === uri );
+	w.type( title, 'Hammer 2' );
+	w.forget();
+	w.save( d );
+	check( '...and the uri the title wrote is the one that is sent', w.requests.length === 1 && w.requests[0].payload.uri === 'hammer-2' && w.requests[0].payload.fields.title === 'Hammer 2' );
+}
+
+{
+	// a title typed and taken away is no input: nothing to ask about, the uri empty
+	const w = world().start( 'roundtrip', ROWS() );
+	fire( w.newButton(), 'click' );
+	const d = w.dialog();
+
+	check( 'a form that was opened and not typed into holds nothing unsaved', w.h.dirty.isDirty( [ 'elements' ] ) === false );
+	w.type( w.field( d, 'title' ), 'Ab' );
+	check( 'a title typed makes the form unsaved', w.h.dirty.isDirty( [ 'elements' ] ) === true );
+	w.type( w.field( d, 'title' ), '' );
+	check( '...and taken away it is not, and the uri is empty with it', w.field( d, '.uri' ).value === '' && w.h.dirty.isDirty( [ 'elements' ] ) === false );
+	w.close( d );
+	check( '...and the cross closes it without a question', w.asking() === null && w.dialog() === null );
+}
+
+{
+	// a form that is drawn once more starts untouched: another language, the next element, a copy
+	const w = world().start( 'roundtrip', ROWS() );
+	fire( w.newButton(), 'click' );
+	let d = w.dialog();
+
+	w.type( w.field( d, '.uri' ), 'by-hand' );
+	w.h.admin.workLocale.current = 'en_US';
+	w.panel._followLocale('en_US');
+	w.type( w.field( d, 'title' ), 'Second language' );
+	check( 'a form drawn once more in another language writes its uri from the title, though the uri of the form before was typed', w.field( d, '.uri' ).value === 'second-language' );
+
+	w.type( w.field( d, '.uri' ), 'by-hand-two' );
+	w.type( w.field( d, 'price' ), '1' );
+	fire( w.button( d, '/_admin/elements/label/create-another' ), 'click' );
+	w.answer( 200, SAVED( 'by-hand-two', { price : 1 } ) );
+	d = w.dialog();
+	check( '...and so does the blank form of Create and add another: the focus is in the title, the uri is empty', w.focused() === w.field( d, 'title' ) && w.field( d, '.uri' ).value === '' );
+	w.type( w.field( d, 'title' ), 'Next one' );
+	check( '...and writes the uri from the title', w.field( d, '.uri' ).value === 'next-one' );
+}
+
+{
+	// a copy: the title is full, the uri empty, and it is the first input into the title that writes the uri
+	const w = world().start( 'roundtrip', ROWS() );
+	const d = w.openRow('hammer');
+
+	fire( w.button( d, '/_admin/elements/label/duplicate' ), 'click' );
+	check( 'the form of a copy has the title of the original and no uri, and the focus is in the title, the first field', w.field( d, 'title' ).value === 'Hammer' && w.field( d, '.uri' ).value === '' && w.focused() === w.field( d, 'title' ) );
+	w.type( w.field( d, 'title' ), 'Hammer copy' );
+	check( '...the first input into the title writes the uri', w.field( d, '.uri' ).value === 'hammer-copy' );
+}
+
+{
+	// a type with a title of all languages: in its one box the title is first, then the uri
+	const w = world().start( 'social', [], [ 'title' ] );
+	fire( w.newButton(), 'click' );
+	const d = w.dialog();
+
+	check( 'where the title is a field of all languages the box is the same and the title is its first field, the uri the second, and the focus is in the title', tag( d, 'fieldset' ).map( el => el.id ).join() === 'elements-form-global'
+		&& w.order( d ).join() === 'title,.uri,icon,link' && w.focused() === w.field( d, 'title' ) );
+	w.save( d );
+	check( '...what holds a save back is listed in the order of the screen: the title, then the uri', w.panel._validate().map( problem => problem.key ).join() === 'title,.uri' );
+	check( '...a save of the empty form names the title first and focuses it', w.sentences( d ).length === 2 && w.focused() === w.field( d, 'title' ) && w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), w.panel._fieldLabel('title') ) );
+	w.type( w.field( d, 'title' ), 'Mastodon & Co' );
+	check( '...and the title writes the uri, and takes its sentence away', w.field( d, '.uri' ).value === 'mastodon-co' && w.sentences( d ).length === 0 );
+	w.type( w.field( d, '.uri' ), 'masto' );
+	w.type( w.field( d, 'title' ), 'Mastodon' );
+	check( '...until the uri is typed in', w.field( d, '.uri' ).value === 'masto' );
+}
+
+{
+	// a type that numbers its elements has the title first already and a uri that is shut: the title writes nothing
+	const w = world().start( 'ledger', [], [ 'title' ] );
+	fire( w.newButton(), 'click' );
+	const d = w.dialog();
+	const uri = findAll( d, el => el.id === 'elements-form-uri' )[0];
+
+	check( 'a type that numbers its elements and has a title shows its number, shut, before the title, and the focus is in the title', uri.disabled === true && uri.placeholder === '/ledger/00009' && w.focused() === w.field( d, 'title' )
+		&& findAll( d, el => el.id === 'elements-form-uri' || el.dataset.field === 'title' ).map( el => el.id === 'elements-form-uri' ? 'uri' : 'title' ).join() === 'uri,title' && w.field( d, '.uri' ) === undefined );
+	w.type( w.field( d, 'title' ), 'Weinlese 2026' );
+	check( '...what is typed in the title is no uri: the shut field stays empty and sends nothing', uri.value === '' && uri.disabled === true && w.panel._titleFirst() === false );
+	check( '...its picture waits for the first save as it does for every new element', byClass( d, 'nino-admin-field-note' ).some( el => el.textContent === text('/_admin/elements/note/image-savefirst') ) && byClass( d, 'nino-admin-btn-secondary' ).some( el => el.disabled === true ) );
+	w.forget();
+	w.save( d );
+	check( '...and the insert asks the server for the number', w.requests[0].payload.uri === '' && w.requests[0].payload.fields.title === 'Weinlese 2026' );
+}
+
+{
+	// an element that exists keeps its uri whatever its title says
+	const w = world().start( 'roundtrip', ROWS() );
+	const d = w.openRow('hammer');
+
+	w.type( w.field( d, 'title' ), 'Ganz anderer Titel' );
+	check( 'the title of an element that exists is no uri: the uri of the record is the one it has', findAll( d, el => el.id === 'elements-form-uri' )[0].value === 'hammer' && w.field( d, '.uri' ) === undefined );
+	w.forget();
+	w.save( d );
+	check( '...and the save is the update of that uri', w.requests[0].payload.isNew === false && w.requests[0].payload.uri === 'hammer' && w.requests[0].payload.fields.title === 'Ganz anderer Titel' );
+}
+
+{
+	// what holds a save back in a language field comes before the uri, as it stands before it on screen
+	const w = world().start( 'article', [], [ 'title' ] );
+	fire( w.newButton(), 'click' );
+	const d = w.dialog();
+
+	w.type( w.field( d, 'title' ), 'Weinlese' );
+	w.type( w.field( d, '.uri' ), '' );
+	check( 'the uri stands after the fields of the language, and a field of the language that is empty is listed before the uri that is empty', w.order( d ).join() === 'title,lead,.uri'
+		&& w.panel._validate().map( problem => problem.key ).join() === 'lead,.uri' );
+	w.save( d );
+	check( '...and the first sentence on screen is the one of that field, the focus is there', w.sentences( d )[0].textContent === w.h.ui.format( text('/_admin/common/error/missing'), w.panel._fieldLabel('lead') ) && w.focused() === w.field( d, 'lead' ) );
+}
+
+{
+	// a title that is markup, or a choice, is no title to make a uri of: such a type is a type without a title
+	const markup = world().start( 'markup', [], [ 'note' ] );
+	fire( markup.newButton(), 'click' );
+	const m = markup.dialog();
+	check( 'a type whose title is markup starts with its uri, as a type without a title does, and its uri is not written', markup.panel._titleFirst() === false && markup.order( m )[0] === '.uri' && markup.focused() === markup.field( m, '.uri' ) && markup.field( m, '.uri' ).value === '' );
+
+	const choice = world().start( 'choice', [], [ 'note' ] );
+	fire( choice.newButton(), 'click' );
+	const c = choice.dialog();
+	check( 'a type whose title is a choice starts with its uri', choice.panel._titleFirst() === false && choice.order( c )[0] === '.uri' && choice.focused() === choice.field( c, '.uri' ) );
+	choice.type( choice.field( c, 'title' ), 'second' );
+	check( '...and what is chosen is no uri', choice.field( c, '.uri' ).value === '' );
+}
+
+{
+	// a type that has no title is as it was: the uri first, the focus in it, nothing writes it
+	const w = world().start( 'place', [], [ 'name' ] );
+	fire( w.newButton(), 'click' );
+	const d = w.dialog();
+
+	check( 'a type with no title has the uri as its first field, in the first box, and the focus is in it', tag( d, 'fieldset' ).map( el => el.id ).join() === 'elements-form-global' && w.order( d ).join() === '.uri,name,note' && w.focused() === w.field( d, '.uri' ) && w.field( d, 'title' ) === undefined );
+	w.type( w.field( d, 'name' ), 'Town hall' );
+	check( '...and what is typed in its name writes nothing', w.field( d, '.uri' ).value === '' );
+	w.save( d );
+	check( '...what holds a save back is listed with the uri first', w.panel._validate().map( problem => problem.key ).join() === '.uri' );
+	check( '...a save of the form names the uri first and focuses it', w.sentences( d ).length === 1 && w.focused() === w.field( d, '.uri' ) );
 }
 
 {
