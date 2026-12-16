@@ -640,10 +640,14 @@
 			const word = function( key ) { return Nino.content.getText( key ) };
 			const fields = Nino.adminUi.el( 'div', 'nino-admin-dialog-fields' );
 			const stage = Nino.adminUi.el( 'div', '' );
-			const limits = Nino.adminUi.limits();
-			const hint = Nino.adminUi.uploadHint();
+			// A photo is scaled down by fitImage() before it is sent, so the field sets no maxBytes: it would refuse the large photo before fitImage() sees it
+			const hint = Nino.adminUi.uploadHint( { scaled : true } );
 
 			ctx.chosen = null;
+			ctx.sent = null;
+			// The file fitImage() has not answered for yet, and the save that waits for it
+			ctx.fitting = null;
+			ctx.fitWait = null;
 			ctx.paint = function() {
 				stage.innerHTML = '';
 				stage.appendChild( panel._frameOf( panel._find( row.key ) ?? row, ctx.chosen ) );
@@ -669,8 +673,9 @@
 				label : word('/_admin/images/label/image'),
 				help : word('/_admin/images/hint/image'),
 				note : hint === null ? undefined : hint.textContent,
-				accept : '.jpg,.jpeg,.png,.webp,.gif',
-				maxBytes : limits.bytes,
+				// Any image passes, as in the image field: a HEIC reaches fitImage(), which says what to do about it, and the sentence for a wrong type is the same.
+				// Written in two parts: tests/admin-guide-smoke.php drops block comments by pattern and reads a slash and a star in a string as the start of one
+				accept : 'image/' + '*',
 				onChange : function( chosen ) { panel._choose( row, ctx, chosen ) },
 			} );
 
@@ -707,6 +712,17 @@
 
 			ctx.warning.hidden = true;
 
+			ctx.sent = null;
+			ctx.fitting = null;
+
+			// A save that waited for the file chosen before is over: that file is gone
+			if( ctx.fitWait !== null ) {
+				const waiting = ctx.fitWait;
+
+				ctx.fitWait = null;
+				waiting( false );
+			}
+
 			if( file === null ) {
 				ctx.chosen = null;
 				ctx.paint();
@@ -714,24 +730,47 @@
 				return;
 			}
 
-			Nino.adminUi.checkImage( file, function( rejection ) {
+			// 'file' is what the field holds and what the answers below are compared with; 'sent' is the file fitImage() gives - the original, or a smaller copy - and is the one the preview shows and the save sends
+			const current = panel._find( row.key ) ?? row;
+
+			ctx.fitting = file;
+
+			Nino.adminUi.fitImage( file, { width : current.width, height : current.height }, function( sent, rejection ) {
 
 				// The field holds what the person chose last: a check that was answered after another file was chosen is no news
 				if( ctx.file.value() !== file )
 					return;
 
+				const waiting = ctx.fitWait;
+
+				ctx.fitting = null;
+				ctx.fitWait = null;
+
 				if( rejection !== null ) {
+
+					// A HEIC is refused with a sentence of its own, which is no server code: said as it stands
+					const sentence = rejection.code === 'image_heic' ? rejection.error : Nino.adminUi.api.errorText( 400, rejection );
+
 					ctx.file.clear();
-					ctx.file.error( Nino.adminUi.api.errorText( 400, rejection ) );
+					ctx.file.error( sentence );
 					ctx.chosen = null;
 					ctx.paint();
 					ctx.touch( false );
+
+					if( waiting !== null )
+						waiting( false );
+
 					return;
 				}
 
+				ctx.sent = { from : file, file : sent };
 				ctx.touch();
-				ctx.chosen = { file : file, src : '', size : null };
+				ctx.chosen = { file : sent, src : '', size : null };
 				ctx.paint();
+
+				// A save that was pressed before the copy was ready goes on with it
+				if( waiting !== null )
+					waiting( true );
 
 				// The preview is the file itself, read in the browser as a data address - the policy of the workbench lets an <img> load that and not a blob: address
 				// - and measured on the way
@@ -744,7 +783,7 @@
 
 					// The kind of picture the browser is told is the one the name says where the system gave the file none
 					const kinds = { jpg : 'image/jpeg', jpeg : 'image/jpeg', png : 'image/png', webp : 'image/webp', gif : 'image/gif' };
-					const kind = kinds[ String( file.name ).split('.').pop().toLowerCase() ];
+					const kind = kinds[ String( sent.name ).split('.').pop().toLowerCase() ];
 					const read = typeof reader.result === 'string' ? reader.result : '';
 					const src = kind !== undefined && /^data:(?:application\/octet-stream)?;/.test( read ) === true ? 'data:'+ kind+ read.slice( read.indexOf(';') ) : read;
 					const probe = dc.createElement('img');
@@ -754,10 +793,8 @@
 						if( ctx.file.value() !== file )
 							return;
 
-						ctx.chosen = { file : file, src : src, size : { width : probe.naturalWidth, height : probe.naturalHeight } };
+						ctx.chosen = { file : sent, src : src, size : { width : probe.naturalWidth, height : probe.naturalHeight } };
 						ctx.paint();
-
-						const current = panel._find( row.key ) ?? row;
 
 						if( probe.naturalWidth < current.width || probe.naturalHeight < current.height ) {
 							ctx.warning.textContent = Nino.adminUi.format( Nino.content.getText('/_admin/images/msg/below-pending'), probe.naturalWidth+ ' × '+ probe.naturalHeight+ ' px' );
@@ -772,7 +809,8 @@
 							return;
 
 						ctx.file.clear();
-						ctx.file.error( Nino.adminUi.api.errorText( 400, { code : 'image_type', params : [] } ) );
+						// Where fitImage() could not draw (no createImageBitmap) a HEIC reaches here: it is told what to do about it, not that its type is wrong
+						ctx.file.error( Nino.adminUi.heic( sent.name, sent.type, null ) === true ? Nino.content.getText('/_admin/common/error/image-heic') : Nino.adminUi.api.errorText( 400, { code : 'image_type', params : [] } ) );
 						ctx.chosen = null;
 						ctx.paint();
 						ctx.touch( false );
@@ -781,7 +819,7 @@
 					probe.src = src;
 				};
 
-				reader.readAsDataURL( file );
+				reader.readAsDataURL( sent );
 			} );
 		},
 
@@ -801,8 +839,34 @@
 
 			const panel = Nino.admin.images;
 			const word = function( key ) { return Nino.content.getText( key ) };
+
+			// A photo that fitImage() is still working on is not sent as it is - the server would refuse the large one: the save waits for the copy, or for the refusal
+			if( ctx.fitting !== null && ctx.fitting === ctx.file.value() ) {
+				ctx.fitWait = function( go ) {
+
+					// A record that was closed meanwhile has no save to go on with and none to end
+					if( panel._record.isOpen() !== true )
+						return;
+
+					if( go === true ) {
+						panel._save( row, ctx, done );
+						return;
+					}
+
+					// The save ends with no sentence of its own: where the photo was refused the field says why, and where another choice was made or the picture was taken away
+					// there is nothing to say. The line of the bar is let go of the empty error that done( false ) leaves in it
+					done( false, {} );
+
+					if( ctx.status !== null && ctx.status !== undefined )
+						ctx.status.idle();
+				};
+				return;
+			}
+
 			const current = panel._find( row.key ) ?? row;
-			const file = ctx.file.value();
+			// What is sent is what fitImage() gave for the file the field holds, not the file itself
+			const chosen = ctx.file.value();
+			const file = chosen !== null && ctx.sent !== null && ctx.sent.from === chosen ? ctx.sent.file : chosen;
 			const typed = ctx.alts.value();
 			const changed = Object.keys( typed ).filter( function( code ) { return typed[code] !== ( current.alt[code] ?? '' ) } );
 			const failed = function( text, now ) { return done( false, { error : text ?? word('/_admin/images/error/save'), row : now ?? undefined } ) };

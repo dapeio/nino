@@ -331,8 +331,9 @@ console.log('Admin Images');
 
 	const lines = byClass( d, 'nino-admin-readline' ).map( el => byClass( el, 'nino-admin-readline-label' )[0].textContent );
 	check( 'it reads the target size and where the slot is used', lines.join() === text('/_admin/images/label/target')+ ','+ text('/_admin/images/label/usedon') );
-	check( 'the file is chosen with the block of the workbench: it takes the types the server takes, and the limits of the upload stay in view as its note',
-		byClass( d, 'nino-admin-filefield' ).length === 1 && w.fileInput( d ).accept === '.jpg,.jpeg,.png,.webp,.gif' && byClass( d, 'nino-admin-field-note' ).length === 1 );
+	check( 'the file is chosen with the block of the workbench: it takes any image, as the image field of an element does - the type is the server\'s to judge - and the sentence that large photos are scaled down stays in view as its note',
+		byClass( d, 'nino-admin-filefield' ).length === 1 && w.fileInput( d ).accept === 'image/*' && byClass( d, 'nino-admin-field-note' ).length === 1
+		&& byClass( d, 'nino-admin-field-note' )[0].textContent === text('/_admin/common/hint/upload-scaled') );
 	check( 'the alt text is the languages block: a row for EVERY language of the site, the working language first, a short value, at most 250 characters',
 		byClass( d, 'nino-admin-localerow' ).length === 2 && w.alts( d ).every( input => input.maxLength === 250 ) && w.alts( d ).map( input => input.dataset.locale ).join() === 'de_DE,en_US' );
 	check( '...and what is stored stands in the row of its language', w.alts( d ).map( input => input.value ).join() === 'Ein Haus,' );
@@ -753,6 +754,266 @@ console.log('Admin Images');
 	v.offline();
 	v.offline();
 	check( 'where the list cannot be read either it says that, and to reload the page', byClass( e, 'nino-admin-status' )[0].textContent === text('/_admin/images/error/unknown-load') );
+}
+
+
+// --- a photo is scaled down before it is sent: the file that fitImage() gives is the one that is shown and sent --------------------------------
+
+{
+	const w = world();
+	w.open();
+	const row = w.rows().find( el => el.dataset.row === KEY );
+
+	fire( row, 'click', { target : row } );
+	const d = w.dialog();
+	const asked = w.requests.length;
+	const big = shotFile( 'IMG_7000.jpg', 7000000, 'image/jpeg' );
+	const copy = shotFile( 'scaled-copy.jpg', 900000, 'image/jpeg' );
+	let wanted = 'none';
+	let given = null;
+
+	w.h.ui.fitImage = ( file, want, done ) => { given = file; wanted = want; done( copy, null ) };
+	await choose( w, d, big, [ 3000, 2000 ] );
+
+	check( 'a file of 7 MB reaches fitImage(): the field sets no byte limit of its own and says nothing of a size', given === big && byClass( d, 'nino-admin-field-error' ).length === 0 && byClass( d, 'nino-admin-filefield-name' )[0].dataset.state !== 'none' );
+	check( '...it is asked for the size of the slot, so that the copy is never smaller than the target', wanted?.width === 1920 && wanted?.height === 1080 );
+	check( '...the frame names the file that is sent, not the one that was chosen', byClass( d, 'nino-admin-imageframe-caption' ).some( c => c.textContent.indexOf('scaled-copy.jpg') !== -1 ) && byClass( d, 'nino-admin-imageframe-caption' ).every( c => c.textContent.indexOf('IMG_7000') === -1 ) && w.h.dirty.isDirty( [ 'images' ] ) === true );
+
+	fire( w.button( d, SAVE ), 'click' );
+	check( 'Save sends the file fitImage() gave, not the one in the field', w.requests.length === asked + 1 && w.requests[asked].action === 'images/upload' && w.requests[asked].file === copy && w.requests[asked].file !== big );
+}
+
+{
+	// a HEIC: the sentence that says what to do, as it stands - not the sentence of the type, not a status in front of it
+	const w = world();
+	w.open();
+	fire( w.rows()[3], 'click', { target : w.rows()[3] } );
+	const d = w.dialog();
+	const heic = shotFile( 'IMG_0001.HEIC', 3000000, 'image/heic' );
+
+	w.h.ui.fitImage = ( file, want, done ) => done( null, { code : 'image_heic', params : [], error : text('/_admin/common/error/image-heic') } );
+	await choose( w, d, heic );
+	check( 'a HEIC chosen is refused at the field with the sentence for it, taken back, and nothing is sent', byClass( d, 'nino-admin-field-error' ).length === 1 && byClass( d, 'nino-admin-field-error' )[0].textContent === text('/_admin/common/error/image-heic')
+		&& byClass( d, 'nino-admin-filefield-name' )[0].dataset.state === 'none' && w.h.dirty.isDirty( [ 'images' ] ) === false );
+	check( '...and the field passed it on: the type of the file is no reason to refuse it before fitImage() has seen it', byClass( d, 'nino-admin-field-error' )[0].textContent !== w.h.ui.format( text('/_admin/common/error/file-type'), 'JPG, JPEG, PNG, WEBP, GIF' ) );
+}
+
+{
+	// where the browser cannot draw (fitImage() lets the file through) a HEIC reaches the preview, which cannot read it: the same sentence
+	const w = world();
+	w.open();
+	fire( w.rows()[3], 'click', { target : w.rows()[3] } );
+	const d = w.dialog();
+	const input = w.fileInput( d );
+
+	input.files = [ shotFile( 'IMG_0002.heic', 3000, 'image/heic' ) ];
+	fire( input, 'change' );
+	await new Promise( resolve => setTimeout( resolve, 0 ) );
+	w.readers[w.readers.length - 1].result = 'data:image/heic;base64,AAAA';
+	w.readers[w.readers.length - 1].onload();
+	w.probes.filter( el => typeof el.onload === 'function' ).pop().onerror();
+	check( 'a HEIC the preview cannot read is refused with the sentence for HEIC, not the one for the type of the file', byClass( d, 'nino-admin-field-error' ).length === 1 && byClass( d, 'nino-admin-field-error' )[0].textContent === text('/_admin/common/error/image-heic') );
+}
+
+
+// --- a save that waits for the copy and is ended by something else leaves no error behind -----------------------------------------------------
+
+{
+	const setup = ( key ) => {
+		const w = world();
+		w.open();
+		const row = key === undefined ? w.rows()[3] : w.rows().find( el => el.dataset.row === key );
+
+		fire( row, 'click', { target : row } );
+		const d = w.dialog();
+		const answers = [];
+
+		w.h.ui.fitImage = ( file, want, done ) => { answers.push( { file, done } ) };
+
+		return { w, d, answers, asked : w.requests.length };
+	};
+	const say = ( w, d ) => byClass( d, 'nino-admin-field-error' ).map( el => el.textContent ).concat( byClass( d, 'nino-admin-status' ).filter( el => el.dataset.state === 'error' ).map( el => 'bar:'+ el.textContent ) );
+
+	// another choice is made while the save waits
+	{
+		const { w, d, answers, asked } = setup();
+		const one = shotFile( 'one.jpg', 7000000, 'image/jpeg' );
+		const two = shotFile( 'two.jpg', 7000000, 'image/jpeg' );
+		const twoCopy = shotFile( 'two-copy.jpg', 700000, 'image/jpeg' );
+
+		w.fileInput( d ).files = [ one ];
+		fire( w.fileInput( d ), 'change' );
+		fire( w.button( d, SAVE ), 'click' );
+		check( 'a save pressed while fitImage() works is on its way: the bar says it is saving', byClass( d, 'nino-admin-status' )[0].dataset.state === 'saving' );
+		w.fileInput( d ).files = [ two ];
+		fire( w.fileInput( d ), 'change' );
+		check( 'another choice ends the save that waited: the bar is not saving, and no error stands - neither at the field nor in the bar', byClass( d, 'nino-admin-status' )[0].dataset.state !== 'saving' && say( w, d ).length === 0 );
+		answers[1].done( twoCopy, null );
+		check( '...and the answer for the second photo saves nothing: nobody pressed Save for it', w.requests.length === asked );
+		fire( w.button( d, SAVE ), 'click' );
+		check( '...a Save pressed after it sends the copy of the second photo, once', w.requests.length === asked + 1 && w.requests[asked].file === twoCopy );
+	}
+
+	// the chosen file is taken out of the field (its "Remove" button) while the save waits
+	{
+		const { w, d, answers, asked } = setup( KEY );
+
+		w.fileInput( d ).files = [ shotFile( 'one.jpg', 7000000, 'image/jpeg' ) ];
+		fire( w.fileInput( d ), 'change' );
+		fire( w.button( d, SAVE ), 'click' );
+		fire( tag( byClass( d, 'nino-admin-filefield' )[0], 'button' ).find( b => b.textContent === 'Remove' ), 'click' );
+		answers[0].done( shotFile( 'copy.jpg', 700000, 'image/jpeg' ), null );
+		check( 'taking the file out of the field while the save waits ends the save: nothing is sent, no error stands, the bar is not saving', w.requests.length === asked && say( w, d ).length === 0
+			&& byClass( d, 'nino-admin-status' )[0].dataset.state !== 'saving' );
+	}
+
+	// "Remove image" of the record is not offered while the save waits
+	{
+		const { w, d, asked } = setup( KEY );
+
+		w.fileInput( d ).files = [ shotFile( 'one.jpg', 7000000, 'image/jpeg' ) ];
+		fire( w.fileInput( d ), 'change' );
+		fire( w.button( d, SAVE ), 'click' );
+		fire( w.button( d, REMOVE ), 'click' );
+		check( 'while the save waits "Remove image" asks nothing and sends nothing', w.dialog() === d && w.requests.length === asked );
+	}
+
+	// the photo is refused while the save waits: the field says why, the save adds no second sentence
+	{
+		const { w, d, answers, asked } = setup();
+
+		w.fileInput( d ).files = [ shotFile( 'huge.png', 24000000, 'image/png' ) ];
+		fire( w.fileInput( d ), 'change' );
+		fire( w.button( d, SAVE ), 'click' );
+		answers[0].done( null, { code : 'image_too_large', params : [ 2 ] } );
+		const said = say( w, d );
+
+		check( 'a photo that is refused while the save waits is said once, at the field - the bar adds no sentence of its own', said.length === 1 && said[0].indexOf('bar:') !== 0 && w.requests.length === asked && byClass( d, 'nino-admin-status' )[0].dataset.state !== 'saving' );
+	}
+
+	// the record is closed while the save waits
+	{
+		const { w, d, answers, asked } = setup();
+
+		w.fileInput( d ).files = [ shotFile( 'one.jpg', 7000000, 'image/jpeg' ) ];
+		fire( w.fileInput( d ), 'change' );
+		fire( w.button( d, SAVE ), 'click' );
+		w.h.box.location.hash = '#images';
+		w.h.router.arrive();
+		w.panel.showCurrent();
+		answers[0].done( shotFile( 'copy.jpg', 700000, 'image/jpeg' ), null );
+		check( 'a record that is closed while the save waits sends nothing afterwards', w.dialog() === null && w.requests.length === asked );
+	}
+}
+
+
+// --- the save waits for the copy; the preview reads the file that is sent; a copy of an earlier choice is never sent --------------------------
+
+{
+	const w = world();
+	w.open();
+	const row = w.rows().find( el => el.dataset.row === KEY );
+
+	fire( row, 'click', { target : row } );
+	const d = w.dialog();
+	const asked = w.requests.length;
+	const input = w.fileInput( d );
+	const answers = [];
+
+	w.h.ui.fitImage = ( file, want, done ) => { answers.push( { file, done } ) };
+
+	// A photo is chosen and the save is pressed before fitImage() has answered
+	const first = shotFile( 'first.jpg', 7000000, 'image/jpeg' );
+
+	input.files = [ first ];
+	fire( input, 'change' );
+	fire( w.button( d, SAVE ), 'click' );
+	check( 'a save pressed before fitImage() has answered sends nothing - the large photo is not sent as it is', w.requests.length === asked && answers.length === 1 );
+
+	const firstCopy = shotFile( 'first-copy.jpg', 800000, 'image/jpeg' );
+
+	answers[0].done( firstCopy, null );
+	check( '...it goes on when the copy is there, and sends the copy', w.requests.length === asked + 1 && w.requests[asked].action === 'images/upload' && w.requests[asked].file === firstCopy );
+	w.answer( 200, { filename : 'template/page-home/hero/background.1920x1080.webp', url : '/public/images/template/page-home/hero/background.1920x1080.webp', bytes : 51200, belowTarget : false, source : { width : 3000, height : 2000 } } );
+}
+
+{
+	// ...or the refusal: the save says so and sends nothing
+	const w = world();
+	w.open();
+	fire( w.rows()[3], 'click', { target : w.rows()[3] } );
+	const d = w.dialog();
+	const asked = w.requests.length;
+	const answers = [];
+
+	w.h.ui.fitImage = ( file, want, done ) => { answers.push( done ) };
+	w.fileInput( d ).files = [ shotFile( 'IMG_0003.heic', 3000000, 'image/heic' ) ];
+	fire( w.fileInput( d ), 'change' );
+	fire( w.button( d, SAVE ), 'click' );
+	answers[0]( null, { code : 'image_heic', params : [], error : text('/_admin/common/error/image-heic') } );
+	check( 'a save that waited for a photo which is then refused sends nothing and the refusal stands at the field', w.requests.length === asked && byClass( d, 'nino-admin-field-error' ).some( el => el.textContent === text('/_admin/common/error/image-heic') ) );
+	check( '...and the record is not stuck busy: a second photo can be chosen and saved', ( () => {
+		w.h.ui.fitImage = ( file, want, done ) => done( file, null );
+		const second = shotFile( 'second.jpg', 4000, 'image/jpeg' );
+
+		w.fileInput( d ).files = [ second ];
+		fire( w.fileInput( d ), 'change' );
+		fire( w.button( d, SAVE ), 'click' );
+		return w.requests.length === asked + 1 && w.requests[asked].file === second;
+	} )() );
+}
+
+{
+	// Two photos in a row: the copy of the first is never sent for the second
+	const w = world();
+	w.open();
+	fire( w.rows()[3], 'click', { target : w.rows()[3] } );
+	const d = w.dialog();
+	const asked = w.requests.length;
+	const answers = [];
+
+	w.h.ui.fitImage = ( file, want, done ) => { answers.push( { file, done } ) };
+
+	const one = shotFile( 'one.jpg', 7000000, 'image/jpeg' );
+	const two = shotFile( 'two.jpg', 7000000, 'image/jpeg' );
+	const oneCopy = shotFile( 'one-copy.jpg', 700000, 'image/jpeg' );
+	const twoCopy = shotFile( 'two-copy.jpg', 700000, 'image/jpeg' );
+
+	w.fileInput( d ).files = [ one ];
+	fire( w.fileInput( d ), 'change' );
+	answers[0].done( oneCopy, null );
+	w.fileInput( d ).files = [ two ];
+	fire( w.fileInput( d ), 'change' );
+	fire( w.button( d, SAVE ), 'click' );
+	check( 'with the copy of a second photo still to come, a save sends nothing - not the copy of the first photo', w.requests.length === asked );
+	answers[1].done( twoCopy, null );
+	check( '...and sends the copy of the second photo', w.requests.length === asked + 1 && w.requests[asked].file === twoCopy );
+
+	// the answer of the first photo, late: no news
+	answers[0].done( oneCopy, null );
+	check( 'the late answer for a photo that has been replaced by another choice changes nothing', w.requests.length === asked + 1 );
+}
+
+{
+	// the preview reads the file that is sent, and the kind of picture it is told is the one of that file
+	const w = world();
+	w.open();
+	fire( w.rows()[3], 'click', { target : w.rows()[3] } );
+	const d = w.dialog();
+	const copy = shotFile( 'copy.webp', 700000, 'image/webp' );
+
+	w.h.ui.fitImage = ( file, want, done ) => done( copy, null );
+	w.fileInput( d ).files = [ shotFile( 'original.png', 7000000, 'image/png' ) ];
+	fire( w.fileInput( d ), 'change' );
+
+	const reader = w.readers[w.readers.length - 1];
+
+	reader.result = 'data:application/octet-stream;base64,AAAA';
+	reader.onload();
+	const probe = w.probes.filter( el => typeof el.onload === 'function' ).pop();
+
+	check( 'the preview reads the file that is sent, not the one that was chosen', reader.file === copy );
+	check( '...and is told the kind of picture of that file (by its name where the system gave none)', probe.src.indexOf('data:image/webp;') === 0 );
 }
 
 

@@ -2215,7 +2215,9 @@
 
 			const elements = Nino.admin.elements;
 			const state = { value : value ?? '' };
-			const limits = Nino.adminUi.uploadHint();
+			// A photo is scaled down by fitImage() before it is sent, so the field sets no maxBytes: it would refuse the large photo before fitImage() sees it.
+			// The note is joined with '. ' and the hint ends with its own full stop: it is the last part, never one in the middle
+			const limits = Nino.adminUi.uploadHint( { scaled : true } );
 			const dimensions = field.width && field.height ? Nino.content.getText( field.fit === true ? '/_admin/elements/label/image-largest' : '/_admin/common/label/image-target' )+ ' '+ field.width+ ' × '+ field.height+ ' px' : '';
 
 			const file = Nino.adminUi.fileField( {
@@ -2224,7 +2226,6 @@
 				help		: help,
 				note		: elements._isNew === true ? Nino.content.getText('/_admin/elements/note/image-savefirst') : [ dimensions, limits === null ? '' : limits.textContent ].filter( function( part ) { return part !== '' } ).join('. '),
 				accept	: 'image/*',
-				maxBytes : Nino.adminUi.limits().bytes,
 				onChange : function( chosen ) {
 					if( chosen !== null )
 						elements._uploadImage( key, chosen, view );
@@ -3633,6 +3634,9 @@
 				key 		: key,
 			};
 
+			// The file that goes out: the original, or the copy fitImage() gave. A retry after a conflict sends the same one
+			let sent = file;
+
 			// What the field held when the record was opened or last changed it, where the answer of the list said: the server
 			// compares it with what the field holds under the lock of the type file
 			const send = function() {
@@ -3673,18 +3677,24 @@
 					}
 
 					Nino.adminUi.say( Nino.content.getText('/_admin/elements/msg/image-added') );
-				}, { file : file } );
+				}, { file : sent } );
 			};
 
-			Nino.adminUi.checkImage( file, function( rejection ) {
+			// The size of the place is the field's, read from the model of the type the record is of
+			const shape = ( Nino.admin.elements._currentModel ?? {} )[key] ?? {};
+			const want = shape.width > 0 && shape.height > 0 ? { width : shape.width, height : shape.height } : null;
+
+			Nino.adminUi.fitImage( file, want, function( fitted, rejection ) {
 
 				if( rejection !== null ) {
 					view.file.button.disabled = false;
 					view.file.clear();
-					view.file.error( Nino.adminUi.api.errorText( 400, rejection ) );
+					// A HEIC is refused with a sentence of its own, which is no server code: said as it stands
+					view.file.error( rejection.code === 'image_heic' ? rejection.error : Nino.adminUi.api.errorText( 400, rejection ) );
 					return;
 				}
 
+				sent = fitted;
 				send();
 			} );
 		},
