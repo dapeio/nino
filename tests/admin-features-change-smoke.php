@@ -770,6 +770,129 @@ foreach( [ 'with the right' => [ [ '/_admin/features/manage', '/_admin/navs/mana
 		&& ( \Nino\Filesystem::getFileContent( $app, '/config.php', [] )['/nino/html/navroutes']['/menued']['main'] ?? null ) === ( $may === true ? 1 : null ) );
 }
 
+// --- The offer to the Editor role ----------------------------------------------------------
+
+echo "Features panel - activating a content feature offers its panels to the Editor role\n";
+
+// A module with a panel and tabs, the way a feature brings them: the panel's door, one tab of its own, and what must never reach the role -
+// the Settings tab's permission, an empty one, a wildcard and a string that is no permission
+$galSource = static function( string $name, string $category ): string {
+	$panel = static fn( string $class, string $uri, string $perm, string $tabs = '' ): string => 'class '. $class. ' { public static function actions(): array { return []; } public static function nav(): array { return [ \''. $uri. '\', \''. $uri. '\', 50, \''. ( $uri === $name ? $category : 'content' ). '\' ]; } public static function perm(): string { return \''. $perm. '\'; }'. $tabs. ' }';
+	return '<?php namespace Nino\\Modules { class '. ucfirst( $name ). ' { public const string VERSION = \'1.0.0\'; public static function adminPanels( array &$appData ): array { return [ \\Nino\\Modules\\'. ucfirst( $name ). 'Panel::class ]; } } '
+		. $panel( ucfirst( $name ). 'Panel', $name, '/_admin/'. $name. '/manage', ' public static function tabs(): array { return [ \\Nino\\Modules\\'. ucfirst( $name ). 'Own::class, \\Nino\\Modules\\'. ucfirst( $name ). 'Features::class, \\Nino\\Modules\\'. ucfirst( $name ). 'Empty::class, \\Nino\\Modules\\'. ucfirst( $name ). 'Wild::class, \\Nino\\Modules\\'. ucfirst( $name ). 'Odd::class ]; }' )
+		. $panel( ucfirst( $name ). 'Own', $name. '-own', '/_admin/'. $name. '/own' )
+		. $panel( ucfirst( $name ). 'Features', $name. '-switch', '/_admin/features/manage' )
+		. $panel( ucfirst( $name ). 'Empty', $name. '-empty', '' )
+		. $panel( ucfirst( $name ). 'Wild', $name. '-wild', '/_admin/'. $name. '/*' )
+		. $panel( ucfirst( $name ). 'Odd', $name. '-odd', 'no-slash' )
+		. ' }';
+};
+
+foreach( [ 'gal' => 'content', 'galtwo' => 'content', 'dsn' => 'design', 'dsntwo' => 'design' ] as $key => $category ) {
+	$requires = $key === 'galtwo' ? [ 'gal' ] : ( $key === 'dsntwo' ? [ 'gal' ] : [] );
+	$makeFeature( $key, [ ucfirst( $key ). '.php' => $galSource( $key, $category ) ], ", 'category' => '". $category. "'". ( $requires === [] ? '' : ", 'requires' => [ 'gal' ]" ), [ 'requires' => $requires ] );
+}
+
+$editorRole = [ 'label' => 'Editor', 'perms' => [ '/_admin/text/manage' ] ];
+
+/**
+ *	A project whose roles are $roles and whose signed-in account holds $perms, with a feature placed and off
+ */
+$offerProject = static function( string $name, array $perms, array $roles, string $feature ) use ( $project, $publish, $place, $reset ): array {
+
+	$reset();
+	$app = $project( $name, $perms );
+	$app['/nino/auth/roles'] = $roles;
+	\Nino\AppData::writeContentData( $app, [ '/nino/auth/roles' ] );
+	$publish( $app );
+	$place( $app, 'gal' );
+
+	if( $feature !== 'gal' )
+		$place( $app, $feature );
+
+	return $app;
+};
+
+$developer = [ 'developer' => [ 'label' => 'Developer', 'perms' => [ '/*' ] ], 'editor' => $editorRole ];
+
+$app = $offerProject( 'offer-dev', [ '/*' ], $developer, 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'a developer who switches on a content feature gets the offer: the role\'s label and the permissions of the panel and of its own tab, nothing else of what the panel names',
+	$status === 200 && ( $body['editor'] ?? null ) === [ 'label' => 'Editor', 'perms' => [ '/_admin/gal/manage', '/_admin/gal/own' ] ] );
+check( '...and never the permission of the Settings tab, which would let the editor switch features', in_array( '/_admin/features/manage', $body['editor']['perms'] ?? [], true ) === false );
+check( '...the offer changes nothing by itself: the role is as it was', ( $app['/nino/auth/roles']['editor'] ?? null ) === $editorRole );
+
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an update posts the same action for a feature that is on, and gets no offer', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-two', [ '/*' ], $developer, 'galtwo' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'galtwo' ] );
+check( 'a content feature that is switched on with the one pressed offers its panels too',
+	$status === 200 && ( $perms = $body['editor']['perms'] ?? [] ) !== [] && ( sort( $perms ) || true ) && $perms === [ '/_admin/gal/manage', '/_admin/gal/own', '/_admin/galtwo/manage', '/_admin/galtwo/own' ] );
+
+$app = $offerProject( 'offer-design', [ '/*' ], $developer, 'dsn' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'dsn' ] );
+check( 'a feature of another category gets no offer', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-requirement', [ '/*' ], $developer, 'dsntwo' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'dsntwo' ] );
+check( 'a content feature that only comes on as the requirement of the one pressed is not offered: the pressed one is not content', $status === 200 && array_key_exists( 'editor', $body ) === false
+	&& in_array( 'gal', array_column( $body['switchedOn'] ?? [], 'key' ), true ) === true );
+
+$app = $offerProject( 'offer-norole', [ '/*' ], [ 'developer' => $developer['developer'] ], 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'a project with no role "editor" gets no offer', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-held', [ '/*' ], [ 'developer' => $developer['developer'], 'editor' => [ 'label' => 'Editor', 'perms' => [ '/_admin/gal/manage', '/_admin/gal/own' ] ] ], 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'a role that holds every permission already gets no offer', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-wild', [ '/*' ], [ 'developer' => $developer['developer'], 'editor' => [ 'label' => 'Editor', 'perms' => [ '/_admin/gal/*' ] ] ], 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'a role that holds them through a wildcard gets no offer either', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-part', [ '/*' ], [ 'developer' => $developer['developer'], 'editor' => [ 'label' => 'Editor', 'perms' => [ '/_admin/text/manage', '/_admin/gal/manage' ] ] ], 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'a role that holds one of them is offered the other alone', $status === 200 && ( $body['editor']['perms'] ?? null ) === [ '/_admin/gal/own' ] );
+
+$app = $offerProject( 'offer-switch', [ '/_admin/features/manage' ], $developer, 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an account that may switch features and not manage users switches the feature on and is sent no field', $status === 200 && array_key_exists( 'editor', $body ) === false && ( $body['feature']['active'] ?? false ) === true );
+
+// Managing users is not enough: roles/save refuses a role that holds what the account does not, and a permission the account does not hold
+$app = $offerProject( 'offer-users', [ '/_admin/features/manage', \Nino\Modules\Users\Roles::MANAGE_PERM ], $developer, 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an account that manages users and switches features, and holds less than the role does, gets no offer: the role is not its to change', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+// Each bound alone: the account holds everything but the one thing that is asked
+$mayUsers = \Nino\Modules\Users\Roles::MANAGE_PERM;
+$app = $offerProject( 'offer-nousers', [ '/_admin/features/manage', '/_admin/text/manage', '/_admin/gal/manage', '/_admin/gal/own' ], $developer, 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an account that holds the role and every permission of the panel and may not manage users gets no offer', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-beyond', [ '/_admin/features/manage', $mayUsers, '/_admin/gal/manage', '/_admin/gal/own' ], $developer, 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an account that manages users and holds the new permissions, but not all the role holds, gets no offer', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-holder', [ '/_admin/features/manage', $mayUsers, '/_admin/text/manage', '/_admin/gal/manage', '/_admin/gal/own' ], $developer, 'gal' );
+\Nino\Auth::insertUser( $app, 'wide@example.com', 'correct horse battery staple', [ '/_admin/media/manage' ], 'editor' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an account that holds all of it gets no offer while another account with the role holds more than it does', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-lacks', [ '/_admin/features/manage', \Nino\Modules\Users\Roles::MANAGE_PERM, '/_admin/text/manage' ], $developer, 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an account that may change the role but does not hold the permissions of the panel gets no offer: it could not grant them', $status === 200 && array_key_exists( 'editor', $body ) === false );
+
+$app = $offerProject( 'offer-full', [ '/_admin/features/manage', \Nino\Modules\Users\Roles::MANAGE_PERM, '/_admin/text/manage', '/_admin/gal/manage', '/_admin/gal/own' ], $developer, 'gal' );
+[ $status, $body ] = $call( $app, 'apiActivate', [ 'key' => 'gal' ] );
+check( 'an account that switches features, manages users and holds the role and the permissions gets the offer', $status === 200 && ( $body['editor']['perms'] ?? null ) === [ '/_admin/gal/manage', '/_admin/gal/own' ] );
+
+[ $status ] = ninoCall( $app, [ \Nino\Modules\Users\Roles::class, 'apiSave' ], [ 'id' => 'editor', 'label' => 'Editor', 'perms' => array_merge( $editorRole['perms'], $body['editor']['perms'] ?? [] ) ] );
+check( '...and the save the script sends for it, the one of the roles view, is accepted', $status === 200 && in_array( '/_admin/gal/manage', $app['/nino/auth/roles']['editor']['perms'] ?? [], true ) === true );
+
+$reset();
+echo "\n";
+
 // The sentences exist in both languages of the workbench
 $missing = [];
 foreach( [ 'en_US', 'de_DE' ] as $locale )
