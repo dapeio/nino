@@ -281,6 +281,51 @@ lowercase hyphenated IDs.
 Do not use absolute `[[/template/*]]` fills for per-record data. Do not use local
 `[[title]]` outside an Element block.
 
+## Drawing a loop in a component
+
+A component that is a loop - `through`, with `'children' => 'nodes'`, as the loops of a feature are - draws the elements of
+a type with the service of `\Nino\Modules\Elements`, the one `[elements]` shares its fills with:
+
+```php
+static function( array &$appData, array $args, string $content, array $context ): string {
+
+	$html = '';
+
+	foreach( \Nino\Modules\Elements::loop( $appData, '', $args, (array) $context['children'], $context ) as $round )
+		$html .= '<li'. ( $round['lang'] === '' ? '' : ' lang="'. \Nino\Components::escape( $round['lang'] ). '"' ). '>'. $round['html']. '</li>';
+
+	return $html;
+}
+```
+
+- `loop( &$appData, $uri, $args, $nodes, $context )` reads the call: `$args['source']` is the type written as `/services`
+  (the type of example elements, `/_placeholder`, is one too; `$uri` is the type for a call whose `source` is missing or empty),
+  `$args['query']` is `key=value` pairs joined by `&` with a field as every key and no control character, `$args['sort']` is
+  fields with a comma and a minus in front of a descending one, `offset` and `limit` cut. A type, a query or a sort that
+  breaks its rule is a note in the log, `Elements: ...`, once for each place and at most 20 in a request; a type or a
+  query that cannot be read is a loop with nothing in it, a sort that cannot be read is no sort. The elements are those of
+  `queryLoop()` with the fallback of the languages, as `[elements]` has them.
+- `rounds( &$appData, $uri, $elements, $model, $nodes, $context )` draws `$nodes` once for each element, for a component
+  that asked for its elements itself (`$model` is `null` to take the model of the type). Each round has the element
+  `[ uri, id, element, model ]` in its context - `.field` sources read it - the fills of `fills()` over those of the
+  context, one more level of depth, and the place, scope and template of the context as they are. It answers a list of
+  `[ 'html' => the round, 'element' => the element, 'mark' => ..., 'lang' => 'de-DE' or '' ]`; `lang` is the plain tag
+  of the one language all the text of the element is of, where that is not the page's - unescaped: the component writes
+  the attribute in its own markup and escapes the tag there.
+- The components in the nodes lose their attributes of the type `id` in every round: the same id would stand in the page
+  once for each round. The ids outside the loop stay.
+- Budget: the loops inside each other draw `\Nino\Modules\Elements::ROUNDS` (20000) rounds in all. The rounds are counted
+  before they are drawn; those that would be more are not drawn, and the log says so once (a warning). A loop that stands
+  beside another one has a budget of its own. A loop that finds the budget spent does not ask for its elements.
+  `[elements]` does not count, so a loop inside `[elements]` has a budget of its own for each of its rounds.
+- Mark: a component that groups loops by a field (a filter) calls `markContext( $context, $field )` for the context of its
+  children - the field is the token `\Nino\Modules\Elements::MARK` in the fills, `''` for none - and `drawMarked( &$appData,
+  $nodes, $context )` to draw them. `drawMarked()` answers `[ 'html' => ..., 'seen' => [ the values ] ]`: the values the
+  loops below marked, in the order of their rounds. In a round the `mark` is the value of that field of the element,
+  escaped for an attribute and with every `[` an entity, at most 120 characters; `''` where the element has no value and
+  `null` where no field is marked. The token reaches the loop below the mark and nobody inside its rounds, so a loop inside a
+  round has no mark, and a mark inside a mark has a list of its own.
+
 ## Render one field's distinct values
 
 `[elements]` loops records. Nothing loops the *values* a field takes across a
@@ -431,6 +476,7 @@ makes: a new element, a change, a copy and the version in another language.
 ## Element tests
 
 Use `tests/elements-smoke.php` for model/runtime behavior,
+`tests/elements-loop-smoke.php` for the loop service of components,
 `tests/admin-elements-smoke.php` for type CRUD and migrations, and the
 relevant JS tests for forms/uploads. Test:
 
