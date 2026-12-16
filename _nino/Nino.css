@@ -35,6 +35,15 @@
 		--brand-second-from-1: color-mix( in srgb, var(--brand-color-1) 35%, #1b1d21 );
 		--brand-second-base: light-dark( var(--brand-color-2, var(--brand-second-from-1)), color-mix( in srgb, var(--brand-color-2, var(--brand-second-from-1)) 45%, #fff ) );
 		--brand-on-second-base: light-dark( var(--brand-on-color-2, #fff), #0f1b2e );
+		/*	Gradient 1 runs from colour 1 to 2, gradient 2 back	*/
+		--brand-gradient-1-from: var(--brand-color-1);
+		--brand-gradient-1-to: var(--brand-color-2, var(--brand-second-from-1));
+		--brand-on-gradient-1: var(--brand-on-color-1);
+		--brand-gradient-1-under: var(--brand-gradient-1-from);
+		--brand-gradient-2-from: var(--brand-color-2, var(--brand-second-from-1));
+		--brand-gradient-2-to: var(--brand-color-1);
+		--brand-on-gradient-2: var(--brand-on-color-2, #fff);
+		--brand-gradient-2-under: var(--brand-gradient-2-from);
 
 		/*	The roles a part reads: what the ground is that a thing stands on, and what is written on it	*/
 		--brand-ground: var(--brand-ground-base);
@@ -80,6 +89,15 @@
 		--page-motion: .15s;
 		--page-weight-title: 700;
 		--page-weight-text: 400;
+		--page-gradient-1-angle: 135;
+		--page-gradient-1-start: 0;
+		--page-gradient-1-end: 100;
+		--page-gradient-2-angle: 135;
+		--page-gradient-2-start: 0;
+		--page-gradient-2-end: 100;
+		/*	A no (none) of the brand wins over the page's	*/
+		--page-gradient-1: var(--brand-gradient-1-off, var(--page-gradient-1-off, linear-gradient( calc( var(--page-gradient-1-angle) * 1deg ), var(--brand-gradient-1-from) calc( var(--page-gradient-1-start) * 1% ), var(--brand-gradient-1-to) calc( var(--page-gradient-1-end) * 1% ) )));
+		--page-gradient-2: var(--brand-gradient-2-off, var(--page-gradient-2-off, linear-gradient( calc( var(--page-gradient-2-angle) * 1deg ), var(--brand-gradient-2-from) calc( var(--page-gradient-2-start) * 1% ), var(--brand-gradient-2-to) calc( var(--page-gradient-2-end) * 1% ) )));
 
 		color-scheme: var(--brand-scheme);
 		font-size: calc( var(--page-size) * var(--brand-scale-size) );
@@ -90,13 +108,13 @@
 		scroll-padding-top: var(--page-scroll-pad);
 	}
 
-	/*	The contract of the grounds. A component that has the attribute ground - base, alt, tint, primary or dark - is written
+	/*	The contract of the grounds. A component that has the attribute ground - base, alt, tint, primary, dark, gradient-1 or gradient-2 - is written
 		<name>--ground-<word> by the register, and that class is all there is to it: the same for every component, it names
 		the roles again for what stands on it, so that a part never has to know what it stands on. dark is the dark page (the
 		pairs of the palette turn by themselves), alt and tint change the ground, primary takes the ground, the ink and the
-		accent from the first colour of the brand. The selectors meet the word whole, at the end of the value of class or
+		accent from the first colour of the brand, gradient-1 and gradient-2 draw the gradient of the brand (colour 1 to 2, and back). The selectors meet the word whole, at the end of the value of class or
 		before the next class: --ground-alt is not --ground-alternative. A feature may only say ground as one of the
-		five words, and no class of Nino's own has --ground- in it.
+		seven words, and no class of Nino's own has --ground- in it.
 		A ground with a picture (a child <wrap>-image) is the dark page, --ground-none too: primary takes no brand ink on the
 		veil, alt and tint keep their ground, and the line is the quiet ink (3 : 1 over any picture), for no ground as well	*/
 	:where( [class$="--ground-primary"], [class*="--ground-primary "] ) {
@@ -108,6 +126,18 @@
 		--brand-on-accent: var(--brand-color-1);
 		--brand-second: var(--brand-color-2, var(--brand-second-from-1));
 		--brand-on-second: var(--brand-on-color-2, #fff);
+	}
+	/*	Before the reset below: behind it a gradient would win the roles of a ground with a picture, which loses the roles of the dark page (quiet writing, button, line)	*/
+	:where( [class$="--ground-gradient-1"], [class*="--ground-gradient-1 "] ) { --brand-ground: var(--brand-gradient-1-under); --brand-ink: var(--brand-on-gradient-1); background-image: var(--page-gradient-1); }
+	:where( [class$="--ground-gradient-2"], [class*="--ground-gradient-2 "] ) { --brand-ground: var(--brand-gradient-2-under); --brand-ink: var(--brand-on-gradient-2); background-image: var(--page-gradient-2); }
+	:where( [class$="--ground-gradient-1"], [class*="--ground-gradient-1 "], [class$="--ground-gradient-2"], [class*="--ground-gradient-2 "] ) {
+		color-scheme: var(--brand-scheme);
+		--brand-ink-quiet: var(--brand-ink);
+		--brand-line: var(--brand-ink);
+		--brand-accent: var(--brand-ink);
+		--brand-on-accent: var(--brand-ground);
+		background-color: var(--brand-ground);
+		color: var(--brand-ink);
 	}
 	:where( [class$="--ground-base"], [class*="--ground-base "], [class$="--ground-alt"], [class*="--ground-alt "], [class$="--ground-tint"], [class*="--ground-tint "], [class$="--ground-dark"], [class*="--ground-dark "], [class*="--ground-"]:has( > [class$="-wrap-image"] ) ) {
 		color-scheme: var(--brand-scheme);
@@ -165,7 +195,7 @@
 			its own markup says body { display: block } in its stylesheet	*/
 		display: flex;
 		flex-direction: column;
-		background: var(--brand-ground);
+		background-color: var(--brand-ground);
 		color: var(--brand-ink);
 		font-family: var(--brand-font-text);
 		font-size: var(--page-text-2);

@@ -201,7 +201,7 @@ foreach( [ 'de_DE' => [ 'de', [ '/', '/contact', '/impressum', '/datenschutz' ],
 	$built['./nino/filesystem/path'] = dirname( __DIR__ );
 	\Nino\Modules\Assets::doShortcode( $built, [ '/.cache/style.css' ] );
 	$bundle = (string) @file_get_contents( \Nino\Filesystem::path( $built, '/.cache/style.css' ) );
-	check( 'the style bundle of the fresh site is the reset, the look of the form and the stylesheet of the site, and at most 22 KB', strlen( $bundle ) > 15000 && strlen( $bundle ) <= 22 * 1024 && str_contains( $bundle, '.site-header' ) === true && str_contains( $bundle, '.header-wrap' ) === false );
+	check( 'the style bundle of the fresh site is the reset, the look of the form and the stylesheet of the site, and at most 24 KB', strlen( $bundle ) > 15000 && strlen( $bundle ) <= 24 * 1024 && str_contains( $bundle, '.site-header' ) === true && str_contains( $bundle, '.header-wrap' ) === false );
 
 	check( 'the stylesheet of the project is the one of the frame unit - the last step writes it with the header and the footer - and is in the bundle, whole', md5_file( $site. '/private/assets/style.css' ) === md5_file( dirname( __DIR__ ). '/_admin/install/library/frame/assets/style.css' )
 		&& str_contains( $bundle, (string) file_get_contents( dirname( __DIR__ ). '/_admin/install/library/frame/assets/style.css' ) ) === true );

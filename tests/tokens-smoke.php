@@ -306,9 +306,29 @@ check( 'space 2 to 6 are in the rule with the formula calc( var(--page-space-1) 
 	&& preg_match_all( '/--brand-scale-space/', implode( ' ', array_intersect_key( $root, array_flip( array_map( static fn( int $step ): string => '--page-space-'. $step, array_keys( $ratios ) ) ) ) ) ) === 0 );
 check( 'space 1 has the factor of the brand once, and the rule has the multiplier at 1', ( $root['--page-space-1'] ?? '' ) === 'calc( .25rem * var(--brand-scale-space) )' && ( $root['--page-space-spread'] ?? '' ) === '1' );
 
-$unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && isset( \Nino\Components::PAGE[$name] ) === false && preg_match( '/^--page-space-[2-6]$/D', $name ) !== 1 ) );
+$unknown = array_values( array_filter( array_keys( $root ), static fn( string $name ): bool => str_starts_with( $name, '--page-' ) === true && isset( \Nino\Components::PAGE[$name] ) === false && preg_match( '/^--page-(?:space-[2-6]|gradient-[12](?:-angle|-start|-end)?)$/D', $name ) !== 1 ) );
 
-check( 'every token of the page in that rule is in the list, but space 2 to 6'. ( $unknown === [] ? '' : ' - not in it: '. implode( ', ', $unknown ) ), $unknown === [] );
+check( 'every token of the page in that rule is in the list, but space 2 to 6 and the gradients (shape and value)'. ( $unknown === [] ? '' : ' - not in it: '. implode( ', ', $unknown ) ), $unknown === [] );
+// The gradients of the page are no tokens of the list either: the shape is three numbers each, the value is worked out of them and the colours of the brand, a no of the brand before a no of the page
+$gradientShape = [];
+$gradientValues = [];
+
+foreach( [ 1, 2 ] as $number ) {
+
+	foreach( [ 'angle' => '135', 'start' => '0', 'end' => '100' ] as $part => $value )
+		if( ( $root['--page-gradient-'. $number. '-'. $part] ?? '' ) !== $value )
+			$gradientShape[] = '--page-gradient-'. $number. '-'. $part. ': "'. ( $root['--page-gradient-'. $number. '-'. $part] ?? 'missing' ). '"';
+
+	$formula = 'var(--brand-gradient-'. $number. '-off, var(--page-gradient-'. $number. '-off, linear-gradient( calc( var(--page-gradient-'. $number. '-angle) * 1deg ), var(--brand-gradient-'. $number. '-from) calc( var(--page-gradient-'. $number. '-start) * 1% ), var(--brand-gradient-'. $number. '-to) calc( var(--page-gradient-'. $number. '-end) * 1% ) )))';
+
+	if( ( $root['--page-gradient-'. $number] ?? '' ) !== $formula )
+		$gradientValues[] = '--page-gradient-'. $number. ': "'. ( $root['--page-gradient-'. $number] ?? 'missing' ). '"';
+}
+
+check( 'the gradients of the page: angle 135, start 0 and end 100 without a unit, in the rule and not in the list'. ( $gradientShape === [] ? '' : ' - '. implode( '; ', $gradientShape ) ),
+	$gradientShape === [] && array_intersect_key( \Nino\Components::PAGE, array_flip( [ '--page-gradient-1', '--page-gradient-2', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end' ] ) ) === [] );
+check( 'each gradient of the page is the linear gradient of the shape (the unit in the value) and the colours of the brand, behind the no of the brand and the no of the page, which stand with a fallback only, none of the four set in the rule'. ( $gradientValues === [] ? '' : ' - '. implode( '; ', $gradientValues ) ),
+	$gradientValues === [] && array_intersect_key( $root, array_flip( [ '--brand-gradient-1-off', '--brand-gradient-2-off', '--page-gradient-1-off', '--page-gradient-2-off' ] ) ) === [] );
 check( '...what the rules of Nino.css set outside of it, --page-bleed and --page-motion under reduced motion, are no tokens of the list', isset( \Nino\Components::PAGE['--page-bleed'] ) === false && isset( $root['--page-bleed'] ) === false );
 
 ninoDone( $app );

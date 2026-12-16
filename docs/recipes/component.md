@@ -255,7 +255,7 @@ What the register does for the renderer, and what it leaves to it:
   source is no text - is refused with the reason and the component is not registered. A component that
   formats a number or a date names its attribute otherwise (`as` is the name for a formatter).
 - A `ground` is the one attribute the kernel names itself: a choice among `none`,
-  `base`, `alt`, `tint`, `primary` and `dark`, written as `<name>--ground-<word>`,
+  `base`, `alt`, `tint`, `primary`, `dark`, `gradient-1` and `gradient-2`, written as `<name>--ground-<word>`,
   which `Nino.css` answers for every component alike.
 - `icon` and `preview` are for a tool and change nothing about the drawing. An
   icon is the name of one of the icons of the workbench - a Lucide name of

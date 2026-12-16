@@ -154,8 +154,8 @@ namespace Nino {
 		public const int CHOICES = 12;
 
 		// The words of the attribute ground, which a feature's component may only say as a choice among them: the contract of the
-		// grounds, which Nino.css answers for the class <name>--ground-<word> of every component alike
-		public const array GROUNDS = [ 'none', 'base', 'alt', 'tint', 'primary', 'dark' ];
+		// grounds, which Nino.css answers for the class <name>--ground-<word> of every component alike; gradient-1 and gradient-2 are the gradients of the brand
+		public const array GROUNDS = [ 'none', 'base', 'alt', 'tint', 'primary', 'dark', 'gradient-1', 'gradient-2' ];
 
 		// What every element that has a ground is: the classes <name>--ground-<word> of the contract of the grounds in Nino.css, each of which
 		// sets the roles of the brand (--brand-ink and the others) anew. A custom property that reads a role is worked out where it is set, so

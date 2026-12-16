@@ -823,6 +823,17 @@ check( 'an attribute named ground is accepted as a choice among the words of the
 	is_array( $result ) === true && array_keys( $result['components'] ) === [ 'g-all', 'g-some' ] && array_keys( $result['rejected'] ) === [ 'g-bool', 'g-more', 'g-string', 'g-word' ]
 	&& str_contains( $result['rejected']['g-word'], 'the attribute "ground" is a choice among none, base, alt, tint, primary, dark' ) === true );
 
+// The two gradient grounds are words of the contract: a choice that names them is accepted
+registerRemove( $evil );
+$evil = registerFeature( 'Evil' );
+registerGroup( $evil, 'tidy', [ 'label' => 'Tidy' ] );
+registerComponent( $evil, 'g-gradient', $ground( [ 'type' => 'choice', 'options' => [ 'base', 'gradient-1', 'gradient-2' ] ] ) );
+registerComponent( $evil, 'g-gradient-3', $ground( [ 'type' => 'choice', 'options' => [ 'base', 'gradient-3' ] ] ) );
+$result = $read( $evil, 'evil' );
+check( 'an attribute named ground that names gradient-1 and gradient-2 is accepted, and gradient-3 is refused',
+	is_array( $result ) === true && array_keys( $result['components'] ) === [ 'g-gradient' ] && array_keys( $result['rejected'] ) === [ 'g-gradient-3' ]
+	&& str_contains( $result['rejected']['g-gradient-3'], 'primary, dark, gradient-1, gradient-2' ) === true );
+
 // bleed is the other name of the kernel: a bool, or it is refused
 registerRemove( $evil );
 $evil = registerFeature( 'Evil' );
