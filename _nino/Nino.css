@@ -1,10 +1,8 @@
 /*	Nino.css - the common denominator of every page: the tokens of the brand and of the page at their defaults, the
-	elements at rest, the grounds, and the three things a page without a feature needs (what only a screen reader hears,
-	the skip link, an article of plain text). Nothing here draws a component, and nothing sets the type of a page: apart from an
-	article in main, headings are the size of the text and lists have no marks, since the common denominator leaves that to a
-	feature or to the project. The file is the layer nino.reset and holds
-	it itself; the order of the four layers - nino.reset, nino.components, nino.theme, project - is declared by the first
-	rule of the bundle (\Nino\Modules\Assets), which every stylesheet of the site is in.	*/
+	elements at rest, the grounds, and what a page without a feature needs (what only a screen reader hears, the skip link,
+	an article of plain text). Nothing here draws a component or sets the type of a page: apart from an article in main,
+	headings are the size of the text and lists have no marks. The file is the layer nino.reset; the order of the four
+	layers - nino.reset, nino.components, nino.theme, project - is declared by the first rule of the bundle (\Nino\Modules\Assets)	*/
 
 @layer nino.reset {
 
@@ -21,9 +19,8 @@
 		/* Not the title's font */
 		--brand-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-		/*	The palette worked out of it, for a light and for a dark page. Each colour is a light-dark() pair, so that the mode of
-			the page - light, dark, or the visitor's own, --brand-scheme - turns all of them at once, with no script and no second
-			file. A browser without light-dark() leaves the declaration out of use and the page shows the colours of the browser;
+		/*	The palette worked out of it, for a light and for a dark page. Each colour is a light-dark() pair, so that --brand-scheme
+			turns all of them at once, with no script and no second file. A browser without light-dark() shows its own colours;
 			a ground that is dark is written out below	*/
 		--brand-ground-base: light-dark( #fff, #15171b );
 		--brand-ground-alt: light-dark( #f2f3f5, #1e2127 );
@@ -76,6 +73,10 @@
 		--page-text-6: calc( clamp( 2rem, 1.3rem + 3.2vw, 3.5rem ) * var(--brand-scale-text) );
 		--page-radius: .375rem;
 		--page-line: 1px;
+		--page-field-radius: var(--page-radius);
+		--page-field-line: var(--page-line);
+		--page-field-height: 2.75rem;
+		--page-field-fill: ground;
 		--page-motion: .15s;
 		--page-weight-title: 700;
 		--page-weight-text: 400;

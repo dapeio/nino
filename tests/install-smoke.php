@@ -2445,10 +2445,37 @@ foreach( glob( __DIR__. '/fixtures/kit/Kit/groups/*/part/part.css' ) ?: [] as $f
 // The lines of the parts that are the parts' alone: a line the reset or the site's own stylesheet says as well is no mark of a feature
 $sharedCss = (string) file_get_contents( dirname( __DIR__ ). '/_nino/Nino.css' ). $baseCss;
 $partRules = array_filter( array_map( 'trim', explode( "\n", $partCss ) ), static fn( string $line ): bool => strlen( $line ) > 30 && preg_match( '/^[.a-z:][^{]*\{.*\}$/', $line ) === 1 && str_contains( $sharedCss, $line ) === false );
-check( 'the style bundle of a fresh starter site is the reset and the stylesheet of the site: no look of the form, no group of a feature is registered, it carries no line of a part of one ('. count( $partRules ). ' lines of the parts of the test feature looked for), and it is at most 20 KB (19203 bytes measured); Nino.css alone is at most 13 KB; the look of the form is the bundle of the module',
+check( 'the style bundle of a fresh starter site is the reset and the stylesheet of the site: no look of the form, no group of a feature is registered, it carries no line of a part of one ('. count( $partRules ). ' lines of the parts of the test feature looked for), and it is at most 20 KB (20303 bytes measured); Nino.css alone is at most 13 KB; the look of the form is the bundle of the module',
 	strlen( $keysBundle ) > 15000 && strlen( $keysBundle ) <= 20 * 1024 && str_contains( $keysBundle, '.site-header' ) === true && str_contains( $keysBundle, '.nino-form' ) === false && str_contains( $keysFormBundle, '.nino-form' ) === true && str_contains( $keysBundle, '--brand-color-1' ) === true
 	&& \Nino\Components::groups( $keysBuilt ) === [] && count( $partRules ) > 10 && array_filter( $partRules, static fn( string $line ): bool => str_contains( $keysBundle, $line ) === true ) === []
 	&& filesize( dirname( __DIR__ ). '/_nino/Nino.css' ) <= 13 * 1024 );
+// The look of the fields: the bundle of the form module gives a field the four tokens of the page, the fill by a style query for each word but ground, and the button and the message the radius of the page; the form, its label and its fields have no weight of their own, so that a part that carries .nino-form wins
+$fieldRule = preg_match( '/\n(:where\( \.nino-form \) :where\( input[^{]*\) \{[^}]*\})/', $keysFormBundle, $fieldFound ) === 1 ? $fieldFound[1] : '';
+$submitRule = preg_match( '/\n(\.nino-form-submit \{[^}]*\})/', $keysFormBundle, $submitFound ) === 1 ? $submitFound[1] : '';
+check( 'the form bundle: a field reads --page-field-height, --page-field-line and --page-field-radius, and the button and the message --page-radius',
+	str_contains( $fieldRule, 'min-height: max( 2.75rem, var(--page-field-height) )' ) === true && str_contains( $fieldRule, 'border: var(--page-field-line) solid' ) === true && str_contains( $fieldRule, 'border-radius: var(--page-field-radius)' ) === true
+	&& str_contains( $submitRule, 'border-radius: var(--page-radius)' ) === true && str_contains( $submitRule, '--page-field' ) === false && str_contains( $keysFormBundle, '.nino-is-success > .nino-form-message { padding: var(--page-space-2) var(--page-space-3); border-radius: var(--page-radius); }' ) === true );
+// The fill is one style query for each word but ground, whose rule - the declarations and the selector, which is the field and nothing else - is as written here
+$fieldSelector = ':where( .nino-form ) :where( input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea )';
+$queries = [];
+if( preg_match_all( '/@container style\( --page-field-fill: (\w+) \) \{(.*?)\n\}/s', $keysFormBundle, $queryFound, PREG_SET_ORDER ) > 0 )
+	foreach( $queryFound as $found )
+		$queries[$found[1]] = trim( (string) preg_replace( '/\s+/', ' ', $found[2] ) );
+check( 'the form bundle: the fill of a field - tint is the ink at 8 % over the ground with the ink as text, ink is the ink with the ground as text and a placeholder between them, none is a line below, radius 0 and no fill - and each query styles the field and nothing else',
+	$queries === [
+		'tint' => $fieldSelector. ' { background: color-mix( in srgb, var(--brand-ink) 8%, var(--brand-ground) ); color: var(--brand-ink); }',
+		'ink' => $fieldSelector. ' { background: var(--brand-ink); color: var(--brand-ground); } :where( .nino-form ) :where( input, textarea )::placeholder { color: color-mix( in srgb, var(--brand-ground) 92%, var(--brand-ink) ); }',
+		'none' => $fieldSelector. ' { border-width: 0 0 var(--page-field-line); border-radius: 0; background: transparent; }',
+	] );
+// The weight: the rules of the form, its label and its field begin with :where( .nino-form ), and the only selectors that have .nino-form outside of it are the text area and the invalid state
+$selectors = [];
+if( preg_match_all( '/([^{}]+)\{([^{}]*)\}/', (string) preg_replace( '~/\*.*?\*/~s', '', $keysFormBundle ), $ruleFound, PREG_SET_ORDER ) > 0 )
+	foreach( $ruleFound as $found )
+		if( preg_match( '/\.nino-form(?![\w-])/', str_replace( ':where( .nino-form )', '', $found[1] ) ) === 1 )
+			$selectors[] = trim( $found[1] );
+check( 'the form bundle: the gap, the label and the field begin with :where( .nino-form ) - no weight on .nino-form, so that a part that carries it wins - and the only selectors that have .nino-form outside of :where() are the text area and the invalid state',
+	str_contains( $keysFormBundle, "\n:where( .nino-form ) { display: grid; gap: var(--page-space-2); width: 100%; }\n:where( .nino-form ) label { font-weight: 600; }\n". $fieldSelector. " {\n" ) === true
+	&& $selectors === [ '.nino-form textarea', '.nino-form [aria-invalid="true"]' ] );
 $keysApp['/nino/modules'] = \Nino\Filesystem::getFileContent( $keysApp, '/config.php', [] )['/nino/modules'];
 \Nino\Features::registerComponents( $keysApp );
 // The Features panel of the workbench has no feature on a fresh starter site: a feature that stands in the features directory is listed and off

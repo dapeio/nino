@@ -160,7 +160,7 @@ namespace Nino {
 		// The tokens of the page - the first :root rule of Nino.css - by name: the kind, the words, and the value Nino.css gives the token before
 		// the factor of the brand (--brand-scale-text, --brand-scale-space) is put on it. A token cannot be worked out of itself, so that the
 		// value is held here, and written() writes it out. Space 2 to 6 are no tokens: Nino.css works them out of space 1 and the multiplier
-		// --page-space-spread. A suite holds Nino.css and this list to each other
+		// --page-space-spread. A token of the kind choice (--page-field-fill) has 'options', its words to a label: a word is no CSS value, so that a part reads it with a style query. A suite holds Nino.css and this list to each other
 		public const array PAGE = [
 			'--page-size'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Schriftgröße der Seite', 'en_US' => 'Size of the page' ], 'value' => '100%' ],
 			'--page-width'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Breite der Seite', 'en_US' => 'Width of the page' ], 'value' => '72rem' ],
@@ -178,6 +178,13 @@ namespace Nino {
 			'--page-weight-text'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Schriftgewicht des Textes', 'en_US' => 'Weight of text' ], 'value' => '400', 'min' => 100, 'max' => 900, 'step' => 100 ],
 			'--page-radius'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Rundung', 'en_US' => 'Corner radius' ], 'value' => '.375rem' ],
 			'--page-line'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Linienstärke', 'en_US' => 'Line width' ], 'value' => '1px' ],
+			'--page-field-radius'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Rundung der Felder', 'en_US' => 'Corner radius of fields' ], 'value' => 'var(--page-radius)' ],
+			'--page-field-line'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Linienstärke der Felder', 'en_US' => 'Line width of fields' ], 'value' => 'var(--page-line)' ],
+			// A field smaller than 2.75rem misses the target size for a finger and for the keyboard; validValue() has no lower bound for a length, so every field reads max( 2.75rem, var(--page-field-height) )
+			'--page-field-height'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Mindesthöhe der Felder', 'en_US' => 'Minimum height of fields' ], 'value' => '2.75rem' ],
+			'--page-field-fill'	=> [ 'kind' => 'choice', 'label' => [ 'de_DE' => 'Fläche der Felder', 'en_US' => 'Fill of fields' ], 'value' => 'ground', 'options' => [
+				'ground' => [ 'de_DE' => 'Grund', 'en_US' => 'Ground' ], 'tint' => [ 'de_DE' => 'Getönt', 'en_US' => 'Tinted' ],
+				'ink' => [ 'de_DE' => 'Tinte', 'en_US' => 'Ink' ], 'none' => [ 'de_DE' => 'Nur Linie unten', 'en_US' => 'Line below only' ] ] ],
 			'--page-motion'	=> [ 'kind' => 'time', 'label' => [ 'de_DE' => 'Dauer der Bewegung', 'en_US' => 'Duration of motion' ], 'value' => '.15s' ],
 			'--page-scroll-pad'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand beim Anspringen', 'en_US' => 'Distance kept from the top when jumping to a place' ], 'value' => 'calc( 3rem + 2 * var(--page-space-3) )' ],
 		];

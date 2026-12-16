@@ -1,10 +1,25 @@
 /*	form.css - the look of a form the script form.js drives: the contact form and every form that carries .nino-form.
 	It reads the tokens of Nino.css only (--brand-..., --page-...) and so it stands on a site with no feature at all.	*/
-.nino-form { display: grid; gap: var(--page-space-2); width: 100%; }
-.nino-form label { font-weight: 600; }
-.nino-form :where( input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea ) {
-	width: 100%; min-height: 2.75rem; padding: var(--page-space-2) var(--page-space-3);
-	border: var(--page-line) solid var(--brand-ink-quiet); border-radius: var(--page-radius); background: var(--brand-ground); color: var(--brand-ink);
+/*	The form, its label and its fields have no weight of their own, :where(): this sheet is in the same layer as the parts and
+	is loaded after them, so that a part that carries .nino-form - its gap, its field - wins over a rule of the same weight
+	here. The contact form, with no part, is as it is	*/
+:where( .nino-form ) { display: grid; gap: var(--page-space-2); width: 100%; }
+:where( .nino-form ) label { font-weight: 600; }
+:where( .nino-form ) :where( input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea ) {
+	width: 100%; min-height: max( 2.75rem, var(--page-field-height) ); padding: var(--page-space-2) var(--page-space-3);
+	border: var(--page-field-line) solid var(--brand-ink-quiet); border-radius: var(--page-field-radius); background: var(--brand-ground); color: var(--brand-ink);
+}
+/*	The fill of a field is read by style queries, because the words of --page-field-fill are no CSS values: a query styles
+	the descendants of the element that holds the value, so the form, or an element above it, holds it. Ground is the rule above	*/
+@container style( --page-field-fill: tint ) {
+	:where( .nino-form ) :where( input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea ) { background: color-mix( in srgb, var(--brand-ink) 8%, var(--brand-ground) ); color: var(--brand-ink); }
+}
+@container style( --page-field-fill: ink ) {
+	:where( .nino-form ) :where( input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea ) { background: var(--brand-ink); color: var(--brand-ground); }
+	:where( .nino-form ) :where( input, textarea )::placeholder { color: color-mix( in srgb, var(--brand-ground) 92%, var(--brand-ink) ); }
+}
+@container style( --page-field-fill: none ) {
+	:where( .nino-form ) :where( input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea ) { border-width: 0 0 var(--page-field-line); border-radius: 0; background: transparent; }
 }
 .nino-form textarea { min-height: 8rem; resize: vertical; }
 .nino-form [aria-invalid="true"] { border-color: var(--nino-form-error-ink); outline: var(--page-line) solid var(--nino-form-error-ink); }

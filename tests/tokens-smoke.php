@@ -205,15 +205,23 @@ check( 'a token as the register gives it - with the default of the first :root r
 
 $page = \Nino\Components::PAGE;
 
-check( 'the page has 18 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, no other has them',
-	count( $page ) === 18 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
+check( 'the page has 22 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, a choice has options, no other has either',
+	count( $page ) === 22 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
 	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['min'] ) === true ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text' ]
 	&& array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text' ]
+	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['options'] ) === true ) ) === [ '--page-field-fill' ] && array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'choice' ) ) === [ '--page-field-fill' ]
 	&& array_keys( $page )[4] === '--page-space-spread' && array_keys( $page )[3] === '--page-space-1' && array_intersect_key( $page, array_flip( [ '--page-space-2', '--page-space-3', '--page-space-4', '--page-space-5', '--page-space-6' ] ) ) === []
 	&& $page['--page-space-spread']['min'] === .25 && $page['--page-space-spread']['max'] === 2 && $page['--page-space-spread']['step'] === .05 && $page['--page-space-spread']['value'] === '1'
 	&& $page['--page-leading']['min'] === .8 && $page['--page-leading']['max'] === 2.4 && $page['--page-leading']['step'] === .05 && $page['--page-weight-title']['min'] === 100 && $page['--page-weight-text']['max'] === 900 && $page['--page-weight-text']['step'] === 100 );
 check( '...the value of a number of the list is a value of its own grid',
 	array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' && \Nino\Components::validValue( $token, $token['value'] ) !== true ) === [] );
+check( 'the four tokens of the fields follow --page-line: field-radius, field-line, field-height and field-fill, a choice among ground, tint, ink and none that is ground, with a label in both languages for each word; the value of a choice is one of its words, and a word outside them is no value',
+	array_slice( array_keys( $page ), 14, 6 ) === [ '--page-radius', '--page-line', '--page-field-radius', '--page-field-line', '--page-field-height', '--page-field-fill' ]
+	&& $page['--page-field-radius']['value'] === 'var(--page-radius)' && $page['--page-field-line']['value'] === 'var(--page-line)' && $page['--page-field-height']['value'] === '2.75rem'
+	&& array_keys( $page['--page-field-fill']['options'] ) === [ 'ground', 'tint', 'ink', 'none' ] && $page['--page-field-fill']['value'] === 'ground'
+	&& array_filter( $page['--page-field-fill']['options'], static fn( array $label ): bool => array_keys( $label ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $label ) ) === '' ) === []
+	&& \Nino\Components::validValue( $page['--page-field-fill'], 'tint' ) === true && \Nino\Components::validValue( $page['--page-field-fill'], 'line' ) === false
+	&& \Nino\Components::written( $page['--page-field-fill'], 'ink' ) === 'ink' && \Nino\Components::validValue( $page['--page-field-radius'], '2rem' ) === true && \Nino\Components::written( $page['--page-field-radius'], '150%' ) === 'calc( ( var(--page-radius) ) * 1.5 )' );
 
 check( 'a share of a space or a text of the page has the factor of the brand once: calc( ( <value> ) * <N / 100> * var(--brand-scale-space or text) )',
 	\Nino\Components::written( $page['--page-space-1'], '150%' ) === 'calc( ( .25rem ) * 1.5 * var(--brand-scale-space) )'
