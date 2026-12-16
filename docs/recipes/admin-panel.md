@@ -1454,6 +1454,20 @@ whole action of its view is stored at once and said by a toast (the guide's
 third model), and the block is emptied again, since the picture it holds is the
 one the view shows.
 
+A place where an editor sends photos - which come from a phone at 5 to 10 MB
+- takes `Nino.adminUi.fitImage( file, want, done )` in place of `checkImage()`:
+`want` is the `{ width, height }` the place crops or fits the picture to (or
+`null`), and `done( file, rejection )` gets the file to send - the original
+wherever it is within the bytes and pixels the server takes, else a copy scaled
+down in the browser - twice `want` on the side that needs more and not below it
+(except where the server's pixel limit caps it), or with no `want` 3000 px on the
+longest edge and not less than 1500 - or the refusal, which for a HEIC has the
+sentence in `rejection.error`. Such a
+place gives its `fileField()` no `maxBytes`, since the field would refuse the
+large photo before `fitImage()` sees it, and its note is
+`Nino.adminUi.uploadHint( { scaled : true } )`, which says that large photos are
+scaled down. Send the file `done` gives, not the one that was chosen.
+
 A question before an action is `Nino.adminUi.confirm( level, { title, message,
 yes, no, kind, typed, visitors, opener, onChoose } )`, never `window.confirm()`: the project is in
 a mode (`Nino.admin.mode.current()`; the rail's chip says Development), and the mode decides

@@ -10228,9 +10228,12 @@
 		 *	than an error to be earned - nobody should have to fail an upload to
 		 *	learn the limit
 		 *
+		 *	@param		{Object}	[options]					{ scaled: true } for a place that sends its photos through fitImage():
+		 *																		it says they are scaled down, not the limits a photo does not meet
+		 *
 		 *	@return		{Element|null}						null where the limits are unknown
 		 */
-		uploadHint : function() {
+		uploadHint : function( options ) {
 
 			const limits = Nino.adminUi.limits();
 			if( limits.bytes === 0 || limits.pixels === 0 )
@@ -10238,7 +10241,9 @@
 
 			const hint = dc.createElement('p');
 			hint.className = 'nino-admin-hint';
-			hint.textContent = Nino.adminUi.format( Nino.content.getText('/_admin/common/hint/upload'), Nino.adminUi.megabytes( limits.bytes ), limits.pixels / 1000000 );
+			hint.textContent = options && options.scaled === true
+				? Nino.content.getText('/_admin/common/hint/upload-scaled')
+				: Nino.adminUi.format( Nino.content.getText('/_admin/common/hint/upload'), Nino.adminUi.megabytes( limits.bytes ), limits.pixels / 1000000 );
 			return hint;
 		},
 
@@ -10294,6 +10299,350 @@
 				done( tooMany === true ? { code : 'image_too_many_pixels', params : [ limits.pixels / 1000000 ] } : null );
 			}, function() {
 				done( null );
+			} );
+		},
+
+		/**
+		 *	What fitImage() does with a photo, as plain data - the rule apart
+		 *	from the picture, so it can be tested without one.
+		 *
+		 *	The original goes out wherever it fits: within the bytes and the
+		 *	pixels the server takes, however large it is - a copy of a small
+		 *	file is larger than the file. Only what is over the bytes or the
+		 *	pixels is sent as a copy, drawn smaller - never with more pixels
+		 *	than the original.
+		 *
+		 *	The size of a copy is a rule of covering. With a target (the size
+		 *	the server crops or fits the picture to) the factor is
+		 *	s = min( 1, max( 2W / w, 2H / h ) ): twice the target on the
+		 *	side that needs more, and never below max( W / w, H / h ), the
+		 *	size at which the picture still covers the target - below it the
+		 *	server calls the source too small and stretches it. The longest
+		 *	edge is no measure: a panorama of 6000 x 1000 for a target of
+		 *	1200 x 675 is cut to 2400 x 400 by "twice the target on the
+		 *	longest edge", which is 275 pixels short in height. Without a
+		 *	target the longest edge is cut to 3000 pixels.
+		 *
+		 *	The format of the copy follows what the source can hold: a picture
+		 *	that may be see-through (PNG, GIF, WebP with an alpha channel) becomes a PNG, since a JPEG
+		 *	would turn the clear parts black; any other becomes a JPEG. No
+		 *	fixed quality brings every photo under the limit (measured in
+		 *	Chromium for photos of 4000 x 3000 and a limit of 2 MB: 3000 px at
+		 *	quality 0.90 is 2.10 MB for a quiet photo and 3.18 MB for a noisy
+		 *	one), so the plan is a ladder of attempts, each smaller than the one
+		 *	before, and the caller takes the first that fits: the quality steps
+		 *	down at the first size, then the edges shrink by a fifth at a
+		 *	time, down to the covering size.
+		 *
+		 *	The bytes a copy may have are the limit less 16 KB: the body of a
+		 *	request is larger than the file in it (614 bytes more, measured),
+		 *	and one over post_max_size is refused whole.
+		 *
+		 *	@param		{Object}			source		{ type, width, height, bytes, alpha } - the size as it is shown, turned upright; alpha is
+		 *																		webpAlpha() of a WebP, and false is the only answer that makes a JPEG of it
+		 *	@param		{Object|null}	want			{ width, height } the target, or nothing
+		 *	@param		{Object}			limits		As limits() answers: { bytes, pixels }, 0 for one that is not known
+		 *
+		 *	@return		{Object}									{ original, type, extension, bytes, steps: [ { width, height, quality } ] }
+		 *																		original: send the file as it is, steps is empty; bytes: what a copy may weigh,
+		 *																		0 for no limit; quality is null for a PNG
+		 */
+		fitPlan : function( source, want, limits ) {
+
+			const margin = 16384;			// room for the rest of the request body
+			const longest = 3000;			// the longest edge without a target
+			const shortest = 1500;		// the least it is shrunk to without a target
+			const grades = [ 0.85, 0.75, 0.65 ];
+			const middle = 0.75;			// the quality of the smaller sizes
+			const factor = 0.8;				// each smaller size is this part of the one before
+			const sizes = 4;					// at most this many sizes below the first
+
+			// A PNG and a GIF may be see-through; a WebP is, where its head says so (a WebP photo is not,
+			// and as a PNG it would weigh eight times as much - measured at 0.9 MB to 5.7 MB)
+			const alpha = source.type === 'image/png' || source.type === 'image/gif' || ( source.type === 'image/webp' && source.alpha !== false );
+			const bytes = limits.bytes > 0 ? Math.max( limits.bytes - margin, Math.floor( limits.bytes / 2 ) ) : 0;
+			const plan = { original : true, type : alpha === true ? 'image/png' : 'image/jpeg', extension : alpha === true ? 'png' : 'jpg', bytes : bytes, steps : [] };
+
+			const width = source.width, height = source.height;
+			if( !( width >= 1 && height >= 1 ) )
+				return plan;
+
+			const target = want && want.width >= 1 && want.height >= 1 ? want : null;
+			const edge = Math.max( width, height );
+
+			let first = target !== null ? Math.min( 1, Math.max( 2 * target.width / width, 2 * target.height / height ) ) : Math.min( 1, longest / edge );
+			const floor = target !== null ? Math.min( 1, Math.max( target.width / width, target.height / height ) ) : Math.min( 1, shortest / edge );
+
+			// What fits goes out as it is, however large it is: a copy of a small file is larger than
+			// the file (measured: a JPEG of 4000 x 3000 and 332 KB became 1.1 MB, a PNG of 53 KB 164 KB)
+			if( ( bytes === 0 || source.bytes <= bytes ) && ( limits.pixels === 0 || width * height <= limits.pixels ) )
+				return plan;
+
+			plan.original = false;
+
+			// Over the pixels the server takes, the copy is made to fit them,
+			// though that goes below the covering size: the server's sentence
+			// is better than a copy it would refuse
+			const capped = limits.pixels > 0 && width * height * first * first > limits.pixels;
+			if( capped === true )
+				first = Math.sqrt( limits.pixels / ( width * height ) );
+			else
+				first = Math.max( first, floor );
+
+			const scales = [ first ];
+			while( scales.length <= sizes ) {
+				const last = scales[scales.length - 1];
+				const next = Math.max( floor, last * factor );
+				if( next >= last - 0.001 )
+					break;
+				scales.push( next );
+			}
+
+			// Rounded up, so that a size cannot fall a pixel short of the target;
+			// rounded down where the pixels of the server are the limit. The
+			// product of a scale and a size is a float: 6000 * 0.676 is
+			// 4056.0000000000005, and rounded up that is one pixel too many
+			const round = function( value, down ) { return down === true ? Math.floor( value + 1e-9 ) : Math.ceil( value - 1e-9 ) };
+
+			scales.forEach( function( scale, index ) {
+				const size = { width : Math.min( width, round( width * scale, index === 0 && capped === true ) ), height : Math.min( height, round( height * scale, index === 0 && capped === true ) ) };
+				if( alpha === true )
+					plan.steps.push( { width : size.width, height : size.height, quality : null } );
+				else
+					( index === 0 ? grades : [ middle ] ).forEach( function( quality ) {
+						plan.steps.push( { width : size.width, height : size.height, quality : quality } );
+					} );
+			} );
+
+			// Without a limit there is nothing to try for: the first copy is the copy
+			if( bytes === 0 )
+				plan.steps.length = 1;
+
+			return plan;
+		},
+
+		/**
+		 *	Whether a file is a HEIC or HEIF picture, which most browsers do
+		 *	not decode and the server does not read. By its type, by its
+		 *	name, or by the first twelve bytes: the box "ftyp" at 4 and a
+		 *	brand that names the format at 8 (a phone may name its photo
+		 *	anything). Pure - the bytes are read by fitImage()
+		 *
+		 *	@param		{string}								name
+		 *	@param		{string}								type
+		 *	@param		{Array|Uint8Array|null}	head		The first twelve bytes of the file, if they could be read
+		 *
+		 *	@return		{boolean}
+		 */
+		heic : function( name, type, head ) {
+
+			if( /^image\/hei[cf]/i.test( type || '' ) === true || /\.hei[cf]$/i.test( name || '' ) === true )
+				return true;
+
+			if( !head || head.length < 12 || String.fromCharCode( head[4], head[5], head[6], head[7] ) !== 'ftyp' )
+				return false;
+
+			return [ 'heic', 'heix', 'hevc', 'heim', 'heis', 'mif1', 'msf1' ].indexOf( String.fromCharCode( head[8], head[9], head[10], head[11] ) ) !== -1;
+		},
+
+		/**
+		 *	Whether a WebP carries an alpha channel, read off its head as the
+		 *	server reads it (\Nino\Images): 'VP8 ' (lossy, the photo) has none,
+		 *	'VP8L' has one where the bit after its signature says so, 'VP8X'
+		 *	where its flags do. Anything not recognised, or too short to say, is
+		 *	true: a copy that is a PNG costs bytes, a JPEG would turn a
+		 *	see-through logo black. Pure - the bytes are read by fitImage()
+		 *
+		 *	@param		{Array|Uint8Array|null}	head		The first thirty bytes of the file
+		 *
+		 *	@return		{boolean}
+		 */
+		webpAlpha : function( head ) {
+
+			if( !head || head.length < 25 || String.fromCharCode( head[0], head[1], head[2], head[3] ) !== 'RIFF' || String.fromCharCode( head[8], head[9], head[10], head[11] ) !== 'WEBP' )
+				return true;
+
+			switch( String.fromCharCode( head[12], head[13], head[14], head[15] ) ) {
+				case 'VP8 ':
+					return false;
+				case 'VP8L':
+					return head[20] !== 0x2F || ( head[24] & 0x10 ) !== 0;
+				case 'VP8X':
+					return ( head[20] & 0x10 ) !== 0;
+			}
+
+			return true;
+		},
+
+		/**
+		 *	The file an image upload sends: the original where it fits, else
+		 *	a copy drawn smaller in the browser, so that a photo from a phone
+		 *	reaches a server that takes 2 MB. What fitPlan() rules, this
+		 *	does - decoding the picture (turned upright by its EXIF), drawing
+		 *	it at each size of the ladder and keeping the first copy under
+		 *	the bytes. The copy carries no EXIF; it is upright as it stands.
+		 *
+		 *	The file it gives is always one checkImage() has passed, or the
+		 *	refusal that function gives: the server stays the authority.
+		 *	Where the browser cannot draw (no createImageBitmap, no canvas, no
+		 *	File), or cannot decode this file, or no size of the ladder fits,
+		 *	the original goes to checkImage() as it is - never a copy that is
+		 *	empty or half. With no createImageBitmap that happens at once, in
+		 *	the same turn, as a call of checkImage() would. A file that cannot
+		 *	be decoded and is a HEIC is refused with a sentence that says what
+		 *	to do, as { code: 'image_heic', params: [], error } - the sentence
+		 *	is no server code, so errorText() would put a status before it:
+		 *	say its 'error' as it stands
+		 *
+		 *	@param		{File}				file
+		 *	@param		{Object|null}	want			{ width, height } of the place, or nothing
+		 *	@param		{Function}		done			Called once with ( file, null ), or ( null, { code, params } )
+		 *
+		 *	@return		void
+		 */
+		fitImage : function( file, want, done ) {
+
+			const ui = Nino.adminUi;
+
+			// The file that goes out is judged as any upload is
+			const settle = function( sent ) {
+				ui.checkImage( sent, function( rejection ) {
+					done( rejection === null ? sent : null, rejection );
+				} );
+			};
+
+			// A drawing surface: a canvas that is not in the page where the browser has one
+			const surface = function( width, height ) {
+				let canvas = null;
+				if( typeof wn.OffscreenCanvas === 'function' )
+					canvas = new wn.OffscreenCanvas( width, height );
+				else {
+					canvas = dc.createElement('canvas');
+					if( typeof canvas.getContext !== 'function' )
+						return null;
+					canvas.width = width;
+					canvas.height = height;
+				}
+				const context = canvas.getContext('2d');
+				return context ? { canvas : canvas, context : context } : null;
+			};
+
+			if( typeof wn.createImageBitmap !== 'function' || typeof wn.File !== 'function' || surface( 1, 1 ) === null ) {
+				settle( file );
+				return;
+			}
+
+			// A blob of the type asked for, or null: a browser that cannot write
+			// the type answers with another, which is no copy of this plan
+			const encode = function( canvas, type, quality, then ) {
+				const answer = function( blob ) { then( blob && blob.type === type ? blob : null ) };
+				try {
+					if( typeof canvas.convertToBlob === 'function' )
+						canvas.convertToBlob( { type : type, quality : quality === null ? undefined : quality } ).then( answer, function() { then( null ) } );
+					else
+						canvas.toBlob( answer, type, quality === null ? undefined : quality );
+				} catch( e ) {
+					then( null );
+				}
+			};
+
+			// One size of the ladder as a blob. Drawn from a bitmap that the
+			// browser made at that size where it can, else from the whole one
+			const render = function( bitmap, plan, step, then ) {
+				const paint = function( source, close ) {
+					let drawing = null;
+					try {
+						drawing = surface( step.width, step.height );
+						if( drawing !== null ) {
+							drawing.context.imageSmoothingQuality = 'high';
+							drawing.context.drawImage( source, 0, 0, step.width, step.height );
+						}
+					} catch( e ) {
+						drawing = null;
+					}
+					if( close === true && typeof source.close === 'function' )
+						source.close();
+					if( drawing === null )
+						then( null );
+					else
+						encode( drawing.canvas, plan.type, step.quality, then );
+				};
+				if( step.width === bitmap.width && step.height === bitmap.height ) {
+					paint( bitmap, false );
+					return;
+				}
+				wn.createImageBitmap( bitmap, { resizeWidth : step.width, resizeHeight : step.height, resizeQuality : 'high' } ).then( function( small ) {
+					paint( small, true );
+				}, function() {
+					paint( bitmap, false );
+				} );
+			};
+
+			// The first size of the ladder whose copy fits, as a file, or null
+			const copy = function( bitmap, plan, then ) {
+				const named = ( file.name ? String( file.name ).replace( /\.[^.\/\\]*$/, '' ) : 'image' )+ '.'+ plan.extension;
+				const attempt = function( index ) {
+					if( index >= plan.steps.length ) {
+						then( null );
+						return;
+					}
+					render( bitmap, plan, plan.steps[index], function( blob ) {
+						if( blob !== null && blob.size > 0 && ( plan.bytes === 0 || blob.size <= plan.bytes ) )
+							then( new wn.File( [ blob ], named, { type : plan.type } ) );
+						else
+							attempt( index + 1 );
+					} );
+				};
+				attempt( 0 );
+			};
+
+			// The first bytes of the file, as an array, or null where they cannot be read
+			const head = function( length, then ) {
+				const part = typeof file.slice === 'function' ? file.slice( 0, length ) : null;
+				if( part === null || typeof part.arrayBuffer !== 'function' ) {
+					then( null );
+					return;
+				}
+				part.arrayBuffer().then( function( buffer ) { then( new Uint8Array( buffer ) ) }, function() { then( null ) } );
+			};
+
+			wn.createImageBitmap( file ).then( function( bitmap ) {
+				const close = function() {
+					if( typeof bitmap.close === 'function' )
+						bitmap.close();
+				};
+				const go = function( alpha ) {
+					let plan = null;
+					try {
+						plan = ui.fitPlan( { type : file.type, width : bitmap.width, height : bitmap.height, bytes : file.size, alpha : alpha }, want, ui.limits() );
+					} catch( e ) {
+						plan = { original : true };
+					}
+					if( plan.original === true ) {
+						close();
+						settle( file );
+						return;
+					}
+					copy( bitmap, plan, function( made ) {
+						close();
+						settle( made === null ? file : made );
+					} );
+				};
+				// Only a WebP can be a photo or see-through by what is inside it
+				if( file.type === 'image/webp' )
+					head( 30, function( bytes ) { go( ui.webpAlpha( bytes ) ) } );
+				else
+					go( true );
+			}, function() {
+				// A picture the browser cannot decode: a HEIC is told what to do about it,
+				// anything else is left to the server, which says what is wrong with it
+				const refuse = function( head ) {
+					if( ui.heic( file.name, file.type, head ) === true )
+						done( null, { code : 'image_heic', params : [], error : Nino.content.getText('/_admin/common/error/image-heic') } );
+					else
+						settle( file );
+				};
+				head( 12, refuse );
 			} );
 		},
 

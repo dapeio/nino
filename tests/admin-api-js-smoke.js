@@ -474,6 +474,9 @@ const hint = ui.uploadHint();
 check( 'the upload hint names the size and the megapixels, permanently', hint.textContent === 'Up to 2 MB and 20 megapixels.' && hint.className === 'nino-admin-hint' );
 check( '...and is not drawn where the limits are unknown', sandboxFor( 'en_US', { limits : { uploadBytes : '0', uploadPixels : '0' } } ).Nino.adminUi.uploadHint() === null );
 check( '...in German too', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint().textContent === 'Bis zu 2 MB und 20 Megapixel.' );
+check( 'a place that scales its photos says so, not the limits', ui.uploadHint( { scaled : true } ).textContent === 'Large photos are scaled down on upload.' && ui.uploadHint( { scaled : true } ).className === 'nino-admin-hint' );
+check( '...in German too, and the same hint is drawn for an option that is not set', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint( { scaled : true } ).textContent === 'Große Fotos werden beim Hochladen verkleinert.' && ui.uploadHint( {} ).textContent === 'Up to 2 MB and 20 megapixels.' );
+check( '...and is not drawn where the limits are unknown', sandboxFor( 'en_US', { limits : { uploadBytes : '0', uploadPixels : '0' } } ).Nino.adminUi.uploadHint( { scaled : true } ) === null );
 
 let rejected = 'unset';
 ui.checkImage( { size : 3 * 1048576 }, function( r ) { rejected = r } );
@@ -491,5 +494,191 @@ Promise.all( [ big, small, unreadable ].map( file => new Promise( function( reso
 	check( '...below it passes', answers[1] === null && small.closed === true );
 	check( '...and a file the browser cannot decode is left to the server', answers[2] === null );
 
-	done();
+	return fitImages();
 } );
+
+// --- the plan of a photo that is to be sent: no picture, only numbers
+
+const lim = { bytes : 2097152, pixels : 20000000 };
+const MB = 1048576;
+const plan = function( source, want, limits ) { return ui.fitPlan( Object.assign( { type : 'image/jpeg', bytes : 1000 }, source ), want, limits || lim ) };
+const covers = function( step, want ) { return step.width >= want.width && step.height >= want.height };
+
+check( 'a photo that fits in bytes and pixels and is not larger than the place wants goes out as it is', plan( { width : 1600, height : 900, bytes : 500000 }, { width : 1200, height : 675 } ).original === true && plan( { width : 1600, height : 900, bytes : 500000 }, { width : 1200, height : 675 } ).steps.length === 0 );
+check( '...and so does one that is larger than the place wants, as long as it fits: a file of 332 KB at 4000 x 3000 is not made larger by a copy', plan( { width : 4000, height : 3000, bytes : 332000 }, { width : 1200, height : 675 } ).original === true && plan( { width : 4000, height : 3000, bytes : 332000 }, null ).original === true && plan( { type : 'image/png', width : 3000, height : 3000, bytes : 53000 }, { width : 1200, height : 675 } ).original === true );
+check( '...a file over the bytes is a copy at any size', plan( { width : 3001, height : 2000, bytes : 3 * MB }, null ).original === false && plan( { width : 1600, height : 900, bytes : 3 * MB }, { width : 1200, height : 675 } ).original === false );
+check( 'a file over the bytes a request can carry is a copy - the limit less 16 KB', plan( { width : 1600, height : 900, bytes : lim.bytes - 16384 }, null ).original === true && plan( { width : 1600, height : 900, bytes : lim.bytes - 16383 }, null ).original === false && plan( { width : 1600, height : 900 }, null ).bytes === lim.bytes - 16384 );
+check( '...and with no byte limit known there are no bytes to keep: a file is not touched, a photo over the pixels gets one copy', plan( { width : 1600, height : 900, bytes : 90 * MB }, null, { bytes : 0, pixels : 0 } ).original === true && plan( { width : 6000, height : 4000, bytes : 90 * MB }, null, { bytes : 0, pixels : 20000000 } ).steps.length === 1 );
+check( 'a photo over the pixels the server takes is a copy, under them', plan( { width : 6000, height : 4000, bytes : 1000 }, { width : 6000, height : 4000 }, { bytes : 0, pixels : 20000000 } ).original === false && plan( { width : 6000, height : 4000, bytes : 1000 }, { width : 6000, height : 4000 }, { bytes : 0, pixels : 20000000 } ).steps[0].width * plan( { width : 6000, height : 4000, bytes : 1000 }, { width : 6000, height : 4000 }, { bytes : 0, pixels : 20000000 } ).steps[0].height <= 20000000 );
+check( 'a picture of no size is left as it is, to the server', plan( { width : 0, height : 0, bytes : 90 * MB }, null ).original === true );
+
+const wide = plan( { width : 4000, height : 3000, bytes : 6 * MB }, { width : 1920, height : 1080 } );
+check( 'a copy is twice the target where the picture covers it, with no more pixels than the original, a JPEG', wide.original === false && wide.type === 'image/jpeg' && wide.extension === 'jpg' && wide.steps[0].width === 3840 && wide.steps[0].height === 2880 );
+const portrait = plan( { width : 3000, height : 4000, bytes : 6 * MB }, { width : 1200, height : 675 } );
+check( '...for a portrait, by the side that needs more', portrait.steps[0].width === 2400 && portrait.steps[0].height === 3200 );
+const tiny = plan( { width : 2000, height : 1500, bytes : 6 * MB }, { width : 1920, height : 1080 } );
+check( '...and never larger than the original: the first size is the original when twice the target is more', tiny.steps[0].width === 2000 && tiny.steps[0].height === 1500 );
+const pano = plan( { width : 6000, height : 1000, bytes : 6 * MB }, { width : 600, height : 338 } );
+check( 'a panorama is not cut below the target in height: 6000 x 1000 for 600 x 338 is 4056 x 676, which still covers it', pano.steps.every( step => covers( step, { width : 600, height : 338 } ) ) && pano.steps[0].width === 4056 && pano.steps[0].height === 676 );
+const panoSq = plan( { width : 6000, height : 1000, bytes : 6 * MB }, { width : 1200, height : 675 } );
+check( '...and a target that the longest-edge rule would cut short (2400 x 400 for 1200 x 675) is sent at 6000 x 1000', panoSq.original === false && panoSq.steps[0].width === 6000 && panoSq.steps[0].height === 1000 && panoSq.steps.every( step => covers( step, { width : 1200, height : 675 } ) ) );
+const free = plan( { width : 4000, height : 3000, bytes : 6 * MB }, null );
+check( 'with no target the longest edge is 3000 pixels', free.steps[0].width === 3000 && free.steps[0].height === 2250 );
+
+check( 'a PNG, a GIF and a WebP become PNG, which can be see-through', [ 'image/png', 'image/gif', 'image/webp' ].every( type => { const p = plan( { type : type, width : 4000, height : 3000, bytes : 6 * MB }, null ); return p.type === 'image/png' && p.extension === 'png' && p.steps.every( step => step.quality === null ) } ) );
+check( '...any other becomes a JPEG', [ 'image/jpeg', 'image/bmp', '' ].every( type => { const p = plan( { type : type, width : 4000, height : 3000, bytes : 6 * MB }, null ); return p.type === 'image/jpeg' && p.extension === 'jpg' && p.steps.every( step => step.quality > 0 && step.quality < 1 ) } ) );
+
+
+const bytesOf = text => Array.from( text, char => char.charCodeAt( 0 ) );
+const webp = ( chunk, tail ) => bytesOf( 'RIFF\0\0\0\0WEBP'+ chunk ).concat( tail );
+const vp8x = flags => webp( 'VP8X', [ 10, 0, 0, 0, flags, 0, 0, 0, 0, 0 ] );
+const vp8l = ( signature, bits ) => webp( 'VP8L', [ 10, 0, 0, 0, signature, 0, 0, 0, bits, 0 ] );
+check( 'a WebP is read for alpha off its head as the server reads it: lossy has none', ui.webpAlpha( webp( 'VP8 ', [ 10, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] ) ) === false );
+check( '...an extended one by its flag', ui.webpAlpha( vp8x( 0x10 ) ) === true && ui.webpAlpha( vp8x( 0x08 ) ) === false );
+check( '...a lossless one by the bit after its signature', ui.webpAlpha( vp8l( 0x2F, 0x10 ) ) === true && ui.webpAlpha( vp8l( 0x2F, 0x0f ) ) === false && ui.webpAlpha( vp8l( 0x00, 0 ) ) === true );
+check( '...and anything else, too short or no WebP, has it: a wrong "none" turns a logo black', ui.webpAlpha( null ) === true && ui.webpAlpha( webp( 'VP8 ', [] ) ) === true && ui.webpAlpha( webp( 'ABCD', [ 10, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] ) ) === true && ui.webpAlpha( bytesOf( 'RIFF\0\0\0\0WAVEVP8 ' ).concat( new Array( 20 ).fill( 0 ) ) ) === true );
+check( 'a WebP photo over the bytes becomes a JPEG, one with alpha - or none said - a PNG', plan( { type : 'image/webp', alpha : false, width : 4000, height : 3000, bytes : 6 * MB }, null ).type === 'image/jpeg' && plan( { type : 'image/webp', alpha : true, width : 4000, height : 3000, bytes : 6 * MB }, null ).type === 'image/png' && plan( { type : 'image/webp', width : 4000, height : 3000, bytes : 6 * MB }, null ).type === 'image/png' );
+check( '...a PNG and a GIF are PNG whatever alpha says', plan( { type : 'image/png', alpha : false, width : 4000, height : 3000, bytes : 6 * MB }, null ).type === 'image/png' && plan( { type : 'image/gif', alpha : false, width : 4000, height : 3000, bytes : 6 * MB }, null ).type === 'image/png' );
+check( 'the ladder of a JPEG steps down in quality at the first size, then in size', JSON.stringify( free.steps.slice( 0, 3 ).map( step => step.quality ) ) === '[0.85,0.75,0.65]' && free.steps[0].width === free.steps[2].width && free.steps[3].width < free.steps[2].width && free.steps[3].quality === 0.75 );
+check( '...each step smaller than the one before, by a fifth, down to 1500 pixels with no target', free.steps.every( ( step, i ) => i === 0 || step.width * step.height <= free.steps[i - 1].width * free.steps[i - 1].height ) && free.steps[free.steps.length - 1].width === 1500 && free.steps[3].width === 2400 );
+check( '...and down to the target with one: never below it', wide.steps[wide.steps.length - 1].width === 1920 && wide.steps[wide.steps.length - 1].height === 1440 && wide.steps.every( step => covers( step, { width : 1920, height : 1080 } ) ) );
+const noisy = plan( { type : 'image/png', width : 3000, height : 3000, bytes : 24 * MB }, { width : 1200, height : 675 } );
+check( 'the ladder of a PNG is the sizes alone', noisy.steps.length === 5 && noisy.steps[0].width === 2400 && noisy.steps[4].width === 1200 && noisy.steps[4].height === 1200 );
+
+// --- the HEIC of a phone
+
+check( 'a HEIC is known by its type', ui.heic( 'a.bin', 'image/heic', null ) === true && ui.heic( 'a.bin', 'image/heif', null ) === true && ui.heic( 'a.bin', 'image/jpeg', null ) === false );
+check( '...by its name, in any case', ui.heic( 'IMG_1.HEIC', '', null ) === true && ui.heic( 'a.heif', '', null ) === true && ui.heic( 'a.heic.jpg', 'image/jpeg', null ) === false );
+check( '...by the brand of its first bytes', [ 'heic', 'heix', 'hevc', 'heim', 'heis', 'mif1', 'msf1' ].every( brand => ui.heic( 'IMG', '', bytesOf( '\0\0\0\x18ftyp'+ brand ) ) === true ) );
+check( '...and not by a file that is a MP4, an AVIF or too short to say', ui.heic( 'IMG', '', bytesOf( '\0\0\0\x18ftypisom' ) ) === false && ui.heic( 'IMG', '', bytesOf( '\0\0\0\x18ftypavif' ) ) === false && ui.heic( 'IMG', '', bytesOf( '\0\0\0\x18ftyp' ) ) === false && ui.heic( 'IMG', '', bytesOf( '\xff\xd8\xff\xe0\0\x10JFIF' ) ) === false );
+
+// --- the file that is sent
+
+let sentFile = 'unset', sentRejection = 'unset', turns = 0;
+const take = function( f, r ) { sentFile = f; sentRejection = r; turns++ };
+const plain = { size : 1000, name : 'a.jpg', type : 'image/jpeg' };
+ui.fitImage( plain, null, take );
+check( 'with no createImageBitmap fitImage() answers in the same turn, with the original', turns === 1 && sentFile === plain && sentRejection === null );
+ui.fitImage( { size : 3 * MB, name : 'b.jpg', type : 'image/jpeg' }, null, take );
+check( '...and checkImage()\'s refusal, with no file', turns === 2 && sentFile === null && sentRejection.code === 'image_too_large' && sentRejection.params[0] === 2 );
+
+const fit = sandboxFor( 'en_US' );
+const fitDe = sandboxFor( 'de_DE' );
+let resizeFails = false, blobType = null;
+const resizedMade = [];
+const stubBitmap = function( file, options ) {
+	if( options && resizeFails === true )
+		return Promise.reject( new Error('no') );
+	if( options )
+		return Promise.resolve( resizedMade[ resizedMade.push( { width : options.resizeWidth, height : options.resizeHeight, close : function() { this.closed = true }, resized : true } ) - 1 ] );
+	if( file.parts !== undefined && file.copyDims !== undefined )
+		return Promise.resolve( { width : file.copyDims, height : file.copyDims, close : function() {} } );
+	if( file.w === undefined )
+		return Promise.reject( new Error('no') );
+	if( file.fresh === true ) {
+		const own = { width : file.w, height : file.h, close : function() { this.closed = true } };
+		( file.bitmaps = file.bitmaps || [] ).push( own );
+		return Promise.resolve( own );
+	}
+	const bitmap = file.bitmap || { width : file.w, height : file.h, close : function() { bitmap.closed = true } };
+	file.bitmap = bitmap;
+	return Promise.resolve( bitmap );
+};
+fit.sandbox.createImageBitmap = stubBitmap;
+fitDe.sandbox.createImageBitmap = stubBitmap;
+const ask = ( world, file, want ) => new Promise( function( resolve ) { world.Nino.adminUi.fitImage( file, want, function( f, r ) { resolve( { file : f, rejection : r } ) } ) } );
+
+const drawn = [];
+const withCanvas = function( world, bytesOfQuality ) {
+	world.sandbox.OffscreenCanvas = function( width, height ) {
+		this.width = width; this.height = height;
+		this.getContext = () => ( { drawImage : function( source, x, y, w, h ) { drawn.push( { source : source, w : w, h : h } ) } } );
+		this.convertToBlob = options => Promise.resolve( { type : blobType || options.type, size : bytesOfQuality( width, options.quality, options.type ) } );
+	};
+	world.sandbox.File = function( parts, name, options ) { this.parts = parts; this.name = name; this.type = options.type; this.size = parts[0].size; this.copyDims = world.copyDims };
+};
+
+async function fitImages() {
+
+	// The browser can decode, but cannot draw: the original, which checkImage() judges
+	const bare = { size : 1000, w : 6000, h : 5000, type : 'image/jpeg', name : 'x.jpg' };
+	const noCanvas = await ask( fit, bare, null );
+	check( 'a browser that decodes but cannot draw leaves the photo to checkImage(): 6000 x 5000 is over the pixels', noCanvas.file === null && noCanvas.rejection.code === 'image_too_many_pixels' );
+	const bareOk = { size : 1000, w : 800, h : 600, type : 'image/jpeg', name : 'x.jpg' };
+	const noCanvasOk = await ask( fit, bareOk, null );
+	check( '...and a photo that is within them is the original', noCanvasOk.file === bareOk && noCanvasOk.rejection === null && bareOk.bitmap.closed === true );
+
+	// A photo that is too large: the ladder is walked until a copy is under the bytes
+	withCanvas( fit, ( width, quality ) => Math.round( width * 900 * quality ) );
+	const photo = { size : 6 * MB, w : 4000, h : 3000, type : 'image/jpeg', name : 'IMG_0042.JPG' };
+	const made = await ask( fit, photo, null );
+	check( 'a photo over the bytes is sent as a copy of the first size of the ladder that fits, a JPEG with a JPEG\'s name', made.rejection === null && made.file !== photo && made.file.type === 'image/jpeg' && made.file.name === 'IMG_0042.jpg' && made.file.size === 3000 * 900 * 0.75 );
+	check( '...drawn from the size the browser made, the bitmaps closed', drawn.length === 2 && drawn[0].w === 3000 && drawn[0].h === 2250 && drawn[0].source.resized === true && photo.bitmap.closed === true );
+
+	const noisyPhoto = { size : 6 * MB, w : 4000, h : 3000, type : 'image/jpeg', name : 'noisy.jpeg' };
+	withCanvas( fit, ( width, quality ) => Math.round( width * 2000 * quality ) );
+	const smaller = await ask( fit, noisyPhoto, { width : 1200, height : 675 } );
+	check( 'where no quality does it the edges shrink: the first size that fits is sent', smaller.rejection === null && smaller.file.size <= 2097152 - 16384 && smaller.file.size === 1229 * 2000 * 0.75 );
+
+	withCanvas( fit, () => 9 * MB );
+	const nothing = { size : 6 * MB, w : 4000, h : 3000, type : 'image/png', name : 'noise.png' };
+	const none = await ask( fit, nothing, null );
+	check( 'where no size fits the original goes to checkImage(), which refuses it as it did', none.file === null && none.rejection.code === 'image_too_large' && nothing.bitmap.closed === true );
+
+	withCanvas( fit, () => 1000 );
+	blobType = 'image/png';
+	const wrongType = await ask( fit, { size : 6 * MB, w : 4000, h : 3000, type : 'image/jpeg', name : 'a.jpg' }, null );
+	blobType = null;
+	check( 'a browser that writes another format than asked for gives no copy: the original goes to checkImage()', wrongType.file === null && wrongType.rejection.code === 'image_too_large' );
+
+	withCanvas( fit, () => 1000 );
+	resizeFails = true;
+	drawn.length = 0;
+	const whole = { size : 6 * MB, w : 4000, h : 3000, type : 'image/jpeg', name : 'whole.jpg' };
+	const fromWhole = await ask( fit, whole, null );
+	resizeFails = false;
+	check( 'where the browser cannot resize while it decodes the whole picture is drawn at the size', fromWhole.file !== null && fromWhole.file.size === 1000 && drawn[0].source === whole.bitmap && drawn[0].w === 3000 );
+
+	// An empty copy is no copy; the copy goes through checkImage(); every bitmap is closed
+	withCanvas( fit, () => 0 );
+	const empty = await ask( fit, { size : 6 * MB, w : 4000, h : 3000, type : 'image/jpeg', name : 'e.jpg' }, null );
+	check( 'a copy of no bytes is not taken: the original goes to checkImage(), which refuses it', empty.file === null && empty.rejection.code === 'image_too_large' );
+
+	withCanvas( fit, () => 1000 );
+	fit.copyDims = 99999;
+	const judged = await ask( fit, { size : 6 * MB, w : 4000, h : 3000, type : 'image/jpeg', name : 'j.jpg' }, null );
+	fit.copyDims = undefined;
+	check( 'the copy is judged by checkImage() as every upload is: a copy over the pixels is refused', judged.file === null && judged.rejection.code === 'image_too_many_pixels' );
+
+	resizedMade.length = 0;
+	const closing = { size : 6 * MB, w : 4000, h : 3000, type : 'image/jpeg', name : 'c.jpg', fresh : true };
+	await ask( fit, closing, null );
+	check( 'the bitmap of the whole picture and every one made at a size are closed after a copy', closing.bitmaps.length === 1 && closing.bitmaps[0].closed === true && resizedMade.length === 1 && resizedMade.every( bitmap => bitmap.closed === true ) );
+	const fitting = { size : 1000, w : 800, h : 600, type : 'image/jpeg', name : 'f.jpg', fresh : true };
+	const kept = await ask( fit, fitting, null );
+	check( '...and the bitmap of a photo that goes out as it is, which no copy was drawn from', kept.file === fitting && fitting.bitmaps.length === 2 && fitting.bitmaps.every( bitmap => bitmap.closed === true ) );
+
+	// A WebP: a photo without alpha becomes a JPEG, one with alpha a PNG
+	const head = bytes => () => ( { arrayBuffer : () => Promise.resolve( new Uint8Array( bytes ).buffer ) } );
+	withCanvas( fit, () => 1000 );
+	const lossy = await ask( fit, { size : 6 * MB, w : 4000, h : 3000, type : 'image/webp', name : 'photo.webp', slice : head( webp( 'VP8 ', [ 10, 0, 0, 0, 0, 0, 0, 0, 0, 0 ] ) ) }, null );
+	check( 'a WebP photo without alpha over the bytes is sent as a JPEG', lossy.file !== null && lossy.file.type === 'image/jpeg' && lossy.file.name === 'photo.jpg' );
+	const logo = await ask( fit, { size : 6 * MB, w : 4000, h : 3000, type : 'image/webp', name : 'logo.webp', slice : head( vp8x( 0x10 ) ) }, null );
+	check( '...and one with alpha as a PNG', logo.file !== null && logo.file.type === 'image/png' && logo.file.name === 'logo.png' );
+
+	// A picture the browser cannot decode - with a canvas, since without one nothing is read of it
+	withCanvas( fitDe, () => 1000 );
+	const heic = { size : 300000, type : 'image/heic', name : 'IMG_1.HEIC' };
+	const refusedHeic = await ask( fitDe, heic, null );
+	check( 'a HEIC the browser cannot decode is refused with the sentence that says what to do', refusedHeic.file === null && refusedHeic.rejection.code === 'image_heic' && refusedHeic.rejection.params.length === 0 && refusedHeic.rejection.error === TEXT.de_DE['/_admin/common/error/image-heic'] && refusedHeic.rejection.error.indexOf( 'HEIC' ) !== -1 );
+	const named = { size : 300000, type : '', name : 'no-extension', slice : () => ( { arrayBuffer : () => Promise.resolve( new Uint8Array( bytesOf( '\0\0\0\x18ftypheic\0\0\0\0mif1heic' ) ).buffer ) } ) };
+	const byBytes = await ask( fitDe, named, null );
+	check( '...by its first bytes where the name and the type say nothing', byBytes.file === null && byBytes.rejection.code === 'image_heic' );
+	const broken = { size : 300000, type : 'image/jpeg', name : 'broken.jpg', slice : () => ( { arrayBuffer : () => Promise.resolve( new Uint8Array( bytesOf( '\xff\xd8\xff\xe0\0\x10JFIF\0\0\0\0' ) ).buffer ) } ) };
+	const brokenAnswer = await ask( fitDe, broken, null );
+	check( 'a file that cannot be decoded and is no HEIC is the original, left to the server', brokenAnswer.file === broken && brokenAnswer.rejection === null );
+	const brokenBig = await ask( fitDe, { size : 3 * MB, type : 'image/jpeg', name : 'broken.jpg' }, null );
+	check( '...which checkImage() refuses where it is over the bytes', brokenBig.file === null && brokenBig.rejection.code === 'image_too_large' );
+
+	done();
+}
