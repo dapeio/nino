@@ -1086,13 +1086,14 @@ namespace Nino {
 		 *
 		 *	The names are stored values and are not trusted: a filename that is empty, absolute or climbs out
 		 *	with '..' or holds a control character names no picture, as read() and delete() refuse it, and a reference that
-		 *	is no slot is none, whatever it looks like - the slots are looked up by name, never by path.
-		 *	A reference that is one of PLACEHOLDERS is the picture the kernel brings for it, whatever slots the project has.
+		 *	is no slot is none, whatever it looks like - the slots are looked up by name, never by path. The one exception is an
+		 *	element of a type of \Nino\Elements::PLACEHOLDERS, read from the 'uri' of $element: a field that holds the name of one of
+		 *	PLACEHOLDERS draws that picture. A reference that is one of PLACEHOLDERS is the picture the kernel brings for it, whatever slots the project has.
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$reference		The uri of a slot, or the name of an image field of the element
 		 *	@param		array|null	$element			The element of the loop the reference is read in, [ 'element' => the element,
-		 *																	'model' => the type's model ] as \Nino\Components hands a loop's element on, or null
+		 *																	'model' => the type's model, 'uri' => the type or element the call reads ] as \Nino\Components hands a loop's element on, or null
 		 *
 		 *	@return 	array|null							[ 'url', 'width', 'height', 'alt' ] - the url as getUrl() writes it, the alt text as it is stored
 		 *																	for the language of the page and '' where there is none; null where the slot has no file,
@@ -1107,11 +1108,22 @@ namespace Nino {
 
 				$filename = $element['element'][$reference] ?? '';
 
-				if( is_string( $filename ) === false || self::_named( $filename ) === false )
+				if( is_string( $filename ) === false )
 					return null;
 
 				$link		= $element['model'][$reference]['alt'] ?? null;
 				$stored	= is_string( $link ) === true ? ( $element['element'][$link] ?? '' ) : '';
+
+				// The kernel's example type holds the name of a picture of PLACEHOLDERS in its image field, which starts with a slash and is
+				// no file below /images/. The type is the bolt, not the value: the uri of the context names the type the call reads, and only
+				// one of Elements::PLACEHOLDERS draws it, so that an element of a type of the project that holds the same value, or any
+				// other path with a slash, is refused by _named() as it is for any file name
+				if( isset( self::PLACEHOLDERS[$filename] ) === true && is_string( $element['uri'] ?? null ) === true
+					&& isset( \Nino\Elements::PLACEHOLDERS[ '/'. explode( '/', ltrim( $element['uri'], '/' ) )[0] ] ) === true )
+					return [ 'url' => 'data:image/svg+xml;base64,'. base64_encode( self::PLACEHOLDERS[$filename]['svg'] ), 'width' => self::PLACEHOLDERS[$filename]['width'], 'height' => self::PLACEHOLDERS[$filename]['height'], 'alt' => is_string( $stored ) === true ? $stored : '' ];
+
+				if( self::_named( $filename ) === false )
+					return null;
 
 				// The field's box is the size of a picture cut to it; one set into
 				// the box (fit) has the size its file has - the field's, or a file

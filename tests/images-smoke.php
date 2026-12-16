@@ -730,6 +730,22 @@ check( '...and a stored file name that is empty, absolute or climbs out of the d
 		return $none;
 	} )() );
 
+// The value of the image field of the example type is the picture of the kernel - for a type of Elements::PLACEHOLDERS only; for any other type the slash is refused as for any file name
+$sampleModel = [ 'image' => [ 'type' => 'image' ], 'title' => [ 'type' => 'string' ] ];
+$sampleElement = static fn( string $uri, string $value ): array => [ 'uri' => $uri, 'id' => 0, 'element' => [ 'title' => 'T', 'image' => $value ], 'model' => $sampleModel ];
+$landscape = \Nino\Images::PLACEHOLDERS['/nino/placeholder/landscape'];
+check( 'picture() of the image field of an element of the example type is the placeholder picture the value names, with its size and no alt text',
+	\Nino\Images::picture( $appData, 'image', $sampleElement( '/_placeholder', '/nino/placeholder/landscape' ) )
+	=== [ 'url' => 'data:image/svg+xml;base64,'. base64_encode( $landscape['svg'] ), 'width' => $landscape['width'], 'height' => $landscape['height'], 'alt' => '' ]
+	&& \Nino\Images::picture( $appData, 'image', $sampleElement( '/_placeholder/one', '/nino/placeholder/mark' ) )['url'] === 'data:image/svg+xml;base64,'. base64_encode( \Nino\Images::PLACEHOLDERS['/nino/placeholder/mark']['svg'] ) );
+check( '...an element of any other type that holds the same value has no picture, whatever its uri looks like',
+	\Nino\Images::picture( $appData, 'image', $sampleElement( '/marks', '/nino/placeholder/landscape' ) ) === null && \Nino\Images::picture( $appData, 'image', $sampleElement( '/marks/one', '/nino/placeholder/landscape' ) ) === null
+	&& \Nino\Images::picture( $appData, 'image', $sampleElement( '/_placeholders', '/nino/placeholder/landscape' ) ) === null && \Nino\Images::picture( $appData, 'image', $sampleElement( '', '/nino/placeholder/landscape' ) ) === null );
+check( '...and no value but a picture of the kernel is read with a slash, not of the example type either: a path, a way out, a way through /images',
+	\Nino\Images::picture( $appData, 'image', $sampleElement( '/_placeholder', '/etc/passwd' ) ) === null && \Nino\Images::picture( $appData, 'image', $sampleElement( '/_placeholder', '/../x' ) ) === null
+	&& \Nino\Images::picture( $appData, 'image', $sampleElement( '/marks', '/etc/passwd' ) ) === null && \Nino\Images::picture( $appData, 'image', $sampleElement( '/marks', '/../x' ) ) === null
+	&& \Nino\Images::picture( $appData, 'image', $sampleElement( '/marks', '/images/../private/config.php' ) ) === null );
+
 // [imagevalues]: the content, drawn with the values of the picture
 \Nino\Html::addFills( $appData, [ '[[/project/website/general/url]]' => 'example.com', '[[/project/company/general/name]]' => 'ACME' ], '*' );
 $values = '<m u="[[url]]" s="[[src]]" w="[[width]]" h="[[height]]" a="[[alt]]">';

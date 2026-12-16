@@ -492,3 +492,12 @@ relevant JS tests for forms/uploads. Test:
 - concurrent writes;
 - image replacement/cleanup without deleting unrelated files;
 - and rendering/escaping of local placeholders.
+
+## Field names of the example type
+
+The example type of the kernel, `/_placeholder`, has the fields `title`, `text`, `image`, `link`, `date` and `price`, and
+these are the names to give the fields of a type of your own that holds the same kinds of things. A page that draws a
+loop with `.title`, `.text`, `.image`, `.link`, `.date` and `.price` then changes only the source of the loop to move from
+the example to the real content: `/_placeholder` becomes `/your-type`. The `image` field of the example holds the
+placeholder picture of the kernel, `/nino/placeholder/landscape`; the field of your own type holds the name of a file
+below `/images/`, as every image field does, and a value that starts with a slash draws no picture there.

@@ -1486,6 +1486,7 @@ echo "The placeholder type: read from the constant, written by nothing\n";
 $bare = ninoSandbox( 'elements-placeholder' );
 $bareDir = ninoSandboxDir( $bare );
 \Nino\Modules\Elements::init( $bare );
+\Nino\Html::init( $bare );
 $placeholderType = array_key_first( \Nino\Elements::PLACEHOLDERS );
 $placeholderFile = $bareDir. '/private/elements/'. trim( $placeholderType, '/' ). '.php';
 $placeholderTitles = static fn( array $elements ): array => array_column( $elements, 'title' );
@@ -1574,6 +1575,26 @@ check( 'no way of writing knows the type: an element is neither inserted, update
 	$writes === [ false, false, false, false, false ] && count( $writeWarnings ) === 5 && md5_file( $placeholderFile ) === $placeholderHash );
 check( '...nor does the seed of a feature: it refuses the name and writes nothing', is_string( \Nino\Elements::seed( $bare, $placeholderType, [ 'model' => [ 'title' => [ 'type' => 'string' ] ] ], [ 'en_US' ] ) ) && md5_file( $placeholderFile ) === $placeholderHash && count( \Nino\Elements::queryElements( $bare, $placeholderType, [] ) ) === 6 );
 check( '...and what it holds is what it held', $placeholderTitles( \Nino\Modules\Elements::queryLoop( $bare, [ $placeholderType, 'sort' => 'title' ], true ) ) === $byTitle );
+
+// The image field of the type draws the picture of the kernel in a loop; only the type is the bolt: an element of a type of the project that holds the same value, or any path with a slash, draws nothing
+$imageLoop = static fn( string $type ): string => \Nino\Html::renderHtml( $bare, '[elements '. $type. ' sort="title"][imagevalues image]<m s="[[src]]" w="[[width]]" h="[[height]]">[/imagevalues]|[/elements]' );
+$placeholderImage = \Nino\Images::PLACEHOLDERS['/nino/placeholder/landscape'];
+$placeholderDrawn = '<m s="data:image/svg+xml;base64,'. base64_encode( $placeholderImage['svg'] ). '" w="'. $placeholderImage['width']. '" h="'. $placeholderImage['height']. '">|';
+check( 'the image field of the type holds the placeholder picture in each element, and a loop over the type draws it for each of the six',
+	count( array_unique( array_column( \Nino\Modules\Elements::queryLoop( $bare, [ $placeholderType ], true ), 'image' ) ) ) === 1 && \Nino\Elements::getElement( $bare, $placeholderType. '/one' )['image'] === '/nino/placeholder/landscape'
+	&& \Nino\Elements::PLACEHOLDERS[$placeholderType]['model']['image']['type'] === 'image' && $imageLoop( $placeholderType ) === str_repeat( $placeholderDrawn, 6 ) && ninoWarnings() === [] );
+$mineModel = [ 'title' => [ 'type' => 'string' ], 'image' => [ 'type' => 'image' ] ];
+$mineValues = [ 'landscape' => '/nino/placeholder/landscape', 'passwd' => '/etc/passwd', 'up' => '/../x', 'inside' => '/images/../private/config.php', 'plain' => 'a/b.jpg' ];
+$mineElements = [ '*' => [] ];
+foreach( $mineValues as $id => $value )
+	$mineElements[$id] = [ 'title' => $id, 'image' => $value ];
+file_put_contents( dirname( $placeholderFile ). '/mine.php', '<?php return '. var_export( [ 'model' => $mineModel, '*' => $mineElements ], true ). ';' );
+$bare['./nino/elements/cache'] = [];
+$mineDrawn = \Nino\Html::renderHtml( $bare, '[elements /mine sort="title"][imagevalues image]<m s="[[src]]">[/imagevalues]|[/elements]' );
+check( 'a type of the project with a field image draws the file below /images/ its element holds, and none of a value with a leading slash: not the placeholder picture, not a path out of the directory',
+	count( \Nino\Elements::queryElements( $bare, '/mine', [] ) ) === 5 && $mineDrawn === '|||<m s="/public/images/a/b.jpg">||' && str_contains( $mineDrawn, 'data:' ) === false && str_contains( $mineDrawn, 'passwd' ) === false && ninoWarnings() === [] );
+unlink( dirname( $placeholderFile ). '/mine.php' );
+$bare['./nino/elements/cache'] = [];
 
 unlink( $placeholderFile );
 check( 'it is no type of the project: the types the workbench lists are the files of the project, and the type is among none of them',
