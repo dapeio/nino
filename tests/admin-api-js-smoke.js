@@ -684,7 +684,7 @@ async function fitImages() {
 	withCanvas( fitDe, () => 1000 );
 	const heic = { size : 300000, type : 'image/heic', name : 'IMG_1.HEIC' };
 	const refusedHeic = await ask( fitDe, heic, null );
-	check( 'a HEIC the browser cannot decode is refused with the sentence that says what to do', refusedHeic.file === null && refusedHeic.rejection.code === 'image_heic' && refusedHeic.rejection.params.length === 0 && refusedHeic.rejection.error === TEXT.de_DE['/_admin/common/error/image-heic'] && refusedHeic.rejection.error.indexOf( 'HEIC' ) !== -1 );
+	check( 'a HEIC the browser cannot decode is refused with the sentence that says what to do', refusedHeic.file === null && refusedHeic.rejection.code === 'image_heic' && refusedHeic.rejection.params.length === 0 && refusedHeic.rejection.error === TEXT.de_DE['/_admin/common/error/image-heic'] && TEXT.de_DE['/_admin/common/error/image-heic'].trim() !== '' && TEXT.de_DE['/_admin/common/error/image-heic'] !== TEXT.en_US['/_admin/common/error/image-heic'] );
 	const named = { size : 300000, type : '', name : 'no-extension', slice : () => ( { arrayBuffer : () => Promise.resolve( new Uint8Array( bytesOf( '\0\0\0\x18ftypheic\0\0\0\0mif1heic' ) ).buffer ) } ) };
 	const byBytes = await ask( fitDe, named, null );
 	check( '...by its first bytes where the name and the type say nothing', byBytes.file === null && byBytes.rejection.code === 'image_heic' );

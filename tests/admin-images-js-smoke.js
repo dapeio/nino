@@ -861,7 +861,7 @@ console.log('Admin Images');
 		w.fileInput( d ).files = [ shotFile( 'one.jpg', 7000000, 'image/jpeg' ) ];
 		fire( w.fileInput( d ), 'change' );
 		fire( w.button( d, SAVE ), 'click' );
-		fire( tag( byClass( d, 'nino-admin-filefield' )[0], 'button' ).find( b => b.textContent === 'Remove' ), 'click' );
+		fire( tag( byClass( d, 'nino-admin-filefield' )[0], 'button' ).find( b => text('/_admin/common/label/remove') !== '' && b.textContent === text('/_admin/common/label/remove') ), 'click' );
 		answers[0].done( shotFile( 'copy.jpg', 700000, 'image/jpeg' ), null );
 		check( 'taking the file out of the field while the save waits ends the save: nothing is sent, no error stands, the bar is not saving', w.requests.length === asked && say( w, d ).length === 0
 			&& byClass( d, 'nino-admin-status' )[0].dataset.state !== 'saving' );

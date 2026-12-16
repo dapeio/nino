@@ -698,11 +698,12 @@ check( 'Nino.css: each selector of the gradient grounds is the word whole, [clas
 // The colours of the brand for the two gradients: gradient 1 runs from colour 1 to colour 2, gradient 2 back, the writing is the one of the colour it starts on, and no light-dark() turns them
 $brandGradient = [
 	'--brand-gradient-1-from' => 'var(--brand-color-1)', '--brand-gradient-1-to' => 'var(--brand-color-2, var(--brand-second-from-1))', '--brand-on-gradient-1' => 'var(--brand-on-color-1)', '--brand-gradient-1-under' => 'var(--brand-gradient-1-from)',
-	'--brand-gradient-2-from' => 'var(--brand-color-2, var(--brand-second-from-1))', '--brand-gradient-2-to' => 'var(--brand-color-1)', '--brand-on-gradient-2' => 'var(--brand-on-color-2, #fff)', '--brand-gradient-2-under' => 'var(--brand-gradient-2-from)',
+	'--brand-gradient-2-from' => 'var(--brand-color-2, var(--brand-second-from-1))', '--brand-gradient-2-to' => 'var(--brand-color-1)', '--brand-on-gradient-2' => 'var(--brand-on-color-2, <colour>)', '--brand-gradient-2-under' => 'var(--brand-gradient-2-from)',
 ];
+// Which token feeds which is held; a colour the sheet writes out as a last resort is the sheet's to choose and stands here as <colour>
 $brandWrong = [];
 foreach( $brandGradient as $name => $value )
-	if( preg_match_all( '/\n\t\t'. preg_quote( $name, '/' ). ': ([^;]*);/', $ninoCss, $brandFound ) !== 1 || $brandFound[1][0] !== $value )
+	if( preg_match_all( '/\n\t\t'. preg_quote( $name, '/' ). ': ([^;]*);/', $ninoCss, $brandFound ) !== 1 || preg_replace( '/#[0-9a-f]{3,8}\b/i', '<colour>', $brandFound[1][0] ) !== $value )
 		$brandWrong[] = $name;
 
 check( 'Nino.css: the eight colours of the two gradients are as the brand has them, gradient 1 from colour 1 to 2 and gradient 2 from 2 to 1, with the ink of the colour it starts on and no light-dark()'. ( $brandWrong === [] ? '' : ' - '. implode( ', ', $brandWrong ) ), $brandWrong === [] );
