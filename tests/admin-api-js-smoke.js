@@ -274,6 +274,9 @@ function errorText( locale, status, response, key ) {
 	return s.Nino.adminUi.api.errorText( status, response, key );
 }
 
+check( 'every sentence of the workbench this suite compares with is a fill in both languages, none of them empty', [ '/_admin/error/image_too_large', '/_admin/error/image_too_many_pixels', '/_admin/error/not_allowed', '/_admin/error/wrong_password', '/_admin/common/error/save', '/_admin/common/error/request', '/_admin/common/error/offline', '/_admin/common/msg/saving', '/_admin/common/msg/dirty', '/_admin/common/msg/saved', '/_admin/common/hint/upload' ]
+	.every( key => [ 'en_US', 'de_DE' ].every( l => typeof TEXT[l][key] === 'string' && TEXT[l][key].trim() !== '' ) ) );
+
 // What the text file of a language says for a key, with its params put in the way the workbench puts them in: no sentence is spelled out here
 function worded( locale, key, ...params ) {
 	return sandboxFor( locale ).Nino.adminUi.format( TEXT[locale][key], ...params );
@@ -284,7 +287,7 @@ check( '...in German too', errorText( 'de_DE', 400, { error : 'x', code : 'image
 check( '...without the status number: the sentence says what happened', errorText( 'en_US', 413, { error : 'x', code : 'upload_too_large', params : [ 2 ] } ).includes( '(413)' ) === false );
 check( 'a 403 "not allowed" is told in the sentence of the workbench, in both languages, without the status number and the English word of the server', errorText( 'en_US', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === TEXT.en_US['/_admin/error/not_allowed'] && TEXT.en_US['/_admin/error/not_allowed'] !== TEXT.de_DE['/_admin/error/not_allowed'] && /403|not allowed/.test( TEXT.en_US['/_admin/error/not_allowed'] ) === false
 	&& errorText( 'de_DE', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === TEXT.de_DE['/_admin/error/not_allowed'] && /403|not allowed/.test( TEXT.de_DE['/_admin/error/not_allowed'] ) === false );
-check( 'params are never read as replacement patterns', errorText( 'en_US', 400, { error : 'x', code : 'image_too_large', params : [ '$&' ] } ) === TEXT.en_US['/_admin/error/image_too_large'].split( '%s' ).join( '$&' ) );
+check( 'params are never read as replacement patterns', errorText( 'en_US', 400, { error : 'x', code : 'image_too_large', params : [ '$&' ] } ) === TEXT.en_US['/_admin/error/image_too_large'].split( '%s' ).join( '$&' ) && TEXT.en_US['/_admin/error/image_too_large'].includes( '%s' ) );
 check( 'a code without words falls to the server\'s own message, with the status', errorText( 'en_US', 400, { error : 'a veto the project wrote', code : 'no_such_code_yet' }, '/_admin/common/error/save' ) === '(400) a veto the project wrote' );
 check( 'a body without a message falls to the panel\'s own sentence, with the status', errorText( 'en_US', 500, null, '/_admin/common/error/save' ) === '(500) '+ TEXT.en_US['/_admin/common/error/save'] );
 check( '...a key or literal text alike', errorText( 'en_US', 500, {}, 'Could not do that.' ) === '(500) Could not do that.' );
@@ -476,9 +479,13 @@ check( 'limits() of a page that carries none are 0 - no check', JSON.stringify( 
 check( 'megabytes() rounds to one decimal', ui.megabytes( 8388608 ) === 8 && ui.megabytes( 2097152 ) === 2 && ui.megabytes( 524288 ) === 0.5 );
 
 const hint = ui.uploadHint();
-check( 'the upload hint names the size and the megapixels, permanently', hint.textContent === 'Up to 2 MB and 20 megapixels.' && hint.className === 'nino-admin-hint' );
+// The sentence of the hint as the text file of a language holds it, with its two places filled by the size and the megapixels
+function uploadHinted( locale ) {
+	return TEXT[locale]['/_admin/common/hint/upload'].replace( '%s', '2' ).replace( '%s', '20' );
+}
+check( 'the upload hint names the size and the megapixels, permanently', hint.textContent === uploadHinted( 'en_US' ) && TEXT.en_US['/_admin/common/hint/upload'].split( '%s' ).length === 3 && hint.className === 'nino-admin-hint' );
 check( '...and is not drawn where the limits are unknown', sandboxFor( 'en_US', { limits : { uploadBytes : '0', uploadPixels : '0' } } ).Nino.adminUi.uploadHint() === null );
-check( '...in German too', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint().textContent === 'Bis zu 2 MB und 20 Megapixel.' );
+check( '...in German too', sandboxFor( 'de_DE' ).Nino.adminUi.uploadHint().textContent === uploadHinted( 'de_DE' ) && TEXT.de_DE['/_admin/common/hint/upload'].split( '%s' ).length === 3 && uploadHinted( 'de_DE' ) !== uploadHinted( 'en_US' ) );
 
 let rejected = 'unset';
 ui.checkImage( { size : 3 * 1048576 }, function( r ) { rejected = r } );

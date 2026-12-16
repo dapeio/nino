@@ -116,6 +116,9 @@ const context = vm.createContext( sandbox );
 
 const text = Nino.pageText;
 
+// The word of the answer no of a dialog, as the table of the page has it in German
+const cancelWord = Nino.recovery.text.de['/_admin/common/label/cancel'];
+
 /** Answer the request with that action, the way Nino.http.sendRequest() calls back */
 function answer( action, status, body ) {
 	const request = requests.slice().reverse().find( function( r ) { return r.action === action } );
@@ -144,7 +147,7 @@ check( '...the page loads the blocks of the workbench and its own words before i
 ready();
 check( 'the page speaks German by default: the lang of the page, the title, the main button of the secret form', text.language() === 'de' && doc.documentElement.lang === 'de' && doc.title === Nino.recovery.text.de['/_admin/page/title']
 	&& byId('recovery-login-submit').textContent === Nino.recovery.text.de['/_admin/recovery/login/submit'] );
-check( '...and offers the other language at the top right: a button of the kind of a link, named in that language', byId('page-language').textContent === 'English' && byId('page-language').getAttribute('lang') === 'en' && byId('page-language').className.includes('nino-admin-linkbutton') );
+check( '...and offers the other language at the top right: a button of the kind of a link, named in that language', byId('page-language').textContent === Nino.recovery.text.de['/_admin/page/language-other'] && Nino.recovery.text.de['/_admin/page/language-other'] !== '' && Nino.recovery.text.de['/_admin/page/language-other'] !== Nino.recovery.text.en['/_admin/page/language-other'] && byId('page-language').getAttribute('lang') === 'en' && byId('page-language').className.includes('nino-admin-linkbutton') );
 
 // The secret form: the field is a block, its error stands under it, the focus goes there
 let pwField = byId('recovery-input-pw');
@@ -192,10 +195,10 @@ const restoreButton = findAll( restoreRow, el => el.tagName === 'BUTTON' )[0];
 check( 'an archive of the server is a row of the list of the workbench, with its date and a small button in the red of what takes something away', restoreRow.dataset.row === '2026-10-02' && restoreButton.className.includes('nino-admin-btn-danger') && restoreButton.className.includes('nino-admin-btn--small') );
 fire( restoreButton, 'click', { currentTarget : restoreButton } );
 check( 'a restore is asked about with a dialog of the design system: a title, the answer worded as the title, Cancel at its left, and the focus opens on Cancel', dialogs.length === 1 && sent('recovery/restore').length === 0
-	&& findAll( dialog(), el => el.tagName === 'H2' )[0].textContent === Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] && dialogButtons().join() === 'Abbrechen,'+ Nino.recovery.text.de['/_admin/recovery/restore/confirm-title']
-	&& dialogButton('Abbrechen').focused === true && dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ).className.includes('nino-admin-btn-danger') );
+	&& findAll( dialog(), el => el.tagName === 'H2' )[0].textContent === Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] && cancelWord !== '' && dialogButtons().join() === cancelWord+ ','+ Nino.recovery.text.de['/_admin/recovery/restore/confirm-title']
+	&& dialogButton( cancelWord ).focused === true && dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ).className.includes('nino-admin-btn-danger') );
 check( '...and it names the date it is about', findAll( dialog(), el => el.tagName === 'P' ).some( el => el.textContent.includes('2026-10-02') ) );
-fire( dialogButton('Abbrechen'), 'click' );
+fire( dialogButton( cancelWord ), 'click' );
 check( 'Cancel asks nothing of the server, and the focus goes back to the button that asked', sent('recovery/restore').length === 0 && dialog().open === false && restoreButton.focused === true );
 fire( restoreButton, 'click', { currentTarget : restoreButton } );
 fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
@@ -230,7 +233,7 @@ answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code 
 check( '...and with the notice of files that were left, which has two params and is none of another version: its sentence with the names and the archive, and the one file that was removed beside it',
 	findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-stale'].replace( '%s', 'assets/a.css, assets/b.css' ).replace( '%s', 'pre-restore-2026-10-02-101500' ) ) ).length >= 1
 	&& findAll( doc.body, el => el.textContent.includes( Nino.recovery.text.de['/_admin/page/error/backups-restore-removed-one'].replace( '%s', '1' ).replace( '%s', 'pre-restore-2026-10-02-101500' ) ) ).length >= 1
-	&& findAll( doc.body, el => el.textContent.includes( 'comes from' ) || el.textContent.includes( 'stammt aus' ) ).length === 0 );
+	&& [ 'de', 'en' ].every( code => Nino.recovery.text[code]['/_admin/recovery/restore/notice'].split('%s')[0].trim() !== '' && findAll( doc.body, el => el.textContent.includes( Nino.recovery.text[code]['/_admin/recovery/restore/notice'].split('%s')[0] ) ).length === 0 ) );
 fire( restoreButton, 'click', { currentTarget : restoreButton } );
 fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/restore/confirm-title'] ), 'click' );
 answer( 'recovery/restore', 200, { restoredDate : '2026-10-02', notice : { code : 'backups_snapshot_raw', params : [ 'vault' ], unfit : 'assets/q?x.css', kept : 'assets/b.css', snapshot : 'pre-restore-2026-10-02-101500' } } );
@@ -355,11 +358,11 @@ check( 'no key typed: nothing is sent, and the page says so at the field of the 
 keyField.value = key;
 chooseFile( { name : 'backup.php', size : 2097152, type : 'application/octet-stream' } );
 check( 'a file over what the server takes is refused at the field, by the block, with the limit in megabytes - and is not taken', fileError().join() === Nino.recovery.text.de['/_admin/common/error/file-too-large'].replace( '%s', '2' ) );
-check( '...the way round it is the note of the field and stays in view: SFTP, into private/.backups', findAll( form, el => el.className.includes('nino-admin-field-note') ).map( el => el.textContent ).join().includes('SFTP') );
+check( '...the way round it is the note of the field and stays in view', Nino.recovery.text.de['/_admin/recovery/file/note'] !== '' && findAll( form, el => el.className.includes('nino-admin-field-note') ).map( el => el.textContent ).join() === Nino.recovery.text.de['/_admin/recovery/file/note'] );
 chooseFile( { name : 'backup.php', size : 4096, type : 'application/octet-stream' } );
 submitFile();
 check( 'asked first, with the dialog and not the browser\'s question, and not sent before it is answered', requests.length === requestsBefore && dialog().open === true );
-fire( dialogButton('Abbrechen'), 'click' );
+fire( dialogButton( cancelWord ), 'click' );
 check( '...a Cancel sends nothing', requests.length === requestsBefore );
 submitFile();
 fire( dialogButton( Nino.recovery.text.de['/_admin/recovery/file/confirm-title'] ), 'click' );
@@ -434,7 +437,7 @@ createRepeat.value = 'a fresh password';
 const dialogsBefore = dialogs.length;
 fire( createForm, 'submit' );
 check( 'with the repeat right the dialog asks, and names the address and that it is full access', dialogs.length === dialogsBefore + 1 && findAll( dialog(), el => el.tagName === 'P' ).some( el => el.textContent === Nino.recovery.text.de['/_admin/recovery/create/confirm'].replace( '%s', 'new@example.com' ) ) );
-fire( dialogButton('Abbrechen'), 'click' );
+fire( dialogButton( cancelWord ), 'click' );
 check( 'an account is not created when the question is answered no', sent('recovery/create').length === 0 );
 
 fire( createForm, 'submit' );
@@ -472,9 +475,9 @@ createMail.value = 'typed@example.com';
 fire( byId('page-language'), 'click' );
 check( 'the other language is drawn at once: the lang of the page, its title, the cards, the dialog\'s words - and what was typed stays', text.language() === 'en' && doc.documentElement.lang === 'en' && doc.title === Nino.recovery.text.en['/_admin/page/title']
 	&& byId('recovery-create-submit').textContent === Nino.recovery.text.en['/_admin/recovery/create/action'] && byId('recovery-create-mail').value === 'typed@example.com' && byId('recovery-reset-pw').value === 'typed before' );
-check( '...the choice is kept, and now it offers German', stored['nino-admin-page-language'] === 'en' && byId('page-language').textContent === 'Deutsch' && byId('page-language').getAttribute('lang') === 'de' );
+check( '...the choice is kept, and now it offers German', stored['nino-admin-page-language'] === 'en' && byId('page-language').textContent === Nino.recovery.text.en['/_admin/page/language-other'] && Nino.recovery.text.en['/_admin/page/language-other'] !== '' && byId('page-language').getAttribute('lang') === 'de' );
 fire( byId('recovery-restore').querySelectorAll('li')[0] ? findAll( byId('recovery-restore'), el => el.tagName === 'BUTTON' && el.className.includes('nino-admin-btn-danger') )[0] : null, 'click' );
-check( '...and a question asked after it is asked in that language', dialogButtons().join() === 'Cancel,'+ Nino.recovery.text.en['/_admin/recovery/restore/confirm-title'] || sent('recovery/restore').length > 0 );
+check( '...and a question asked after it is asked in that language', dialogButtons().join() === Nino.recovery.text.en['/_admin/common/label/cancel']+ ','+ Nino.recovery.text.en['/_admin/recovery/restore/confirm-title'] || sent('recovery/restore').length > 0 );
 
 // What was typed as the key of an archive is in its field and in the one request it was typed for: not in the address, not in the storage of the browser, in no other request
 check( 'nothing of the key is kept: not in the address of the page, not in the address of any request, not in the storage of the browser - local and session - and in no request but the two that restore',

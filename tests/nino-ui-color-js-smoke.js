@@ -42,6 +42,7 @@ const adminUi = world('en_US');
 const words = { en_US : fills( '_admin/text/en_US.php' ), de_DE : fills( '_admin/text/de_DE.php' ) };
 const word = ( key, locale ) => words[locale || 'en_US'][key];
 const verdict = ( kind, from, locale ) => word( '/_admin/common/color/'+ kind, locale ).replace( '%s', from );
+const contrastOf = ( ratio, locale ) => word( '/_admin/common/color/contrast', locale ).replace( '%s', ratio );
 const contrastLine = ( ratio, kind, from, locale ) => word( '/_admin/common/color/contrast', locale ).replace( '%s', ratio )+ ' · '+ verdict( kind, from, locale );
 const model = adminUi.colorModel;
 
@@ -117,7 +118,8 @@ check( 'the text field holds what the field was given, the picker its colour, th
 check( 'the picker is a colour input with a name that says what it picks', byClass( field.el, 'nino-admin-color-picker' ).type === 'color' && byClass( field.el, 'nino-admin-color-picker' ).getAttribute('aria-label') === 'Brand – '+ word('/_admin/common/color/pick') && word('/_admin/common/color/pick') !== '' );
 check( 'the surface shows the second colour as text on the first, and is not read out', byClass( field.el, 'nino-admin-color-swatch' ).style.color === '#ffffff' && byClass( field.el, 'nino-admin-color-swatch' ).getAttribute('aria-hidden') === 'true' );
 check( 'the contrast is a number and a verdict, in words and with a mark, and is a live region',
-	said( field ) === contrastLine( '5.16', 'enough', '4.5' ) && verdict( 'enough', '4.5' ) !== verdict( 'short', '4.5' ) && line( field ).dataset.state === 'ok'
+	[ 'en_US', 'de_DE' ].every( locale => [ 'contrast', 'enough', 'short' ].every( kind => word( '/_admin/common/color/'+ kind, locale ).includes('%s') ) )
+	&& said( field ) === contrastLine( '5.16', 'enough', '4.5' ) && verdict( 'enough', '4.5' ) !== verdict( 'short', '4.5' ) && line( field ).dataset.state === 'ok'
 	&& byClass( line( field ), 'nino-admin-color-mark' ).getAttribute('aria-hidden') === 'true' );
 check( 'the text field is described by it', input.getAttribute('aria-describedby') === line( field ).id );
 check( 'the line is no live region: the copy a screen reader is told is, and it is the same words',
@@ -201,9 +203,9 @@ flush();
 check( '...which says the line as it ended', announced( quiet ) === said( quiet ) );
 hand( quiet, '#000000' );
 hand( quiet, '#ffffff' );
-check( 'the line follows the typing, and the copy is the one that was told', said( quiet ).indexOf('1 : 1') !== -1 && announced( quiet ).indexOf('4.47') !== -1 );
+check( 'the line follows the typing, and the copy is the one that was told', said( quiet ).startsWith( contrastOf('1') ) === true && announced( quiet ).indexOf('4.47') !== -1 );
 flush();
-check( '...until the typing rests', announced( quiet ).indexOf('1 : 1') !== -1 );
+check( '...until the typing rests', announced( quiet ).startsWith( contrastOf('1') ) === true );
 
 
 // --- the verdict at the line -----------------------------------------------------------------------------
@@ -218,7 +220,7 @@ check( 'a number that reads as enough is enough, and one that does not read so i
 		for( let at = 0; at < 256; at += 5 ) {
 			const code = '#'+ at.toString( 16 ).padStart( 2, '0' ).repeat( 3 );
 			type( edge, code );
-			const shown = parseFloat( said( edge ).match( /(\d+\.?\d*) : 1/ )[1] );
+			const shown = parseFloat( said( edge ).slice( word('/_admin/common/color/contrast').indexOf('%s') ) );
 			if( ( line( edge ).dataset.state === 'ok' ) !== ( shown >= 4.5 ) )
 				return false;
 		}
@@ -236,7 +238,7 @@ check( 'the ratio that is enough can be the one of large text', line( large ).da
 const second = build( undefined, { value : '#2563eb', against : undefined } );
 check( 'with no second colour there is no contrast to draw', line( second ).hidden === true );
 second.against( '#000000' );
-check( 'against() measures against another colour', line( second ).hidden === false && said( second ).indexOf('4.06 : 1') !== -1 && byClass( second.el, 'nino-admin-color-swatch' ).style.color === '#000000' );
+check( 'against() measures against another colour', line( second ).hidden === false && said( second ).startsWith( contrastOf('4.06') ) === true && byClass( second.el, 'nino-admin-color-swatch' ).style.color === '#000000' );
 second.against( 'nothing' );
 check( '...and a colour that is none takes the contrast away', line( second ).hidden === true );
 
@@ -288,7 +290,7 @@ check( 'the interface language\'s words, and its decimal mark', said( german ) =
 type( german, '#777777' );
 check( 'the verdict that it is not enough is said in it as well', said( german ) === contrastLine( '4,47', 'short', '4,5', 'de_DE' ) );
 type( german, 'x' );
-check( 'the error is said in it as well', byClass( german.el, 'nino-admin-field-error' ).textContent === word( '/_admin/common/color/invalid', 'de_DE' ) && word( '/_admin/common/color/invalid', 'de_DE' ) !== word('/_admin/common/color/invalid') );
+check( 'the error is said in it as well', byClass( german.el, 'nino-admin-field-error' ).textContent === word( '/_admin/common/color/invalid', 'de_DE' ) && word( '/_admin/common/color/invalid', 'de_DE' ) !== '' && word( '/_admin/common/color/invalid', 'de_DE' ) !== word('/_admin/common/color/invalid') );
 
 const worded = build( undefined, { text : { invalid : 'No colour', pick : 'Pick', contrast : 'Ratio %s', enough : 'ok at %s', short : 'low at %s' } } );
 type( worded, '#777777' );

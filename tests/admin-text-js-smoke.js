@@ -63,6 +63,23 @@ function workbenchWords( locale ) {
 	return out;
 }
 
+// A word of the workbench or of the Text module in a language (German if none is named), as its text file has it: a name a check
+// compares with is the shipped one, never spelled out here. Every word taken so is held at the end of the suite to be there and not empty
+const taken = new Map();
+const wordsOf = {};
+function shipped( key, locale ) {
+	const code = locale ?? 'de_DE';
+	wordsOf[code] = wordsOf[code] ?? workbenchWords( code );
+	taken.set( code+ ' '+ key, wordsOf[code][key] );
+	return wordsOf[code][key];
+}
+// A word of the vocabulary the names of rows, sections and fields are made of
+const vocab = slug => shipped( '/_admin/common/word/'+ slug );
+// The name of a field of the Text module's own: the details of a page, the groups of the system
+const own = name => shipped( '/_admin/text/'+ name );
+// What the panels draw for a section and a field in it: '<section> › <field>'
+const placed = ( section, field ) => section+ ' › '+ field;
+
 // A dom of plain objects, enough to draw the panels into and read them back
 function fakeDom() {
 
@@ -315,28 +332,29 @@ const homeData = ( extra ) => Object.assign( { entries : homeKeys.filter( e => e
 	check( 'the others are in groups, in this order: the project, the common words, the building blocks, modules, features, the system, the rest',
 		model.blocks[1].groups.map( g => g.id ).join() === 'project,common,blocks,modules,features,system,other' );
 	check( '...the project in the order of the company, the website, the mail; the blocks and modules by name',
-		JSON.stringify( model.blocks[1].groups[0].rows ) === '["project/company"]' && labels( model.blocks[1].groups[2].rows ).join() === workbenchWords( 'de_DE' )['/_admin/common/word/frame-header']+ ',Mail an den Besucher' && labels( model.blocks[1].groups[3].rows ).join() === 'Formular' );
-	check( '...a feature named after its manifest, the system as the words of the panel', labels( model.blocks[1].groups[4].rows ).join() === 'Cookie-Einwilligung' && labels( model.blocks[1].groups[5].rows ).join() === 'Sprachnamen,Seitenangaben ohne Seite' );
+		JSON.stringify( model.blocks[1].groups[0].rows ) === '["project/company"]' && labels( model.blocks[1].groups[2].rows ).join() === [ vocab('frame-header'), vocab('mail-user') ].sort( ( a, b ) => a.localeCompare( b ) ).join() && labels( model.blocks[1].groups[3].rows ).join() === vocab('form') );
+	check( '...a feature named after its manifest, the system as the words of the panel', labels( model.blocks[1].groups[4].rows ).join() === 'Cookie-Einwilligung' && labels( model.blocks[1].groups[5].rows ).join() === [ own('group/locales'), own('group/orphans') ].join() );
 	check( 'a key somebody made up is a row by its first segment, in "Weitere" - the address of the contact page among them', JSON.stringify( model.blocks[1].groups[6].rows ) === '["website"]' && model.rowOf['/website/contact/uri'] === 'website' );
 	check( 'the details of a page without a stored route - a feature\'s - are the system\'s row, a section for each', model.rowOf['/_nino/webpage/blog/name'] === '_nino/webpage'
-		&& w.T.sections( model, model.rows['_nino/webpage'] ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join('+') ).join() === '/blog:Name im Menü+Seitentitel' );
-	check( 'the names of the languages are the system\'s row too, a section for each language', w.T.sections( model, model.rows['_nino/locale'] ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join() ).join() === 'de_DE:Name,fr_FR:Name' );
+		&& w.T.sections( model, model.rows['_nino/webpage'] ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join('+') ).join() === '/blog:'+ own('label/page-name')+ '+'+ own('label/page-title') );
+	check( 'the names of the languages are the system\'s row too, a section for each language', w.T.sections( model, model.rows['_nino/locale'] ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join() ).join() === 'de_DE:'+ vocab('name')+ ',fr_FR:'+ vocab('name') );
 	check( 'the words of the workbench are no row of the site\'s texts - nor does the Keys tab lose them, which asks for them', Object.keys( w.T.build( homeData( { entries : homeKeys } ) ).rowOf ).every( key => key.indexOf( '/_admin/' ) !== 0 )
 		&& w.T.build( homeData( { entries : homeKeys, admin : true } ) ).rowOf['/_admin/elements/field/social/title'] === '_admin' );
 
 	// A page: its details first, then its template in the order the template reads it
 	const page = w.T.sections( model, model.rows['template/page-services'] );
-	check( 'a page begins with the details of its route - name, title, description, in that order, the path small - and "uri" is not among them', page[0].label === 'Seitenangaben' && page[0].route === '/services' );
-	check( '...the three fields of the route are Name im Menü, Seitentitel, Beschreibung für Suchmaschinen',
-		page[0].fields.map( f => f.label ).join() === 'Name im Menü,Seitentitel,Beschreibung für Suchmaschinen' );
-	check( 'then the sections in the order a template reads them - Einleitung (Titel, Text), Eintrag 1 (Titel, Text), Eintrag 2 - and what no template reads, in the alphabet',
-		page.slice( 1 ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join('+') ).join() === 'Einleitung:Titel+Text,Eintrag 1:Titel+Text,Eintrag 2:Titel,Legal:Anmerkung' );
+	check( 'a page begins with the details of its route - name, title, description, in that order, the path small - and "uri" is not among them', page[0].label === own('label/page-details') && page[0].route === '/services' );
+	check( '...the three fields of the route are the name in the menu, the title of the page, the description for search engines',
+		new Set( [ 'name', 'title', 'description' ].map( field => own('label/page-'+ field ) ) ).size === 3 && page[0].fields.map( f => f.label ).join() === [ 'name', 'title', 'description' ].map( field => own('label/page-'+ field ) ).join() );
+	check( 'then the sections in the order a template reads them - the intro (title, text), item 1 (title, text), item 2 - and what no template reads, in the alphabet',
+		vocab('intro') !== vocab('item') && vocab('title') !== vocab('text') && page.slice( 1 ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join('+') ).join()
+			=== [ vocab('intro')+ ':'+ vocab('title')+ '+'+ vocab('text'), vocab('item')+ ' 1:'+ vocab('title')+ '+'+ vocab('text'), vocab('item')+ ' 2:'+ vocab('title'), 'Legal:'+ vocab('note') ].join() );
 
 	// The project: general first, the fields that are the same in every language first in a section
 	const company = w.T.sections( model, model.rows['project/company'] );
 	check( 'in the project, "general" is the first section; in a section the fields that are the same in every language come first',
-		company.map( s => s.id ).join() === 'general,contact' && company[0].fields.map( f => f.label+ ( f.entry.global ? '*' : '' ) ).join() === 'Name*,Beschreibung' && company[1].fields.map( f => f.label+ ( f.entry.global ? '*' : '' ) ).join() === 'E-Mail*,Land' );
-	check( 'a feature follows the order its templates read: Banner before Kategorie · Notwendig', w.T.sections( model, model.rows['feature/consent'] ).map( s => s.label ).join() === 'Banner,Kategorie · Notwendig' );
+		company.map( s => s.id ).join() === 'general,contact' && company[0].fields.map( f => f.label+ ( f.entry.global ? '*' : '' ) ).join() === vocab('name')+ '*,'+ vocab('description') && company[1].fields.map( f => f.label+ ( f.entry.global ? '*' : '' ) ).join() === vocab('email')+ '*,'+ vocab('country') );
+	check( 'a feature follows the order its templates read: the banner before the necessary category', w.T.sections( model, model.rows['feature/consent'] ).map( s => s.label ).join() === vocab('banner')+ ','+ vocab('category')+ ' · '+ vocab('necessary') );
 
 	// Without the Routes module there are no pages: the templates are blocks, the details have no page
 	const bare = w.T.build( homeData( { pages : null } ) );
@@ -355,12 +373,12 @@ const homeData = ( extra ) => Object.assign( { entries : homeKeys.filter( e => e
 	const two = w.T.build( homeData( { pages : [ homePages[0], { uri : '/dienste', httpUri : '/dienste', template : 'page-services', category : 'page-services', templateName : null } ],
 		entries : homeKeys.concat( [ textEntry( '/_nino/webpage/dienste/name', { de_DE : 'Dienste', en_US : 'Services' } ) ] ).filter( e => e.blacklisted === false ) } ) );
 	check( 'two routes on one template are one row, named by both and with the details of each', w.T.rowLabel( two, two.rows['template/page-services'] ) === 'Leistungen · Dienste'
-		&& w.T.sections( two, two.rows['template/page-services'] ).filter( s => s.label === 'Seitenangaben' ).map( s => s.route ).join() === '/dienste,/services' );
+		&& w.T.sections( two, two.rows['template/page-services'] ).filter( s => s.label === own('label/page-details') ).map( s => s.route ).join() === '/dienste,/services' );
 	check( 'a row is named in the language it is asked for', w.T.rowLabel( two, two.rows['template/page-services'], 'en_US' ) === 'Services · Services' );
 	const hello = w.T.build( { entries : [ textEntry( '/template/page-hello/hero/title', { de_DE : 'Hallo' } ), textEntry( '/template/page-posts/list/title', { de_DE : 'Beiträge' } ), textEntry( '/template/page-2026-home/hero/title', { de_DE : 'Neu' } ) ],
 		pages : [ homePages[0] ], templates : { 'page-hello' : { file : 'page-hello.tpl', name : 'Hello World' } }, locale : 'de_DE' } );
-	check( 'a page without a route is named by what its template calls itself, else by its category: "Seite · Beiträge"',
-		w.T.rowLabel( hello, hello.rows['template/page-hello'] ) === 'Hello World' && w.T.rowLabel( hello, hello.rows['template/page-posts'] ) === 'Seite · Beiträge' && w.T.rowLabel( hello, hello.rows['template/page-2026-home'] ) === 'Page 2026 home' );
+	check( 'a page without a route is named by what its template calls itself, else by its category: the word of the page and the word of the posts',
+		w.T.rowLabel( hello, hello.rows['template/page-hello'] ) === 'Hello World' && w.T.rowLabel( hello, hello.rows['template/page-posts'] ) === vocab('page')+ ' · '+ vocab('posts') && w.T.rowLabel( hello, hello.rows['template/page-2026-home'] ) === 'Page 2026 home' );
 	check( 'a row is summed up in the language: how many keys, the beginning of their texts', w.T.rowSummary( model.rows['project/company'], 'de_DE' ) === '(4) Acme, Wir bauen Dinge, mail@acme.test, Deutschland' );
 }
 
@@ -374,7 +392,7 @@ const homeData = ( extra ) => Object.assign( { entries : homeKeys.filter( e => e
 		model.rowOf['/_nino/webpage/.demo-catalogue/name'] === '_pages/.demo-catalogue' && model.rows['_pages/.demo-catalogue'].kind === 'page' && model.blocks[0].rows.includes('_pages/.demo-catalogue')
 		&& w.T.rowLabel( model, model.rows['_pages/.demo-catalogue'] ) === 'Katalog' && model.rows['_nino/webpage'].entries.every( e => e.key.indexOf( '/.demo-catalogue/' ) === -1 ) );
 	check( '...with the details of its route as the only section, the path not shown',
-		w.T.sections( model, model.rows['_pages/.demo-catalogue'] ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join('+') ).join() === 'Seitenangaben:Name im Menü+Seitentitel' );
+		w.T.sections( model, model.rows['_pages/.demo-catalogue'] ).map( s => s.label+ ':'+ s.fields.map( f => f.label ).join('+') ).join() === own('label/page-details')+ ':'+ own('label/page-name')+ '+'+ own('label/page-title') );
 	const orphan = w.T.build( homeData( { pages : homePages } ) );
 	check( 'without the route in the list - an older server, or the page deleted - its details are the system\'s, as before', orphan.rowOf['/_nino/webpage/blog/name'] === '_nino/webpage' );
 }
@@ -408,13 +426,13 @@ const homeData = ( extra ) => Object.assign( { entries : homeKeys.filter( e => e
 	check( 'a word is found in the text of the language on screen, marked in the piece shown', ( () => { const hits = search( 'beraten' ); return hits.length === 1 && keysOf( hits )[0] === '/template/page-services/item-1/text'
 		&& hits[0].locale === 'de_DE' && hits[0].snippet.filter( p => p.mark ).map( p => p.text ).join() === 'beraten'; } )() );
 	check( '...in the text of another language, which the hit names', ( () => { const hits = search( 'consulting' ); return hits.length === 1 && hits[0].locale === 'en_US' && keysOf( hits )[0] === '/template/page-services/item-1/title'; } )() );
-	check( '...in the key, in the name of the row, the section and the field', keysOf( search( 'banner' ) ).join() === '/feature/consent/banner/title' && keysOf( search( 'eintrag 2' ) ).join() === '/template/page-services/item-2/title'
-		&& keysOf( search( workbenchWords( 'de_DE' )['/_admin/common/word/frame-header'].toLowerCase() ) ).join() === '/template/frame-header/navigation/label' && search( 'welcome' ).length === 0 );
-	check( 'every word has to occur, in any part of what is searched, in any order', keysOf( search( 'titel eintrag 1' ) ).join() === '/template/page-services/item-1/title' && search( 'beraten consulting' ).length === 0 );
+	check( '...in the key, in the name of the row, the section and the field', keysOf( search( 'banner' ) ).join() === '/feature/consent/banner/title' && keysOf( search( vocab('item').toLowerCase()+ ' 2' ) ).join() === '/template/page-services/item-2/title'
+		&& keysOf( search( vocab('frame-header').toLowerCase() ) ).join() === '/template/frame-header/navigation/label' && search( 'welcome' ).length === 0 );
+	check( 'every word has to occur, in any part of what is searched, in any order', keysOf( search( vocab('title').toLowerCase()+ ' '+ vocab('item').toLowerCase()+ ' 1' ) ).join() === '/template/page-services/item-1/title' && search( 'beraten consulting' ).length === 0 );
 	check( 'accents and capitals do not matter - on either side', keysOf( search( 'GEWAHR' ) ).join() === '/template/page-services/legal/note' && keysOf( search( 'gewähr' ) ).join() === '/template/page-services/legal/note' && keysOf( search( 'DANKE fur' ) ).join() === '/template/mail-user/intro/title' );
 	check( 'a word that begins with a slash is searched in the key alone', search( '/template/page-services' ).length === 6 && keysOf( search( '/common/' ) ).join() === '/template/common/form/submit,/template/common/label/phone'
 		&& search( '/leistungen' ).length === 0 && keysOf( search( '/submit' ) ).join() === '/template/common/form/submit' );
-	check( '...and may be combined with words that are searched everywhere - and the hits come in the order the rows show them', keysOf( search( '/template/page-services titel' ) ).join() === '/template/page-services/intro/title,/template/page-services/item-1/title,/template/page-services/item-2/title' );
+	check( '...and may be combined with words that are searched everywhere - and the hits come in the order the rows show them', keysOf( search( '/template/page-services '+ vocab('title').toLowerCase() ) ).join() === '/template/page-services/intro/title,/template/page-services/item-1/title,/template/page-services/item-2/title' );
 	check( 'the tags of a text are not searched, nor are the entities', search( 'strong' ).length === 0 && search( '<p>' ).length === 0 );
 	check( 'a field this account may not write is found as well, and the words of the workbench are not', ( () => { const own = w.T.build( homeData( { entries : homeKeys.map( e => e.key === '/project/company/general/name' ? Object.assign( {}, e, { writable : false } ) : e ) } ) );
 		return w.T.search( own, { query : 'acme', locale : 'de_DE' } ).length === 2 && w.T.search( own, { query : '/general/name', locale : 'de_DE' } ).length === 1 && w.T.search( own, { query : 'netzwerk', locale : 'de_DE' } ).length === 0 } )() );
@@ -713,7 +731,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const type = value => { box.value = value; fire( box, 'input', { target : box } ) };
 
 	type('beraten');
-	check( 'a search replaces the rows by hits: the path, the piece of text with the word marked, the key behind it', w.listRows().length === 1 && tag( w.list, 'strong' )[0].textContent === 'Leistungen › Eintrag 1 › Text' && tag( w.list, 'mark' )[0].textContent === 'beraten'
+	check( 'a search replaces the rows by hits: the path, the piece of text with the word marked, the key behind it', w.listRows().length === 1 && tag( w.list, 'strong' )[0].textContent === placed( placed( 'Leistungen', vocab('item')+ ' 1' ), vocab('text') ) && tag( w.list, 'mark' )[0].textContent === 'beraten'
 		&& byClass( w.list, 'admin-text-hit-key' )[0].textContent === RICH && tag( w.list, 'small' )[0].textContent.startsWith( 'Wir ' ) );
 	check( '...each a link to the text, at its own address - the row and the key, each one part', byClass( w.list, 'nino-admin-row-open' )[0].href === addressOf( ROW, RICH ) && addressOf( ROW, RICH ) === '#text/text/template%2Fpage-services/%2Ftemplate%2Fpage-services%2Fitem-1%2Ftext' );
 	check( '...and says how many there are, where a screen reader hears it', byClass( w.list, 'admin-text-count' )[0].textContent === F('/_admin/text/msg/result',1) && byClass( w.list, 'admin-text-count' )[0].attributes['aria-live'] === 'polite' );
@@ -745,7 +763,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	type('beraten');
 	fire( byClass( w.list, 'nino-admin-row-open' )[0], 'click', { target : byClass( w.list, 'nino-admin-row-open' )[0] } );
 	const d = w.dialog();
-	check( 'a hit opens the record of its text, over the table of its row, at the address of the text', d !== null && w.titleOf( d ) === 'Eintrag 1 › Text' && w.subtitleOf( d ) === RICH && w.hash() === addressOf( ROW, RICH ) && has( w.form, 'admin-hidden' ) === false && has( w.list, 'admin-hidden' ) === true );
+	check( 'a hit opens the record of its text, over the table of its row, at the address of the text', d !== null && w.titleOf( d ) === placed( vocab('item')+ ' 1', vocab('text') ) && w.subtitleOf( d ) === RICH && w.hash() === addressOf( ROW, RICH ) && has( w.form, 'admin-hidden' ) === false && has( w.list, 'admin-hidden' ) === true );
 }
 
 {
@@ -792,8 +810,8 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 
 	// the cells
 	const title = w.cells( TITLE );
-	check( 'a row says the name of the text strong, its key under it in the face of an identifier, as text', byClass( title[0], 'admin-text-name-label' )[0].tagName === 'STRONG' && byClass( title[0], 'admin-text-name-label' )[0].textContent === 'Titel' && byClass( title[0], 'admin-text-name-key' )[0].textContent === TITLE );
-	check( '...the section by its name - for the details of a page with the path - and the text of the working language, clamped, as plain text', title[1].textContent === 'Einleitung' && w.cells('/_nino/webpage/services/name')[1].textContent === W('/_admin/text/label/page-details')+ ' (/services)'
+	check( 'a row says the name of the text strong, its key under it in the face of an identifier, as text', byClass( title[0], 'admin-text-name-label' )[0].tagName === 'STRONG' && byClass( title[0], 'admin-text-name-label' )[0].textContent === vocab('title') && byClass( title[0], 'admin-text-name-key' )[0].textContent === TITLE );
+	check( '...the section by its name - for the details of a page with the path - and the text of the working language, clamped, as plain text', title[1].textContent === vocab('intro') && w.cells('/_nino/webpage/services/name')[1].textContent === W('/_admin/text/label/page-details')+ ' (/services)'
 		&& byClass( title[2], 'nino-admin-table-clamp' )[0].textContent === 'Leistungen' && byClass( w.cells( RICH )[2], 'nino-admin-table-clamp' )[0].textContent === 'Wir beraten Sie gern' );
 	check( '...the characters against the limit, counted as the field counts them: the text with markup by what is seen', byClass( title[3], 'nino-admin-table-limit' )[0].textContent === '10 / 150' && byClass( w.cells( RICH )[3], 'nino-admin-table-limit' )[0].textContent === '20 / 150' );
 	// P5
@@ -807,7 +825,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	check( 'a markup-only text is empty in the language, as the panel says it: the badge', ( () => { const e = w.panel._model.rows[ROW].entries.find( x => x.key === INTRO ); const before = e.values.en_US; e.values.en_US = '<p>&nbsp;</p>'; const dash = w.panel._rows( ROW ).find( r => r.key === INTRO ).states.map( s => s.ok ).join(); e.values.en_US = before; return dash === 'true,false' } )() );
 
 	// the pencil
-	check( 'the pencil of a text is named for it, one for each text the account may write', w.pencil( TITLE ).attributes['aria-label'] === F('/_admin/text/row/open','Einleitung › Titel') && w.pencil( LOCKED ) === undefined && ORDER.filter( k => w.pencil( k ) !== undefined ).length === 12 );
+	check( 'the pencil of a text is named for it, one for each text the account may write', w.pencil( TITLE ).attributes['aria-label'] === F('/_admin/text/row/open',placed( vocab('intro'), vocab('title') )) && w.pencil( LOCKED ) === undefined && ORDER.filter( k => w.pencil( k ) !== undefined ).length === 12 );
 	// P7
 	fire( w.row( LOCKED ), 'click', { target : w.row( LOCKED ) } );
 	check( 'a text the account may not change opens no record: a click on its row says so over the table, and nothing is sent', w.dialog() === null && byClass( w.form, 'nino-admin-notice' ).some( n => n.textContent === W('/_admin/text/error/denied') ) && w.writes().length === 0 );
@@ -821,7 +839,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const [ category, show ] = w.selects();
 
 	check( 'the section is the category, left of the search: all sections, then the sections in their order, the details of a page with its path', category !== undefined && show !== undefined && w.selects().length === 2
-		&& tag( category, 'option' ).map( o => o.textContent ).join() === [ W('/_admin/text/filter/sections'), W('/_admin/text/label/page-details')+ ' (/services)', 'Einleitung', 'Eintrag 1', 'Eintrag 2', 'Legal' ].join() );
+		&& tag( category, 'option' ).map( o => o.textContent ).join() === [ W('/_admin/text/filter/sections'), W('/_admin/text/label/page-details')+ ' (/services)', vocab('intro'), vocab('item')+ ' 1', vocab('item')+ ' 2', 'Legal' ].join() );
 	check( '...and one select "Show" after it: all texts, empty in the working language, empty in a language - three options, none for the texts that are too long', ( show.attributes['aria-label'] === W('/_admin/text/filter/show') || findAll( w.form, el => el.textContent === W('/_admin/text/filter/show') ).length > 0 )
 		&& tag( show, 'option' ).map( o => o.textContent ).join() === [ W('/_admin/text/filter/all'), F('/_admin/text/label/empty-in','Deutsch'), W('/_admin/text/filter/empty-any') ].join() );
 	const choose = ( select, value ) => { select.value = value; fire( select, 'change', { target : select } ) };
@@ -844,7 +862,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const found = query => { const box = w.search(); box.value = query; fire( box, 'input', { target : box } ); return w.ids().join() };
 	check( 'the search finds a text by its text in the language on screen', found( 'Beratung' ) === '/template/page-services/item-1/title' );
 	check( '...by its text in another language', found( 'consulting' ) === '/template/page-services/item-1/title' && found( 'Locked' ) === LOCKED );
-	check( '...by its name, its key and its section', found( 'eintrag 2' ) === [ '/template/page-services/item-2/title', BODY ].join() && found( 'legal/long' ) === LONG && found( 'Anmerkung' ) === '/template/page-services/legal/note' );
+	check( '...by its name, its key and its section', found( vocab('item').toLowerCase()+ ' 2' ) === [ '/template/page-services/item-2/title', BODY ].join() && found( 'legal/long' ) === LONG && found( vocab('note') ) === '/template/page-services/legal/note' );
 	check( '...and says it finds nothing in the words of the panel', found( 'zzz' ) === '' && byClass( w.form, 'nino-admin-empty' )[0].textContent === W('/_admin/text/msg/nothing') );
 	found( '' );
 
@@ -894,7 +912,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const d = w.openRow( TITLE );
 
 	// P8
-	check( 'a pencil opens the record of that text, over the table: the place and the name in its head, the key under it, at its address as one step of the history', d !== null && has( d, 'nino-admin-record' ) && w.titleOf( d ) === 'Einleitung › Titel' && w.subtitleOf( d ) === TITLE
+	check( 'a pencil opens the record of that text, over the table: the place and the name in its head, the key under it, at its address as one step of the history', d !== null && has( d, 'nino-admin-record' ) && w.titleOf( d ) === placed( vocab('intro'), vocab('title') ) && w.subtitleOf( d ) === TITLE
 		&& w.hash() === addressOf( ROW, TITLE ) && w.h.index() === position + 1 && w.h.router.marked() === 'text' );
 	check( '...the key is ONE part: the row and the key, each encoded alone', w.hash() === '#text/text/template%2Fpage-services/%2Ftemplate%2Fpage-services%2Fintro%2Ftitle' );
 	check( '...the table stands under it as it was', w.ids().join() === ORDER.join() && byClass( w.form, 'nino-admin-directory' ).length === 1 );
@@ -974,7 +992,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const w = textPage( fullResponse(), { hash : addressOf( ROW, TITLE ) } ).open();
 	const d = w.dialog();
 	// P11
-	check( 'a reload at the address of a text opens the record of it over the table of its row - no step of the history of its own', d !== null && w.titleOf( d ) === 'Einleitung › Titel' && w.ids().join() === ORDER.join() && w.hash() === addressOf( ROW, TITLE ) && w.h.router.marked() !== 'text' );
+	check( 'a reload at the address of a text opens the record of it over the table of its row - no step of the history of its own', d !== null && w.titleOf( d ) === placed( vocab('intro'), vocab('title') ) && w.ids().join() === ORDER.join() && w.hash() === addressOf( ROW, TITLE ) && w.h.router.marked() !== 'text' );
 	w.close( d );
 	check( '...closing it writes the address of the row over it', w.dialog() === null && w.hash() === addressOf( ROW ) );
 
@@ -1487,7 +1505,7 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	const d = w.openRow( BADGE );
 	w.type( d, '*', 'Neu!' );
 	fire( w.button( d, '/_admin/common/label/save-next' ), 'click' );
-	check( '"Save and continue" saves and goes on to the next text of the table - at its address, with its head', w.writes().length === 1 && w.titleOf( w.dialog() ) === 'Einleitung › Titel' && w.hash() === addressOf( ROW, TITLE ) );
+	check( '"Save and continue" saves and goes on to the next text of the table - at its address, with its head', w.writes().length === 1 && w.titleOf( w.dialog() ) === placed( vocab('intro'), vocab('title') ) && w.hash() === addressOf( ROW, TITLE ) );
 	w.close( w.dialog() );
 	const prev = w.openRow( BODY );
 	check( 'the steps skip a text the account may not write: after the text before the locked one comes the one after it', byClass( prev, 'nino-admin-record-count' )[0].textContent === F('/_admin/common/record/position',10,12) );
@@ -2031,7 +2049,7 @@ const K1 = '/template/page-services/intro/title', K2 = '/template/page-services/
 	const before = k.h.entries.length;
 	fire( opens( k.list )[0], 'click', { target : opens( k.list )[0] } );
 	check( 'a hit opens the record of its key over the table of its row, at the address of the key, one entry more in the history', k.record() !== null && k.hash() === keyAddress( 'template/page-services', K3 ) && has( k.form, 'admin-hidden' ) === false && k.ids().length === KEYS.length && k.h.entries.length === before + 1
-		&& k.titleOf( k.record() ).indexOf( 'Titel' ) !== -1 && k.subtitleOf( k.record() ) === K3 );
+		&& k.titleOf( k.record() ).indexOf( vocab('title') ) !== -1 && k.subtitleOf( k.record() ) === K3 );
 }
 
 {
@@ -2039,7 +2057,7 @@ const K1 = '/template/page-services/intro/title', K2 = '/template/page-services/
 	const k = keysShown( keysResponse(), { words : 'en_US' } );
 	const E = workbenchWords('en_US');
 
-	check( 'a row with one key says "1 key", the others "n keys", in English', k.lineOf('template/frame-header') === E['/_admin/keys/count/key'].replace( '%d', '1' ) && k.lineOf('template/frame-header') === '1 key' && k.lineOf('project/company') === '4 keys' );
+	check( 'a row with one key says "1 key", the others "n keys", in English', E['/_admin/keys/count/key'].includes('%d') && E['/_admin/keys/count/keys'].includes('%d') && k.lineOf('template/frame-header') === E['/_admin/keys/count/key'].replace( '%d', '1' ) && k.lineOf('project/company') === E['/_admin/keys/count/keys'].replace( '%d', '4' ) );
 }
 
 // --- the keys of a row: the standard directory -------------------------------------------------------------------------------------------------------------
@@ -2057,15 +2075,15 @@ const K1 = '/template/page-services/intro/title', K2 = '/template/page-services/
 	check( '...the heads say what they hold, the one of the text in the language on screen', k.heads().map( el => el.textContent ).join() === [ W('/_admin/text/col/name'), W('/_admin/text/col/section'), F('/_admin/text/col/text','Deutsch'), W('/_admin/keys/label/format'), W('/_admin/keys/label/limit'), W('/_admin/keys/col/state') ].join() );
 
 	const one = k.cells( K1 );
-	check( 'a row says the name of the key strong, its key under it in the face of an identifier, as text', byClass( one[0], 'admin-text-name-label' )[0].tagName === 'STRONG' && byClass( one[0], 'admin-text-name-label' )[0].textContent === 'Titel' && byClass( one[0], 'admin-text-name-key' )[0].textContent === K1 );
-	check( '...the section by its name - for the details of a page with the path - and the text of the working language, clamped, as plain text', one[1].textContent === 'Einleitung' && k.cells('/_nino/webpage/services/name')[1].textContent === W('/_admin/text/label/page-details')+ ' (/services)'
+	check( 'a row says the name of the key strong, its key under it in the face of an identifier, as text', byClass( one[0], 'admin-text-name-label' )[0].tagName === 'STRONG' && byClass( one[0], 'admin-text-name-label' )[0].textContent === vocab('title') && byClass( one[0], 'admin-text-name-key' )[0].textContent === K1 );
+	check( '...the section by its name - for the details of a page with the path - and the text of the working language, clamped, as plain text', one[1].textContent === vocab('intro') && k.cells('/_nino/webpage/services/name')[1].textContent === W('/_admin/text/label/page-details')+ ' (/services)'
 		&& byClass( one[2], 'nino-admin-table-clamp' )[0].textContent === 'Leistungen' && byClass( k.cells( K5 )[2], 'nino-admin-table-clamp' )[0].textContent === 'Wir beraten Sie gern' );
 	check( '...the format and the limit "Automatic: ..." where they are not set, with what is at work', one[3].textContent === F('/_admin/keys/col/auto',W('/_admin/keys/format/plain')) && one[4].textContent === F('/_admin/keys/col/auto',150) && k.cells( K5 )[3].textContent === F('/_admin/keys/col/auto',W('/_admin/keys/format/blocks')) );
 	check( '...and no badge where the key is neither global nor hidden', byClass( one[5], 'nino-admin-badge' ).length === 0 );
 
 	const states = key => byClass( k.cells( key )[5], 'nino-admin-badge' ).map( b => b.textContent+ ':'+ ( b.dataset.state ?? '' ) );
 	check( 'a key that is one text for all languages and hidden says both, a word each - the colour is not the only thing that says it', states('/_nino/webpage/services/uri').join() === W('/_admin/text/label/all-languages')+ ':,'+ W('/_admin/keys/label/blacklist')+ ':warn' );
-	check( 'the pencil of a key is named for it, one for each key - every key of the tab opens', k.pencil( K1 ).attributes['aria-label'] === F('/_admin/keys/row/open','Einleitung › Titel') && KEYS.every( key => k.pencil( key ) !== undefined ) );
+	check( 'the pencil of a key is named for it, one for each key - every key of the tab opens', k.pencil( K1 ).attributes['aria-label'] === F('/_admin/keys/row/open',placed( vocab('intro'), vocab('title') )) && KEYS.every( key => k.pencil( key ) !== undefined ) );
 }
 
 {
@@ -2099,7 +2117,7 @@ const K1 = '/template/page-services/intro/title', K2 = '/template/page-services/
 	const [ category, show ] = k.selects();
 
 	check( 'the section is the category, left of the search: all sections, then the sections in their order, the details of a page with its path', category !== undefined && show !== undefined && k.selects().length === 2
-		&& tag( category, 'option' ).map( o => o.textContent ).join() === [ W('/_admin/text/filter/sections'), W('/_admin/text/label/page-details')+ ' (/services)', 'Einleitung', 'Eintrag 1', 'Eintrag 2', 'Legal' ].join() );
+		&& tag( category, 'option' ).map( o => o.textContent ).join() === [ W('/_admin/text/filter/sections'), W('/_admin/text/label/page-details')+ ' (/services)', vocab('intro'), vocab('item')+ ' 1', vocab('item')+ ' 2', 'Legal' ].join() );
 	check( '...and one select "Show" after it: all keys, the hidden ones, the ones that are one text for all languages', show.attributes['aria-label'] === W('/_admin/text/filter/show')
 		&& tag( show, 'option' ).map( o => o.textContent ).join() === [ W('/_admin/keys/filter/all'), W('/_admin/keys/filter/hidden'), W('/_admin/keys/filter/global') ].join() );
 
@@ -2117,7 +2135,7 @@ const K1 = '/template/page-services/intro/title', K2 = '/template/page-services/
 	const found = query => { const box = k.search(); box.value = query; fire( box, 'input', { target : box } ); return k.ids().join() };
 	check( 'the search finds a key by its text in the language on screen', found( 'Beratung' ) === K3 );
 	check( '...by its text in another language', found( 'consulting' ) === K3 );
-	check( '...by its name, its key and its section', found( 'eintrag 2' ) === K4 && found( 'legal/note' ) === '/template/page-services/legal/note' && found( 'Einleitung' ) === [ K1, K2 ].join() );
+	check( '...by its name, its key and its section', found( vocab('item').toLowerCase()+ ' 2' ) === K4 && found( 'legal/note' ) === '/template/page-services/legal/note' && found( vocab('intro') ) === [ K1, K2 ].join() );
 	check( '...and says it finds nothing in the words of the tab', found( 'zzz' ) === '' && byClass( k.form, 'nino-admin-empty' )[0].textContent === W('/_admin/text/msg/nothing') );
 	found( '' );
 
@@ -2174,7 +2192,7 @@ const PAGE = 'template/page-services';
 	const before = k.h.entries.length, index = k.h.index();
 	const d = k.openRow( K1 );
 
-	check( 'a pencil opens the record of that key, over the table: the place and the name in its head, the key under it, at its address as one step of the history', d !== null && k.titleOf( d ) === 'Einleitung › Titel' && k.subtitleOf( d ) === K1
+	check( 'a pencil opens the record of that key, over the table: the place and the name in its head, the key under it, at its address as one step of the history', d !== null && k.titleOf( d ) === placed( vocab('intro'), vocab('title') ) && k.subtitleOf( d ) === K1
 		&& k.hash() === keyAddress( PAGE, K1 ) && k.h.entries.length === before + 1 && has( k.form, 'admin-hidden' ) === false && k.ids().length === KEYS.length );
 	check( '...the dialog is the large one of a record, with the step to the keys of the table around it, its place and the cross', has( d, 'nino-admin-record' ) && has( d, 'nino-admin-dialog--large' ) && byClass( d, 'nino-admin-record-count' )[0].textContent === F('/_admin/common/record/position',5,10)
 		&& tag( d, 'button' ).some( b => b.attributes['aria-label'] === W('/_admin/keys/record/prev') ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === W('/_admin/keys/record/next') ) && k.cross( d ) !== undefined );
@@ -3887,6 +3905,8 @@ const SCAN = { missing : [
 	} );
 	check( 'the singular of a count is another word than the plural, in English', workbenchWords('en_US')['/_admin/keys/count/key'] !== workbenchWords('en_US')['/_admin/keys/count/keys'] );
 }
+
+check( 'every word of a text file the checks above compared a name with is there and is not empty', taken.size > 20 && [ ...taken.values() ].every( value => typeof value === 'string' && value.trim() !== '' ) );
 
 check( 'every address the Text and Keys panels wrote or drew - a row, a key of it, a new key, a rename, the scan - is read back by the router as the same screen and the same parts', codec.written.length > 10 && codec.mismatches.length === 0
 	&& codec.written.some( written => written.screen === 'text' && written.parts.length === 2 ) && codec.written.some( written => written.screen === 'keys' && ( typeof written.parts[0] === 'object' && String( written.parts[0] ) === '@rename' ) && written.parts.length === 2 )

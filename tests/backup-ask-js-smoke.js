@@ -232,6 +232,10 @@ const rContext = vm.createContext( rSandbox );
 
 const rText = RNino.recovery.text;
 
+// The word of the answer no of a dialog, in each language, as the table of the page has it
+const cancelDe = rText.de['/_admin/common/label/cancel'];
+const cancelEn = rText.en['/_admin/common/label/cancel'];
+
 readies.forEach( fn => fn() );
 tools.dataset.open = '1';
 RNino.recovery.onReadyTools();
@@ -256,7 +260,7 @@ for( const row of rows ) {
 	check( 'the restore of '+ row.dataset.row+ ' on the recovery page asks in a dialog and sends nothing before it is answered', rDialog().open === true && rRequests.length === recoveryBefore );
 
 	recoveryAsked.push( rMessage() );
-	fire( rButton('Abbrechen'), 'click' );
+	fire( rButton( cancelDe ), 'click' );
 }
 
 // The page is redrawn where the language changes: the field is looked up each time
@@ -264,7 +268,7 @@ const keyField = () => findAll( rById('recovery-restore'), el => el.tagName === 
 const typedKey = 'IzLCDZ4z/TkLp7Z6JyvGQtcXTABuLuJMjcJoD6D0FUs=';
 
 check( 'with no key typed the question of the list is the text of the key for it, with the date of its row, for every archive',
-	recoveryAsked[0] === rText.de['/_admin/recovery/restore/confirm'].replace( '%s', '2026-10-02' ) && recoveryAsked[1] === rText.de['/_admin/recovery/restore/confirm'].replace( '%s', '2026-10-01' ) );
+	cancelDe !== '' && recoveryAsked[0] === rText.de['/_admin/recovery/restore/confirm'].replace( '%s', '2026-10-02' ) && recoveryAsked[1] === rText.de['/_admin/recovery/restore/confirm'].replace( '%s', '2026-10-01' ) );
 
 // With a key typed the archive is opened as one of another project, and the question is the text of its own key
 keyField().value = typedKey;
@@ -277,18 +281,18 @@ check( '...and the answer that goes on sends exactly one restore, with the date 
 keyField().value = '   ';
 fire( rRestoreButton( rows[1] ), 'click', { currentTarget : rRestoreButton( rows[1] ) } );
 check( 'a key field that holds only blanks is no key: the question is the one for no key', rMessage() === rText.de['/_admin/recovery/restore/confirm'].replace( '%s', '2026-10-01' ) );
-fire( rButton('Abbrechen'), 'click' );
+fire( rButton( cancelDe ), 'click' );
 
 // The other language asks with the texts of its own table, for both cases
 RNino.pageText.set('en');
 keyField().value = '';
 fire( rRestoreButton( rows[1] ), 'click', { currentTarget : rRestoreButton( rows[1] ) } );
 check( 'in English the question is the text of the English table', rMessage() === rText.en['/_admin/recovery/restore/confirm'].replace( '%s', '2026-10-01' ) );
-fire( rButton('Cancel'), 'click' );
+fire( rButton( cancelEn ), 'click' );
 keyField().value = typedKey;
 fire( rRestoreButton( rows[1] ), 'click', { currentTarget : rRestoreButton( rows[1] ) } );
-check( '...and with a key typed the English text of that key', rMessage() === rText.en['/_admin/recovery/restore/confirm-key'].replace( '%s', '2026-10-01' ) );
-fire( rButton('Cancel'), 'click' );
+check( '...and with a key typed the English text of that key', cancelEn !== '' && cancelEn !== cancelDe && rMessage() === rText.en['/_admin/recovery/restore/confirm-key'].replace( '%s', '2026-10-01' ) );
+fire( rButton( cancelEn ), 'click' );
 RNino.pageText.set('de');
 keyField().value = '';
 
@@ -302,7 +306,7 @@ fire( rById('recovery-file-submit'), 'click' );
 check( 'the restore of a file asks first, with the text of the key for a file, and sends nothing before it is answered',
 	rDialog().open === true && sent('recovery/restore-file').length === 0 && rMessage() === rText.de['/_admin/recovery/file/confirm'] && rMessage() !== recoveryAsked[0] );
 
-fire( rButton('Abbrechen'), 'click' );
+fire( rButton( cancelDe ), 'click' );
 check( '...Cancel sends nothing', sent('recovery/restore-file').length === 0 );
 
 done();

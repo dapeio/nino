@@ -57,7 +57,7 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 	const w = build();
 
 	check( 'the bar is an action bar of the system: the state, the status line, the buttons of the caller, then Restore and Save', w.bar.el.className.split(' ').includes('nino-admin-actionbar') === true
-		&& w.bar.el.children[0] === w.bar.state && w.bar.el.children[1] === w.bar.line.element && names( w.bar ).join() === '↶,Restore last backup,Save' );
+		&& w.bar.el.children[0] === w.bar.state && w.bar.el.children[1] === w.bar.line.element && names( w.bar ).join() === [ '↶', shipped('restore'), shipped('save') ].join() && shipped('restore') !== shipped('save') );
 	check( '...the status line is a status that is announced, the state a word and a mark', w.bar.line.element.getAttribute('role') === 'status' && w.bar.line.element.getAttribute('aria-live') === 'polite' && w.bar.state.textContent === '✓ '+ shipped('saved') );
 	check( 'at the start there is nothing to save and no last state: Save is off and Restore is not on the screen', w.bar.save.disabled === true && w.bar.restore.hidden === true );
 	check( 'a button of the caller is a button with its name, and is the caller\'s to enable', w.bar.buttons.undo.getAttribute('aria-label') === 'Undo' && ( fire( w.bar.buttons.undo, 'click' ), w.pressed.join() === 'undo' ) );
@@ -72,7 +72,7 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 	const kids = Array.from( w.bar.el.children );
 
 	check( 'lead puts a button at the very start of the bar, before the state, and the bar is read from the left: Import, state, line, the buttons, Save',
-		kids[0] === w.bar.buttons.import && kids[1] === w.bar.state && kids[2] === w.bar.line.element && names( w.bar ).join() === 'Import,↶,Restore last backup,Save' );
+		kids[0] === w.bar.buttons.import && kids[1] === w.bar.state && kids[2] === w.bar.line.element && names( w.bar ).join() === [ 'Import', '↶', shipped('restore'), shipped('save') ].join() );
 	check( '...it is an ordinary button of the bar, not the destructive one and not the main one, and has an id of the bar', w.bar.buttons.import.className.split(' ').includes('nino-admin-actionbar-lead') === true
 		&& w.bar.buttons.import.className.split(' ').includes('nino-admin-btn-danger') === false && w.bar.buttons.import.className.split(' ').includes('nino-admin-btn-primary') === false && w.bar.buttons.import.id === w.bar.el.id+ '-import' );
 	fire( w.bar.buttons.import, 'click' );
@@ -101,7 +101,7 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 
 	const none = build( { restore : false } );
 	none.bar.set( { restorable : true } );
-	check( 'a bar that has no last state to go back to has no Restore', names( none.bar ).join() === '↶,Save' );
+	check( 'a bar that has no last state to go back to has no Restore', names( none.bar ).join() === [ '↶', shipped('save') ].join() );
 }
 
 {

@@ -245,6 +245,14 @@ const quiet = rule( ':where(.nino-admin) :is(.nino-admin-help-button, .nino-admi
 check( 'a reset button is as quiet as the (?) of a field: it stands in the rule of the (?) and the "[ ]", which is transparent, has no shadow and is blue', /background: transparent;/.test( quiet ) && /box-shadow: none;/.test( quiet ) && /color: var\(--editor-blue\)/.test( quiet ) );
 check( '...and no other rule gives it a ground or a shadow', ( css.match( /[^{}]*nino-admin-reset[^{]*\{[^}]*\}/g ) || [] ).filter( function( text ) { return text.indexOf( 'nino-admin-help-button' ) === -1 } ).every( function( text ) { return !/background|box-shadow/.test( text ) } ) );
 check( '...and a disabled one is invisible, not gone: the row of the name does not jump', /visibility: hidden/.test( rule( ':where(.nino-admin) .nino-admin-reset:disabled' ) ) && !/display:\s*none/.test( rule( ':where(.nino-admin) .nino-admin-reset:disabled' ) ) );
-check( 'it has the focus ring of every button', /button[^{]*:focus-visible\s*\{[^}]*outline: 2px solid/.test( css ) );
+/*	The rule of the focus of every button - one that names the element and no class of its own, past the scope of the workbench - draws an outline
+	of a style that draws, at least 2 px thick (WCAG 2.2 SC 2.4.13); a length of rem is 16 px each	*/
+const ringed = Array.from( css.matchAll( /([^{}]*\bbutton\b[^{}]*:focus-visible[^{}]*)\{([^}]*)\}/g ) ).some( function( found ) {
+	if( found[1].replace( /\/\*[\s\S]*?\*\//g, '' ).replace( ':where(.nino-admin)', '' ).includes( '.' ) === true )
+		return false;
+	const outline = /(?:^|[;{\s])outline:\s*(\d*\.?\d+)(px|rem)\s+(solid|dashed|dotted|double)\s/.exec( found[2] );
+	return outline !== null && Number( outline[1] )* ( outline[2] === 'rem' ? 16 : 1 ) >= 2;
+} );
+check( 'it has the focus ring of every button: a rule of the focus of a button draws a ring of 2 px or more', ringed );
 
 done();

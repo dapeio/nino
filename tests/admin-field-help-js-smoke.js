@@ -26,6 +26,11 @@ const { check, done, fills, load, documentOf, element, findAll, fire } = require
 
 const words = fills('_admin/text/en_US.php');
 
+// The name of a (?) as the text file holds it, with the place for the name of the field filled
+function helpFor( name ) {
+	return words['/_admin/common/label/help-for'].replace( '%s', name );
+}
+
 
 // --- the page --------------------------------------------------------------
 
@@ -99,13 +104,15 @@ const shape = function( el ) {
 
 console.log( 'fieldHelp - the sentence behind the (?)\n' );
 
+check( 'the name of a (?) is a fill of the workbench with the place for the name, not empty', typeof words['/_admin/common/label/help-for'] === 'string' && words['/_admin/common/label/help-for'].includes( '%s' ) && helpFor( '' ).trim() !== '' );
+
 {
 	const w = world();
 	const field = w.ui.textField( { label : 'Name', help : 'What the name does.' } );
 	const input = inputOf( field );
 	const button = byClass( field, 'nino-admin-help-button' )[0];
 
-	check( 'a field with help has a button at its name, 24 px, named after the field, closed', button !== undefined && button.tagName === 'BUTTON' && button.attributes['aria-label'] === 'Help for Name'
+	check( 'a field with help has a button at its name, 24 px, named after the field, closed', button !== undefined && button.tagName === 'BUTTON' && button.attributes['aria-label'] === helpFor( 'Name' )
 		&& button.className.indexOf('nino-admin-btn-icon--small') !== -1 && button.attributes['aria-expanded'] === 'false' );
 
 	const sentence = byId( field, String( input.attributes['aria-describedby'] ).split(' ')[0] );
@@ -228,7 +235,7 @@ console.log( '\nthe label and the bubble\n' );
 	const button = byClass( legend, 'nino-admin-help-button' )[0];
 	const words = byId( legend, set.attributes['aria-labelledby'] );
 
-	check( 'the explanation of a section is a (?) at its title, named for the section, and the section is named by the words of the title alone', button !== undefined && button.attributes['aria-label'] === 'Help for Mode'
+	check( 'the explanation of a section is a (?) at its title, named for the section, and the section is named by the words of the title alone', button !== undefined && button.attributes['aria-label'] === helpFor( 'Mode' )
 		&& words !== undefined && words.children[0].textContent === 'Mode' && find( words, el => el === help ).length === 0 );
 	check( '...the sentence stands in the document and the section is described by it, and a fieldset needs no role of its own', byId( legend, set.attributes['aria-describedby'] ).textContent === 'What the whole section is for.' && set.attributes.role === undefined );
 

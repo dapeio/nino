@@ -19,6 +19,8 @@ sandbox.window = sandbox;
 sandbox.Nino = { content : { getText : function( key ) { return fills( '_admin/text/en_US.php' )[key] ?? '' } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 const adminUi = sandbox.Nino.adminUi;
+// The word for the default, as the text file of each language has it
+const standard = { en_US : fills( '_admin/text/en_US.php' )['/_admin/common/label/default'] ?? '', de_DE : fills( '_admin/text/de_DE.php' )['/_admin/common/label/default'] ?? '' };
 
 function radios( strip ) {
 	return findAll( strip.el, function( el ) { return el.tagName === 'BUTTON' } );
@@ -101,7 +103,7 @@ check( 'the tab stop follows the choice', stops( keyed ).length === 1 && stops( 
 const marked = steps.filter( function( button ) { return button.dataset.standard === 'true' } );
 check( 'the default step is marked, and one only', marked.length === 1 && marked[0] === steps[2] );
 check( 'a screen reader gets its name: the step and the word for the default',
-	findAll( steps[2], function( el ) { return el.className === 'nino-admin-sr-only' } )[0].textContent === ' (Default)' );
+	findAll( steps[2], function( el ) { return el.className === 'nino-admin-sr-only' } )[0].textContent === ' ('+ standard.en_US+ ')' && standard.en_US !== '' );
 check( 'a strip with no default marks no step', radios( build( { standard : undefined } ) ).every( function( button ) { return button.dataset.standard === undefined } ) );
 
 const german = { console : console, document : documentOf( element('div') ) };
@@ -109,7 +111,7 @@ german.window = german;
 german.Nino = { content : { getText : function( key ) { return fills( '_admin/text/de_DE.php' )[key] ?? '' } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( german ) );
 check( 'the word is the interface language\'s',
-	findAll( german.Nino.adminUi.steps( { label : 'x', steps : [ 0, 1 ], standard : 0 } ).el, function( el ) { return el.className === 'nino-admin-sr-only' } )[0].textContent === ' (Standard)' );
+	findAll( german.Nino.adminUi.steps( { label : 'x', steps : [ 0, 1 ], standard : 0 } ).el, function( el ) { return el.className === 'nino-admin-sr-only' } )[0].textContent === ' ('+ standard.de_DE+ ')' && standard.de_DE !== '' && standard.de_DE !== standard.en_US );
 
 // --- named steps ------------------------------------------------------------------------
 

@@ -2105,7 +2105,9 @@ $legalUnitEnglish = include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/
 $legalUnitSections = include __DIR__. '/../_nino/Nino/Modules/Legal/install/elements/privacy.php';
 check( 'a language the Legal unit has texts for gets its page details and its versions of the sections with the new file', $status === 200 && ( $body['created'] ?? null ) === true
 	&& ( $englishTexts['[[/_nino/webpage/legal/privacy/name]]'] ?? null ) === $legalUnitEnglish['[[/_nino/webpage/legal/privacy/name]]'] && ( $englishTexts['[[/_nino/webpage/legal/privacy/title]]'] ?? null ) === $legalUnitEnglish['[[/_nino/webpage/legal/privacy/title]]']
-	&& trim( (string) $legalUnitEnglish['[[/_nino/webpage/legal/privacy/title]]'] ) !== ''
+	&& trim( (string) $legalUnitEnglish['[[/_nino/webpage/legal/privacy/title]]'] ) !== '' && trim( (string) $legalUnitEnglish['[[/_nino/webpage/legal/privacy/name]]'] ) !== ''
+	&& $legalUnitEnglish['[[/_nino/webpage/legal/privacy/name]]'] !== ( ( include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/de_DE.php' )['[[/_nino/webpage/legal/privacy/name]]'] ?? '' )
+	&& trim( (string) ( $legalUnitSections['en_US']['hosting']['title'] ?? '' ) ) !== ''
 	&& ( \Nino\Filesystem::getFileContent( $appData, '/elements/privacy.php', [] )['en_US']['hosting']['title'] ?? null ) === ( $legalUnitSections['en_US']['hosting']['title'] ?? false ) );
 $appData['/nino/modules'] = $legalModulesBefore;
 if( $englishBefore !== null )

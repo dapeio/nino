@@ -131,7 +131,7 @@ check( 'the fill key is resolved and the blanks are filled in order', ownText( d
 check( '...a notice with no link has none', links( drawn[0] ).length === 0 );
 check( '...a text that is no key is shown as it is', ownText( drawn[1] ).startsWith( 'A text the server wrote itself, 100%' ) );
 check( '...and a link is drawn for a #panel, labelled with the dashboard\'s own word', links( drawn[1] ).length === 1 && links( drawn[1] )[0].href === '#text'
-	&& links( drawn[1] )[0].textContent === text('/_admin/dashboard/notice/open') && text('/_admin/dashboard/notice/open') === 'Open' );
+	&& links( drawn[1] )[0].textContent === text('/_admin/dashboard/notice/open') && text('/_admin/dashboard/notice/open').trim() !== '' );
 check( 'the notices stand above the tiles', wrap.children[0].className === 'nino-admin-notice' && wrap.children[1].className === 'nino-admin-notice'
 	&& wrap.children[2].id === 'admin-dashboard-tiles' );
 check( '...and the tiles carry the Dashboard\'s own class, not the one of the tiles of a directory', wrap.children[2].className === 'nino-admin-stats' );

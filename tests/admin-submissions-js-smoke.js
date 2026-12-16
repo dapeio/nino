@@ -200,7 +200,8 @@ console.log('Submissions panel');
 		&& byClass( d, 'nino-admin-dialog-subtitle' )[0].textContent === 'Contact · '+ w.h.ui.dateText('2026-09-07 09:00') );
 
 	const lines = byClass( d, 'nino-admin-readline' ).map( el => byClass( el, 'nino-admin-readline-label' )[0].textContent );
-	check( 'it reads every value under the label it was collected under, then the moment and the form, and the long text last in a box of its own', lines.join() === 'Name,E-Mail,Received,Form,Message' && byClass( d, 'nino-admin-messagebox' )[0].textContent === 'Hello there\nsecond line' );
+	check( 'it reads every value under the label it was collected under, then the moment and the form, and the long text last in a box of its own', lines.join() === [ 'Name', 'E-Mail', text('/_admin/submissions/col/date'), text('/_admin/submissions/label/form'), 'Message' ].join()
+		&& text('/_admin/submissions/col/date').trim() !== '' && text('/_admin/submissions/label/form').trim() !== '' && byClass( d, 'nino-admin-messagebox' )[0].textContent === 'Hello there\nsecond line' );
 	check( 'the address to answer at is a link, and the bar has the deletion at the left and the answer by mail at the right - no Close, the cross closes',
 		tag( d, 'a' )[0].href === 'mailto:jo@example.com'
 		&& byClass( d, 'nino-admin-actionbar' )[0].children.map( el => el.textContent ).join() === text('/_admin/submissions/confirm/delete-title')+ ','+ text('/_admin/submissions/record/reply') );

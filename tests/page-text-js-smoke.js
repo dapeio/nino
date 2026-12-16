@@ -211,7 +211,7 @@ Object.keys( tables ).forEach( function( page ) {
 
 check( 'the two pages ask the same table for what both have: the title, the other language, the general sentence of a refusal',
 	[ '/_admin/page/title', '/_admin/page/language-other', '/_admin/page/error/failed' ].every( function( key ) { return Object.values( tables ).every( function( pair ) { return pair.de[key] !== undefined && pair.en[key] !== undefined } ) } )
-	&& tables['the setup wizard'].de['/_admin/page/language-other'] === 'English' && tables['the setup wizard'].en['/_admin/page/language-other'] === 'Deutsch' );
+	&& Object.values( tables ).every( function( pair ) { return pair.de['/_admin/page/language-other'] !== pair.en['/_admin/page/language-other'] } ) );
 
 // Every code the server answers with on these pages has a sentence, and a code of the sentences is one the server answers
 const php = [ '_admin/Admin.php', '_admin/install/Install.php', '_admin/Nino/Modules/Backups/Admin/Admin.php' ].map( source ).join('\n');

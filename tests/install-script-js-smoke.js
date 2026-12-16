@@ -290,8 +290,11 @@ text.set('de');
 install.showStep( 1, false );
 const localeSelect = () => findAll( byId('setup-languages'), el => el.tagName === 'SELECT' );
 const labelOf = option => option.textContent;
-check( 'the step asks for one language, as one select, and names the languages as the workbench names them - "Deutsch", "English (US)" - in either language of the page',
-	localeSelect().length === 1 && findAll( byId('setup-languages'), el => el.tagName === 'INPUT' && el.type === 'checkbox' ).length === 0 && findAll( localeSelect()[0], el => el.tagName === 'OPTION' ).map( labelOf ).join() === 'Deutsch,English (US)' );
+// The names of the two languages of the library, as the table of the wizard has them for their codes
+const localeNames = [ text._tables.de['/_admin/install/locale/de-de'], text._tables.de['/_admin/install/locale/en-us'] ];
+check( 'the step asks for one language, as one select, and names the languages as the workbench names them - by the word the table has for each code - in either language of the page',
+	localeSelect().length === 1 && findAll( byId('setup-languages'), el => el.tagName === 'INPUT' && el.type === 'checkbox' ).length === 0 && localeNames.every( name => typeof name === 'string' && name.trim() !== '' ) && localeNames[0] !== localeNames[1]
+	&& findAll( localeSelect()[0], el => el.tagName === 'OPTION' ).map( labelOf ).join() === localeNames.join() );
 check( '...a project that has not answered starts on the language of the page: German in a page in German', localeSelect()[0].value === 'de_DE' );
 localeSelect()[0].value = 'en_US';
 answers['setup/apply'] = [ 200, {} ];
@@ -309,7 +312,7 @@ check( 'the other language draws every step that wrote words by hand again: the 
 	&& findAll( byId('setup-languages'), el => el.tagName === 'SPAN' ).some( node => node.textContent === text._tables.en['/_admin/install/setup/language'] ) );
 check( '...what was chosen stays chosen, and what was typed stays typed', localeSelect()[0].value === 'en_US' && byId('accounts-add-mail').value === 'typed@example.com' );
 check( '...the choice is kept for the next page, and the page says it in <html lang> and the title', stored['nino-admin-page-language'] === 'en' && doc.documentElement.lang === 'en' && doc.title === text._tables.en['/_admin/page/title'] );
-check( '...and the picker names the other one in its own language', byId('page-language').textContent === 'Deutsch' && byId('page-language').getAttribute('lang') === 'de' );
+check( '...and the picker names the other one in its own language', text._tables.en['/_admin/page/language-other'] !== '' && text._tables.en['/_admin/page/language-other'] !== text._tables.de['/_admin/page/language-other'] && byId('page-language').textContent === text._tables.en['/_admin/page/language-other'] && byId('page-language').getAttribute('lang') === 'de' );
 
 /*	A name the catalogue wrote may have no place to break: what shows one wraps it, or the page grows wide. By rule and by
 	selector, in the stylesheet of the wizard: the button of the bar, the links of the next steps, the rows of the choice and the rows of a list	*/

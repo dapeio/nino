@@ -231,7 +231,8 @@ check( 'and draws the form once the list has the feature', byTag( otherTab.mount
 
 // --- the words
 
-check( 'the tab\'s own name is a fill of the module in both languages', moduleEn['/_admin/features/tab/settings'] === 'Settings' && moduleDe['/_admin/features/tab/settings'] === 'Einstellungen' );
+check( 'the tab\'s own name is a fill of the module in both languages', [ moduleEn, moduleDe ].every( words => typeof words['/_admin/features/tab/settings'] === 'string' && words['/_admin/features/tab/settings'].trim() !== '' )
+	&& moduleEn['/_admin/features/tab/settings'] !== moduleDe['/_admin/features/tab/settings'] );
 check( 'it asks for the list itself and saves through the Features panel\'s own request - the two actions the panel already has', ( script.match( /call\( '[a-z]+'/g ) || [] ).join() === "call( 'list'" && script.includes( 'Nino.admin.features._save(' ) );
 
 done();

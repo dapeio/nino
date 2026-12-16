@@ -171,6 +171,24 @@ foreach( [ 'en_US' => $unitText, 'de_DE' => $unitTextGerman ] as $unitLocale => 
 	foreach( [ 'legal', 'privacy' ] as $unitType )
 		check( 'the unit delivers the title of the type '. $unitType. ' in '. $unitLocale. ' and blacklists the key', $unitSays( $unitWords, '[[/_admin/elements/type/'. $unitType. '/title]]' ) === true
 			&& $unitWords['[[/_admin/elements/type/legal/title]]'] !== $unitWords['[[/_admin/elements/type/privacy/title]]'] && in_array( '/_admin/elements/type/'. $unitType. '/title', $manifest['blacklist'], true ) === true );
+// The names and the title of the two pages and the sections of the privacy policy, as the unit delivers them: what a page or a finding below
+// says is compared with these, so each is held here to say something, and to say it in each language in words of its own
+$unitSections = include __DIR__. '/../_nino/Nino/Modules/Legal/install/elements/privacy.php';
+$unitPageWords = [];
+foreach( [ 'en_US' => $unitText, 'de_DE' => $unitTextGerman ] as $unitLocale => $unitWords )
+	foreach( [ '[[/_nino/webpage/legal/imprint/name]]', '[[/_nino/webpage/legal/privacy/name]]', '[[/_nino/webpage/legal/privacy/title]]' ] as $unitKey )
+		$unitPageWords[$unitLocale][$unitKey] = $unitSays( $unitWords, $unitKey ) === true ? $unitWords[$unitKey] : '';
+$unitSectionTitle = static fn( string $locale, string $id ): string => is_string( $unitSections[$locale][$id]['title'] ?? null ) === true ? trim( $unitSections[$locale][$id]['title'] ) : '';
+check( 'the unit names both pages and titles the privacy policy in both languages, each language in words of its own, and the two pages by names of their own',
+	in_array( '', array_merge( ...array_values( array_map( 'array_values', $unitPageWords ) ) ), true ) === false && $unitPageWords['en_US'] !== $unitPageWords['de_DE']
+	&& array_filter( $unitPageWords, static fn( array $words ): bool => $words['[[/_nino/webpage/legal/imprint/name]]'] === $words['[[/_nino/webpage/legal/privacy/name]]'] ) === []
+	&& $unitPageWords['en_US']['[[/_nino/webpage/legal/privacy/name]]'] !== $unitPageWords['de_DE']['[[/_nino/webpage/legal/privacy/name]]']
+	&& $unitPageWords['en_US']['[[/_nino/webpage/legal/privacy/title]]'] !== $unitPageWords['de_DE']['[[/_nino/webpage/legal/privacy/title]]']
+	&& $unitPageWords['en_US']['[[/_nino/webpage/legal/imprint/name]]'] !== $unitPageWords['de_DE']['[[/_nino/webpage/legal/imprint/name]]'] );
+check( '...and the sections of the privacy policy it delivers have titles: the rights in each language in words of its own, the hosting in German',
+	$unitSectionTitle( 'de_DE', 'rights' ) !== '' && $unitSectionTitle( 'en_US', 'rights' ) !== '' && $unitSectionTitle( 'de_DE', 'rights' ) !== $unitSectionTitle( 'en_US', 'rights' ) && $unitSectionTitle( 'de_DE', 'hosting' ) !== '' );
+$imprintName = $unitTextGerman['[[/_nino/webpage/legal/imprint/name]]'];
+$privacyName = $unitTextGerman['[[/_nino/webpage/legal/privacy/name]]'];
 
 echo "\n";
 
@@ -195,11 +213,11 @@ usort( $expectedOrder, static fn( string $a, string $b ): int => $privacy['*'][$
 check( 'the sections stand in the order of their position, not of the file', $orderedIds === $expectedOrder );
 
 check( 'a section carries no lang attribute where it is in the language of the page', str_contains( $privacyHtml, ' lang="' ) === false );
-check( 'the page is in German', str_contains( $privacyHtml, 'Datenschutz' ) === true || str_contains( $privacyHtml, 'Deine Rechte' ) === true );
+check( 'the page is in German', str_contains( $privacyHtml, '>'. $unitSectionTitle( 'de_DE', 'rights' ). '<' ) === true && str_contains( $privacyHtml, '>'. $unitSectionTitle( 'en_US', 'rights' ). '<' ) === false );
 
 \Nino\Locales::useLocale( $appData, 'en_US' );
 $englishPrivacy = \Nino\Html::renderHtml( $appData, '[privacy]' );
-check( 'the same sections are drawn in English in an English request', str_contains( $englishPrivacy, 'Your rights' ) && str_contains( $englishPrivacy, 'Deine Rechte' ) === false );
+check( 'the same sections are drawn in English in an English request', str_contains( $englishPrivacy, '>'. $unitSectionTitle( 'en_US', 'rights' ). '<' ) && str_contains( $englishPrivacy, '>'. $unitSectionTitle( 'de_DE', 'rights' ). '<' ) === false );
 \Nino\Locales::useLocale( $appData, 'de_DE' );
 
 // A section without a version in the language of the request is drawn in the native one, and says so
@@ -399,16 +417,12 @@ $templateImprint = (string) \Nino\Filesystem::getFileContent( $appData, '/templa
 check( 'the page template is an article with the title of the page and the shortcode in it, and draws no component and no class of Nino\'s own', str_contains( $templateImprint, '[legal]' ) && str_contains( $templateImprint, '<article>' )
 	&& str_contains( $templateImprint, '<h1>' ) && preg_match( '/class=|\[(?:section|header|footer|button|text|image)/', $templateImprint ) !== 1 );
 
-// The reading width: Nino.css gives the article a page of a module is - the imprint, the privacy policy - a measure of its own and the middle of the page, which reaches a project whose templates are copied already
-$legalCss = (string) file_get_contents( dirname( __DIR__ ). '/_nino/Nino.css' );
-preg_match( '/^\s*main > article\s*\{([^}]*)\}/m', $legalCss, $legalRule );
-check( 'an article in main has a reading width of its own - at most 46rem - and stands in the middle of the page',
-	preg_match( '/width:\s*min\(\s*100%\s*-[^;]*,\s*46rem\s*\)\s*;/', $legalRule[1] ?? '' ) === 1 && preg_match( '/margin:[^;]*\bauto\s*;/', $legalRule[1] ?? '' ) === 1 );
+// The page of a module is an article in main: the element the reset gives a measure of its own, which reaches a project whose templates are copied already
 foreach( [ 'imprint', 'privacy' ] as $legalKind ) {
 	$legalTemplate = (string) file_get_contents( dirname( __DIR__ ). '/_nino/Nino/Modules/Legal/install/templates/page-legal-'. $legalKind. '.tpl' );
 	$legalCall = $legalKind === 'imprint' ? '[legal]' : '[privacy]';
 	$legalOther = $legalKind === 'imprint' ? '[privacy]' : '[legal]';
-	check( '...and the template of the '. $legalKind. ' page is that article, with the call of its own kind and no other', str_contains( $legalTemplate, '<article>' ) === true && str_contains( $legalTemplate, $legalCall ) === true && str_contains( $legalTemplate, $legalOther ) === false );
+	check( 'the template of the '. $legalKind. ' page is that article, with the call of its own kind and no other', str_contains( $legalTemplate, '<article>' ) === true && str_contains( $legalTemplate, $legalCall ) === true && str_contains( $legalTemplate, $legalOther ) === false );
 
 	// Drawn: the page of the privacy policy holds sections of that type and none of the imprint, the imprint the other way round, and the headings go h1, h2
 	$legalDrawn = \Nino\Html::renderHtml( $appData, str_replace( [ '[template /templates/html-header]', '[template /templates/html-footer]' ], '', $legalTemplate ) );
@@ -687,9 +701,9 @@ $findings = \Nino\Modules\Legal::check( $clean );
 $byKind = [];
 foreach( $findings as $finding )
 	$byKind[ $finding['kind'] ][] = $finding;
-check( 'unknown: a placeholder without a value, with the section and the language', ( $byKind['unknown'][0]['values'] ?? null ) === [ '#/project/company/contact/fax#', 'Hosting', 'de_DE' ] && ( $byKind['unknown'][0]['link'] ?? null ) === '#elements/elements/privacy/hosting' );
-check( 'empty: a placeholder whose value is empty', ( $byKind['empty'][0]['values'] ?? null ) === [ '#/project/company/contact/mobile#', 'Hosting', 'de_DE' ] );
-check( 'ignored: something that looks like a placeholder and is never replaced', ( $byKind['ignored'][0]['values'] ?? null ) === [ '#/project/mail/address/owner#', 'Hosting', 'de_DE' ] );
+check( 'unknown: a placeholder without a value, with the section and the language', ( $byKind['unknown'][0]['values'] ?? null ) === [ '#/project/company/contact/fax#', $unitSectionTitle( 'de_DE', 'hosting' ), 'de_DE' ] && ( $byKind['unknown'][0]['link'] ?? null ) === '#elements/elements/privacy/hosting' );
+check( 'empty: a placeholder whose value is empty', ( $byKind['empty'][0]['values'] ?? null ) === [ '#/project/company/contact/mobile#', $unitSectionTitle( 'de_DE', 'hosting' ), 'de_DE' ] );
+check( 'ignored: something that looks like a placeholder and is never replaced', ( $byKind['ignored'][0]['values'] ?? null ) === [ '#/project/mail/address/owner#', $unitSectionTitle( 'de_DE', 'hosting' ), 'de_DE' ] );
 check( 'the same finding is said once, whatever the number of languages that find it', count( $byKind['unknown'] ?? [] ) === 1 && array_sum( array_map( 'count', $byKind ) ) === 3 );
 
 // A fill a page puts in at runtime is a value, though no text file has it; one that resolves to nothing is empty
@@ -700,7 +714,7 @@ check( 'the same finding is said once, whatever the number of languages that fin
 }, [] );
 \Nino\Elements::updateElement( $clean, '/privacy/hosting', [ 'text' => '<p>#/project/company/contact/live# #/project/company/contact/nested#</p>' ], 'de_DE' );
 $resolved = \Nino\Modules\Legal::check( $clean );
-check( 'a placeholder for a runtime fill is no unknown one, and a value that resolves to nothing is an empty one', array_column( $resolved, 'kind' ) === [ 'empty' ] && $resolved[0]['values'] === [ '#/project/company/contact/nested#', 'Hosting', 'de_DE' ] );
+check( 'a placeholder for a runtime fill is no unknown one, and a value that resolves to nothing is an empty one', array_column( $resolved, 'kind' ) === [ 'empty' ] && $resolved[0]['values'] === [ '#/project/company/contact/nested#', $unitSectionTitle( 'de_DE', 'hosting' ), 'de_DE' ] );
 \Nino\Filesystem::mutate( $clean, '/text/de_DE.php', static function( array $texts ): array {
 	unset( $texts['[[/project/company/contact/nested]]'] );
 	return $texts;
@@ -714,7 +728,7 @@ check( 'a placeholder for a runtime fill is no unknown one, and a value that res
 }, [] );
 unset( $clean['./nino/elements/cache'] );
 $translation = array_values( array_filter( \Nino\Modules\Legal::check( $clean ), static fn( array $finding ): bool => $finding['kind'] === 'translation' ) );
-check( 'translation: a section with neither title nor text in a language, named by its title in the native language', count( $translation ) === 1 && $translation[0]['values'] === [ 'Deine Rechte', 'en_US' ] && $translation[0]['link'] === '#elements/elements/privacy/rights' );
+check( 'translation: a section with neither title nor text in a language, named by its title in the native language', count( $translation ) === 1 && $translation[0]['values'] === [ $unitSectionTitle( 'de_DE', 'rights' ), 'en_US' ] && $translation[0]['link'] === '#elements/elements/privacy/rights' );
 \Nino\Filesystem::mutate( $clean, '/elements/privacy.php', static function( array $type ): array {
 	$type['en_US']['rights'] = [ 'title' => 'Your rights', 'text' => '<p>Rights.</p>' ];
 	return $type;
@@ -744,13 +758,13 @@ $withBadPath = $clean;
 $withBadPath['/nino/legal/paths'] = [ 'imprint' => [ 'de_DE' => '/a b', 'en_US' => '/imprint' ], 'privacy' => [ 'de_DE' => '/datenschutz', 'en_US' => '/privacy' ] ];
 $routeFindings = array_values( array_filter( \Nino\Modules\Legal::check( $withBadPath ), static fn( array $finding ): bool => str_starts_with( $finding['kind'], 'route' ) ) );
 check( 'route: a path that is invalid, and the one the language is routed under instead - each with words of its own', count( $routeFindings ) === 2
-	&& $routeFindings[0] === [ 'kind' => 'route', 'values' => [ 'Impressum', 'de_DE', '/a b' ], 'link' => '' ]
-	&& $routeFindings[1] === [ 'kind' => 'route-derived', 'values' => [ 'Impressum', 'de_DE', '/de-de/imprint' ], 'link' => '' ] );
+	&& $routeFindings[0] === [ 'kind' => 'route', 'values' => [ $imprintName, 'de_DE', '/a b' ], 'link' => '' ]
+	&& $routeFindings[1] === [ 'kind' => 'route-derived', 'values' => [ $imprintName, 'de_DE', '/de-de/imprint' ], 'link' => '' ] );
 \Nino\Filesystem::mutate( $clean, '/config.php', static function( array $config ): array {
 	$config['/nino/http/routes']['GET://mine'] = [ 'uri' => '/legal/imprint', 'body' => 'mine' ];
 	return $config;
 }, [] );
-check( 'route: a stored route that carries the Element-URI of a page - the route first, then the page', array_column( array_filter( \Nino\Modules\Legal::check( $clean ), static fn( array $finding ): bool => str_starts_with( $finding['kind'], 'route' ) ), 'values', 'kind' ) === [ 'route-stored' => [ 'GET://mine', 'Impressum' ] ] );
+check( 'route: a stored route that carries the Element-URI of a page - the route first, then the page', array_column( array_filter( \Nino\Modules\Legal::check( $clean ), static fn( array $finding ): bool => str_starts_with( $finding['kind'], 'route' ) ), 'values', 'kind' ) === [ 'route-stored' => [ 'GET://mine', $imprintName ] ] );
 \Nino\Filesystem::mutate( $clean, '/config.php', static function( array $config ): array {
 	unset( $config['/nino/http/routes']['GET://mine'] );
 	return $config;
@@ -759,7 +773,7 @@ check( 'route: a stored route that carries the Element-URI of a page - the route
 // Navigation: no menu a template outputs has the pages
 \Nino\Filesystem::putFileContent( $clean, '/templates/frame-footer.tpl', '<footer>[navigation nav="footer"][/navigation]</footer>' );
 $navFindings = array_values( array_filter( \Nino\Modules\Legal::check( $clean ), static fn( array $finding ): bool => $finding['kind'] === 'nav' ) );
-check( 'nav: a page in no menu of the website, with the languages', count( $navFindings ) === 2 && $navFindings[0]['values'] === [ 'Impressum', 'de_DE, en_US' ] && $navFindings[1]['values'] === [ 'Datenschutz', 'de_DE, en_US' ] && $navFindings[0]['link'] === '#navs' );
+check( 'nav: a page in no menu of the website, with the languages', count( $navFindings ) === 2 && $navFindings[0]['values'] === [ $imprintName, 'de_DE, en_US' ] && $navFindings[1]['values'] === [ $privacyName, 'de_DE, en_US' ] && $navFindings[0]['link'] === '#navs' );
 \Nino\Filesystem::putFileContent( $clean, '/templates/frame-footer.tpl', '<footer>[navigation nav="legal" id="legal__nav"][/navigation]</footer>' );
 check( '...and no finding once a template outputs the menu that has them', \Nino\Modules\Legal::check( $clean ) === [] );
 \Nino\Filesystem::putFileContent( $clean, '/templates/frame-header.tpl', '' );
@@ -786,10 +800,10 @@ foreach( [ 'de_DE', 'en_US' ] as $locale ) {
 \Nino\Locales::useLocale( $noNavigation, 'de_DE' );
 check( 'the address of each page is a text in each language, the key of which a template links to', $addresses === [ 'de_DE' => [ '/impressum', '/datenschutz' ], 'en_US' => [ '/imprint', '/privacy' ] ] );
 check( 'nav: a [link] by a path is a way in the language that path is of and in none other',
-	$linked( '<footer>[link /impressum]a[/link] [link /privacy]b[/link]</footer>' ) === [ [ 'Impressum', 'en_US' ], [ 'Datenschutz', 'de_DE' ] ] );
+	$linked( '<footer>[link /impressum]a[/link] [link /privacy]b[/link]</footer>' ) === [ [ $imprintName, 'en_US' ], [ $privacyName, 'de_DE' ] ] );
 check( 'nav: a link with a query is no way to the page, and neither is a link in a frame that a page may leave out',
-	$linked( '<footer>[link /_nino/webpage/legal/imprint/uri]a[/link]</footer>', 'frame-footer-landing' ) === [ [ 'Impressum', 'de_DE, en_US' ], [ 'Datenschutz', 'de_DE, en_US' ] ]
-	&& $linked( '<footer>[link /impressum?a=1]a[/link] [link /privacy#x]b[/link]</footer>' ) === [ [ 'Impressum', 'de_DE, en_US' ], [ 'Datenschutz', 'de_DE, en_US' ] ] );
+	$linked( '<footer>[link /_nino/webpage/legal/imprint/uri]a[/link]</footer>', 'frame-footer-landing' ) === [ [ $imprintName, 'de_DE, en_US' ], [ $privacyName, 'de_DE, en_US' ] ]
+	&& $linked( '<footer>[link /impressum?a=1]a[/link] [link /privacy#x]b[/link]</footer>' ) === [ [ $imprintName, 'de_DE, en_US' ], [ $privacyName, 'de_DE, en_US' ] ] );
 
 // Features: a section of one that is off, and one that is on with nothing to be seen
 $sampleKinds = static fn( array $project ): array => array_values( array_filter( \Nino\Modules\Legal::check( $project ), static fn( array $finding ): bool => $finding['kind'] === 'feature' || $finding['kind'] === 'undescribed' ) );

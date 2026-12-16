@@ -36,6 +36,9 @@ load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 const adminUi = sandbox.Nino.adminUi;
 
 const buttons = dialog => findAll( dialog, el => el.tagName === 'BUTTON' );
+// A word of the workbench, as its text file has it
+const text = key => fills( '_admin/text/en_US.php' )[key] ?? '';
+const answers = [ '/_admin/common/conflict/reload', '/_admin/common/label/cancel', '/_admin/common/conflict/overwrite' ].map( text );
 
 function ask( extra ) {
 	const calls = [];
@@ -55,7 +58,7 @@ console.log( 'Nino.adminUi.conflict - a save that was refused\n' );
 	const a = ask();
 	check( 'the question has the message of the refusal and three answers in the order of every dialog: reload, cancel, and at the far right overwrite - the dangerous one', a.opened === true && a.dialog.open === true
 		&& findAll( a.dialog, el => el.tagName === 'P' )[0].textContent === 'Somebody saved it meanwhile.'
-		&& buttons( a.dialog ).map( b => b.textContent ).join() === 'Reload,Cancel,Overwrite' && buttons( a.dialog ).map( b => b.className ).join() === 'nino-admin-btn-secondary,nino-admin-btn-secondary,nino-admin-btn-danger' );
+		&& answers.every( word => word !== '' ) && new Set( answers ).size === 3 && buttons( a.dialog ).map( b => b.textContent ).join() === answers.join() && buttons( a.dialog ).map( b => b.className ).join() === 'nino-admin-btn-secondary,nino-admin-btn-secondary,nino-admin-btn-danger' );
 	check( '...the focus does not open on the dangerous answer, but on Cancel, which is what Escape is', buttons( a.dialog )[1].autofocus === true && buttons( a.dialog )[2].autofocus !== true && buttons( a.dialog )[1].focused === true );
 	check( '...the dialog is named by a heading, and nothing has been done yet', a.dialog.attributes['aria-labelledby'] === 'nino-admin-choice-title' && a.calls.length === 0 );
 	fire( buttons( a.dialog )[2], 'click' );

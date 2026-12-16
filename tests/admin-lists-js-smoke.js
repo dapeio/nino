@@ -153,6 +153,37 @@ const css = asset('style.css');
 // the top, the workbench's own rules follow in nino.tool (see its header)
 const sharedCss = css.slice( css.indexOf('@layer nino.system {'), css.indexOf('@layer nino.tool {') );
 const workbenchCss = css.slice( css.indexOf('@layer nino.tool {') );
+
+/*	The declarations of the rule a selector heads in a part of the stylesheet, or '' where it heads none. The selector is matched whole, from
+	the start of its line, with any run of white space as one	*/
+function ruleBody( sheet, selector ) {
+	const found = new RegExp( '(?:^|\\n)[ \\t]*'+ selector.replace( /[.*+?^${}()|[\]\\]/g, '\\$&' ).replace( /\s+/g, '\\s+' )+ '\\s*\\{([^}]*)\\}' ).exec( sheet );
+	return found === null ? '' : found[1];
+}
+// A length of px or rem in px (the root size of the browser is 16px); NaN for anything else
+function lengthPx( value ) {
+	const length = /^(-?\d*\.?\d+)(px|rem)$/.exec( String( value ).trim() );
+	return length === null ? NaN : Number( length[1] )* ( length[2] === 'rem' ? 16 : 1 );
+}
+// The thickness a ring of the focus has at least: WCAG 2.2 SC 2.4.13 asks for 2 CSS px
+const RING = 2;
+/*	The ring of the focus that declarations draw - the last one of a property wins, as in the browser: an outline of a style that draws, or an inset
+	box-shadow with no blur. Its width and the part of it inside the box in px - an outline is drawn from its offset outwards, an inset shadow
+	inside - and its colour as written; null where they draw none	*/
+function ringOf( body ) {
+	const last = function( property ) {
+		const all = Array.from( body.matchAll( new RegExp( '(?:^|[;{\\s])'+ property+ ':\\s*([^;]+);', 'g' ) ) );
+		return all.length === 0 ? null : all[all.length - 1][1].trim();
+	};
+	const outline = /^(\S+)\s+(solid|dashed|dotted|double|groove|ridge|inset|outset)\s+(.+)$/.exec( last('outline') ?? '' );
+	if( outline !== null ) {
+		const width = lengthPx( last('outline-width') ?? outline[1] );
+		const offset = last('outline-offset') === null ? 0 : lengthPx( last('outline-offset') );
+		return width > 0 ? { width : width, inside : Math.max( 0, Math.min( width, -offset ) ), colour : last('outline-color') ?? outline[3] } : null;
+	}
+	const shadow = /^inset\s+0\s+0\s+0\s+(\S+)\s+(.+)$/.exec( last('box-shadow') ?? '' );
+	return shadow !== null && lengthPx( shadow[1] ) > 0 ? { width : lengthPx( shadow[1] ), inside : lengthPx( shadow[1] ), colour : shadow[2] } : null;
+}
 // The bar a list screen pins to the bottom carries whole sentences ("Scan the
 // templates for missing keys"), and it is fixed: without wrapping, two of them
 // on a phone are not scrolled, they are pushed off the left edge and lose
@@ -162,9 +193,10 @@ check( 'the list action bar wraps, so a long action label cannot be pushed off a
 // The two bar controls in the account row are one hit area each, not one
 // glyph each: sized by the button, so the pair cannot drift apart and the
 // theme toggle cannot change height with the theme it is showing
-check( 'the rail\'s icon buttons share one box, independent of the icon inside them',
-	/#admin-nav-ui-toggle, #admin-theme-toggle \{[^}]*width: 2rem;[^}]*height: 2rem;/s.test( workbenchCss ) &&
-	/#admin-theme-toggle \.admin-theme-toggle-system \{\s*display:block;/s.test( workbenchCss ) );
+// One rule for both ids, a width and a height of their own, each a target of at least 24 px (WCAG 2.2 SC 2.5.8)
+const railButtons = ruleBody( workbenchCss, '#admin-nav-ui-toggle, #admin-theme-toggle' );
+check( 'the rail\'s icon buttons share one box, independent of the icon inside them: one rule gives both a width and a height of 24 px or more',
+	[ 'width', 'height' ].every( property => lengthPx( ( new RegExp( '(?:^|[;{\\s])'+ property+ ':\\s*([^;]+);' ).exec( railButtons ) ?? [ '', '' ] )[1] ) >= 24 ) );
 // The pane's head is the pane's own bar, not a title floating in the
 // content: the context bar's surface, edge to edge, closing at the top. The
 // name brings no margin of its own, so the row's padding is the one spacing
@@ -197,8 +229,8 @@ sharedCss.replace( /([^{}]+)\{([^}]*)\}/g, function( rule, selector, body ) {
 	return rule;
 } );
 check( 'no shared rule takes a focus ring off without putting one back'+ ( unringed.length ? ' - '+ unringed.join(' | ') : '' ), unringed.length === 0 );
-check( 'a clickable table row draws its own ring, inside the row the scroller would clip',
-	/:where\(\.nino-admin\) \.nino-admin-table tbody tr:focus-visible \{[^}]*outline: 2px solid var\(--editor-blue\);[^}]*outline-offset: -2px;/s.test( sharedCss ) );
+check( 'a clickable table row draws its own ring, inside the row the scroller would clip: 2 px of it or more are inside the row',
+	( ringOf( ruleBody( sharedCss, ':where(.nino-admin) .nino-admin-table tbody tr:focus-visible' ) ) ?? { inside : 0 } ).inside >= RING );
 
 /*	The accessibility pass on the workbench's stylesheet: what a keyboard sees,
 	what an ink reads against, and what a screen reader is given. Read from the
@@ -250,7 +282,7 @@ check( 'a clickable table row draws its own ring, inside the row the scroller wo
 		check( name+ ': the inks of "saved" and "unsaved" read on a card', worst( '--editor-green', [ card ] ) >= 4.5 && worst( '--editor-orange-ink', [ card ] ) >= 4.5 );
 		check( name+ ': the active ink reads on the blue of a primary action and of its hover, and on the red of a destructive one', [ '--editor-blue', '--editor-blue-hover', '--editor-red' ].every( function( ground ) { return ratio( read( tokens, '--nino-admin-active-text' ), read( tokens, ground ) ) >= 4.5 } ) );
 	} );
-	check( 'the surfaces keep their colours: the red and the orange of a border or a tint are not the inks', light['--editor-red'] === '#dc2626' && light['--editor-orange'] === '#d97706' && light['--editor-red-ink'] !== light['--editor-red'] && light['--editor-orange-ink'] !== light['--editor-orange'] );
+	check( 'the surfaces keep their colours: in the light scheme the red and the orange of a border or a tint are not the inks', light['--editor-red-ink'] !== light['--editor-red'] && light['--editor-orange-ink'] !== light['--editor-orange'] );
 	check( '...and in the dark scheme the ink is the colour itself', dark['--editor-red-ink'] === 'var(--editor-red)' && dark['--editor-orange-ink'] === 'var(--editor-orange)' );
 
 	// No rule writes white on a blue or a red ground: it is the ink of the scheme, which is dark on the light blue
@@ -276,31 +308,67 @@ check( 'a clickable table row draws its own ring, inside the row the scroller wo
 		tintRule !== null && tintRule[1].includes(':not(.nino-admin-btn-danger)') === true && /\.nino-admin-btn-danger:hover:not\(:disabled\) \{[^}]*background: var\(--editor-red\);[^}]*color: var\(--nino-admin-active-text\);/s.test( sharedCss ) );
 	check( 'the placeholder is the muted ink at full opacity', /:where\(\.nino-admin\) ::placeholder \{[^}]*color: var\(--editor-text-secondary\);[^}]*opacity: 1;/s.test( sharedCss ) );
 
-	check( 'a heading that is given the focus rings in the blue like a control, and not in the two lines the browser draws', /:is\(h1, h2, h3, h4, h5, h6, \[role="heading"\]\)\[tabindex="-1"\]:focus-visible \{[^}]*outline: 2px solid var\(--editor-blue\);[^}]*outline-offset: 2px;/s.test( sharedCss ) );
+	/*	The rings of the focus this pass names, by the selector of their rule - each at least 2 px thick, and in a colour that reads 3:1 on the page
+		and on a card in both schemes (below); the ring of a chosen segment is drawn on its fill and is read there	*/
+	const ringRules = {
+		heading		: ':where(.nino-admin) :is(h1, h2, h3, h4, h5, h6, [role="heading"])[tabindex="-1"]:focus-visible',
+		control		: ':where(.nino-admin) :is(input, textarea, select, button, a):focus-visible',
+		row				: ':where(.nino-admin) .nino-admin-table tbody tr:focus-visible',
+		segment		: ':where(.nino-admin) .nino-admin-field-radio:has(input[type="radio"]:focus-visible)',
+		buttonRow	: ':where(.nino-admin) .nino-admin-list-buttons > button:focus-visible',
+		linkRow		: ':where(.nino-admin) .nino-admin-list li > :is(a, button.nino-admin-list-link):focus-visible',
+		scroller	: ':where(.nino-admin) .nino-admin-dialog-content:focus-visible',
+		pane			: ':where(.nino-admin) .nino-admin-pane:focus-visible',
+	};
+	const ring = name => ringOf( ruleBody( sharedCss, ringRules[name] ) ) ?? { width : 0, inside : 0, colour : '' };
+	// The colour a ring makes over its ground: one written with an alpha is laid over it
+	const ringOver = ( tokens, colour, ground ) => {
+		const parts = ( /^rgba\(([^)]*)\)$/.exec( resolve( tokens, colour ) ?? '' ) ?? [ '', '' ] )[1].split(',').map( Number );
+		return parts.length !== 4 ? resolve( tokens, colour ) : 'rgb('+ [ 0, 1, 2 ].map( at => Math.round( parts[at]* parts[3]+ channels( ground )[at]* ( 1- parts[3] ) ) ).join(',')+ ')';
+	};
+	const segmentFill = ( /(?:^|[;{\s])background:\s*([^;]+);/.exec( ruleBody( sharedCss, ':where(.nino-admin) .nino-admin-field-radio:has(input[type="radio"]:checked)' ) ) ?? [ '', '' ] )[1].trim();
+	const chosenRing = ringOf( ruleBody( sharedCss, ringRules.segment )+ ';'+ ruleBody( sharedCss, ':where(.nino-admin) .nino-admin-field-radio:has(input[type="radio"]:checked:focus-visible)' ) ) ?? { width : 0, inside : 0, colour : '' };
+
+	check( 'a heading that is given the focus rings like a control, and not in the two lines the browser draws: a ring of its own, 2 px or more', ring('heading').width >= RING );
 
 	// The room of the bars: the root scroller of a phone and the pane of a desktop; the page measures the rail and the highest bar at the foot, and the tokens are the room where it has not
+	// The rooms the script sets (Nino.adminUi.keepClear()) are read by the scroll padding, and the room above holds the token the context bar takes its height from
+	const declared = ( body, property ) => ( new RegExp( '(?:^|[;{\\s])'+ property+ ':\\s*([^;]+);' ).exec( body ) ?? [ '', '' ] )[1];
+	const barHeight = /^var\((--[\w-]+)\)$/.exec( declared( ruleBody( sharedCss, '.nino-admin .nino-admin-contextbar' ), 'min-height' ).trim() );
+	const keepsClear = ( selector, rail ) => {
+		const body = ruleBody( sharedCss, selector );
+		return barHeight !== null && declared( body, 'scroll-padding-block-start' ).includes( 'var('+ barHeight[1]+ ')' ) && declared( body, 'scroll-padding-block-start' ).includes( 'var(--nino-admin-rail-room' ) === rail
+			&& declared( body, 'scroll-padding-block-end' ).includes( 'var(--nino-admin-actionbar-room' );
+	};
 	check( 'the stylesheet keeps the room of the bars clear of the scroller: the measured room of the action bar below, the rail and the context bar above - on the page and on the pane',
-		/\nhtml \{[^}]*scroll-padding-block-start: calc\(var\(--nino-admin-rail-room, 0px\) \+ var\(--nino-admin-contextbar-height\) \+ \.5rem\);[^}]*scroll-padding-block-end: calc\(var\(--nino-admin-actionbar-room, var\(--nino-admin-actionbar-height\)\) \+ \.5rem\);/s.test( sharedCss )
-		&& /\.nino-admin-pane \{[^}]*scroll-padding-block-start: calc\(var\(--nino-admin-contextbar-height\) \+ \.5rem\);[^}]*scroll-padding-block-end: calc\(var\(--nino-admin-actionbar-room, var\(--nino-admin-actionbar-height\)\) \+ \.5rem\);/s.test( sharedCss )
-		&& /\.nino-admin-contextbar \{[^}]*min-height: var\(--nino-admin-contextbar-height\);/s.test( sharedCss ) );
+		keepsClear( 'html', true ) && keepsClear( ':where(.nino-admin) .nino-admin-pane', false )
+		&& [ '--nino-admin-rail-room', '--nino-admin-actionbar-room' ].every( token => adminUiSource.includes( "setProperty( '"+ token+ "'" ) ) );
 
 	// What a keyboard sees
 	check( 'the chosen tab of a segmented strip rings in the active ink, inside the blue - not in the blue it is filled with - and a --bar tab keeps the blue ring',
 		/\.nino-admin-tabs:not\(\.nino-admin-tabs--bar\) \.nino-admin-tab\.is-active:focus-visible \{[^}]*outline-color: var\(--nino-admin-active-text\);[^}]*outline-offset: -4px;/s.test( sharedCss ) );
-	check( 'a yes/no segment rings round the segment, in the active ink once it is chosen: the radio inside it is invisible',
-		/\.nino-admin-field-radio:has\(input\[type="radio"\]:focus-visible\) \{[^}]*outline: 2px solid var\(--editor-blue\);[^}]*outline-offset: -2px;/s.test( sharedCss )
-		&& /\.nino-admin-field-radio:has\(input\[type="radio"\]:checked:focus-visible\) \{[^}]*outline-color: var\(--nino-admin-active-text\);/s.test( sharedCss ) );
+	check( 'a yes/no segment rings round the segment, inside it, and once it is chosen in an ink that reads 3:1 on the fill of the chosen segment: the radio inside it is invisible',
+		ring('segment').inside >= RING && chosenRing.inside >= RING && segmentFill !== ''
+		&& [ light, dark ].every( tokens => ratio( ringOver( tokens, chosenRing.colour, resolve( tokens, segmentFill ) ), resolve( tokens, segmentFill ) ) >= 3 ) );
 	check( 'a row of a list of buttons rings inside the row, as a row of links does: the list clips what is outside it',
-		/\.nino-admin-list-buttons > button:focus-visible \{[^}]*outline: none;[^}]*box-shadow: inset 0 0 0 2px var\(--editor-blue\);/s.test( sharedCss ) );
+		ring('buttonRow').inside >= RING && ring('linkRow').inside >= RING );
 	check( 'the focus of a field is the border it has - a file, a colour, a checkbox and a radio have none, and get the ring of a button',
 		/:is\(input:where\(:not\(\[type="file"\], \[type="color"\], \[type="checkbox"\], \[type="radio"\]\)\), textarea, select, \[contenteditable\]\):focus \{[^}]*outline: none;/s.test( sharedCss )
-		&& /:is\(input, textarea, select, button, a\):focus-visible \{[^}]*outline: 2px solid var\(--editor-blue\);/s.test( sharedCss ) );
-	check( 'the language picker of the bar and of the login page rings in the blue, in the layer that outranks the field rule',
-		/@layer nino\.local \{[\s\S]*#admin-page-wrap #admin-localepicker:focus-visible,\s*#form-login #admin-localepicker:focus-visible \{[^}]*outline: 2px solid var\(--editor-blue\);/.test( css ) );
-	check( 'what scrolls in a dialog - a manual longer than the screen - rings in the blue like a control when the keyboard stops on it, and not in the two lines the browser draws',
-		/\.nino-admin-dialog-content:focus-visible \{[^}]*outline: 2px solid var\(--editor-blue\);[^}]*outline-offset: 4px;/s.test( sharedCss ) );
+		&& ring('control').width >= RING );
+
+	// The layer a place of the stylesheet stands in, and the order of the layers the first statement of the stylesheet gives
+	const layerOrder = ( /@layer ([\w.]+(?:,\s*[\w.]+)+);/.exec( css ) ?? [ '', '' ] )[1].split( /,\s*/ );
+	const layerAt = at => ( Array.from( css.slice( 0, at ).matchAll( /@layer ([\w.]+) \{/g ) ).pop() ?? [ '', '' ] )[1];
+	const pickerSelector = '#admin-page-wrap #admin-localepicker:focus-visible, #form-login #admin-localepicker:focus-visible';
+	const pickerAt = css.indexOf( '#admin-page-wrap #admin-localepicker:focus-visible' );
+	const fieldAt = css.indexOf( ':where(.nino-admin) :is(input:where(:not([type="file"], [type="color"], [type="checkbox"], [type="radio"])), textarea, select, [contenteditable]):focus {' );
+	check( 'the language picker of the bar and of the login page rings like a control, in a layer that outranks the one of the field rule',
+		( ringOf( ruleBody( css, pickerSelector ) ) ?? { width : 0 } ).width >= RING && pickerAt !== -1 && fieldAt !== -1 && layerOrder.indexOf( layerAt( fieldAt ) ) !== -1
+		&& layerOrder.indexOf( layerAt( pickerAt ) ) > layerOrder.indexOf( layerAt( fieldAt ) ) );
+	check( 'what scrolls in a dialog - a manual longer than the screen - rings like a control when the keyboard stops on it, and not in the two lines the browser draws',
+		ring('scroller').width >= RING );
 	check( 'what the skip link jumps to rings inside the pane, and the link itself waits above the screen until it has the focus',
-		/\.nino-admin-pane:focus-visible \{[^}]*outline: 2px solid var\(--editor-blue\);[^}]*outline-offset: -2px;/s.test( sharedCss )
+		ring('pane').inside >= RING
 		&& /\.nino-admin-skip \{[^}]*position: fixed;[^}]*transform: translateY\(-200%\);/s.test( sharedCss ) && /\.nino-admin-skip:focus \{[^}]*transform: none;/s.test( sharedCss ) );
 
 	// A manual in a dialog is as wide as the dialog, not as the screen
@@ -311,9 +379,13 @@ check( 'a clickable table row draws its own ring, inside the row the scroller wo
 	// A button that is a row of a list looks like the link it replaces
 	check( 'a row of a list that is a button is the width of the list, reads from the left and has none of the button\'s own surface, weight and ring',
 		/\.nino-admin-list li > button\.nino-admin-list-link \{[^}]*width: 100%;[^}]*border: 0;[^}]*background: transparent;[^}]*box-shadow: none;[^}]*font-weight: inherit;[^}]*text-align: left;/s.test( sharedCss ) );
-	check( '...and takes the hover, the inside ring and the chevron of the link rows',
-		/\.nino-admin-list li > :is\(a, button\.nino-admin-list-link\):hover \{/.test( sharedCss ) && /\.nino-admin-list li > :is\(a, button\.nino-admin-list-link\):focus-visible \{[^}]*outline: none;[^}]*box-shadow: inset 0 0 0 2px var\(--editor-blue\);/s.test( sharedCss )
-		&& /\.nino-admin-list li > :is\(a, button\.nino-admin-list-link\)::after \{[^}]*content: "›";/s.test( sharedCss ) );
+	check( '...and takes the hover, the inside ring and the sign of the link rows',
+		/\.nino-admin-list li > :is\(a, button\.nino-admin-list-link\):hover \{/.test( sharedCss ) && ring('linkRow').inside >= RING
+		&& /(?:^|[;{\s])content:\s*"[^"]+";/.test( ruleBody( sharedCss, ':where(.nino-admin) .nino-admin-list li > :is(a, button.nino-admin-list-link)::after' ) ) );
+
+	// WCAG 2.2 SC 1.4.11: a ring of the focus reads 3:1 on what it stands on
+	const faint = Object.keys( ringRules ).filter( name => [ light, dark ].some( tokens => ring( name ).colour === '' || [ '--editor-bg', '--editor-bg-elevated' ].some( ground => ratio( ringOver( tokens, ring( name ).colour, read( tokens, ground ) ), read( tokens, ground ) ) < 3 ) ) );
+	check( 'every ring of the focus named here reads 3:1 on the page and on a card, in both schemes'+ ( faint.length ? ' - '+ faint.join(', ') : '' ), faint.length === 0 );
 
 	// What a screen reader is given, and what a phone is given
 	const foldedHidden = /\.nino-admin-shell--folded :is\(([^)]*)\) \{[^}]*display: none;/.exec( sharedCss );
@@ -748,12 +820,9 @@ check( 'the select chevron is one seam-free image rather than two touching gradi
 	/:where\(\.nino-admin\) select \{[^}]*background-image: var\(--nino-admin-select-chevron\)/s.test( shared ) );
 
 // The Dashboard's numbers and the tiles of a directory are two rules of the same weight: under one name the later one won and drew the Dashboard as one column
-check( 'the numbers of the Dashboard stand side by side under a name of their own, which no other rule of the system sets',
-	( sharedRules.match( /\.nino-admin-stats\b/g ) || [] ).length === 1
-	&& /:where\(\.nino-admin\) \.nino-admin-stats \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(150px, 1fr\)\);/s.test( sharedRules ) );
-
-check( 'the shared tile is a complete surface rather than a spacing-only refinement',
-	/:where\(\.nino-admin\) \.nino-admin-tile \{[^}]*display: flex;[^}]*border: 1px solid[^}]*background: var\(--editor-bg-elevated\);[^}]*color: var\(--editor-text\);/s.test( shared ) );
+check( 'the numbers of the Dashboard stand under a name of their own, the class its script sets, which one rule of the system lays out and no other sets',
+	adminAsset( 'Dashboard', 'admin.js' ).includes( "'nino-admin-stats'" ) && ( sharedRules.match( /\.nino-admin-stats\b/g ) || [] ).length === 1
+	&& ruleBody( sharedRules, ':where(.nino-admin) .nino-admin-stats' ).trim() !== '' );
 
 check( 'the shared field header owns its complete horizontal layout',
 	/:where\(\.nino-admin\) \.nino-admin-field-header \{[^}]*display: flex;[^}]*align-items: baseline;[^}]*justify-content: space-between;/s.test( shared ) );

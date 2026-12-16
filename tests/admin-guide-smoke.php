@@ -737,11 +737,11 @@ check( '...the forms say what is wrong under the field with fieldError() and cle
 check( '...name no class of a button or a bar, and write no hint of their own but the one of the choice of an application that is locked'. ( $hinted === [] ? '' : ' - '. implode( ', ', $hinted ) ), $hinted === [] );
 
 $wizardScript = $comments( $read( '_admin/install/assets/script.js' ) );
-check( 'the bar of the wizard is the block of the workbench: drawn by the script with actionBar(); the template draws none', str_contains( $wizardScript, 'adminUi.actionBar(' ) === true
-	&& str_contains( $read( '_admin/install/templates/page-wizard.tpl' ), 'actionbar' ) === false );
-check( '...the language of every page is a picker of the blocks, which the script mounts where the page says, and a page outside the workbench carries the scope root on its body, so that the blocks of a dialog are drawn as they are in the workbench',
-	array_filter( [ '_admin/templates/page-recovery.tpl', '_admin/install/templates/page-wizard.tpl', '_admin/install/templates/page-locked.tpl' ], fn( string $t ): bool => str_contains( $read( $t ), '<body class="nino-admin">' ) === false || str_contains( $read( $t ), 'id="page-language-mount"' ) === false ) === [] );
-check( '...every step of the wizard and every section of the recovery page names itself by a heading or a legend and keeps its explanation behind the (?) of it: sectionHelp() is called where a card is drawn', str_contains( $comments( $read( '_admin/install/assets/setup.js' ) ), 'sectionHelp(' ) === true
+check( 'the bar of the wizard is the block of the workbench: drawn by the script with actionBar(), with its line, Back as the button of the second kind and one main button; the template draws none', str_contains( $wizardScript, 'adminUi.actionBar(' ) === true
+	&& preg_match( "/kind\s*:\s*'secondary'.*?id\s*:\s*'install-back'/s", $wizardScript ) === 1 && substr_count( $wizardScript, "kind : 'primary'" ) === 1 && str_contains( $read( '_admin/install/templates/page-wizard.tpl' ), 'actionbar' ) === false );
+check( '...the language of every page is a picker of the blocks - a button of the kind of a link - at the top right, and a page outside the workbench carries the scope root on its body, so that the blocks of a dialog are drawn as they are in the workbench',
+	str_contains( $comments( $read( '_admin/assets/pagetext.js' ) ), "kind : 'link'" ) === true && array_filter( [ '_admin/templates/page-recovery.tpl', '_admin/install/templates/page-wizard.tpl', '_admin/install/templates/page-locked.tpl' ], fn( string $t ): bool => str_contains( $read( $t ), '<body class="nino-admin">' ) === false || str_contains( $read( $t ), 'id="page-language-mount"' ) === false ) === [] );
+check( '...every step of the wizard and every section of the recovery page names itself by a heading or a legend and keeps its explanation behind the (?) of it: sectionHelp() is called where a card is drawn', substr_count( $comments( $read( '_admin/install/assets/setup.js' ) ), 'sectionHelp(' ) >= 2
 	&& str_contains( $comments( $read( '_admin/assets/recovery.js' ) ), 'sectionHelp(' ) === true && str_contains( $comments( $read( '_admin/install/assets/accounts.js' ) ), 'sectionHelp(' ) === true && str_contains( $comments( $read( '_admin/install/assets/finish.js' ) ), 'sectionHelp(' ) === true );
 check( '...the session dialog of the shell is the dialog of the blocks: no <dialog> in the page of the workbench, and the script asks choiceDialog() for it', str_contains( $read( '_admin/templates/page-index.tpl' ), '<dialog' ) === false && str_contains( $read( '_admin/assets/script.js' ), 'adminUi.choiceDialog(' ) === true
 	&& str_contains( $read( '_admin/assets/script.js' ), 'admin-session-dialog' ) === false );
@@ -912,7 +912,7 @@ check( '...a question is the block\'s, never the browser\'s'. ( $native === [] ?
 
 $routesScript = (string) preg_replace( '~^\s*(//|\*|/\*).*$~m', '', $bare( $read( '_admin/Nino/Modules/Routes/assets/admin.js' ) ) );
 
-check( 'the values of every language of a route - name, title and address - are rows of localeRows(), the description follows the working language and says so', str_contains( $routesScript, 'adminUi.localeRows(' ) === true
+check( 'the values of every language of a route - name, title and address - are rows of localeRows(), the description follows the working language and says so', substr_count( $routesScript, 'adminUi.localeRows(' ) >= 3
 	&& str_contains( $routesScript, 'adminUi.localeBadge(' ) === true && preg_match( '/workLocale\.follow\(\s*\'routes\'/', $routesScript ) === 1 && str_contains( $routesScript, 'adminUi.checklist(' ) === true && str_contains( $routesScript, 'adminUi.switchField(' ) === true );
 
 $withStyle = array_values( array_filter( [ '_nino/Nino/Modules/Navigation' ], static fn( string $dir ): bool => is_file( $root. '/'. $dir. '/assets/admin.css' ) === true
@@ -920,7 +920,7 @@ $withStyle = array_values( array_filter( [ '_nino/Nino/Modules/Navigation' ], st
 
 check( 'Navigations ships no stylesheet of its own: what it draws is the blocks\' and the design system\'s'. ( $withStyle === [] ? '' : ' - '. implode( ', ', $withStyle ) ), $withStyle === [] );
 check( 'Routes ships one - the name of a page and its addresses in the table - and the stylesheet is bundled by the assets() of the panel', is_file( $root. '/_admin/Nino/Modules/Routes/assets/admin.css' ) === true && str_contains( $read( '_admin/Nino/Modules/Routes/Admin/Admin.php' ), "'/assets/admin.css'" ) === true );
-check( 'the Routes panel is the standard directory of its pages with the record of a page over it and the list of the pages of features; it draws no form, no bar of its own and no back link', str_contains( $routesScript, 'adminUi.directory(' ) === true && str_contains( $routesScript, 'adminUi.record(' ) === true
+check( 'the Routes panel is the standard directory of its pages with the record of a page over it, a second record for the pages of features and the list of those; it draws no form, no bar of its own and no back link', str_contains( $routesScript, 'adminUi.directory(' ) === true && substr_count( $routesScript, 'adminUi.record(' ) === 2
 	&& str_contains( $routesScript, 'adminUi.list(' ) === true && str_contains( $routesScript, "createElement('form')" ) === false && str_contains( $routesScript, 'adminUi.contextBar(' ) === false );
 // --- the Images panel and its two tabs are built of the blocks, and every action of them is said as the guide says it ---------------
 
@@ -965,7 +965,8 @@ check( '...and nothing is saved by leaving a field: an alt text and a file wait 
 
 $faviconSource = $bare( $read( '_admin/Nino/Modules/Images/assets/favicon.js' ) );
 
-check( 'the colour fields of the favicon are the colour block, not a text field of their own', str_contains( $faviconSource, 'adminUi.color(' ) === true && str_contains( $faviconSource, "type = 'text'" ) === false );
+check( 'Undo and Reset of the favicon are asked about as the guide asks for what is overwritten - the set that stands is not kept by Undo, and Reset takes the kept one with it - in development as well', preg_match_all( '/adminUi\.confirm\(\s*\'destructive\'/', $faviconSource ) === 2 && preg_match_all( '/adminUi\.confirm\(\s*\'big\'/', $faviconSource ) === 0 );
+check( '...and the colour fields are the colour block, not a text field of their own', preg_match_all( '/adminUi\.color\(/', $faviconSource ) === 1 && str_contains( $faviconSource, 'maxLength = 7' ) === true && str_contains( $faviconSource, "type = 'text'" ) === false );
 
 $faviconSheet = $bare( $read( '_admin/Nino/Modules/Images/assets/favicon.css' ) );
 [ , , $faviconStray ] = $strays( $faviconSheet, [] );
@@ -1015,7 +1016,8 @@ check( 'the form of an element follows the language the workbench edits content 
 
 $typesSource = (string) preg_replace( '~^\s*(//|\*|/\*).*$~m', '', $bare( $read( '_admin/Nino/Modules/Elements/assets/types.js' ) ) );
 
-check( 'the label of a field of a type is at the left of it like every label: no placeholder stands for a name', preg_match( '/placeholder\s*:\s*text\(\s*\'\/_admin\/types\/placeholder\/(?!options)/', $typesSource ) === 0 );
+check( 'the label of a field of a type is at the left of it like every label: no placeholder stands for a name, and the question for a deletion asks for the identifier to be typed', preg_match( '/placeholder\s*:\s*text\(\s*\'\/_admin\/types\/placeholder\/(?!options)/', $typesSource ) === 0
+	&& preg_match( '/typed\s*:\s*uri/', $typesSource ) === 1 );
 
 $elementsSheet = $bare( $read( '_admin/Nino/Modules/Elements/assets/admin.css' ) );
 
@@ -1066,15 +1068,15 @@ check( 'the fields of both are the blocks of the workbench - a line, several lin
 $featuresSource = (string) preg_replace( '~^\s*(//|\*|/\*).*$~m', '', $bare( $read( '_admin/Nino/Modules/Features/assets/admin.js' ) ) );
 $featuresTab = (string) preg_replace( '~^\s*(//|\*|/\*).*$~m', '', $bare( $read( '_admin/Nino/Modules/Features/assets/settings.js' ) ) );
 
-check( 'the four tabs of the Features panel, and the two of a feature\'s view, are the tabs block, each of the four with its count as the chip of the workbench and never as a number in its label', str_contains( $featuresSource, 'adminUi.tabs(' ) === true
+check( 'the four tabs of the Features panel, and the two of a feature\'s view, are the tabs block, each of the four with its count as the chip of the workbench and never as a number in its label', substr_count( $featuresSource, 'adminUi.tabs(' ) === 2
 	&& str_contains( $featuresSource, 'nino-admin-tab-badge' ) === true && preg_match( '/\'\s*\(\'\s*\+\s*counts/', $featuresSource ) === 0 );
-check( 'every tab is the one table of the workbench, its rows have their actions through the block of the row, and the way on to an application is a link', str_contains( $featuresSource, 'adminUi.table(' ) === true
-	&& preg_match( '/createElement\(\s*\'(table|tr|td|ul|li)\'\s*\)/', $featuresSource ) === 0 );
+check( 'every tab is the one table of the workbench, its rows have their actions through the block of the row, and the way on to an application is a link', substr_count( $featuresSource, 'adminUi.table(' ) === 1
+	&& str_contains( $featuresSource, 'table( {' ) === true && preg_match( '/createElement\(\s*\'(table|tr|td|ul|li)\'\s*\)/', $featuresSource ) === 0 );
 check( 'the view of a feature has an address: the router is told it, links to it, moves by it and is asked before it is left', str_contains( $featuresSource, 'router.set(' ) === true && str_contains( $featuresSource, 'router.href(' ) === true
 	&& str_contains( $featuresSource, 'router.go(' ) === true && str_contains( $featuresSource, 'router.leave(' ) === true && str_contains( $featuresSource, 'router.current(' ) === true );
 check( 'a switch asks with the block, says what went well with the toast, and writes no success line of its own, nor a question of the browser\'s', str_contains( $featuresSource, 'adminUi.confirm(' ) === true && str_contains( $featuresSource, 'adminUi.say(' ) === true
 	&& preg_match( '/_said\b|\'features-note\'|\b(window|wn)\.(confirm|alert|prompt)\(/', $featuresSource ) === 0 );
-check( 'the Settings tab of a feature\'s own panel is a form that is novalidate, has the bar of the blocks, is checked and saved by the panel\'s own code, and builds no field of its own', str_contains( $featuresTab, '.noValidate = true' ) === true
+check( 'the Settings tab of a feature\'s own panel is a form that is novalidate, has the bar of the blocks, is checked and saved by the panel\'s own code, and builds no field of its own', substr_count( $featuresTab, '.noValidate = true' ) === 1
 	&& str_contains( $featuresTab, 'adminUi.actionBar(' ) === true && str_contains( $featuresTab, 'features._save(' ) === true && str_contains( $featuresTab, 'features._renderSettings(' ) === true
 	&& preg_match( "/createElement\\(\\s*'(label|input|select|textarea|button)'\\s*\\)/", $featuresTab ) === 0 );
 
@@ -1099,7 +1101,7 @@ foreach( $scripts as $script )
 	if( preg_match( '#/\^\[a-z\]\[a-z0-9_\]\*\$/\.test\(\s*\w+\.code#', $read( $script ) ) === 1 )
 		$narrow[] = $script;
 
-check( 'no script of the workbench holds an error code to the form without the hyphen'. ( $narrow === [] ? '' : ' - '. implode( ', ', $narrow ) ), $narrow === [] && str_contains( $read( '_admin/assets/Nino.admin.js' ), '/^[a-z][a-z0-9_-]*$/.test( body.code )' ) === true );
+check( 'no script of the workbench holds an error code to the form without the hyphen'. ( $narrow === [] ? '' : ' - '. implode( ', ', $narrow ) ), $narrow === [] && substr_count( $read( '_admin/assets/Nino.admin.js' ), '/^[a-z][a-z0-9_-]*$/.test( body.code )' ) === 1 );
 check( '...and the register of the elements takes the same form for a code of a refusal, whole', str_contains( $read( '_nino/Nino/Elements/Elements.php' ), "preg_match( '/^[a-z][a-z0-9_-]*$/D', \$code )" ) === true );
 
 // --- the chapter is linked and its links land ----------------------------------------------------------
@@ -1129,13 +1131,26 @@ $words = static function( string $locale ) use ( $read ): array {
 	return array_column( $found, 2, 1 );
 };
 $wordless = [];
+$frameWords = [ 'de_DE' => $words( 'de_DE' ), 'en_US' => $words( 'en_US' ) ];
 
-foreach( [ 'de_DE', 'en_US' ] as $locale )
-	foreach( [ 'frame', 'frame-header', 'frame-footer', 'header', 'footer', 'border' ] as $word )
-		if( trim( $words( $locale )['/_admin/common/word/'. $word] ?? '' ) === '' )
+foreach( [ 'frame', 'frame-header', 'frame-footer', 'header', 'footer', 'border' ] as $word ) {
+
+	foreach( $frameWords as $locale => $said )
+		if( trim( $said['/_admin/common/word/'. $word] ?? '' ) === '' )
 			$wordless[] = $locale. ' '. $word;
 
-check( 'the head, the foot and the frame of a page have a word of the workbench in both languages, and the categories header and footer of a block are the last two the kernel lists'. ( $wordless === [] ? '' : ' - not '. implode( ', ', $wordless ) ),
+	// Each language says it in words of its own
+	if( ( $frameWords['de_DE']['/_admin/common/word/'. $word] ?? '' ) === ( $frameWords['en_US']['/_admin/common/word/'. $word] ?? '' ) )
+		$wordless[] = 'both languages alike: '. $word;
+}
+
+// The categories of a block that are a side of a page say the word the head and the foot of a page have in the same language
+foreach( $frameWords as $locale => $said )
+	foreach( [ 'header', 'footer' ] as $side )
+		if( ( $said['/_admin/common/word/'. $side] ?? '' ) !== ( $said['/_admin/common/word/frame-'. $side] ?? '' ) )
+			$wordless[] = $locale. ' '. $side. ' is not frame-'. $side;
+
+check( 'the head, the foot and the frame of a page have a word of the workbench in both languages, each language its own, and the categories header and footer of a block - the last two the kernel lists - say the word of the head and of the foot'. ( $wordless === [] ? '' : ' - not '. implode( ', ', $wordless ) ),
 	$wordless === [] && array_slice( \Nino\Blocks::CATEGORIES, -2 ) === [ 'header', 'footer' ] );
 
 // --- the directory and the record ----------------------------------------------------------------------

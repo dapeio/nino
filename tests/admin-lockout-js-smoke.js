@@ -111,10 +111,10 @@ check( 'the tab asks for the numbers and the locked accounts in one list', reque
 answer( 200, { fields : FIELDS, locked : [ { mail : 'a@example.com', until : '2026-10-05 14:30' }, { mail : 'b@example.com', until : '2026-10-05 15:00' } ] } );
 check( 'no paragraph that explains stands under the title of a section or under a field: it is behind a (?)', findAll( mount, function( el ) { return el.tagName === 'FIELDSET' } ).every( function( set ) { return set.children.every( function( child ) { return String( child.className ).indexOf('nino-admin-hint') === -1 || String( child.className ).indexOf('nino-admin-status') !== -1 } ) } ) && findAll( mount, function( el ) { return String( el.className ).indexOf('nino-admin-help-button') !== -1 } ).length > 0 );
 check( 'a fieldset below the numbers lists every locked account with its time', lockedBox() !== null && rows().length === 2
-	&& lockedText().includes( 'a@example.com' ) && lockedText().includes( 'locked until 2026-10-05 14:30' ) );
+	&& lockedText().includes( 'a@example.com' ) && lockedText().includes( text('/_admin/lockout/locked/until').replace( '%s', '2026-10-05 14:30' ) ) && text('/_admin/lockout/locked/until').includes( '%s' ) );
 check( '...with a Lift lock button on each row', rows().every( function( row ) {
-	return findAll( row, function( el ) { return el.tagName === 'BUTTON' && el.textContent === 'Lift lock' } ).length === 1;
-} ) );
+	return findAll( row, function( el ) { return el.tagName === 'BUTTON' && el.textContent === text('/_admin/lockout/label/unlock') } ).length === 1;
+} ) && text('/_admin/lockout/label/unlock') !== '' );
 check( 'nothing of the locked list carries a data-key - the save posts every one of the form', findAll( lockedBox(), function( el ) {
 	return el.attributes['data-key'] !== undefined || el.dataset.key !== undefined;
 } ).length === 0 );
@@ -134,7 +134,7 @@ answer( 200, { locked : [ { mail : 'b@example.com', until : '2026-10-05 15:00' }
 check( 'the focus goes to the button of the row that took the place of the one that left', findAll( rows()[0], function( el ) { return el.tagName === 'BUTTON' } )[0].focused === true );
 check( 'the answer redraws the list from what the server still holds', rows().length === 1
 	&& findAll( rows()[0], function( el ) { return el.textContent === 'b@example.com' } ).length === 1 );
-check( '...and says which lock was lifted as a toast, in no line', toasts.length === 1 && toasts[0] === 'The lock on a@example.com was lifted.' && statusText() === '' );
+check( '...and says which lock was lifted as a toast, in no line', toasts.length === 1 && toasts[0] === text('/_admin/lockout/msg/unlocked').replace( '%s', 'a@example.com' ) && text('/_admin/lockout/msg/unlocked').includes( '%s' ) && statusText() === '' );
 check( 'the number form was not rebuilt: what was typed is still there', mount.querySelector('[data-key="/nino/auth/maxtries"]') === maxtries && maxtries.value === '9' );
 
 // A refusal keeps the row and says why
@@ -193,7 +193,7 @@ check( 'a lift that is done while another tab is on show leaves no chip and no s
 // Last one: the empty state takes the list's place
 fire( second, 'click' );
 answer( 200, { locked : [] } );
-check( 'with nobody left locked the list says so', rows().length === 0 && moduleEn['/_admin/lockout/locked/empty'] !== undefined && lockedText().includes( moduleEn['/_admin/lockout/locked/empty'] ) );
+check( 'with nobody left locked the list says so', rows().length === 0 && text('/_admin/lockout/locked/empty') !== '' && lockedText().includes( text('/_admin/lockout/locked/empty') ) );
 check( '...and the focus goes to that sentence', findAll( lockedBox(), function( el ) { return el.focused === true } ).length === 1 );
 check( '...and the numbers still were not rebuilt', mount.querySelector('[data-key="/nino/auth/maxtries"]') === maxtries && maxtries.value === '9' );
 

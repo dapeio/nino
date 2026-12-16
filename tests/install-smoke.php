@@ -345,7 +345,7 @@ $logoSlot = $configAfterApply['/nino/html/images']['/logo'] ?? [];
 $logoDarkSlot = $configAfterApply['/nino/html/images']['/logo/dark'] ?? [];
 // What the unit says of a slot is what the project has of it: the label in the native language of the project, the size, and no file
 $logoDeclared = (array) ( ( include __DIR__. '/../_admin/install/library/base/manifest.php' )['imageSlots'] ?? [] );
-$slotAsDeclared = static fn( array $slot, array $declared, string $locale ): bool => $declared !== [] && ( $slot['label'] ?? null ) === \Nino\Features::localized( $declared['label'] ?? '', $locale )
+$slotAsDeclared = static fn( array $slot, array $declared, string $locale ): bool => $declared !== [] && trim( \Nino\Features::localized( $declared['label'] ?? '', $locale ) ) !== '' && ( $slot['label'] ?? null ) === \Nino\Features::localized( $declared['label'] ?? '', $locale )
 	&& ( $slot['width'] ?? null ) === ( $declared['width'] ?? 0 ) && ( $slot['height'] ?? null ) === ( $declared['height'] ?? 0 );
 check( 'the base unit seeds the empty logo slot into config.php, with the label and the size its manifest gives it', $slotAsDeclared( $logoSlot, $logoDeclared['/logo'] ?? [], $configAfterApply['/nino/locales/native'] ) === true
 	&& array_key_exists( 'filename', $logoSlot ) === true && $logoSlot['filename'] === null && array_keys( $configAfterApply['/nino/html/images'] ) === array_keys( $logoDeclared ) && isset( $logoDeclared['/logo'], $logoDeclared['/logo/dark'] ) === true );
@@ -365,6 +365,9 @@ $appData['/nino/html/images']['/logo'] = $logoSlot;
 \Nino\AppData::writeContentData( $appData, [ '/nino/html/images' ] );
 
 check( 'core structural modules are always present', in_array( '\\Nino\\Modules\\Template', $configAfterApply['/nino/modules'], true ) === true );
+// The step keeps no list of its own: the modules a project is set up with begin with the framework's, AppData::DEFAULTS, every one of them and in its order
+check( '...and they are the framework\'s own list, AppData::DEFAULTS, every one of them, first and in its order', \Nino\AppData::DEFAULTS['/nino/modules'] !== []
+	&& array_slice( $configAfterApply['/nino/modules'], 0, count( \Nino\AppData::DEFAULTS['/nino/modules'] ) ) === \Nino\AppData::DEFAULTS['/nino/modules'] );
 check( 'the always-on Form module is present, with nothing picked', in_array( '\\Nino\\Modules\\Form', $configAfterApply['/nino/modules'], true ) === true );
 check( 'the always-on Navigation module is present too', in_array( '\\Nino\\Modules\\Navigation', $configAfterApply['/nino/modules'], true ) === true );
 check( 'and so is the always-on Localepicker module', in_array( '\\Nino\\Modules\\Localepicker', $configAfterApply['/nino/modules'], true ) === true );
@@ -418,14 +421,26 @@ check( '...before any template can create that directory unprotected: a unit who
 	&& str_contains( (string) file_get_contents( $orderDir. '/private/.htaccess' ), 'Require all denied' ) === true );
 \Nino\Filesystem::removeDir( $orderDir );
 ninoWarnings();
+// ...and the other way round: a project whose deny rule cannot be written - a directory stands where it goes - is refused before a template is copied,
+// and no directory of templates stands in the private root that has no deny rule
+$orderApp = ninoSandbox( 'install-order-files' );
+$orderDir = ninoSandboxDir( $orderApp );
+mkdir( $orderDir. '/private/.htaccess', 0755, true );
+$orderApplied = \Nino\Features::applyUnit( $orderApp, dirname( __DIR__ ). '/_admin/install/library/base', [ 'de_DE' ], $orderRoutes, $orderBlacklist, $orderConfig, true );
+check( '...and a unit whose deny rule cannot be written is refused before any template is copied: no directory of templates stands in the unprotected private root',
+	is_string( $orderApplied ) === true && is_dir( $orderDir. '/private/.htaccess' ) === true && file_exists( $orderDir. '/private/templates' ) === false );
+\Nino\Filesystem::removeDir( $orderDir );
+ninoWarnings();
 
-/*	The step writes the files of its units over what the project has - the wizard applies with overwrite on: a template of the base unit that
-	was changed in the project is the unit's again after the step. (The words of the project are another matter, see the words below.)	*/
+/*	The step writes the files of its units over what the project has - the wizard applies with overwrite on: a template of the base unit or of
+	another unit that was changed in the project is the unit's once more after the step. (The words of the project are another matter, see the words below.)	*/
 $unitFooter = (string) file_get_contents( __DIR__. '/../_admin/install/library/base/templates/html-footer.tpl' );
+$unitMailHeader = (string) file_get_contents( __DIR__. '/../_nino/Nino/Modules/Form/install/templates/mail-header.tpl' );
 \Nino\Filesystem::putFileContent( $appData, '/templates/html-footer.tpl', 'changed in the project' );
+\Nino\Filesystem::putFileContent( $appData, '/templates/mail-header.tpl', 'changed in the project' );
 [ $status ] = ninoCall( $appData, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'de_DE' ], 'modules' => [] ] );
-check( 'the wizard\'s Setup applies its units with overwrite on: a template of the base unit that the project changed is the unit\'s again after the step', $status === 200 && $unitFooter !== ''
-	&& (string) \Nino\Filesystem::getFileContent( $appData, '/templates/html-footer.tpl', '' ) === $unitFooter );
+check( 'the wizard\'s Setup applies its units with overwrite on: a template of the base unit, and one of the always-on forms unit, that the project changed is the unit\'s once more after the step', $status === 200 && $unitFooter !== '' && $unitMailHeader !== ''
+	&& (string) \Nino\Filesystem::getFileContent( $appData, '/templates/html-footer.tpl', '' ) === $unitFooter && (string) \Nino\Filesystem::getFileContent( $appData, '/templates/mail-header.tpl', '' ) === $unitMailHeader );
 
 check( 'copies base\'s html-header.tpl', \Nino\Filesystem::fileExists( $appData, '/templates/html-header.tpl' ) === true );
 check( 'copies "forms"\'s own mail-header/footer templates', \Nino\Filesystem::fileExists( $appData, '/templates/mail-header.tpl' ) === true );
@@ -442,7 +457,9 @@ check( 'the mail design tokens landed on the blacklist too - they are the base u
 $deAfterApply = \Nino\Filesystem::getFileContent( $appData, '/text/de_DE.php', [] );
 check( 'merges the picked locale\'s text fragments (base + forms)', ( $deAfterApply['[[/module/form/info/required]]'] ?? null ) !== null );
 $pickerWords = (array) include __DIR__. '/../_nino/Nino/Modules/Localepicker/install/text/de_DE.php';
-check( '...and "localepicker"\'s, always-on now too: the word of its menu is the one its unit has', ( $pickerWords['[[/module/localepicker/menu/title]]'] ?? '' ) !== ''
+$pickerEnglish = (array) include __DIR__. '/../_nino/Nino/Modules/Localepicker/install/text/en_US.php';
+check( '...and "localepicker"\'s, always-on too: the word of its menu is the German one its unit has', trim( (string) ( $pickerWords['[[/module/localepicker/menu/title]]'] ?? '' ) ) !== ''
+	&& $pickerWords['[[/module/localepicker/menu/title]]'] !== ( $pickerEnglish['[[/module/localepicker/menu/title]]'] ?? '' )
 	&& ( $deAfterApply['[[/module/localepicker/menu/title]]'] ?? null ) === $pickerWords['[[/module/localepicker/menu/title]]'] );
 // The base site ships no cookie banner: consent is the Consent feature's job.
 // The footer a project is set up with carries no banner block, and the
@@ -624,25 +641,29 @@ check( 'every step message is shown by a class the shell actually sets'. ( $orph
 // The first stop of every page is a link to its main part: a keyboard that has gone through the header on every page should not have to again. The link is hidden
 // until it has the focus (.nino-sr-only, which Nino.css shows then) and its target can be focused without being a stop of the Tab key
 $documentHead = (string) file_get_contents( __DIR__. '/../_admin/install/library/base/templates/html-header.tpl' );
-$skipTarget = preg_match( '~<body[^>]*>\s*<a\b[^>]*\shref="#([a-z][a-z0-9-]*)"[^>]*>\s*\[\[/[a-z0-9/-]+\]\]\s*</a>~', $documentHead, $skipFound ) === 1 ? $skipFound[1] : '';
-check( 'the first element of the body of a page is a skip link to the main part, which the page names by an id and can focus: tabindex="-1", a target and no stop of the Tab key',
-	$skipTarget !== '' && preg_match_all( '~\sid="'. $skipTarget. '"~', $documentHead ) === 1
+$skipFound = preg_match( '~<body[^>]*>\s*(<a\b[^>]*\shref="#([a-z][a-z0-9-]*)"[^>]*>)\s*\[\[/[a-z0-9/-]+\]\]\s*</a>~', $documentHead, $skipMatch ) === 1 ? $skipMatch : [ '', '', '' ];
+$skipTarget = $skipFound[2];
+check( 'the first element of the body of a page is a skip link to the main part, which the page names by an id and can focus: tabindex="-1", a target and no stop of the Tab key - and the link has the class of the reset that hides it until it has the focus',
+	$skipTarget !== '' && preg_match( '~\sclass="(?:[^"]*\s)?nino-sr-only(?:\s[^"]*)?"~', $skipFound[1] ) === 1 && preg_match_all( '~\sid="'. $skipTarget. '"~', $documentHead ) === 1
 	&& preg_match( '~<main\b(?=[^>]*\sid="'. $skipTarget. '")(?=[^>]*\stabindex="-1")[^>]*>~', $documentHead ) === 1 );
 $frameHeader = (string) file_get_contents( __DIR__. '/../_admin/install/library/frame/templates/frame-header.tpl' );
 $frameFooter = (string) file_get_contents( __DIR__. '/../_admin/install/library/frame/templates/frame-footer.tpl' );
-check( '...and the frames of the frame unit carry no script, and every [link] of them has its end (that no call of them is one a fresh project cannot draw is held where the pages are drawn, by tests/markup-pages-smoke.php)',
+check( '...and the frames of the frame unit carry no script, and every [link] of them has its end (that a fresh project draws every call of them is held below, with the logo)',
 	$frameHeader !== '' && $frameFooter !== '' && str_contains( $frameHeader. $frameFooter, '<script' ) === false && substr_count( $frameHeader. $frameFooter, '[link' ) === substr_count( $frameHeader. $frameFooter, '[/link]' ) );
 $contactPage = (string) file_get_contents( __DIR__. '/../_admin/install/library/pages/contact/templates/page-contact.tpl' );
 preg_match( '~<form\b[^>]*>(.*?)</form>~s', $contactPage, $contactForm );
 preg_match_all( '~<input\b[^>]*>~', $contactForm[1] ?? '', $contactInputs );
 $unsaidInputs = array_filter( $contactInputs[0], static fn( string $tag ): bool => str_contains( $tag, ' autocomplete="' ) === false || ( str_contains( $tag, 'type="email"' ) === true && str_contains( $tag, ' autocomplete="email"' ) === false ) );
-check( 'the contact form says what each of its fields is - every input names its autocomplete, an address as email - and leaves the saying of what is missing to the form\'s own words: the script checks the fields, in the language of the page, and a form without a script keeps the check of the browser, so the markup has no novalidate',
-	$contactInputs[0] !== [] && $unsaidInputs === [] && str_contains( $contactPage, '[csrf]' ) === true && str_contains( $contactPage, 'novalidate' ) === false );
+$contactName = array_values( array_filter( $contactInputs[0], static fn( string $tag ): bool => str_contains( $tag, ' name="name"' ) === true ) );
+check( 'the contact form is one the shared form script finds - class nino-form - and says what each of its fields is - every input names its autocomplete, the name as name, an address as email - and leaves the saying of what is missing to the form\'s own words: the script checks the fields, in the language of the page, and a form without a script keeps the check of the browser, so the markup has no novalidate',
+	preg_match( '~<form\b[^>]*\sclass="(?:[^"]*\s)?nino-form(?:\s[^"]*)?"~', $contactPage ) === 1 && count( $contactName ) === 1 && str_contains( $contactName[0], ' autocomplete="name"' ) === true
+	&& $contactInputs[0] !== [] && $unsaidInputs === [] && str_contains( $contactPage, '[csrf]' ) === true && str_contains( $contactPage, 'novalidate' ) === false );
 
 // Nino.css is the reset and nothing else: its size, the tokens a part reads and no class of a component
 $ninoCss = (string) file_get_contents( __DIR__. '/../_nino/Nino.css' );
-check( 'Nino.css is the reset: under 15 KB, with the tokens of the brand and of the page, and no rule of a component and no script beside it',
+check( 'Nino.css is the reset: under 15 KB, with the tokens of the brand and of the page and the contract of the grounds - a dark ground is any element whose class ends in --ground-dark, the class a part sets -, and no rule of a component and no script beside it',
 	strlen( $ninoCss ) < 15 * 1024 && str_contains( $ninoCss, '--brand-color-1:' ) === true && str_contains( $ninoCss, '--page-width:' ) === true
+	&& preg_match( '/\[class\$=\s*"--ground-dark"\s*\]/', $ninoCss ) === 1
 	&& preg_match( '/\[class\*="--ground-[a-z]+"\]/', $ninoCss ) !== 1
 	&& preg_match( '/\.nino-(?!sr-only|richtext)[a-z]/', $ninoCss ) !== 1 && is_file( __DIR__. '/../_nino/Nino.ui.js' ) === false );
 
@@ -786,6 +807,17 @@ $brand = static fn( string $header ): string => preg_match( '#<a href="/"[^>]*cl
 check( '"Logo, sonst Name": with no picture the brand of the header is the name of the company, as text', strip_tags( $brand( $noLogo['header'] ) ) === 'Acme' );
 check( '...and the link is named by the company in every case, so that a picture alone has a name', preg_match( '#class="brand"[^>]* aria-label="Acme"#', $noLogo['header'] ) === 1 );
 check( '...and the page head has no og:image or twitter:image, not even an empty one', str_contains( $noLogo['meta'], 'og:image' ) === false && str_contains( $noLogo['meta'], 'twitter:image' ) === false && str_contains( $noLogo['meta'], '[image' ) === false );
+// The frames of the frame unit are plain html with calls of the kernel alone: every call they make is one a fresh project, which has no feature on,
+// registers once its modules are up - [else] being the mark of the [imagevalues] it stands in. A call nobody registered is drawn as nothing at all
+preg_match_all( '/(?<!\[)\[([a-z][a-z0-9-]*)\b/', $frameHeader. $frameFooter, $frameCalls );
+$frameNames = array_values( array_unique( $frameCalls[1] ) );
+$framedApp = $appData;
+\Nino\Modules::callModules( $framedApp, 'init' );
+$frameUnregistered = array_diff( $frameNames, \Nino\Html::shortcodes( $framedApp ), in_array( 'imagevalues', $frameNames, true ) === true ? [ 'else' ] : [] );
+check( 'a fresh project draws every call the frames of the frame unit make: each is a call its modules register, and none is a component of a feature'. ( $frameUnregistered === [] ? '' : ' - not '. implode( ', ', $frameUnregistered ) ),
+	$frameNames !== [] && (string) \Nino\Filesystem::getFileContent( $appData, '/templates/frame-header.tpl', '' ) === $frameHeader && (string) \Nino\Filesystem::getFileContent( $appData, '/templates/frame-footer.tpl', '' ) === $frameFooter
+	&& $frameUnregistered === [] );
+unset( $framedApp );
 
 $appData['/nino/html/images']['/logo']['filename'] = 'logo.webp';
 $withLogo = $logoFrames( $appData );
@@ -839,8 +871,11 @@ check( 'on a fresh install the Missing image slots tile reads 0 - every picture 
 $deAfterStarter = \Nino\Filesystem::getFileContent( $appData, '/text/de_DE.php', [] );
 $enAfterStarter = \Nino\Filesystem::getFileContent( $appData, '/text/en_US.php', [] );
 
+$homeSuggests = (array) ( ( include __DIR__. '/../_admin/install/library/pages/home/manifest.php' )['suggest'] ?? [] );
+$homeSuggested = static fn( string $field, string $locale ): string => \Nino\Features::localized( $homeSuggests[$field] ?? '', $locale );
 check( 'writes each page\'s details in every language, from what its unit suggests and under its Element-URI - not under the folder name of an earlier layout',
-	$deAfterStarter['[[/_nino/webpage/home/name]]'] === 'Startseite' && $enAfterStarter['[[/_nino/webpage/home/name]]'] === 'Home' && $enAfterStarter['[[/_nino/webpage/home/title]]'] === 'Welcome.'
+	trim( $homeSuggested( 'name', 'de_DE' ) ) !== '' && trim( $homeSuggested( 'title', 'en_US' ) ) !== '' && $homeSuggested( 'name', 'de_DE' ) !== $homeSuggested( 'name', 'en_US' )
+	&& $deAfterStarter['[[/_nino/webpage/home/name]]'] === $homeSuggested( 'name', 'de_DE' ) && $enAfterStarter['[[/_nino/webpage/home/name]]'] === $homeSuggested( 'name', 'en_US' ) && $enAfterStarter['[[/_nino/webpage/home/title]]'] === $homeSuggested( 'title', 'en_US' )
 	&& ( $deAfterStarter['[[/_nino/webpage/contact/name]]'] ?? '' ) !== '' && ( $enAfterStarter['[[/_nino/webpage/404/title]]'] ?? '' ) !== '' );
 check( '...none of them the generic placeholder', in_array( 'Page', [ $deAfterStarter['[[/_nino/webpage/404/name]]'], $enAfterStarter['[[/_nino/webpage/404/name]]'] ], true ) === false );
 // The system's own form is a key of the system's: the only /_nino keys the
@@ -1041,16 +1076,23 @@ check( 'a social network\'s address is not asked for: the base unit ships no suc
 
 $personalInfosLabels = array_column( array_map( static fn( array $entry ): array => [ 'key' => $entry['key'], 'label' => $entry['labels']['en'] ], $personalInfosEntries ), 'label', 'key' );
 $personalInfosGerman = array_column( array_map( static fn( array $entry ): array => [ 'key' => $entry['key'], 'label' => $entry['labels']['de'] ], $personalInfosEntries ), 'label', 'key' );
-check( 'derives a friendly label from the category and the name, each as the English vocabulary of the workbench says it', $personalInfosLabels['/project/company/general/name'] === 'Company › Name' );
-check( '...also for a key of the website', $personalInfosLabels['/project/website/general/author'] === 'Website › Author' );
-check( '...and an address, spelled right', $personalInfosLabels['/project/company/contact/address'] === 'Company › Address' );
-check( '...the words of the vocabulary as they are written there, not capitalized by rule: an address is a "URL", hosting is "Hosting"', $personalInfosLabels['/project/website/general/url'] === 'Website › URL' && $personalInfosLabels['/project/website/general/host'] === 'Website › Hosting' );
+// A label is the word the vocabulary of the workbench (/_admin/common/word/<slug>) has for the category, then the one for the name, in each language
+$vocabulary = [ 'en' => include __DIR__. '/../_admin/text/en_US.php', 'de' => include __DIR__. '/../_admin/text/de_DE.php' ];
+$vocabularyLabel = static fn( string $language, string $category, string $name ): string => (string) ( $vocabulary[$language]['[[/_admin/common/word/'. $category. ']]'] ?? '' ). ' › '. (string) ( $vocabulary[$language]['[[/_admin/common/word/'. $name. ']]'] ?? '' );
+check( 'the vocabulary has a word for each category and name the labels below are made of, in both languages, and the category of a company in words of each language\'s own',
+	array_filter( [ 'company', 'website', 'name', 'author', 'address', 'url', 'host' ], static fn( string $slug ): bool => trim( (string) ( $vocabulary['en']['[[/_admin/common/word/'. $slug. ']]'] ?? '' ) ) === '' || trim( (string) ( $vocabulary['de']['[[/_admin/common/word/'. $slug. ']]'] ?? '' ) ) === '' ) === []
+	&& $vocabulary['en']['[[/_admin/common/word/company]]'] !== $vocabulary['de']['[[/_admin/common/word/company]]'] );
+check( 'derives a friendly label from the category and the name, each as the English vocabulary of the workbench says it', $personalInfosLabels['/project/company/general/name'] === $vocabularyLabel( 'en', 'company', 'name' ) );
+check( '...also for a key of the website', $personalInfosLabels['/project/website/general/author'] === $vocabularyLabel( 'en', 'website', 'author' ) );
+check( '...and an address, spelled right', $personalInfosLabels['/project/company/contact/address'] === $vocabularyLabel( 'en', 'company', 'address' ) );
+check( '...the words of the vocabulary as they are written there, not capitalized by rule: an address, hosting', $personalInfosLabels['/project/website/general/url'] === $vocabularyLabel( 'en', 'website', 'url' ) && $personalInfosLabels['/project/website/general/host'] === $vocabularyLabel( 'en', 'website', 'host' ) );
 check( 'every label of the step is made of words of the vocabulary', array_filter( $personalInfosLabels, static function( string $label ): bool {
 	$english = include __DIR__. '/../_admin/text/en_US.php';
 	return count( array_filter( explode( ' › ', $label ), static fn( string $word ): bool => in_array( $word, $english, true ) === false ) ) > 0;
 } ) === [] );
-check( 'the step gives each label in German as well, from the German vocabulary of the workbench: the wizard speaks both, and the entry has the two under one name', $personalInfosGerman['/project/company/general/name'] === 'Unternehmen › Name'
-	&& $personalInfosGerman['/project/company/contact/address'] === 'Unternehmen › Adresse' && $personalInfosGerman['/project/website/general/url'] === 'Website › URL' && $personalInfosGerman['/project/website/general/host'] === 'Website › Hosting'
+check( 'the step gives each label in German as well, from the German vocabulary of the workbench: the wizard speaks both, and the entry has the two under one name', $personalInfosGerman['/project/company/general/name'] === $vocabularyLabel( 'de', 'company', 'name' )
+	&& $personalInfosGerman['/project/company/contact/address'] === $vocabularyLabel( 'de', 'company', 'address' ) && $personalInfosGerman['/project/website/general/url'] === $vocabularyLabel( 'de', 'website', 'url' ) && $personalInfosGerman['/project/website/general/host'] === $vocabularyLabel( 'de', 'website', 'host' )
+	&& $personalInfosGerman['/project/company/general/name'] !== $personalInfosLabels['/project/company/general/name']
 	&& array_filter( $personalInfosEntries, static fn( array $entry ): bool => array_keys( $entry['labels'] ) !== [ 'de', 'en' ] || isset( $entry['label'] ) === true ) === [] );
 check( '...and every German label is made of words of the German vocabulary', array_filter( $personalInfosGerman, static function( string $label ): bool {
 	$german = include __DIR__. '/../_admin/text/de_DE.php';
@@ -1217,11 +1259,20 @@ $minPwShown = [];
 foreach( [
 	'Nino/Modules/Users/assets/admin.js' 			=> '/minLength\s*[=:]\s*(\d+)/',
 	'Nino/Modules/Users/assets/recoverypw.js' 	=> '/minLength\s*[=:]\s*(\d+)/',
-	'Nino/Modules/Users/text/en_US.php' 				=> '/at least (\d+) characters/',
-	'Nino/Modules/Users/text/de_DE.php' 				=> '/mindestens (\d+) Zeichen/',
 ] as $minPwFile => $minPwPattern ) {
 	preg_match_all( $minPwPattern, (string) file_get_contents( __DIR__. '/../_admin/'. $minPwFile ), $minPwMatch );
 	$minPwShown[$minPwFile] = array_values( array_unique( array_map( 'intval', $minPwMatch[1] ) ) );
+}
+/*	The help of each password field the two scripts draw names the rule in numbers: what is not the most bytes of a password
+	(Auth::PASSWORD_MAX_BYTES, held below) is the minimum. Read by the key, whatever the words around the numbers are	*/
+foreach( [ 'en_US', 'de_DE' ] as $minPwLocale ) {
+	$minPwWords = (array) include __DIR__. '/../_admin/Nino/Modules/Users/text/'. $minPwLocale. '.php';
+	$minPwNumbers = [];
+	foreach( [ '[[/_admin/users/hint/password]]', '[[/_admin/users/hint/newpw]]', '[[/_admin/recoverypw/hint/new]]' ] as $minPwKey ) {
+		preg_match_all( '/\d+/', (string) ( $minPwWords[$minPwKey] ?? '' ), $minPwMatch );
+		$minPwNumbers = array_merge( $minPwNumbers, array_map( 'intval', $minPwMatch[0] ) );
+	}
+	$minPwShown['Nino/Modules/Users/text/'. $minPwLocale. '.php'] = array_values( array_diff( array_unique( $minPwNumbers ), [ \Nino\Auth::PASSWORD_MAX_BYTES ] ) );
 }
 $recoveryRequest = [ '/nino/http/response' => [ 'statusCode' => 200, 'body' => '' ] ];
 \Nino\Admin\Recovery::handleGet( $appData, $recoveryRequest );
@@ -2460,9 +2511,11 @@ check( 'the style bundle of a fresh starter site is the reset and the stylesheet
 // The look of the fields: the bundle of the form module gives a field the four tokens of the page, the fill by a style query for each word but ground, and the button and the message the radius of the page; the form, its label and its fields have no weight of their own, so that a part that carries .nino-form wins
 $fieldRule = preg_match( '/\n(:where\( \.nino-form \) :where\( input[^{]*\) \{[^}]*\})/', $keysFormBundle, $fieldFound ) === 1 ? $fieldFound[1] : '';
 $submitRule = preg_match( '/\n(\.nino-form-submit \{[^}]*\})/', $keysFormBundle, $submitFound ) === 1 ? $submitFound[1] : '';
-check( 'the form bundle: a field reads --page-field-height, --page-field-line and --page-field-radius, and the button and the message --page-radius',
-	str_contains( $fieldRule, 'min-height: max( 2.75rem, var(--page-field-height) )' ) === true && str_contains( $fieldRule, 'border: var(--page-field-line) solid' ) === true && str_contains( $fieldRule, 'border-radius: var(--page-field-radius)' ) === true
-	&& str_contains( $submitRule, 'border-radius: var(--page-radius)' ) === true && str_contains( $submitRule, '--page-field' ) === false && str_contains( $keysFormBundle, '.nino-is-success > .nino-form-message { padding: var(--page-space-2) var(--page-space-3); border-radius: var(--page-radius); }' ) === true );
+// What the page offers for a field - every token of \Nino\Components::PAGE whose name begins --page-field- - is read by the bundle of the form: a token that no rule reads is a setting without effect
+$fieldTokens = array_values( array_filter( array_keys( \Nino\Components::PAGE ), static fn( string $token ): bool => str_starts_with( $token, '--page-field-' ) === true ) );
+$unreadFieldTokens = array_values( array_filter( $fieldTokens, static fn( string $token ): bool => preg_match( '/'. preg_quote( $token, '/' ). '\\s*[):]/', $keysFormBundle ) !== 1 ) );
+check( 'the form bundle: the rule of a field is there, and every token the page has for a field is read by the bundle'. ( $unreadFieldTokens === [] ? '' : ' - not '. implode( ', ', $unreadFieldTokens ) ),
+	$fieldRule !== '' && $submitRule !== '' && $fieldTokens !== [] && $unreadFieldTokens === [] );
 // The fill is one style query for each word but ground, whose rule - the declarations and the selector, which is the field and nothing else - is as written here
 $fieldSelector = ':where( .nino-form ) :where( input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea )';
 $queries = [];
