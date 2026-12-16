@@ -234,14 +234,22 @@ function world( locale, hash, session ) {
 		[ '/website/contact/uri', '/home/plain', '/company/name', '/template/page-home/welcome', '/template/page-home/a/b/c', '/Template/page-home/a/b', '/template/page_home/a/b', '/_admin/common/word/title', '/nino/dir', 'x' ].every( key => de.U.describeKey( key ).kind === 'free' ) );
 
 	// slugLabel: the vocabulary, a number, a compound, a humanized slug - in the language of the interface
+	// What the vocabulary of a language says for a slug is read from its text file: no word is spelled out here
 	const label = ( w, slug ) => w.U.slugLabel( slug );
-	check( 'slugLabel: a word of the vocabulary', label( de, 'intro' ) === 'Einleitung' && label( en, 'intro' ) === 'Introduction' && label( de, 'accept-all' ) === 'Alle akzeptieren' && label( de, 'line-height' ) === 'Zeilenhöhe' );
-	check( '...<word>-<number>', label( de, 'item-3' ) === 'Eintrag 3' && label( en, 'item-3' ) === 'Item 3' );
-	check( '...the entry of a list: the list and the entry, each a word', label( de, 'category-necessary' ) === 'Kategorie · Notwendig' && label( de, 'unit-day' ) === 'Einheit · Tag' && label( de, 'result-unsubscribe-requested' ) === 'Ergebnis · Abmeldung angefordert' );
-	check( '...what the builder makes of an id and a property: the left side looked up if it is a word, humanized if not', label( de, 'cta-label' ) === 'Cta · Beschriftung' && label( de, 'hero-image-alt' ) === 'Hero image · Alternativtext' && label( de, 'button-label' ) === 'Schaltfläche · Beschriftung' );
-	check( '...the category of a page nothing routes: "Seite" and what follows', label( de, 'page-posts' ) === 'Seite · Beiträge' && label( de, 'page-protected' ) === 'Seite · Geschützter Bereich' && label( de, 'page-newsletter-unsubscribe' ) === 'Seite · Newsletter-Abmeldung' );
-	check( '...a word that is not in the vocabulary, humanized', label( de, 'tagline' ) === 'Tagline' && label( de, 'get-in-touch' ) === 'Get in touch' && label( en, 'tagline' ) === 'Tagline' );
-	check( 'a group has a word of its own', label( de, 'frame-header' ) === workbenchWords( 'de_DE' )['/_admin/common/word/frame-header'] && label( de, 'mail-user' ) === 'Mail an den Besucher' && label( de, 'common' ) === 'Allgemeine Wörter' && label( de, 'company' ) === 'Unternehmen' && label( de, 'mail' ) === 'E-Mail-Versand' );
+	const vocabulary = { de : workbenchWords( 'de_DE' ), en : workbenchWords( 'en_US' ) };
+	const word = ( language, slug ) => vocabulary[language]['/_admin/common/word/'+ slug];
+	const worded = ( language, slugs ) => slugs.every( slug => typeof word( language, slug ) === 'string' && word( language, slug ) !== '' );
+	check( 'slugLabel: a word of the vocabulary', worded( 'de', [ 'intro', 'accept-all', 'line-height' ] ) && worded( 'en', [ 'intro' ] ) && label( de, 'intro' ) === word( 'de', 'intro' ) && label( en, 'intro' ) === word( 'en', 'intro' ) && word( 'de', 'intro' ) !== word( 'en', 'intro' )
+		&& label( de, 'accept-all' ) === word( 'de', 'accept-all' ) && label( de, 'line-height' ) === word( 'de', 'line-height' ) );
+	check( '...<word>-<number>', worded( 'de', [ 'item' ] ) && worded( 'en', [ 'item' ] ) && label( de, 'item-3' ) === word( 'de', 'item' )+ ' 3' && label( en, 'item-3' ) === word( 'en', 'item' )+ ' 3' );
+	check( '...the entry of a list: the list and the entry, each a word', worded( 'de', [ 'category', 'necessary', 'unit', 'day', 'result', 'unsubscribe-requested' ] ) && label( de, 'category-necessary' ) === word( 'de', 'category' )+ ' · '+ word( 'de', 'necessary' )
+		&& label( de, 'unit-day' ) === word( 'de', 'unit' )+ ' · '+ word( 'de', 'day' ) && label( de, 'result-unsubscribe-requested' ) === word( 'de', 'result' )+ ' · '+ word( 'de', 'unsubscribe-requested' ) );
+	check( '...what the builder makes of an id and a property: the left side looked up if it is a word, humanized if not', worded( 'de', [ 'label', 'alt', 'button' ] ) && word( 'de', 'cta' ) === undefined && word( 'de', 'hero-image' ) === undefined
+		&& label( de, 'cta-label' ) === 'Cta · '+ word( 'de', 'label' ) && label( de, 'hero-image-alt' ) === 'Hero image · '+ word( 'de', 'alt' ) && label( de, 'button-label' ) === word( 'de', 'button' )+ ' · '+ word( 'de', 'label' ) );
+	check( '...the category of a page nothing routes: the word of the page and what follows', worded( 'de', [ 'page', 'posts', 'protected', 'newsletter-unsubscribe' ] ) && label( de, 'page-posts' ) === word( 'de', 'page' )+ ' · '+ word( 'de', 'posts' )
+		&& label( de, 'page-protected' ) === word( 'de', 'page' )+ ' · '+ word( 'de', 'protected' ) && label( de, 'page-newsletter-unsubscribe' ) === word( 'de', 'page' )+ ' · '+ word( 'de', 'newsletter-unsubscribe' ) );
+	check( '...a word that is not in the vocabulary, humanized', word( 'de', 'tagline' ) === undefined && word( 'de', 'get-in-touch' ) === undefined && label( de, 'tagline' ) === 'Tagline' && label( de, 'get-in-touch' ) === 'Get in touch' && label( en, 'tagline' ) === 'Tagline' );
+	check( 'a group has a word of its own', worded( 'de', [ 'frame-header', 'mail-user', 'common', 'company', 'mail' ] ) && [ 'frame-header', 'mail-user', 'common', 'company', 'mail' ].every( slug => label( de, slug ) === word( 'de', slug ) ) );
 	check( 'humanize: capital first letter, hyphens and underscores as spaces', de.U.humanize( 'price_default' ) === 'Price default' && de.U.humanize( 'get-in-touch' ) === 'Get in touch' );
 
 	// isWord: the rule admin-text-smoke holds the shipped keys to, as a function of the workbench - a word, <word>-<number>, or two words with a hyphen between them

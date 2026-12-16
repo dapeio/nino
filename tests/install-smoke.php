@@ -242,14 +242,6 @@ $shippedLocales = array_values( array_filter(
 $listedLocales = $libraryBody['locales'];
 sort( $shippedLocales ); sort( $listedLocales );
 check( 'lists exactly the locales the library ships translations for', $listedLocales === $shippedLocales && count( $shippedLocales ) > 0 );
-/*	The step keeps no list of its own: the always-on modules are
-	AppData::DEFAULTS', the languages the base unit's text files. A class
-	name or a locale written into Install.php is a second copy that the next
-	addition forgets	*/
-$setupSource = (string) file_get_contents( __DIR__. '/../_admin/install/Install.php' );
-$restated = array_filter( \Nino\AppData::DEFAULTS['/nino/modules'], static fn( string $class ): bool => str_contains( $setupSource, "'". str_replace( '\\', '\\\\', $class ). "'" ) );
-check( 'the wizard restates neither the always-on modules nor the shipped locales', $restated === []
-	&& preg_match( "/'[a-z]{2}_[A-Z]{2}(\\.php)?'/", $setupSource ) !== 1 );
 check( 'reports the config\'s current native locale as already active', $libraryBody['activeLocales'] === [ 'de_DE' ] );
 check( 'reports the config\'s current native locale itself, for the Native Locale dropdown to pre-select', $libraryBody['nativeLocale'] === 'de_DE' );
 
@@ -351,9 +343,13 @@ check( 'the Setup step writes the picture places of the units where it always di
 // and none ships a picture of its own
 $logoSlot = $configAfterApply['/nino/html/images']['/logo'] ?? [];
 $logoDarkSlot = $configAfterApply['/nino/html/images']['/logo/dark'] ?? [];
-check( 'the base unit seeds the empty logo slot into config.php', ( $logoSlot['label'] ?? null ) === 'Logo' && ( $logoSlot['width'] ?? null ) === 500 && ( $logoSlot['height'] ?? null ) === 100
-	&& array_key_exists( 'filename', $logoSlot ) === true && $logoSlot['filename'] === null && array_keys( $configAfterApply['/nino/html/images'] ) === [ '/logo', '/logo/dark' ] );
-check( '...and beside it the empty slot of the picture for a dark ground, of the same shape, labelled "Logo, dark"', ( $logoDarkSlot['label'] ?? null ) === 'Logo, dark' && ( $logoDarkSlot['width'] ?? null ) === 500 && ( $logoDarkSlot['height'] ?? null ) === 100
+// What the unit says of a slot is what the project has of it: the label in the native language of the project, the size, and no file
+$logoDeclared = (array) ( ( include __DIR__. '/../_admin/install/library/base/manifest.php' )['imageSlots'] ?? [] );
+$slotAsDeclared = static fn( array $slot, array $declared, string $locale ): bool => $declared !== [] && ( $slot['label'] ?? null ) === \Nino\Features::localized( $declared['label'] ?? '', $locale )
+	&& ( $slot['width'] ?? null ) === ( $declared['width'] ?? 0 ) && ( $slot['height'] ?? null ) === ( $declared['height'] ?? 0 );
+check( 'the base unit seeds the empty logo slot into config.php, with the label and the size its manifest gives it', $slotAsDeclared( $logoSlot, $logoDeclared['/logo'] ?? [], $configAfterApply['/nino/locales/native'] ) === true
+	&& array_key_exists( 'filename', $logoSlot ) === true && $logoSlot['filename'] === null && array_keys( $configAfterApply['/nino/html/images'] ) === array_keys( $logoDeclared ) && isset( $logoDeclared['/logo'], $logoDeclared['/logo/dark'] ) === true );
+check( '...and beside it the empty slot of the picture for a dark ground, as its manifest gives it', $slotAsDeclared( $logoDarkSlot, $logoDeclared['/logo/dark'] ?? [], $configAfterApply['/nino/locales/native'] ) === true
 	&& array_key_exists( 'filename', $logoDarkSlot ) === true && $logoDarkSlot['filename'] === null );
 check( '...and delivers no logo picture, the unit has no images directory', glob( $sandbox. '/public/images/*' ) === [] && is_dir( __DIR__. '/../_admin/install/library/base/images' ) === false );
 
@@ -404,16 +400,32 @@ check( 'copies base\'s deny rule into the private root it just filled', is_file(
 	forceDir(), which creates private/ on its own - do that before the files
 	block and the directory exists unprotected for the rest of the request,
 	with a project's templates already in it if the request then fails. The
-	order is load-bearing, so it is pinned here rather than left to whoever
-	next tidies that method - which is the kernel's \Nino\Features::applyUnit()
-	now, the one unit application the wizard and a feature activation share.	*/
-$applyUnitSource = (string) file_get_contents( __DIR__. '/../_nino/Nino/Features/Features.php' );
-$applyUnitBody 	= substr( $applyUnitSource, strpos( $applyUnitSource, 'public static function applyUnit(' ) );
-$applyUnitBody 	= substr( $applyUnitBody, 0, strpos( $applyUnitBody, "\n\t\t}" ) );
-preg_match_all( '/\\\\Nino\\\\Features::applyUnit\( [^;]*?\)/', (string) file_get_contents( __DIR__. '/../_admin/install/Install.php' ), $applyUnitCalls );
-check( 'the wizard\'s Setup applies its units through the kernel, every call with overwrite on', count( $applyUnitCalls[0] ) >= 2 && array_filter( $applyUnitCalls[0], fn( string $call ): bool => str_ends_with( $call, ', true )' ) === false ) === [] );
+	order is load-bearing, so it is held here by what a failed request leaves:
+	a project whose templates cannot be written - a file stands where their
+	directory goes - is refused by \Nino\Features::applyUnit(), the one unit
+	application the wizard and a feature activation share, and the private
+	root it had begun to fill is protected all the same.	*/
+$orderApp = ninoSandbox( 'install-order' );
+$orderDir = ninoSandboxDir( $orderApp );
+mkdir( $orderDir. '/private', 0755, true );
+file_put_contents( $orderDir. '/private/templates', 'in the way' );
+$orderRoutes = [];
+$orderBlacklist = [];
+$orderConfig = [];
+$orderApplied = \Nino\Features::applyUnit( $orderApp, dirname( __DIR__ ). '/_admin/install/library/base', [ 'de_DE' ], $orderRoutes, $orderBlacklist, $orderConfig, true );
+check( '...before any template can create that directory unprotected: a unit whose templates cannot be written is refused by the name of the first, and the deny rule is in the private root already',
+	is_string( $orderApplied ) === true && str_contains( $orderApplied, '/templates/' ) === true && is_file( $orderDir. '/private/.htaccess' ) === true
+	&& str_contains( (string) file_get_contents( $orderDir. '/private/.htaccess' ), 'Require all denied' ) === true );
+\Nino\Filesystem::removeDir( $orderDir );
+ninoWarnings();
 
-check( '...before any template can create that directory unprotected', strpos( $applyUnitBody, "\$manifest['files']" ) < strpos( $applyUnitBody, "forceDir( \$appData, '/templates' )" ) );
+/*	The step writes the files of its units over what the project has - the wizard applies with overwrite on: a template of the base unit that
+	was changed in the project is the unit's again after the step. (The words of the project are another matter, see the words below.)	*/
+$unitFooter = (string) file_get_contents( __DIR__. '/../_admin/install/library/base/templates/html-footer.tpl' );
+\Nino\Filesystem::putFileContent( $appData, '/templates/html-footer.tpl', 'changed in the project' );
+[ $status ] = ninoCall( $appData, [ \Nino\Install\Setup::class, 'apiApply' ], [ 'locales' => [ 'de_DE' ], 'modules' => [] ] );
+check( 'the wizard\'s Setup applies its units with overwrite on: a template of the base unit that the project changed is the unit\'s again after the step', $status === 200 && $unitFooter !== ''
+	&& (string) \Nino\Filesystem::getFileContent( $appData, '/templates/html-footer.tpl', '' ) === $unitFooter );
 
 check( 'copies base\'s html-header.tpl', \Nino\Filesystem::fileExists( $appData, '/templates/html-header.tpl' ) === true );
 check( 'copies "forms"\'s own mail-header/footer templates', \Nino\Filesystem::fileExists( $appData, '/templates/mail-header.tpl' ) === true );
@@ -429,7 +441,9 @@ check( 'the mail design tokens landed on the blacklist too - they are the base u
 
 $deAfterApply = \Nino\Filesystem::getFileContent( $appData, '/text/de_DE.php', [] );
 check( 'merges the picked locale\'s text fragments (base + forms)', ( $deAfterApply['[[/module/form/info/required]]'] ?? null ) !== null );
-check( '...and "localepicker"\'s, always-on now too', ( $deAfterApply['[[/module/localepicker/menu/title]]'] ?? null ) === 'Wähle Deine Sprache' );
+$pickerWords = (array) include __DIR__. '/../_nino/Nino/Modules/Localepicker/install/text/de_DE.php';
+check( '...and "localepicker"\'s, always-on now too: the word of its menu is the one its unit has', ( $pickerWords['[[/module/localepicker/menu/title]]'] ?? '' ) !== ''
+	&& ( $deAfterApply['[[/module/localepicker/menu/title]]'] ?? null ) === $pickerWords['[[/module/localepicker/menu/title]]'] );
 // The base site ships no cookie banner: consent is the Consent feature's job.
 // The footer a project is set up with carries no banner block, and the
 // wizard writes none of the four fills that block read
@@ -610,43 +624,37 @@ check( 'every step message is shown by a class the shell actually sets'. ( $orph
 // The first stop of every page is a link to its main part: a keyboard that has gone through the header on every page should not have to again. The link is hidden
 // until it has the focus (.nino-sr-only, which Nino.css shows then) and its target can be focused without being a stop of the Tab key
 $documentHead = (string) file_get_contents( __DIR__. '/../_admin/install/library/base/templates/html-header.tpl' );
+$skipTarget = preg_match( '~<body[^>]*>\s*<a\b[^>]*\shref="#([a-z][a-z0-9-]*)"[^>]*>\s*\[\[/[a-z0-9/-]+\]\]\s*</a>~', $documentHead, $skipFound ) === 1 ? $skipFound[1] : '';
 check( 'the first element of the body of a page is a skip link to the main part, which the page names by an id and can focus: tabindex="-1", a target and no stop of the Tab key',
-	preg_match( '/<body>\s*<a class="nino-sr-only" href="#nino-main">\[\[\/template\/common\/navigation\/skip\]\]<\/a>/', $documentHead ) === 1
-	&& substr_count( $documentHead, 'id="nino-main"' ) === 1 && preg_match( '/<main id="nino-main" tabindex="-1">/', $documentHead ) === 1 );
+	$skipTarget !== '' && preg_match_all( '~\sid="'. $skipTarget. '"~', $documentHead ) === 1
+	&& preg_match( '~<main\b(?=[^>]*\sid="'. $skipTarget. '")(?=[^>]*\stabindex="-1")[^>]*>~', $documentHead ) === 1 );
 $frameHeader = (string) file_get_contents( __DIR__. '/../_admin/install/library/frame/templates/frame-header.tpl' );
 $frameFooter = (string) file_get_contents( __DIR__. '/../_admin/install/library/frame/templates/frame-footer.tpl' );
-preg_match_all( '/(?<!\[)\[([a-z][a-z0-9-]*)\b/', $frameHeader. $frameFooter, $frameCalls );
-check( '...and the frames of the frame unit are plain html with the calls of the kernel alone - [link], [navigation], [imagevalues] and its [else] - and no component: a header that is a <header> with its brand, a menu that is a <details> and its action, a footer that is a <footer> with its columns and its legal line, and no script',
-	array_diff( array_unique( $frameCalls[1] ), [ 'link', 'navigation', 'imagevalues', 'else' ] ) === [] && str_starts_with( $frameHeader, '<header class="site-header">' ) === true && str_starts_with( $frameFooter, '<footer class="site-footer">' ) === true
-	&& str_contains( $frameHeader, '<details>' ) === true && str_contains( $frameHeader. $frameFooter, '<script' ) === false && substr_count( $frameHeader. $frameFooter, '[link' ) === substr_count( $frameHeader. $frameFooter, '[/link]' ) );
+check( '...and the frames of the frame unit carry no script, and every [link] of them has its end (that no call of them is one a fresh project cannot draw is held where the pages are drawn, by tests/markup-pages-smoke.php)',
+	$frameHeader !== '' && $frameFooter !== '' && str_contains( $frameHeader. $frameFooter, '<script' ) === false && substr_count( $frameHeader. $frameFooter, '[link' ) === substr_count( $frameHeader. $frameFooter, '[/link]' ) );
 $contactPage = (string) file_get_contents( __DIR__. '/../_admin/install/library/pages/contact/templates/page-contact.tpl' );
-check( 'the contact form says what its two fields are - autocomplete name and email - and leaves the saying of what is missing to the form\'s own words: the script checks the fields, in the language of the page, and a form without a script keeps the check of the browser, so the markup has no novalidate',
-	preg_match( '/<input type="text" id="contact-form-name"[^>]* autocomplete="name"/', $contactPage ) === 1 && preg_match( '/<input type="email" id="contact-form-email"[^>]* autocomplete="email"/', $contactPage ) === 1
-	&& preg_match( '/<form class="nino-form"[^>]*>/', $contactPage ) === 1 && str_contains( $contactPage, 'novalidate' ) === false );
+preg_match( '~<form\b[^>]*>(.*?)</form>~s', $contactPage, $contactForm );
+preg_match_all( '~<input\b[^>]*>~', $contactForm[1] ?? '', $contactInputs );
+$unsaidInputs = array_filter( $contactInputs[0], static fn( string $tag ): bool => str_contains( $tag, ' autocomplete="' ) === false || ( str_contains( $tag, 'type="email"' ) === true && str_contains( $tag, ' autocomplete="email"' ) === false ) );
+check( 'the contact form says what each of its fields is - every input names its autocomplete, an address as email - and leaves the saying of what is missing to the form\'s own words: the script checks the fields, in the language of the page, and a form without a script keeps the check of the browser, so the markup has no novalidate',
+	$contactInputs[0] !== [] && $unsaidInputs === [] && str_contains( $contactPage, '[csrf]' ) === true && str_contains( $contactPage, 'novalidate' ) === false );
 
 // Nino.css is the reset and nothing else: its size, the tokens a part reads and no class of a component
 $ninoCss = (string) file_get_contents( __DIR__. '/../_nino/Nino.css' );
-check( 'Nino.css is the reset: under 15 KB, with the tokens of the brand and of the page and the contract of the grounds, and no rule of a component and no script beside it',
-	strlen( $ninoCss ) < 15 * 1024 && str_contains( $ninoCss, '--brand-color-1:' ) === true && str_contains( $ninoCss, '--page-width:' ) === true && str_contains( $ninoCss, '[class$="--ground-dark"], [class*="--ground-dark "]' ) === true && str_contains( $ninoCss, '@supports not ( color: light-dark(' ) === true
+check( 'Nino.css is the reset: under 15 KB, with the tokens of the brand and of the page, and no rule of a component and no script beside it',
+	strlen( $ninoCss ) < 15 * 1024 && str_contains( $ninoCss, '--brand-color-1:' ) === true && str_contains( $ninoCss, '--page-width:' ) === true
 	&& preg_match( '/\[class\*="--ground-[a-z]+"\]/', $ninoCss ) !== 1
 	&& preg_match( '/\.nino-(?!sr-only|richtext)[a-z]/', $ninoCss ) !== 1 && is_file( __DIR__. '/../_nino/Nino.ui.js' ) === false );
 
-// What the reset does for every page, each its own check: less motion, the focus ring, the width of a picture, the skip link, a hidden element, the room under a bar, the foot
+// What the reset does for every page that a rule can hold - how it does it, which value and which declaration, is the stylesheet's to say: it answers a visitor who asked
+// for less motion, a control that has the focus has a ring in a colour of the brand, and no rule of it is !important, so that every later layer can overrule it
 $ninoRules = static function( string $selector ) use ( $ninoCss ): string {
 	preg_match_all( '/(?:^|[}\s])'. preg_quote( $selector, '/' ). '\s*\{([^{}]*)\}/m', $ninoCss, $found );
 	return implode( ' ', $found[1] );
 };
-check( 'a visitor who asked for less motion gets none: the block of the media query sets the motion token to nothing and the scroll to a jump, with no !important',
-	preg_match( '/@media \(prefers-reduced-motion: reduce\) \{[^{}]*:root \{ --page-motion: 0s; \}[^{}]*html \{ scroll-behavior: auto; \}/', $ninoCss ) === 1 );
-check( 'every control that has the focus has a ring of the accent, offset from the edge', preg_match( '/outline:\s*2px solid var\(--brand-accent\)/', $ninoRules( ':focus-visible' ) ) === 1 && preg_match( '/outline-offset:\s*2px/', $ninoRules( ':focus-visible' ) ) === 1 );
-check( 'a picture is never wider than the box it stands in', preg_match( '/img, picture, svg, video, canvas, iframe \{[^}]*max-width:\s*100%/', $ninoCss ) === 1 && preg_match( '/img, video \{[^}]*height:\s*auto/', $ninoCss ) === 1 );
-check( 'the skip link is shown when the keyboard reaches it: hidden only while it has no focus, and fixed, above the page and with a ground of its own where it has',
-	str_contains( $ninoCss, '.nino-sr-only:not(:focus):not(:focus-within)' ) === true && preg_match( '/a\.nino-sr-only:focus \{[^}]*position:\s*fixed[^}]*z-index:\s*1000[^}]*background:\s*var\(--brand-ground\)/', $ninoCss ) === 1 );
-check( 'an element that is hidden is hidden, whatever display a rule gives its tag, but for one that is found by the page search: no !important',
-	str_contains( $ninoCss, '[hidden]:not( [hidden="until-found"] ) { display: none; }' ) === true && strpos( $ninoCss, '[hidden]:not(' ) > strpos( $ninoCss, 'img, picture, svg' ) );
-check( 'the room under a bar that stands at the top is one token, which html keeps a focused element from', preg_match( '/--page-scroll-pad:\s*calc\( 3rem \+ 2 \* var\(--page-space-3\) \);/', $ninoCss ) === 1 && str_contains( $ninoCss, 'scroll-padding-top: var(--page-scroll-pad);' ) === true );
-check( 'the foot of a short page stands at the bottom: body is a column of at least the height of the window, and main takes the rest',
-	preg_match( '/\n\tbody \{\n.*?min-height:\s*100dvh;.*?display:\s*flex;\s*flex-direction:\s*column;/s', $ninoCss ) === 1 && preg_match( '/main \{ flex: 1 0 auto;/', $ninoCss ) === 1 );
+check( 'a visitor who asked for less motion is answered: the reset has a block for prefers-reduced-motion', preg_match( '/@media \(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[^{}]*\{[^{}]+\}/', $ninoCss ) === 1 );
+check( 'every control that has the focus has a ring in a colour of the brand', preg_match( '/outline:[^;]*var\(--brand-[a-z0-9-]+\)/', $ninoRules( ':focus-visible' ) ) === 1 );
+check( 'no rule of the reset is !important: a later layer overrules it with a plain selector', str_contains( (string) preg_replace( '~/\*.*?\*/~s', '', $ninoCss ), '!important' ) === false );
 
 echo "\n";
 

@@ -23,6 +23,8 @@ sandbox.window = sandbox;
 sandbox.Nino = { content : { getText : function( key ) { return fills( '_admin/text/en_US.php' )[key] ?? '' } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 const adminUi = sandbox.Nino.adminUi;
+// A word of the bar, as the text file of the workbench has it: none is spelled out here
+const shipped = name => { const said = fills( '_admin/text/en_US.php' )['/_admin/common/savebar/'+ name]; if( typeof said !== 'string' || said === '' ) throw new Error( 'no word for the save bar: '+ name ); return said };
 
 const refreshed = [];
 sandbox.Nino.admin = { dirty : { refresh : function() { refreshed.push(1) } } };
@@ -56,12 +58,12 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 
 	check( 'the bar is an action bar of the system: the state, the status line, the buttons of the caller, then Restore and Save', w.bar.el.className.split(' ').includes('nino-admin-actionbar') === true
 		&& w.bar.el.children[0] === w.bar.state && w.bar.el.children[1] === w.bar.line.element && names( w.bar ).join() === '↶,Restore last backup,Save' );
-	check( '...the status line is a status that is announced, the state a word and a mark', w.bar.line.element.getAttribute('role') === 'status' && w.bar.line.element.getAttribute('aria-live') === 'polite' && w.bar.state.textContent === '✓ Saved' );
+	check( '...the status line is a status that is announced, the state a word and a mark', w.bar.line.element.getAttribute('role') === 'status' && w.bar.line.element.getAttribute('aria-live') === 'polite' && w.bar.state.textContent === '✓ '+ shipped('saved') );
 	check( 'at the start there is nothing to save and no last state: Save is off and Restore is not on the screen', w.bar.save.disabled === true && w.bar.restore.hidden === true );
 	check( 'a button of the caller is a button with its name, and is the caller\'s to enable', w.bar.buttons.undo.getAttribute('aria-label') === 'Undo' && ( fire( w.bar.buttons.undo, 'click' ), w.pressed.join() === 'undo' ) );
 
 	w.bar.set( { dirty : true } );
-	check( 'a change turns the state to "Changed" with its mark - never the colour alone - and Save on', w.bar.state.textContent === '● Changed' && w.bar.state.dataset.state === 'warn' && w.bar.save.disabled === false );
+	check( 'a change turns the state to "Changed" with its mark - never the colour alone - and Save on', w.bar.state.textContent === '● '+ shipped('changed') && shipped('changed') !== shipped('saved') && w.bar.state.dataset.state === 'warn' && w.bar.save.disabled === false );
 	check( '...and the shell is told, where it has a registry of unsaved input', refreshed.length > 0 );
 }
 
@@ -91,7 +93,7 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 	const w = build();
 
 	w.bar.set( { dirty : true, restorable : true } );
-	check( 'Restore is on the screen once there is a last state, and waits while changes are unsaved, with the reason as its title', w.bar.restore.hidden === false && w.bar.restore.disabled === true && w.bar.restore.title === 'Save or discard your changes first.' );
+	check( 'Restore is on the screen once there is a last state, and waits while changes are unsaved, with the reason as its title', w.bar.restore.hidden === false && w.bar.restore.disabled === true && w.bar.restore.title === shipped('restore-hint') );
 
 	w.bar.set( { dirty : false } );
 	fire( w.bar.restore, 'click' );
@@ -119,7 +121,7 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 
 	fire( w.bar.save, 'click' );
 	w.saves.shift()( true );
-	check( 'a save that ends well is "Saved", on the line and in the state, and Save is off again', w.bar.line.state === 'saved' && w.bar.state.textContent === '✓ Saved' && w.bar.save.disabled === true );
+	check( 'a save that ends well is "Saved", on the line and in the state, and Save is off again', w.bar.line.state === 'saved' && w.bar.state.textContent === '✓ '+ shipped('saved') && w.bar.save.disabled === true );
 
 	w.bar.set( { dirty : true } );
 	fire( w.bar.save, 'click' );
@@ -173,15 +175,15 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 	w.bar.set( { dirty : false, calm : 'Not the active theme', kind : 'warn' } );
 	check( 'a quiet word with the kind warn is a warning: the colour of a change, the sentence and no check mark', w.bar.state.textContent === 'Not the active theme' && w.bar.state.dataset.state === 'warn' && w.bar.state.hidden === false );
 	w.bar.set( { dirty : true } );
-	check( '...a change takes it over with the mark of a change', w.bar.state.textContent === '\u25CF Changed' && w.bar.state.dataset.state === 'warn' );
+	check( '...a change takes it over with the mark of a change', w.bar.state.textContent === '\u25CF '+ shipped('changed') && w.bar.state.dataset.state === 'warn' );
 	w.bar.set( { dirty : false } );
 	check( '...and when the changes are gone the warning is back', w.bar.state.textContent === 'Not the active theme' && w.bar.state.dataset.state === 'warn' );
 	w.bar.set( { dirty : false, calm : 'Applied' } );
 	check( '...the next quiet word without the kind is a quiet one with its mark', w.bar.state.textContent === '\u2713 Applied' && w.bar.state.dataset.state === 'muted' );
 	w.bar.set( { dirty : false, calm : '', kind : 'warn' } );
-	check( '...and a kind beside no word says nothing: the saved one', w.bar.state.textContent === '\u2713 Saved' && w.bar.state.dataset.state === 'ok' );
+	check( '...and a kind beside no word says nothing: the saved one', w.bar.state.textContent === '\u2713 '+ shipped('saved') && w.bar.state.dataset.state === 'ok' );
 	w.bar.set( { dirty : false, calm : '' } );
-	check( 'and with no word it is the saved one', w.bar.state.textContent === '\u2713 Saved' && w.bar.state.dataset.state === 'ok' );
+	check( 'and with no word it is the saved one', w.bar.state.textContent === '\u2713 '+ shipped('saved') && w.bar.state.dataset.state === 'ok' );
 }
 
 {

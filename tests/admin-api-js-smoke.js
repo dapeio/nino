@@ -274,16 +274,21 @@ function errorText( locale, status, response, key ) {
 	return s.Nino.adminUi.api.errorText( status, response, key );
 }
 
-check( 'a code the interface has words for is said in them, with its params', errorText( 'en_US', 400, { error : 'image too large', code : 'image_too_large', params : [ 8 ] } ) === 'The image is larger than 8 MB.' );
-check( '...in German too', errorText( 'de_DE', 400, { error : 'x', code : 'image_too_many_pixels', params : [ 20 ] } ) === 'Das Bild hat mehr als 20 Megapixel.' );
+// What the text file of a language says for a key, with its params put in the way the workbench puts them in: no sentence is spelled out here
+function worded( locale, key, ...params ) {
+	return sandboxFor( locale ).Nino.adminUi.format( TEXT[locale][key], ...params );
+}
+
+check( 'a code the interface has words for is said in them, with its params', errorText( 'en_US', 400, { error : 'image too large', code : 'image_too_large', params : [ 8 ] } ) === worded( 'en_US', '/_admin/error/image_too_large', 8 ) && worded( 'en_US', '/_admin/error/image_too_large', 8 ).includes( '8' ) );
+check( '...in German too', errorText( 'de_DE', 400, { error : 'x', code : 'image_too_many_pixels', params : [ 20 ] } ) === worded( 'de_DE', '/_admin/error/image_too_many_pixels', 20 ) && worded( 'de_DE', '/_admin/error/image_too_many_pixels', 20 ).includes( '20' ) );
 check( '...without the status number: the sentence says what happened', errorText( 'en_US', 413, { error : 'x', code : 'upload_too_large', params : [ 2 ] } ).includes( '(413)' ) === false );
-check( 'a 403 "not allowed" is told in the sentence of the workbench, in both languages, without the status number and the English word of the server', errorText( 'en_US', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === 'Your account doesn\'t have permission for this. Reload the page to see your current permissions.'
-	&& errorText( 'de_DE', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === 'Dafür fehlt Deinem Konto die Berechtigung. Lade die Seite neu, um Deine aktuellen Rechte zu sehen.' );
-check( 'params are never read as replacement patterns', errorText( 'en_US', 400, { error : 'x', code : 'image_too_large', params : [ '$&' ] } ) === 'The image is larger than $& MB.' );
+check( 'a 403 "not allowed" is told in the sentence of the workbench, in both languages, without the status number and the English word of the server', errorText( 'en_US', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === TEXT.en_US['/_admin/error/not_allowed'] && TEXT.en_US['/_admin/error/not_allowed'] !== TEXT.de_DE['/_admin/error/not_allowed'] && /403|not allowed/.test( TEXT.en_US['/_admin/error/not_allowed'] ) === false
+	&& errorText( 'de_DE', 403, { error : 'not allowed', code : 'not_allowed' }, '/_admin/common/error/save' ) === TEXT.de_DE['/_admin/error/not_allowed'] && /403|not allowed/.test( TEXT.de_DE['/_admin/error/not_allowed'] ) === false );
+check( 'params are never read as replacement patterns', errorText( 'en_US', 400, { error : 'x', code : 'image_too_large', params : [ '$&' ] } ) === TEXT.en_US['/_admin/error/image_too_large'].split( '%s' ).join( '$&' ) );
 check( 'a code without words falls to the server\'s own message, with the status', errorText( 'en_US', 400, { error : 'a veto the project wrote', code : 'no_such_code_yet' }, '/_admin/common/error/save' ) === '(400) a veto the project wrote' );
-check( 'a body without a message falls to the panel\'s own sentence, with the status', errorText( 'en_US', 500, null, '/_admin/common/error/save' ) === '(500) Couldn\'t save. Try again in a moment.' );
+check( 'a body without a message falls to the panel\'s own sentence, with the status', errorText( 'en_US', 500, null, '/_admin/common/error/save' ) === '(500) '+ TEXT.en_US['/_admin/common/error/save'] );
 check( '...a key or literal text alike', errorText( 'en_US', 500, {}, 'Could not do that.' ) === '(500) Could not do that.' );
-check( '...and the generic request failure when it has neither', errorText( 'en_US', 502, undefined ) === '(502) The request failed. Try again in a moment.' );
+check( '...and the generic request failure when it has neither', errorText( 'en_US', 502, undefined ) === '(502) '+ TEXT.en_US['/_admin/common/error/request'] );
 check( 'a request that never arrived is told as that, without a status', errorText( 'en_US', 500, { code : 'offline' }, '/_admin/common/error/save' ) === TEXT.en_US['/_admin/common/error/offline'] );
 // Sentences under every form a code could take, so that a lookup that is made shows: only a hyphen is let into a code besides the letters, digits and underscores
 [ 'probe_files-many', 'a/b', 'a.b', '../x', 'a[[b', 'A', 'a b', '-a', '_a', 'a-' ].forEach( code => { TEXT.en_US['/_admin/error/'+ code] = 'SENTENCE %s' } );
@@ -318,7 +323,7 @@ status.bind( form );
 status.saved( new Date( 2026, 0, 5, 9, 4 ) );
 check( 'saved: an empty line with its data-state and a polite status role', line.textContent === '' && line.dataset.state === 'saved' && line.attributes.role === 'status' && line.attributes['aria-live'] === 'polite' && line.classList.contains('nino-admin-status') );
 fire( form, 'input' );
-check( 'typing into the form turns saved into unsaved changes', line.dataset.state === 'dirty' && line.textContent === 'Unsaved changes' );
+check( 'typing into the form turns saved into unsaved changes', line.dataset.state === 'dirty' && line.textContent === TEXT.en_US['/_admin/common/msg/dirty'] );
 const upload = element('input');
 upload.type = 'file';
 status.saved( new Date( 2026, 0, 5, 9, 4 ) );
@@ -363,9 +368,9 @@ status.saved( new Date( 2026, 0, 5, 9, 4 ) );
 fire( form, 'input', { target : pw } );
 status.saving();
 fire( form, 'change' );
-check( 'a save in flight stays "saving" whatever is typed', line.dataset.state === 'saving' && line.textContent === 'Saving …' );
+check( 'a save in flight stays "saving" whatever is typed', line.dataset.state === 'saving' && line.textContent === TEXT.en_US['/_admin/common/msg/saving'] );
 status.saved( new Date( 2026, 0, 5, 9, 5 ) );
-check( '...but what was typed meanwhile is not in what was saved: the line ends in unsaved changes', line.dataset.state === 'dirty' && line.textContent === 'Unsaved changes' );
+check( '...but what was typed meanwhile is not in what was saved: the line ends in unsaved changes', line.dataset.state === 'dirty' && line.textContent === TEXT.en_US['/_admin/common/msg/dirty'] );
 status.saving();
 status.saved( new Date( 2026, 0, 5, 9, 6 ) );
 check( 'a save nothing was typed during ends in saved, as before', line.dataset.state === 'saved' && line.textContent === '' );
@@ -382,11 +387,11 @@ status.saved( new Date( 2026, 0, 5, 9, 8 ) );
 check( '...as is what was typed during a save that failed, once the next save starts', line.dataset.state === 'saved' );
 
 status.error( 401, { error : 'wrong current password', code : 'wrong_password', field : 'currentPassword' }, '/_admin/users/error/save' );
-check( 'an error says what failed, as an alert', line.dataset.state === 'error' && line.textContent === 'The current password is wrong.' && line.attributes.role === 'alert' && line.attributes['aria-live'] === 'assertive' );
+check( 'an error says what failed, as an alert', line.dataset.state === 'error' && line.textContent === TEXT.en_US['/_admin/error/wrong_password'] && line.attributes.role === 'alert' && line.attributes['aria-live'] === 'assertive' );
 check( '...marks the field the server named (by name or data-field) invalid and focuses it', pw.attributes['aria-invalid'] === 'true' && pw.focused === true && mail.attributes['aria-invalid'] === undefined );
 fire( pw, 'input' );
 check( '...and lets it go at the next thing typed', pw.attributes['aria-invalid'] === undefined );
-check( '...while the refusal itself stays on screen until the next save', line.dataset.state === 'error' && line.textContent === 'The current password is wrong.' );
+check( '...while the refusal itself stays on screen until the next save', line.dataset.state === 'error' && line.textContent === TEXT.en_US['/_admin/error/wrong_password'] );
 
 status.error( 400, { error : 'x', code : 'users_invalid_mail', field : 'mail' } );
 check( 'a field is found by data-field too', mail.attributes['aria-invalid'] === 'true' );

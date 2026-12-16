@@ -289,7 +289,7 @@ console.log( '\nthe icon "[ ]" and the dialog\n' );
 	check( 'a multi-line field of an account that may edit it has the icon, named for what it shows', ( () => {
 		const field = w.ui.textareaField( { label : 'Text', fills : { editable : true, items : items } } );
 		const icon = iconsOf( field )[0];
-		return iconsOf( field ).length === 1 && icon.attributes['aria-label'] === 'Show available textfills' && icon.className.indexOf('nino-admin-btn-icon--small') !== -1;
+		return iconsOf( field ).length === 1 && icon.attributes['aria-label'] === words['/_admin/common/label/fills'] && words['/_admin/common/label/fills'] !== '' && icon.className.indexOf('nino-admin-btn-icon--small') !== -1;
 	} )() );
 
 	check( '...a field the account may not edit has none, and neither has one that asks for none', iconsOf( w.ui.textareaField( { label : 'Text', fills : { editable : false, items : items } } ) ).length === 0

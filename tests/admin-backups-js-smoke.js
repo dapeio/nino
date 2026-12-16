@@ -251,7 +251,7 @@ check( 'a restore of a backup from another version says where it comes from, in 
 	&& dialogText( dialogs[1] ) === text('/_admin/backups/msg/restored').replace( '%s', when('2024-05-03') ) + ' '+ text('/_admin/error/backups_restored_other_version').replace( '%s', '1.8.0' ).replace( '%s', '1.9.0' ) );
 fire( dialogButtons( dialogs[1] )[0], 'click' );
 check( '...and then does', reloaded === 1 );
-check( '...from the words of the Backups module, which has them for the code', text('/_admin/error/backups_restored_other_version') === 'The backup comes from Nino %s; this is Nino %s.' );
+check( '...from the words of the Backups module, which has them for the code', typeof moduleEn['/_admin/error/backups_restored_other_version'] === 'string' && moduleEn['/_admin/error/backups_restored_other_version'].split( '%s' ).length === 3 );
 
 /*	"Back up now": one more archive on request. It is on the list screen
 	whatever the list holds, off while it runs, and says what it made once
@@ -425,13 +425,13 @@ requests.length = 0;
 panel.init();
 answer( 200, { archives : [ archive('2024-05-03') ], enabled : true, missed : { reason : 'backup source could not be read: data/<b>x</b>.php', code : 'source', file : 'data/<b>x</b>.php', retry : true } } );
 const sourceText = noticeOf().length === 1 ? noticeOf()[0].textContent : '';
-check( 'a missed daily backup that a file could not be read for names the file as text and says that the next request tries once more', noticeOf().length === 1 && noticeOf()[0].children.length === 0 && sourceText.includes( 'data/<b>x</b>.php' ) && sourceText.includes( 'once more' ) );
+check( 'a missed daily backup that a file could not be read for names the file as text and says that the next request tries once more', noticeOf().length === 1 && noticeOf()[0].children.length === 0 && sourceText === text('/_admin/backups/msg/missed-source').replace( '%s', 'data/<b>x</b>.php' ) && text('/_admin/backups/msg/missed-source') !== text('/_admin/backups/msg/missed') );
 
 mount.innerHTML = '';
 requests.length = 0;
 panel.init();
 answer( 200, { archives : [ archive('2024-05-03') ], enabled : true, missed : { reason : 'backup source could not be read: data/x.php', code : 'source', file : 'data/x.php', retry : false } } );
-check( '...and after the second attempt it names the file and says that no more is made today', noticeOf().length === 1 && noticeOf()[0].textContent.includes( 'data/x.php' ) && noticeOf()[0].textContent.includes( 'by itself today' ) && noticeOf()[0].textContent !== sourceText );
+check( '...and after the second attempt it names the file and says that no more is made today', noticeOf().length === 1 && noticeOf()[0].textContent.includes( 'data/x.php' ) && noticeOf()[0].textContent === text('/_admin/backups/msg/missed').replace( '%s', text('/_admin/backups/msg/reason-source').replace( '%s', 'data/x.php' ) ) && noticeOf()[0].textContent !== sourceText );
 
 mount.innerHTML = '';
 requests.length = 0;

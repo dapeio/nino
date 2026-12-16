@@ -23,6 +23,8 @@ sandbox.ResizeObserver = class { constructor( fn ) { this.fn = fn } observe( el 
 sandbox.Nino = { content : { getText : function( key ) { return fills( '_admin/text/en_US.php' )[key] ?? '' } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
 const adminUi = sandbox.Nino.adminUi;
+// A word of the block, as the text file of the workbench has it: none is spelled out here
+const shipped = name => { const said = fills( '_admin/text/en_US.php' )['/_admin/common/split/'+ name]; if( typeof said !== 'string' || said === '' ) throw new Error( 'no word for the split: '+ name ); return said };
 
 function byClass( root, name ) {
 	return findAll( root, function( el ) { return String( el.className ).split(' ').indexOf( name ) !== -1 } );
@@ -74,14 +76,14 @@ const previewPane = byClass( split.el, 'nino-admin-split-preview' )[0];
 check( 'the settings and the preview are two panes, and what was given is in the first', settingsPane === split.settings && previewPane === split.preview && typed( split ).tagName === 'INPUT' );
 check( 'the preview is a frame with a title that says what it shows', split.frame.tagName === 'IFRAME' && split.frame.title === 'The site' && split.frame.getAttribute('src') === '/preview' );
 check( 'the frame has no sandbox unless it is asked for one', split.frame.hasAttribute('sandbox') === false && build( { sandbox : 'allow-scripts' } ).frame.getAttribute('sandbox') === 'allow-scripts' );
-check( 'a frame with no title of its own is named by the word for the preview', build( { preview : { src : '/x' } } ).frame.title === 'Preview' );
+check( 'a frame with no title of its own is named by the word for the preview', build( { preview : { src : '/x' } } ).frame.title === shipped('preview') );
 
 // --- the switch --------------------------------------------------------------------
 
 check( 'the switch is a named group of two buttons, each controlling its pane',
-	byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('role') === 'group' && byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('aria-label') === 'View'
+	byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('role') === 'group' && byClass( split.el, 'nino-admin-split-switch' )[0].getAttribute('aria-label') === shipped('view')
 	&& settingsButton.getAttribute('aria-controls') === settingsPane.id && previewButton.getAttribute('aria-controls') === previewPane.id );
-check( 'it says in words what it switches to', settingsButton.textContent === 'Settings' && previewButton.textContent === 'Preview' );
+check( 'it says in words what it switches to', settingsButton.textContent === shipped('settings') && previewButton.textContent === shipped('preview') && shipped('settings') !== shipped('preview') );
 check( 'the settings are shown to start with, and aria-pressed says so', split.view() === 'settings' && split.el.dataset.view === 'settings' && settingsButton.getAttribute('aria-pressed') === 'true' && previewButton.getAttribute('aria-pressed') === 'false' );
 check( 'the view can start on the preview', build( { view : 'preview' } ).view() === 'preview' );
 
@@ -114,7 +116,7 @@ check( '...and leaves the settings as they are: the same input with what was typ
 const button = findAll( second.preview, function( el ) { return el.tagName === 'BUTTON' } )[0];
 fire( button, 'click' );
 check( 'the button of the preview does the same', given.join() === '/preview,/preview' && events.join() === 'reload,reload' );
-check( '...and has a name, since its face is an icon', button.getAttribute('aria-label') === 'Reload the preview' && button.title === 'Reload the preview' );
+check( '...and has a name, since its face is an icon', button.getAttribute('aria-label') === shipped('reload') && button.title === shipped('reload') );
 const reloadSvg = findAll( button, function( el ) { return String( el.className ).split(' ').indexOf('nino-admin-icon') !== -1 } )[0];
 const reloadPaths = function( svg ) { return findAll( svg, function( el ) { return el.getAttribute('d') !== null } ).map( function( el ) { return el.getAttribute('d') } ).join('|') };
 check( 'the button of the preview is the small icon button of the reload action: refresh-cw, no character', reloadSvg !== undefined && reloadPaths( reloadSvg ) !== '' && reloadPaths( reloadSvg ) === reloadPaths( adminUi.icon('refresh-cw') ) && button.textContent === '' && button.classList.contains('nino-admin-btn-icon') && button.classList.contains('nino-admin-btn-icon--small') && button.classList.contains('nino-admin-previewtools-reload') );
@@ -349,7 +351,7 @@ check( 'the words can be said differently', switchButtons( worded )[0].textConte
 	const barred = build( { fill : true, tools : tool } );
 	check( 'a work surface that is given tools has the bar over its preview, as the view has with no fill: the title first, the tools beside it, the button that loads the preview once more',
 		byClass( barred.preview, 'nino-admin-split-bar' ).length === 1 && barred.preview.children[0] === byClass( barred.preview, 'nino-admin-split-bar' )[0]
-		&& byClass( barred.preview, 'nino-admin-split-bar' )[0].children.length === 3 && byClass( barred.preview, 'nino-admin-split-title' )[0].textContent === 'Preview' && byClass( barred.preview, 'nino-admin-split-bar' )[0].children[2].attributes['aria-label'] === 'Reload the preview' );
+		&& byClass( barred.preview, 'nino-admin-split-bar' )[0].children.length === 3 && byClass( barred.preview, 'nino-admin-split-title' )[0].textContent === shipped('preview') && byClass( barred.preview, 'nino-admin-split-bar' )[0].children[2].attributes['aria-label'] === shipped('reload') );
 	check( '...the place for the tools is the surface\'s own - tools - and holds what was given, and the surface is still a work surface with its frame',
 		barred.tools !== null && barred.tools === byClass( barred.preview, 'nino-admin-split-tools' )[0] && barred.tools.children[0] === tool && barred.el.className.split(' ').includes('nino-admin-split--fill') === true && barred.frame.tagName === 'IFRAME' );
 	const noTools = build( { fill : true, tools : null } );
@@ -399,7 +401,7 @@ check( 'the words can be said differently', switchButtons( worded )[0].textConte
 	check( '...the switch of a narrow view is then between the side column and the preview, named by what the caller says the column holds, and controls those',
 		first.textContent === 'Outline' && first.getAttribute('aria-controls') === bare.aside.el.id && second.getAttribute('aria-controls') === bare.preview.id );
 	check( 'a view with settings keeps its three columns and the word for them', build( { aside : { content : element('div'), label : 'Outline' } } ).el.dataset.bare === undefined
-		&& switchButtons( build( { aside : { content : element('div'), label : 'Outline' } } ) )[0].textContent === 'Settings' );
+		&& switchButtons( build( { aside : { content : element('div'), label : 'Outline' } } ) )[0].textContent === shipped('settings') );
 
 	const alone = adminUi.split( { preview : { src : '/preview' } } );
 	check( 'with neither settings nor a side column the view is the preview alone - on the preview, with no switch that leads to nothing',

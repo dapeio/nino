@@ -263,7 +263,7 @@ console.log('Admin Routes');
 	w.type( w.search(), '' );
 
 	check( 'the bar of the list has one button, the main one: New route', tag( w.bar(), 'button' ).length === 1 && has( w.newButton(), 'nino-admin-btn-primary' ) && w.newButton().textContent === text('/_admin/routes/label/new') );
-	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/routes/label/search') && text('/_admin/routes/label/search') === 'Search routes' );
+	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/routes/label/search') && text('/_admin/routes/label/search') !== '' );
 }
 
 {
@@ -332,7 +332,7 @@ console.log('Admin Routes');
 	w.open( listing( [ '/', '/about', '//evil.example', 'relative' ] ) );
 
 	check( 'a row has three buttons in view - edit first, which the keyboard opens the row by, then up and down - each named, and no menu: there is no fourth', Array.from( w.buttons('/about') ).map( el => el.tagName ).join() === 'BUTTON,BUTTON,BUTTON'
-		&& w.edit('/about').attributes['aria-label'] === 'Edit route “Über uns”' && text('/_admin/routes/row/open') === 'Edit route “%s”' && w.move( '/about', 'up' ) !== undefined && w.move( '/about', 'down' ) !== undefined
+		&& w.edit('/about').attributes['aria-label'] === text('/_admin/routes/row/open').replace( '%s', 'Über uns' ) && text('/_admin/routes/row/open').includes( '%s' ) && w.move( '/about', 'up' ) !== undefined && w.move( '/about', 'down' ) !== undefined
 		&& byClass( w.row('/about'), 'nino-admin-menu' ).length === 0 );
 	check( '...the first row cannot go up, the last cannot go down', w.move( '/', 'up' ).disabled === true && w.move( 'relative', 'down' ).disabled === true && w.move( '/about', 'up' ).disabled === false && w.move( '/', 'down' ).disabled === false );
 
@@ -457,7 +457,7 @@ console.log('Admin Routes');
 	check( '...at an address of its own that is a step of the history, written through the router: #routes/routes/<Element URI>', w.h.hash() === '#routes/routes/%2Fabout' && w.h.index() === position + 1 && w.h.router.marked() === 'routes' );
 	check( '...and says the place among the rows of the table: 2 of 3', byClass( d, 'nino-admin-record-count' )[0].textContent === '2 of 3' && text('/_admin/common/record/position') === '%s of %s' );
 	check( '...the focus is in the first field: the Element URI', w.focused() === w.field( d, 'uri' ) );
-	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/prev') ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/next') ) && text('/_admin/routes/record/prev') === 'Previous route' );
+	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/prev') ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/routes/record/next') ) && text('/_admin/routes/record/prev') !== '' && text('/_admin/routes/record/prev') !== text('/_admin/routes/record/next') );
 
 	check( 'the form is novalidate, has exactly one main button - Save, at the right - and Delete route at the left, and Save and continue, and no Cancel', w.form( d ).noValidate === true
 		&& tag( d, 'button' ).filter( b => has( b, 'nino-admin-btn-primary' ) ).length === 1 && w.button( d, '/_admin/common/label/save' ) !== undefined && has( w.button( d, '/_admin/common/label/save' ), 'nino-admin-btn-primary' )
@@ -1122,15 +1122,11 @@ const DELETE = '/_admin/routes/label/delete';
 
 	// The words, in both languages
 	const de = fills('_admin/Nino/Modules/Routes/text/de_DE.php');
-	check( 'the question and the sentences of the three codes are worded as agreed, in English', text('/_admin/routes/confirm/leaves') === 'Save page “%s” at “%s”?'
-		&& text('/_admin/error/routes_leaves_home') === 'The site will have no start page. The address “/” will respond with “not found”.'
-		&& text('/_admin/error/routes_leaves_not_found') === 'No page will be shown for unknown addresses.'
-		&& text('/_admin/error/routes_leaves_both') === 'The site will have neither a start page nor a page for unknown addresses. The address “/” and every unknown address will respond with an empty “not found”.' );
-	check( '...and in German', de['/_admin/routes/confirm/leaves'] === 'Seite „%s“ unter „%s“ speichern?'
-		&& de['/_admin/error/routes_leaves_home'] === 'Danach hat die Website keine Startseite mehr. Die Adresse „/“ meldet dann „nicht gefunden“.'
-		&& de['/_admin/error/routes_leaves_not_found'] === 'Danach gibt es keine Seite mehr für unbekannte Adressen.'
-		&& de['/_admin/error/routes_leaves_both'] === 'Danach hat die Website weder eine Startseite noch eine Seite für unbekannte Adressen. Die Adresse „/“ und jede unbekannte Adresse melden dann nur ein leeres „nicht gefunden“.'
-		&& de['/_admin/routes/confirm/leaves-title'] === 'Seite speichern' && text('/_admin/routes/confirm/leaves-title') === 'Save page' );
+	// What the sentences say is the text files' to say: held here is that each language has every one, that the question takes the name and the address and that no two codes share a sentence
+	const leaves = [ '/_admin/routes/confirm/leaves', '/_admin/routes/confirm/leaves-title', '/_admin/error/routes_leaves_home', '/_admin/error/routes_leaves_not_found', '/_admin/error/routes_leaves_both' ];
+	const worded = words => leaves.every( key => typeof words[key] === 'string' && words[key].trim() !== '' ) && new Set( leaves.map( key => words[key] ) ).size === leaves.length && words['/_admin/routes/confirm/leaves'].split( '%s' ).length === 3;
+	check( 'the question, its title and the sentences of the three codes have words of their own, in English', worded( moduleEn ) );
+	check( '...and in German, which are not the English ones', worded( de ) && leaves.every( key => de[key] !== moduleEn[key] ) );
 
 	// A confirmed save the server refuses for another reason is an error like any other
 	{
@@ -1361,10 +1357,11 @@ const DELETE = '/_admin/routes/label/delete';
 	}
 
 	// The words, in both languages
-	check( 'the sentences of the three codes are worded as agreed, in English', text('/_admin/error/routes_conflict') === 'The page “%s” was changed in another tab or by someone else since you opened it.'
-		&& text('/_admin/error/routes_conflict_gone') === 'The page “%s” was deleted in another tab or by someone else since you opened it.' && text('/_admin/error/routes_invalid_stamp') === 'The version stamp of the page isn’t valid.' );
-	check( '...and in German', moduleDe['/_admin/error/routes_conflict'] === 'Die Seite „%s“ wurde inzwischen in einem anderen Tab oder von einer anderen Person geändert.'
-		&& moduleDe['/_admin/error/routes_conflict_gone'] === 'Die Seite „%s“ wurde inzwischen in einem anderen Tab oder von einer anderen Person gelöscht.' && moduleDe['/_admin/error/routes_invalid_stamp'] === 'Die Versionskennung der Seite ist ungültig.' );
+	const conflicts = [ '/_admin/error/routes_conflict', '/_admin/error/routes_conflict_gone', '/_admin/error/routes_invalid_stamp' ];
+	const conflictWords = words => conflicts.every( key => typeof words[key] === 'string' && words[key].trim() !== '' ) && new Set( conflicts.map( key => words[key] ) ).size === 3
+		&& words['/_admin/error/routes_conflict'].split( '%s' ).length === 2 && words['/_admin/error/routes_conflict_gone'].split( '%s' ).length === 2;
+	check( 'the three codes have sentences of their own, the two of a conflict with the name of the page, in English', conflictWords( moduleEn ) );
+	check( '...and in German, which are not the English ones', conflictWords( moduleDe ) && conflicts.every( key => moduleDe[key] !== moduleEn[key] ) );
 }
 
 // --- the address a window beside the workbench goes to, the language, a body that picks its template -------------------------------

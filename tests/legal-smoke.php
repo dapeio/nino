@@ -162,12 +162,15 @@ check( 'every placeholder in the unit is a key below the prefixes the module rep
 $unitText = include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/en_US.php';
 check( 'the unit delivers the page details of both pages and the words of the Elements panel, and blacklists the latter', isset( $unitText['[[/_nino/webpage/legal/imprint/name]]'], $unitText['[[/_nino/webpage/legal/privacy/title]]'], $unitText['[[/_admin/elements/type/legal/hint]]'] )
 	&& count( array_filter( $manifest['blacklist'], static fn( string $key ): bool => str_starts_with( $key, '/_admin/elements/' ) ) ) === count( $manifest['blacklist'] ) && count( $manifest['blacklist'] ) === 12 );
-check( 'the notice to operators is a sentence of the unit - no legal advice - in both languages', str_contains( $unitText['[[/_admin/elements/type/privacy/hint]]'], 'not legal advice' )
-	&& str_contains( ( include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/de_DE.php' )['[[/_admin/elements/type/privacy/hint]]'], 'keine Rechtsberatung' ) );
-$unitTitles = [ 'en_US' => [ 'legal' => 'Imprint', 'privacy' => 'Privacy policy' ], 'de_DE' => [ 'legal' => 'Impressum', 'privacy' => 'Datenschutzerklärung' ] ];
-foreach( $unitTitles as $unitLocale => $unitTypes )
-	foreach( $unitTypes as $unitType => $unitTitle )
-		check( 'the unit delivers the title of the type '. $unitType. ' in '. $unitLocale. ' and blacklists the key', ( include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/'. $unitLocale. '.php' )['[[/_admin/elements/type/'. $unitType. '/title]]'] === $unitTitle && in_array( '/_admin/elements/type/'. $unitType. '/title', $manifest['blacklist'], true ) === true );
+// What the unit says is the unit's to say: held here is that each language has the sentence and the titles, in words of its own - no wording is compared
+$unitTextGerman = include __DIR__. '/../_nino/Nino/Modules/Legal/install/text/de_DE.php';
+$unitSays = static fn( array $text, string $key ): bool => is_string( $text[$key] ?? null ) === true && trim( $text[$key] ) !== '';
+check( 'the notice to operators is a sentence of the unit in both languages, each in its own words', $unitSays( $unitText, '[[/_admin/elements/type/privacy/hint]]' ) === true && $unitSays( $unitTextGerman, '[[/_admin/elements/type/privacy/hint]]' ) === true
+	&& $unitText['[[/_admin/elements/type/privacy/hint]]'] !== $unitTextGerman['[[/_admin/elements/type/privacy/hint]]'] );
+foreach( [ 'en_US' => $unitText, 'de_DE' => $unitTextGerman ] as $unitLocale => $unitWords )
+	foreach( [ 'legal', 'privacy' ] as $unitType )
+		check( 'the unit delivers the title of the type '. $unitType. ' in '. $unitLocale. ' and blacklists the key', $unitSays( $unitWords, '[[/_admin/elements/type/'. $unitType. '/title]]' ) === true
+			&& $unitWords['[[/_admin/elements/type/legal/title]]'] !== $unitWords['[[/_admin/elements/type/privacy/title]]'] && in_array( '/_admin/elements/type/'. $unitType. '/title', $manifest['blacklist'], true ) === true );
 
 echo "\n";
 
@@ -453,7 +456,7 @@ $seoPages = [];
 check( 'the Seo listener adds one entry per route and language, with the path, the Element-URI, the language and the details of the page', count( $seoPages ) === 4
 	&& ( array_values( array_filter( $seoPages, static fn( array $page ): bool => $page['externalPath'] === '/impressum' ) )[0] ?? [] )['uri'] === '/legal/imprint'
 	&& ( array_values( array_filter( $seoPages, static fn( array $page ): bool => $page['externalPath'] === '/impressum' ) )[0] ?? [] )['locale'] === 'de_DE'
-	&& ( array_values( array_filter( $seoPages, static fn( array $page ): bool => $page['externalPath'] === '/privacy' ) )[0] ?? [] )['title'] === 'Privacy policy' );
+	&& ( array_values( array_filter( $seoPages, static fn( array $page ): bool => $page['externalPath'] === '/privacy' ) )[0] ?? [] )['title'] === $unitText['[[/_nino/webpage/legal/privacy/title]]'] );
 
 echo "\n";
 
@@ -511,7 +514,7 @@ echo "A language added later\n";
 \Nino\Filesystem::putFileContent( $appData, '/text/fr_FR.php', [] );
 $appData['/nino/locales/available'] = [ 'de_DE', 'en_US' ];
 check( 'a language the unit has no text for gets the names of the two pages in the native language, and nothing else of them', \Nino\Modules\Legal::addLocale( $appData, 'fr_FR' ) === true
-	&& ( \Nino\Filesystem::getFileContent( $appData, '/text/fr_FR.php', [] )['[[/_nino/webpage/legal/imprint/name]]'] ?? null ) === 'Impressum'
+	&& ( \Nino\Filesystem::getFileContent( $appData, '/text/fr_FR.php', [] )['[[/_nino/webpage/legal/imprint/name]]'] ?? null ) === $unitTextGerman['[[/_nino/webpage/legal/imprint/name]]']
 	&& isset( \Nino\Filesystem::getFileContent( $appData, '/text/fr_FR.php', [] )['[[/_nino/webpage/legal/imprint/title]]'] ) === false
 	&& isset( legalType( $appData, 'privacy' )['fr_FR'] ) === false );
 
@@ -559,8 +562,8 @@ foreach( [ 'privacy' => 'legal', 'legal' => 'privacy' ] as $brokenType => $other
 	}
 
 check( 'a language the unit has texts for gets the page details, the field labels and the hints from the unit', \Nino\Modules\Legal::addLocale( $lone, 'en_US' ) === true
-	&& ( \Nino\Filesystem::getFileContent( $lone, '/text/en_US.php', [] )['[[/_nino/webpage/legal/privacy/name]]'] ?? null ) === 'Privacy'
-	&& str_contains( (string) ( \Nino\Filesystem::getFileContent( $lone, '/text/en_US.php', [] )['[[/_admin/elements/type/privacy/hint]]'] ?? '' ), 'not legal advice' ) );
+	&& ( \Nino\Filesystem::getFileContent( $lone, '/text/en_US.php', [] )['[[/_nino/webpage/legal/privacy/name]]'] ?? null ) === $unitText['[[/_nino/webpage/legal/privacy/name]]']
+	&& ( \Nino\Filesystem::getFileContent( $lone, '/text/en_US.php', [] )['[[/_admin/elements/type/privacy/hint]]'] ?? null ) === $unitText['[[/_admin/elements/type/privacy/hint]]'] );
 $englishAdded = legalType( $lone, 'privacy' );
 check( '...and its version of every section the project has', isset( $englishAdded['en_US']['hosting']['title'] ) && count( $englishAdded['en_US'] ) === count( $germanBefore ) );
 check( '...but no section the project deleted, nothing of the German versions changed, and no section is new', isset( $englishAdded['en_US']['rights'] ) === false && isset( $englishAdded['de_DE']['rights'] ) === false

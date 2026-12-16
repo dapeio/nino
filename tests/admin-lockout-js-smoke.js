@@ -193,7 +193,7 @@ check( 'a lift that is done while another tab is on show leaves no chip and no s
 // Last one: the empty state takes the list's place
 fire( second, 'click' );
 answer( 200, { locked : [] } );
-check( 'with nobody left locked the list says so', rows().length === 0 && lockedText().includes( 'No account is locked.' ) );
+check( 'with nobody left locked the list says so', rows().length === 0 && moduleEn['/_admin/lockout/locked/empty'] !== undefined && lockedText().includes( moduleEn['/_admin/lockout/locked/empty'] ) );
 check( '...and the focus goes to that sentence', findAll( lockedBox(), function( el ) { return el.focused === true } ).length === 1 );
 check( '...and the numbers still were not rebuilt', mount.querySelector('[data-key="/nino/auth/maxtries"]') === maxtries && maxtries.value === '9' );
 

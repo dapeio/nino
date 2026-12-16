@@ -14,6 +14,19 @@ declare(strict_types=1);
 
 require __DIR__. '/harness.php';
 
+// The words of the module, as its text files have them: what a page says is compared with them, and no wording is spelled out here
+$pageWords = [];
+$bannerWords = [];
+foreach( [ 'de_DE', 'en_US' ] as $wordsLocale ) {
+	$pageWords[$wordsLocale] = include __DIR__. '/../_nino/Nino/Modules/Maintenance/install/text/'. $wordsLocale. '.php';
+	$bannerWords[$wordsLocale] = include __DIR__. '/../_nino/Nino/Modules/Maintenance/text/'. $wordsLocale. '.php';
+}
+$pageTitle = static fn( string $locale ): string => (string) $pageWords[$locale]['[[/module/maintenance/page/title]]'];
+$pageText = static fn( string $locale ): string => (string) $pageWords[$locale]['[[/module/maintenance/page/text]]'];
+$bannerWord = static fn( string $locale, string $name ): string => (string) $bannerWords[$locale]['[[/_admin/maintenance/banner/'. $name. ']]'];
+check( 'the module has words for its page and its banner in German and English, each in its own', trim( $pageTitle( 'de_DE' ) ) !== '' && trim( $pageText( 'en_US' ) ) !== '' && $pageTitle( 'de_DE' ) !== $pageTitle( 'en_US' ) && $pageText( 'de_DE' ) !== $pageText( 'en_US' )
+	&& trim( $bannerWord( 'de_DE', 'text' ) ) !== '' && $bannerWord( 'de_DE', 'text' ) !== $bannerWord( 'en_US', 'text' ) && trim( $bannerWord( 'de_DE', 'link' ) ) !== '' );
+
 // Build an isolated sandbox appData, bypassing Nino\init()'s session/error-handler bootstrap
 $appData = ninoSandbox( 'maintenance' );
 $sandbox = ninoSandboxDir( $appData );
@@ -66,8 +79,8 @@ check( '...with statusCode 503', $home['/nino/http/response']['statusCode'] === 
 check( '...Retry-After from the configured seconds', $home['/nino/http/response']['header']['Retry-After'] === '120' );
 check( '...Cache-Control: no-store', $home['/nino/http/response']['header']['Cache-Control'] === 'no-store' );
 check( '...the built-in fallback body, no /templates/page-maintenance.tpl on this sandbox',
-	str_contains( $home['/nino/http/response']['body'], 'Under maintenance' ) === true
-	&& str_contains( $home['/nino/http/response']['body'], 'We will be back shortly.' ) === true );
+	str_contains( $home['/nino/http/response']['body'], $pageTitle( 'en_US' ) ) === true
+	&& str_contains( $home['/nino/http/response']['body'], $pageText( 'en_US' ) ) === true );
 
 // /_admin and everything below it keeps working, so an operator can still
 // log in and switch this back off
@@ -144,8 +157,8 @@ $german['/nino/http/response']['locale'] = 'en_US';
 \Nino\Locales::useLocale( $moduleApp, 'en_US' );
 check( 'native de_DE: the module\'s German page, though the route asked for en_US', \Nino\Modules\Maintenance::_prepare( $moduleApp, $german ) === true
 	&& str_contains( $german['/nino/http/response']['body'], '<html lang="de">' ) === true );
-check( '...with the module\'s German defaults for the two texts', str_contains( $german['/nino/http/response']['body'], '<h1>Wartungsarbeiten</h1>' ) === true
-	&& str_contains( $german['/nino/http/response']['body'], 'Wir sind in Kürze wieder für Dich da.' ) === true && str_contains( $german['/nino/http/response']['body'], '[[' ) === false );
+check( '...with the module\'s German defaults for the two texts', str_contains( $german['/nino/http/response']['body'], '<h1>'. $pageTitle( 'de_DE' ). '</h1>' ) === true
+	&& str_contains( $german['/nino/http/response']['body'], $pageText( 'de_DE' ) ) === true && str_contains( $german['/nino/http/response']['body'], '[[' ) === false );
 check( '...answered as the 503 it is, in the native locale', $german['/nino/http/response']['statusCode'] === 503 && $german['/nino/http/response']['locale'] === 'de_DE' && \Nino\Locales::getCurrentLocale( $moduleApp ) === 'de_DE' );
 check( '...and nothing was written into the visitor\'s session', \Nino\Runtime::getSessionValue( $moduleApp, './nino/locales/current', 'unwritten' ) === 'unwritten' );
 
@@ -153,13 +166,13 @@ $moduleApp['/nino/locales/native'] = 'en_US';
 $english = maintenanceRequest( '/' );
 \Nino\Modules\Maintenance::_prepare( $moduleApp, $english );
 check( 'native en_US: the English page', str_contains( $english['/nino/http/response']['body'], '<html lang="en">' ) === true
-	&& str_contains( $english['/nino/http/response']['body'], '<h1>Under maintenance</h1>' ) === true && str_contains( $english['/nino/http/response']['body'], 'We will be back shortly.' ) === true );
+	&& str_contains( $english['/nino/http/response']['body'], '<h1>'. $pageTitle( 'en_US' ). '</h1>' ) === true && str_contains( $english['/nino/http/response']['body'], $pageText( 'en_US' ) ) === true );
 
 $moduleApp['/nino/locales/native'] = 'fr_FR';
 $french = maintenanceRequest( '/' );
 \Nino\Modules\Maintenance::_prepare( $moduleApp, $french );
 check( 'a native language the module has no page for gets the English one, in that locale', str_contains( $french['/nino/http/response']['body'], '<html lang="en">' ) === true
-	&& str_contains( $french['/nino/http/response']['body'], '<h1>Under maintenance</h1>' ) === true && $french['/nino/http/response']['locale'] === 'fr_FR' );
+	&& str_contains( $french['/nino/http/response']['body'], '<h1>'. $pageTitle( 'en_US' ). '</h1>' ) === true && $french['/nino/http/response']['locale'] === 'fr_FR' );
 
 // What becomes a path is checked first
 $moduleApp['/nino/locales/native'] = '../../x';
@@ -225,20 +238,20 @@ $bannered = $outputRequest();
 $bannerBody = $bannered['/nino/http/response']['body'];
 check( 'a signed-in account gets the banner once, right after the opening <body> - in the flow, not fixed', substr_count( $bannerBody, 'role="status"' ) === 1
 	&& str_contains( $bannerBody, '<body class="home"><div role="status"' ) === true && str_contains( $bannerBody, 'position:fixed' ) === false && str_contains( $bannerBody, 'position:relative' ) === true && preg_match( '/z-index:\d+/', $bannerBody ) === 1 && str_contains( $bannerBody, '<main>page</main>' ) === true );
-check( '...in the current language, with the words of the module\'s own text file', str_contains( $bannerBody, 'Der Wartungsmodus ist eingeschaltet. Besucher sehen die Wartungsseite.' ) === true );
-check( '...and with the account\'s permission, a link built from the project directory', str_contains( $bannerBody, '<a href="/shop/_admin#maintenance"' ) === true && str_contains( $bannerBody, '>Zur Wartung</a>' ) === true && str_contains( $bannerBody, '[[' ) === false );
+check( '...in the current language, with the words of the module\'s own text file', str_contains( $bannerBody, $bannerWord( 'de_DE', 'text' ) ) === true );
+check( '...and with the account\'s permission, a link built from the project directory', str_contains( $bannerBody, '<a href="/shop/_admin#maintenance"' ) === true && str_contains( $bannerBody, '>'. $bannerWord( 'de_DE', 'link' ). '</a>' ) === true && str_contains( $bannerBody, '[[' ) === false );
 
 \Nino\Locales::useLocale( $bannerApp, 'fr_FR' );
 $frenchBanner = $outputRequest();
 \Nino\Modules\Maintenance::callbackOutput( $bannerApp, $frenchBanner );
-check( 'a language without words of its own gets the English ones', str_contains( $frenchBanner['/nino/http/response']['body'], 'Maintenance is on – visitors see the maintenance page.' ) === true );
+check( 'a language without words of its own gets the English ones', str_contains( $frenchBanner['/nino/http/response']['body'], $bannerWord( 'en_US', 'text' ) ) === true );
 \Nino\Locales::useLocale( $bannerApp, 'de_DE' );
 
 $noLink = $bannerApp;
 $noLink['./nino/auth/current'] = [ 'mail' => 'editor@example.com', 'perms' => [ '/_admin/text/manage' ] ];
 $editorBanner = $outputRequest();
 \Nino\Modules\Maintenance::callbackOutput( $noLink, $editorBanner );
-check( 'an account without the maintenance permission gets the banner and no link', str_contains( $editorBanner['/nino/http/response']['body'], 'Der Wartungsmodus ist eingeschaltet' ) === true
+check( 'an account without the maintenance permission gets the banner and no link', str_contains( $editorBanner['/nino/http/response']['body'], $bannerWord( 'de_DE', 'text' ) ) === true
 	&& str_contains( $editorBanner['/nino/http/response']['body'], '<a ' ) === false );
 
 $untouched = [];

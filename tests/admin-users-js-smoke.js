@@ -234,15 +234,16 @@ console.log('Admin Users');
 
 	// The state: words in badges, nothing where none applies
 	const badgesOf = key => byClass( w.cells( key )[3], 'nino-admin-badge' ).map( b => b.textContent+ ':'+ b.dataset.state );
-	check( 'a deactivated and locked account says both as words in badges - Deactivated, Locked until the time as the workbench writes it', badgesOf('a@example.com').join() === 'Deactivated:muted,Locked:warn' && byClass( w.cells('a@example.com')[3], 'nino-admin-badge' )[1].title === 'Locked until 2026-10-05, 15:00' && text('/_admin/users/badge/locked') === 'Locked until %s' );
+	check( 'a deactivated and locked account says both as words in badges - Deactivated, Locked until the time as the workbench writes it', badgesOf('a@example.com').join() === text('/_admin/users/label/status-disabled')+ ':muted,'+ text('/_admin/users/badge/lockedshort')+ ':warn' && text('/_admin/users/label/status-disabled') !== '' && text('/_admin/users/badge/lockedshort') !== ''
+		&& byClass( w.cells('a@example.com')[3], 'nino-admin-badge' )[1].title === text('/_admin/users/badge/locked').replace( '%s', '2026-10-05, 15:00' ) && text('/_admin/users/badge/locked').includes( '%s' ) );
 	check( '...an account that is neither has no badge and nothing in the cell', badgesOf('b@example.com').length === 0 && w.cells('b@example.com')[3].textContent === '' && badgesOf('me@example.com').length === 0 );
 
 	// The buttons of a row: the pencil, named for the account
-	check( 'a row has one button, the pencil, named for the account it opens, which the keyboard opens the row by', w.buttons('b@example.com').length === 1 && w.edit('b@example.com').attributes['aria-label'] === 'Edit user “b@example.com”' && text('/_admin/users/row/open') === 'Edit user “%s”' );
+	check( 'a row has one button, the pencil, named for the account it opens, which the keyboard opens the row by', w.buttons('b@example.com').length === 1 && w.edit('b@example.com').attributes['aria-label'] === text('/_admin/users/row/open').replace( '%s', 'b@example.com' ) && text('/_admin/users/row/open').includes( '%s' ) );
 
 	// The bar of the list
 	check( 'the bar of the list has one button, the main one: New user, for an account that may manage users', tag( w.bar(), 'button' ).length === 1 && has( w.newButton(), 'nino-admin-btn-primary' ) && w.newButton().textContent === text('/_admin/users/label/new') );
-	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/users/label/search') && text('/_admin/users/label/search') === 'Search users' );
+	check( 'the search says what it searches in its own words', w.search().attributes['aria-label'] === text('/_admin/users/label/search') && text('/_admin/users/label/search') !== '' );
 }
 
 // --- the category, the select Show, the search, the order ----------------------------------------------------------------------
@@ -384,7 +385,7 @@ console.log('Admin Users');
 	w.open( listing( [ accounts()[0], accounts()[1], BEYOND ] ) );
 	const asked = w.requests.length;
 
-	check( 'an account the signed-in one may not change stands in the table with a badge that says so, in words', byClass( w.cells('wide@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === 'More rights than you' && text('/_admin/users/badge/beyond') === 'More rights than you' );
+	check( 'an account the signed-in one may not change stands in the table with a badge that says so, in words', byClass( w.cells('wide@example.com')[3], 'nino-admin-badge' ).map( b => b.textContent ).join() === text('/_admin/users/badge/beyond') && text('/_admin/users/badge/beyond') !== '' );
 	check( '...it has no pencil - no button at all - and the account that can be changed has one', w.buttons('wide@example.com').length === 0 && w.buttons('b@example.com').length === 1 );
 	check( '...its row is the one stop of the Tab key of its own, and still shows the sign that a row opens', w.row('wide@example.com').tabIndex === 0 && byClass( w.row('wide@example.com'), 'nino-admin-row-chev' ).length === 1 );
 
@@ -461,7 +462,7 @@ console.log('Admin Users');
 	check( '...at an address of its own that is a step of the history, written through the router: #users/users/<mail>', w.h.hash() === '#users/users/b%40example.com' && w.h.index() === position + 1 && w.h.router.marked() === 'users' );
 	check( '...and says the place among the rows of the table: 2 of 3', byClass( d, 'nino-admin-record-count' )[0].textContent === '2 of 3' );
 	check( '...the focus is in the first field: the address', w.focused() === w.field( d, 'mail' ) );
-	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === 'Previous user' ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === 'Next user' ) );
+	check( '...the step buttons are named in the words of the panel', tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/users/record/prev') ) && tag( d, 'button' ).some( b => b.attributes['aria-label'] === text('/_admin/users/record/next') ) && text('/_admin/users/record/prev') !== '' && text('/_admin/users/record/prev') !== text('/_admin/users/record/next') );
 	check( 'the record is a form, novalidate, whose fields stand directly in its fields and have the label at their left, and nothing explains itself in the page but behind a (?)', w.form( d ).noValidate === true && tag( d, 'fieldset' ).length === 0
 		&& byClass( d, 'nino-admin-hint' ).length === 0 && byClass( d, 'nino-admin-help-button' ).length >= 4 );
 
@@ -551,7 +552,7 @@ console.log('Admin Users');
 	const w = world( '#users/users/nobody%40example.com' );
 	w.panel.showCurrent();
 	w.answer( 200, listing() );
-	check( 'an address that names no account says so over the directory, in the words of the panel, and the address is the directory\'s', w.record() === null && w.notice().join() === 'This user doesn’t exist anymore.' && w.h.hash() === '#users' );
+	check( 'an address that names no account says so over the directory, in the words of the panel, and the address is the directory\'s', w.record() === null && w.notice().join() === text('/_admin/users/record/missing') && text('/_admin/users/record/missing') !== '' && w.h.hash() === '#users' );
 }
 
 // --- the address of a new account ----------------------------------------------------------------------------------------------
@@ -1047,7 +1048,7 @@ for( const code of [ 'users_account_beyond', 'users_account_beyond_scoped' ] ) {
 	check( 'the record is the record of the account in the same dialog: its title, its name under it, its address written over the form\'s with no new step of the history', w.record() === d && w.titleOf( d ) === 'fresh@example.com' && w.subtitleOf( d ) === 'Fresh'
 		&& w.h.hash() === '#users/users/fresh%40example.com' && w.h.index() === position + 1 );
 	check( '...it has the buttons of an account that exists - Delete user, Log out everywhere, Deactivate account, Save - and no Create', w.bartext( d ).join() === [ DELETE, LOGOUT, DEACTIVATE, SAVE ].map( text ).join() && w.button( d, CREATE ) === undefined );
-	check( '...the account is in the table, at the end, and its row is the one drawn anew; a toast says that it was created', w.ids().join() === 'me@example.com,b@example.com,a@example.com,fresh@example.com' && has( w.row('fresh@example.com'), 'is-fresh' ) && w.toasts.at(-1) === 'User created.' );
+	check( '...the account is in the table, at the end, and its row is the one drawn anew; a toast says that it was created', w.ids().join() === 'me@example.com,b@example.com,a@example.com,fresh@example.com' && has( w.row('fresh@example.com'), 'is-fresh' ) && w.toasts.at(-1) === text('/_admin/users/msg/created') && text('/_admin/users/msg/created') !== '' );
 	check( '...and the password is nowhere: not in the form that was drawn anew, not in the rows', w.field( d, 'pw' ).value === '' && JSON.stringify( w.panel._rows.map( row => row.entry ) ).includes( PASSWORD ) === false && w.titleOf( d ).includes( PASSWORD ) === false && w.toasts.join().includes( PASSWORD ) === false );
 	check( '...the shell would not ask: what the record holds is what is saved', w.h.dirty.isDirty( [ 'users' ] ) === false );
 	fire( w.cross( d ), 'click' );
@@ -1858,7 +1859,7 @@ check( 'every address the panel wrote or drew - the directory, an account, a new
 	const unused = Object.keys( moduleEn ).filter( key => readElsewhere( key ) === false && keys.has( key ) === false );
 	check( 'no fill of the module is left that nothing reads'+ ( unused.length === 0 ? '' : ' - '+ unused.join(', ') ), unused.length === 0 );
 	check( 'the two languages have the same fills, none of them empty', Object.keys( moduleEn ).sort().join() === Object.keys( moduleDe ).sort().join() && Object.keys( moduleEn ).every( key => moduleEn[key].trim() !== '' && moduleDe[key].trim() !== '' ) );
-	check( 'the German of the panel says "Du" with a capital where it speaks to the person', Object.keys( moduleDe ).filter( key => key.startsWith('/_admin/users/') ).every( key => /\bdu\b|\bdein(e[mnrs]?)?\b|\bdir\b|\bdich\b/.test( moduleDe[key] ) === false ) && moduleDe['/_admin/users/badge/beyond'] === 'Mehr Rechte als Du' && moduleDe['/_admin/users/label/you'] === 'Du' );
+	check( 'the German of the panel says "Du" with a capital where it speaks to the person', Object.keys( moduleDe ).filter( key => key.startsWith('/_admin/users/') ).every( key => /\bdu\b|\bdein(e[mnrs]?)?\b|\bdir\b|\bdich\b/.test( moduleDe[key] ) === false ) && /\bDu\b/.test( moduleDe['/_admin/users/badge/beyond'] ) === true && moduleDe['/_admin/users/label/you'] === 'Du' );
 	check( 'the manual says what the panel is: the table, the role, Show, and the account that is beyond - in both languages', moduleEn['/_admin/users/manual/account'].includes('table') && moduleEn['/_admin/users/manual/account'].includes('Show') && moduleDe['/_admin/users/manual/account'].includes('Tabelle') && moduleDe['/_admin/users/manual/account'].includes('Anzeigen') );
 }
 
