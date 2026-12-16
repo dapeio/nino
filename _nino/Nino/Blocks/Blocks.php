@@ -45,7 +45,10 @@ namespace Nino {
 	 *	  carries the attribute block or variant, which a tool writes at the root of a block it puts into a page; it has no [[ - a block reads no key of the project - and \Nino\Components::check() finds nothing
 	 *	  against it but a look that the active mixture of the components does not have, which the block names and the tool tells
 	 *	  of: no name nobody registered - but a name that a feature which is off brings (components/<name>/) makes the block one that needs that
-	 *	  feature: it is listed with the keys in 'missing' - for a variant, the one of that variant - and get() gives nothing of it to draw or put in -, no call that has no schema, no [html], no html that is no component, nothing at a place that is not
+	 *	  feature: it is listed with the keys in 'missing' - for a variant, the one of that variant - and get() gives nothing of it to draw or put in -, and so is a block that names in
+	 *	  block.json "requires" a feature that is not installed (no folder of it below the features): a call of a name nobody registered, and a root nobody registered,
+	 *	  let it rest with all the features of "requires" that are not installed in 'missing', whichever of them the name belongs to, and nothing else of the register is let go. "requires" is no
+	 *	  promise about the feature the block belongs to, and the kernel does not check that the list matches the calls -, no call that has no schema, no [html], no html that is no component, nothing at a place that is not
 	 *	  its, no value outside what its attribute takes
 	 *	- the id of a call inside the block begins with the id of the root and a hyphen (rule B6): a tool that puts the block in makes the id of
 	 *	  the root free and gives the ones inside the same new beginning, and the words of a call that has an id are the keys below it
@@ -142,8 +145,11 @@ namespace Nino {
 		private const string SOURCE = '/^~[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 		private const string PICTURE = '/^([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|webp|png|jpg)$/D';
 
-		// The shape of a block, in the hash of the rules: what was kept without the standard form, the hidden forms, the key unlisted and the folder parts/ is read once more
-		private const string SHAPE = 'blocks-can-bring-parts';
+		// The shape of a block, in the hash of the rules: what was kept without the standard form, the hidden forms, the key unlisted, the folder parts/ and the key requires is read once more
+		private const string SHAPE = 'blocks-can-require';
+
+		// How many features block.json may name under requires
+		private const int MAX_REQUIRES = 8;
 
 		// What no folder of a block holds, whatever the name is spelt like
 		private const string CODE = '/\.(?:php\d?|phtml|phar|inc)(?:\.|$)/i';
@@ -168,12 +174,13 @@ namespace Nino {
 		 *																	the features whose components it calls - worked out from the register -, 'looks' => component => the
 		 *																	looks it names, 'images' => name => [ 'placeholder', 'width', 'height', 'label' => locale => text ], 'pictures' => slot =>
 		 *																	'images/<slot>.<ext>', the file below the folder of the block, for each slot that has a picture of its own,
-		 *																	'missing' => the keys of the features that are off and whose components block.tpl calls, [] where it can be put in,
+		 *																	'missing' => the keys of the features that are off and whose components block.tpl calls, and those of 'requires' that are not installed where block.tpl has a call or a root nobody registered, [] where it can be put in,
 		 *																	'form' => the label block.json gives the form block.tpl has, locale => text, [] where there is none - a block with variants has one -,
 		 *																	'variants' => the variants block.json names, in its order: name => [ 'label' => locale => text, 'hidden' => whether it is left out of the
 		 *																	choice of a page, 'missing' => the keys of the features that are off and whose components its template calls, 'looks' => component => the
 		 *																	looks it names ], [] for none, 'standard' => the name of the variant that is put in where none is chosen, '' for block.tpl, 'hidden' => the same of block.tpl,
-		 *																	'unlisted' => whether the whole block is left out of what a tool offers to put in - the kernel lists it all the same, the tool leaves it out.
+		 *																	'unlisted' => whether the whole block is left out of what a tool offers to put in - the kernel lists it all the same, the tool leaves it out,
+		 *																	'requires' => the keys of the features block.json says the block needs, [] where it says none - those of them that are not installed are in 'missing' where a call of a name nobody registered rests on them.
 		 *																	'looks' and every key that is not named here are those of block.tpl ]
 		 */
 		public static function all( array &$appData ): array {
@@ -468,7 +475,7 @@ namespace Nino {
 				if( isset( $block['variants'][$name] ) === false )
 					return 'variants/'. self::_shown( $name ). '.tpl is the template of no variant: block.json has no "'. self::_shown( $name ). '" under "variants"';
 
-			$found = self::_template( $appData, (string) ( $parts['tpl'] ?? '' ), $block['category'], 'block.tpl' );
+			$found = self::_template( $appData, (string) ( $parts['tpl'] ?? '' ), $block['category'], 'block.tpl', $block['requires'] );
 
 			if( is_string( $found ) === true )
 				return $found;
@@ -482,7 +489,7 @@ namespace Nino {
 
 			foreach( array_keys( $block['variants'] ) as $name ) {
 
-				$one = self::_template( $appData, $files[$name], $block['category'], 'variants/'. $name. '.tpl' );
+				$one = self::_template( $appData, $files[$name], $block['category'], 'variants/'. $name. '.tpl', $block['requires'] );
 
 				if( is_string( $one ) === true )
 					return $one;
@@ -598,6 +605,7 @@ namespace Nino {
 				'standard'		=> $block['standard'],
 				'hidden'			=> $block['hidden'],
 				'unlisted'		=> $block['unlisted'],
+				'requires'		=> $block['requires'],
 				'variants'		=> $variants,
 				'images'			=> $block['images'],
 				'pictures'		=> $own,
@@ -635,7 +643,9 @@ namespace Nino {
 				return $appData[self::STATE];
 
 			$roots = self::roots( $appData );
-			$stamp = self::_stamp( $roots ) + [ 'absent' => self::_absent( $appData ), 'ranks' => implode( ',', array_map( static fn( array $root ): string => $root['origin']. ':'. $root['rank'], $roots ) ) ];
+			// The installed features are in the stamp: a block that names a feature in "requires" rests on it while no folder of it is there, and a feature that brings no
+			// component (or none of the name a block calls) changes nothing else the stamp holds - measured: the stamp was equal after such a feature was put in
+			$stamp = self::_stamp( $roots ) + [ 'absent' => self::_absent( $appData ), 'installed' => implode( ',', self::_installed( $appData ) ), 'ranks' => implode( ',', array_map( static fn( array $root ): string => $root['origin']. ':'. $root['rank'], $roots ) ) ];
 			$on = ( $appData[\Nino\Html::TREES_SWITCH] ?? true ) !== false;
 			$stored = $on === true ? self::_stored( $appData ) : null;
 
@@ -782,6 +792,22 @@ namespace Nino {
 			ksort( $found );
 
 			return $found;
+		}
+
+		/**
+		 *	The keys of the features that are installed, on or off, sorted: a folder of each below the features with a manifest that is read. A feature that was removed,
+		 *	or whose manifest is refused, is not one of them
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										[ 'a-feature', 'another' ]
+		 */
+		private static function _installed( array &$appData ): array {
+
+			$keys = array_map( 'strval', array_keys( \Nino\Features::all( $appData ) ) );
+			sort( $keys );
+
+			return $keys;
 		}
 
 		/**
@@ -1269,7 +1295,7 @@ namespace Nino {
 				return null;
 
 			foreach( $value['blocks'] as $key => $block )
-				if( is_string( $key ) === false || is_array( $block ) === false || isset( $block['source'], $block['texts'], $block['slots'], $block['pictures'], $block['form'], $block['variants'], $block['origin'], $block['label'], $block['category'], $block['rank'] ) === false )
+				if( is_string( $key ) === false || is_array( $block ) === false || isset( $block['source'], $block['texts'], $block['slots'], $block['pictures'], $block['form'], $block['variants'], $block['origin'], $block['label'], $block['category'], $block['rank'], $block['requires'] ) === false )
 					return null;
 
 			return $value;
@@ -1277,19 +1303,19 @@ namespace Nino {
 
 		/**
 		 *	block.json: the name and the description in each language, the category, the rank, the slots of pictures, the label of the form block.tpl has, the variants,
-		 *	the form that is the standard, whether block.tpl is hidden, whether the block is unlisted and, where the block was taken from a theme, its source
+		 *	the form that is the standard, whether block.tpl is hidden, whether the block is unlisted, the features it requires and, where the block was taken from a theme, its source
 		 *
 		 *	@param		array			$meta					What the file holds
 		 *	@param		array			$locales			The languages of the texts
 		 *	@param		mixed			$objects			The same file read with objects: a list and a map are told apart there, which {"0": ...} is not in an array
 		 *
-		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'form' => the label or [], 'variants' => name => [ 'label', 'hidden' ], 'standard' => a name or '', 'hidden' => bool, 'unlisted' => bool ] or what is wrong
+		 *	@return 	array|string							[ 'name', 'description', 'category', 'rank', 'images', 'form' => the label or [], 'variants' => name => [ 'label', 'hidden' ], 'standard' => a name or '', 'hidden' => bool, 'unlisted' => bool, 'requires' => the keys of features, [] for none ] or what is wrong
 		 */
 		private static function _meta( array $meta, array $locales, mixed $objects = null ): array|string {
 
 			foreach( array_keys( $meta ) as $key )
-				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants', 'standard', 'hidden', 'unlisted', 'source' ], true ) === false )
-					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants, standard, hidden, unlisted, source';
+				if( in_array( $key, [ 'name', 'description', 'category', 'rank', 'images', 'label', 'variants', 'standard', 'hidden', 'unlisted', 'requires', 'source' ], true ) === false )
+					return 'block.json: "'. self::_shown( (string) $key ). '" is no key of a block - there are name, description, category, rank, images, label, variants, standard, hidden, unlisted, requires, source';
 
 			// Where a block was taken from, when it was taken from a theme: it says so and nothing reads it here
 			if( array_key_exists( 'source', $meta ) === true && \Nino\Packages::sourceValid( $meta['source'] ) === false )
@@ -1393,7 +1419,21 @@ namespace Nino {
 			if( array_key_exists( 'unlisted', $meta ) === true && $meta['unlisted'] !== true )
 				return 'block.json: "unlisted" is true, or it is left out where the block is to be offered';
 
+			// The features the block needs: a list, as a map is not (the same php array as {"0": ...}), each a key as a block has one and at most as long as a name of a component
+			$requires = array_key_exists( 'requires', $meta ) === true ? $meta['requires'] : [];
+
+			if( array_key_exists( 'requires', $meta ) === true && ( is_array( $objects->requires ?? null ) === false || $requires === [] || count( $requires ) > self::MAX_REQUIRES ) )
+				return 'block.json: "requires" is a list of at least one and at most '. self::MAX_REQUIRES. ' keys of features';
+
+			foreach( $requires as $feature )
+				if( is_string( $feature ) === false || strlen( $feature ) > \Nino\Components::NAME_LENGTH || preg_match( self::ID, $feature ) !== 1 )
+					return 'block.json, requires: "'. self::_shown( is_string( $feature ) === true ? $feature : gettype( $feature ) ). '" is no key of a feature - lower case letters, digits and hyphens, beginning with a letter, at most '. \Nino\Components::NAME_LENGTH. ' characters';
+
+			if( count( array_unique( $requires ) ) !== count( $requires ) )
+				return 'block.json: "requires" names a feature twice';
+
 			$block['standard'] = $standard;
+			$block['requires'] = $requires;
 			$block['hidden'] = array_key_exists( 'hidden', $meta );
 			$block['unlisted'] = array_key_exists( 'unlisted', $meta );
 
@@ -1557,10 +1597,12 @@ namespace Nino {
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$source
 		 *	@param		string		$category			The category of the block: the side of a root that a feature which is off brings is the one it says
+		 *	@param		string		$what					The file, as a sentence names it
+		 *	@param		array			$requires			The keys block.json names under "requires": a call of a name nobody registered, and a root nobody registered, are not a fault while one of them is not installed - the form rests on all of those
 		 *
 		 *	@return 	array|string							[ 'wrap' => the root, 'side' => the side of a page the schema of the root says - the one the category says for a root a feature that is off brings, until it is on -, 'id' => its id, 'calls' => name => true, 'looks' => name => words, 'slots' => the slots get() lists, 'tree' => the nodes ], or what is wrong
 		 */
-		private static function _template( array &$appData, string $source, string $category, string $what ): array|string {
+		private static function _template( array &$appData, string $source, string $category, string $what, array $requires ): array|string {
 
 			if( $source === '' || trim( $source ) === '' )
 				return $what. ' is empty';
@@ -1601,11 +1643,15 @@ namespace Nino {
 			$wraps = self::wraps( $appData );
 			$absent = self::_absent( $appData );
 
+			// What block.json says the block needs and is not installed: not a feature of Features::all(), on or off. A name that _absent() knows keeps its own feature
+			$wanting = array_values( array_diff( $requires, self::_installed( $appData ) ) );
+
 			// The root a feature that is off brings is a block that needs that feature, as any other component of it is: its side is not known before the feature is on,
 			// and what the block may read is what its category says, the same limits as for a root that is known. The block is checked again, against the real side, once the feature is on
+			// A root the register knows is held to the roots as it is without requires: only a name nobody registered may stand for a feature that is not installed
 			if( $root !== null && isset( $wraps[$root['n']] ) === true )
 				$side = $wraps[$root['n']];
-			else if( $root !== null && isset( $absent[$root['n']] ) === true )
+			else if( $root !== null && ( isset( $absent[$root['n']] ) === true || ( $wanting !== [] && isset( \Nino\Components::components( $appData )[$root['n']] ) === false ) ) )
 				$side = in_array( $category, self::FRAMES, true ) === true ? $category : 'page';
 			else
 				return 'the root of '. $what. ' is one of the components that are the root of a block: '. ( $wraps === [] ? 'there is none' : implode( ', ', array_keys( $wraps ) ) );
@@ -1624,6 +1670,16 @@ namespace Nino {
 					if( $finding['code'] === \Nino\Components::CODE_UNKNOWN && isset( $absent[$finding['detail']] ) === true ) {
 
 						$missing[$absent[$finding['detail']]] = true;
+						continue;
+					}
+
+					// A name that no feature brings, off, on or removed, is a name of a feature that is not installed where block.json says the block needs one: which of them it belongs to nobody can tell.
+					// Every other finding stays a fault, and inside such a call the register looks at nothing
+					if( $finding['code'] === \Nino\Components::CODE_UNKNOWN && $wanting !== [] ) {
+
+						foreach( $wanting as $feature )
+							$missing[$feature] = true;
+
 						continue;
 					}
 

@@ -11,6 +11,7 @@ declare(strict_types=1);
  *											D. what is kept: the cache of what was read, the log that says it once, a file that changed
  *											E. variants: a template of their own, named in block.json - their files, the rules each is held to, the texts and slots of the block, the answer
  *											H. parts/: the shape of the folder a block may bring, taken or refused with its sentence, and kept in the stamp - nothing of it is read
+ *											I. requires: a block that names the features it needs lets a call of a feature that is not installed rest - and nothing else of the register
  *
  *											The blocks are those of tests/fixtures/kit/Kit; what is told of the eight of Basis is in the suites of the feature Basis in the catalogue.
  *
@@ -1593,6 +1594,267 @@ check( 'a file kept by the rules of the blocks before they took parts/, with a b
 	&& isset( \Nino\Blocks::rejected( $partsSite )['project/brings'] ) === false );
 
 \Nino\Filesystem::removeDir( ninoSandboxDir( $partsSite ) );
+
+// --- I. a block names the features it requires -------------------------------------------------------------
+
+echo "\nI. The key requires: a call of a feature that is not installed lets the form rest\n";
+
+$reqSite = blocksSite();
+$reqOwn = ninoSandboxDir( $reqSite ). '/private/blocks';
+$reqFile = \Nino\Filesystem::path( $reqSite, \Nino\Blocks::CACHE );
+$reqRoots = 'the root of block.tpl is one of the components that are the root of a block: ';
+
+/**	The parts of a block that has $call where its title stands and names $requires in block.json - null for no key -, in a category	*/
+$reqParts = static function( ?array $requires, string $call = '[not-here-card ~title]', string $category = 'content' ): array {
+
+	$parts = blocksParts();
+	$meta = json_decode( $parts['json'], true );
+	$meta['category'] = $category;
+
+	if( $requires !== null )
+		$meta['requires'] = $requires;
+
+	$parts['json'] = json_encode( $meta );
+	$parts['tpl'] = str_replace( '[band-title ~title]', $call, $parts['tpl'] );
+
+	return $parts;
+};
+
+// The feature is not installed: the block is listed, at rest and with nothing to draw - and refused where block.json names no feature
+$reqRests = \Nino\Blocks::validate( $reqSite, 'probe', $reqParts( [ 'not-here' ] ) );
+blocksWrite( $reqOwn, 'needs-here', $reqParts( [ 'not-here' ] ) );
+blocksWrite( $reqOwn, 'needs-nothing', $reqParts( null ) );
+blocksRequest( $reqSite );
+$reqAll = \Nino\Blocks::all( $reqSite );
+$reqGet = \Nino\Blocks::get( $reqSite, 'needs-here' );
+check( 'a block that names a feature that is not installed under requires and calls a component nobody registered is listed, rests with that feature in missing and in features, and get() answers what all() says and nothing to draw',
+	is_array( $reqRests ) === true && $reqRests['missing'] === [ 'not-here' ] && $reqRests['requires'] === [ 'not-here' ] && ( $reqAll['needs-here']['missing'] ?? null ) === [ 'not-here' ]
+	&& in_array( 'not-here', $reqAll['needs-here']['features'] ?? [], true ) === true && ( $reqAll['needs-here']['requires'] ?? null ) === [ 'not-here' ] && $reqGet === ( $reqAll['needs-here'] ?? null )
+	&& array_intersect( [ 'tree', 'source', 'texts', 'slots' ], array_keys( (array) $reqGet ) ) === [] );
+check( 'the same block without requires is refused with the sentence of the register, and a block that names nothing answers requires []',
+	\Nino\Blocks::validate( $reqSite, 'probe', $reqParts( null ) ) === 'block.tpl, at 0.1.1.1: unknown (not-here-card) - against the rules of the register' && isset( $reqAll['needs-nothing'] ) === false
+	&& isset( \Nino\Blocks::rejected( $reqSite )['project/needs-nothing'] ) === true && ( $reqAll['columns']['requires'] ?? null ) === [] && ( \Nino\Blocks::get( $reqSite, 'columns' )['requires'] ?? null ) === [] );
+
+// The feature comes: the block is read once more with it - the cache of the blocks is on between the steps - and is held to the real schemas
+check( 'the cache of the blocks is on, and a second request has the resting block from it', is_file( $reqFile ) === true && ( \Nino\Blocks::all( $reqSite )['needs-here']['missing'] ?? null ) === [ 'not-here' ] );
+mkdir( NINO_FEATURES_DIR. '/NotHere', 0755, true );
+file_put_contents( NINO_FEATURES_DIR. '/NotHere/NotHere.php', "<?php\ndeclare(strict_types=1);\nnamespace Nino\\Modules {\n\tclass NotHere {\n\t}\n}\n" );
+file_put_contents( NINO_FEATURES_DIR. '/NotHere/feature.php', "<?php\nreturn [ 'key' => 'not-here', 'name' => 'NotHere', 'version' => '1.0.0' ];\n" );
+blocksRequest( $reqSite );
+$reqIn = \Nino\Blocks::all( $reqSite );
+check( 'a feature put in that brings no component, and no name the block calls, changes the answer of the block that rests on it: the stamp holds the installed features, and the name is refused as no feature of requires is missing',
+	isset( $reqIn['needs-here'] ) === false && str_contains( (string) ( \Nino\Blocks::rejected( $reqSite )['project/needs-here'] ?? '' ), 'unknown (not-here-card)' ) === true );
+
+\Nino\Components::addComponent( $reqSite, 'not-here-card', [ 'label' => 'Card', 'in' => [ 'flow' ], 'source' => 'text', 'format' => 'inline', 'template' => '<p class="[[class]]">[[value]]</p>' ] );
+blocksRequest( $reqSite );
+$reqBrought = \Nino\Blocks::all( $reqSite );
+$reqBlock = \Nino\Blocks::get( $reqSite, 'needs-here' ) ?? [];
+$reqLines = [];
+
+foreach( $reqBlock['slots'] ?? [] as $slot )
+	$reqLines['/template/page-here/'. $reqBlock['id']. '-1/'. substr( $slot['source'], 1 )] = $reqBlock['texts']['de_DE'][$slot['name']];
+
+\Nino\Html::addFills( $reqSite, $reqLines, 'de_DE' );
+$reqHtml = isset( $reqBlock['tree'] ) === true ? \Nino\Components::render( $reqSite, $reqBlock['tree'], [ 'template' => 'page-here' ] ) : '';
+check( 'with the feature installed and its component in the register the block is valid, has nothing missing, keeps its requires and is drawn',
+	( $reqBrought['needs-here']['missing'] ?? null ) === [] && ( $reqBrought['needs-here']['requires'] ?? null ) === [ 'not-here' ] && isset( $reqBlock['tree'] ) === true && str_contains( $reqHtml, '>Titel</p>' ) === true );
+
+blocksWrite( $reqOwn, 'wrong-name', $reqParts( [ 'not-here' ], '[not-heer-card ~title]' ) );
+blocksRequest( $reqSite );
+check( 'with the feature installed, a block that calls a name the feature does not bring is refused',
+	isset( \Nino\Blocks::all( $reqSite )['wrong-name'] ) === false && str_contains( (string) ( \Nino\Blocks::rejected( $reqSite )['project/wrong-name'] ?? '' ), 'unknown (not-heer-card)' ) === true );
+\Nino\Filesystem::removeDir( NINO_FEATURES_DIR. '/NotHere' );
+\Nino\Filesystem::removeDir( $reqOwn. '/wrong-name' );
+\Nino\Filesystem::removeDir( $reqOwn. '/needs-here' );
+blocksRequest( $reqSite );
+
+// requires names features that are installed, and some that are not
+$reqCall = '[cd-timer ~title]';
+$reqMany = \Nino\Blocks::validate( $reqSite, 'probe', $reqParts( [ 'not-here', 'kit', 'other-gone' ], $reqCall ) );
+check( 'requires that names a feature that is installed and two that are not gives missing the two, sorted, and keeps the order of the file in requires',
+	is_array( $reqMany ) === true && $reqMany['missing'] === [ 'not-here', 'other-gone' ] && $reqMany['requires'] === [ 'not-here', 'kit', 'other-gone' ] );
+check( 'requires that names only features that are installed, on or off, lets a name nobody registered be refused as it is without requires',
+	\Nino\Blocks::validate( $reqSite, 'probe', $reqParts( [ 'kit', 'gone' ], $reqCall ) ) === 'block.tpl, at 0.1.1.1: unknown (cd-timer) - against the rules of the register'
+	&& \Nino\Blocks::validate( $reqSite, 'probe', $reqParts( null, $reqCall ) ) === 'block.tpl, at 0.1.1.1: unknown (cd-timer) - against the rules of the register' );
+
+// A component of a feature that is off: the feature of the name is the one in missing, and only a name that no feature brings adds those of requires
+$reqOffOne = \Nino\Blocks::validate( $reqSite, 'probe', $reqParts( [ 'other-gone' ], '[gone-card ~title]' ) );
+$reqOffTwo = \Nino\Blocks::validate( $reqSite, 'probe', $reqParts( [ 'other-gone' ], '[gone-card ~title]'. $reqCall ) );
+check( 'a name a feature that is off brings has that feature in missing, and no feature of requires with it; a name nobody registered beside it adds the features of requires',
+	is_array( $reqOffOne ) === true && $reqOffOne['missing'] === [ 'gone' ] && is_array( $reqOffTwo ) === true && $reqOffTwo['missing'] === [ 'gone', 'other-gone' ] );
+
+// The root: one that is no root of a block and no name of a feature that is off is the root of a form that rests, of the side the category says
+$reqRoot = static function( ?array $requires, string $category ) use ( $reqParts ): array {
+
+	$parts = $reqParts( $requires, '', $category );
+	$parts['json'] = json_encode( [ 'images' => (object) [] ] + json_decode( $parts['json'], true ) );
+	$parts['tpl'] = "[not-here-wrap id=\"probe\"]\n\t[prose ~inner]\n[/not-here-wrap]";
+	$parts['texts'] = [ 'de_DE' => json_encode( [ 'inner' => 'I' ] ), 'en_US' => json_encode( [ 'inner' => 'I' ] ) ];
+
+	return $parts;
+};
+$reqPage = \Nino\Blocks::validate( $reqSite, 'probe', $reqRoot( [ 'not-here' ], 'content' ) );
+$reqHead = \Nino\Blocks::validate( $reqSite, 'probe', $reqRoot( [ 'not-here' ], 'header' ) );
+$reqFoot = \Nino\Blocks::validate( $reqSite, 'probe', $reqRoot( [ 'not-here' ], 'footer' ) );
+check( 'a root that is no root of a block, with a feature in requires that is not installed, is the root of a form that rests and has the side its category says: page, header, footer',
+	is_array( $reqPage ) === true && $reqPage['missing'] === [ 'not-here' ] && $reqPage['side'] === 'page' && $reqPage['wrap'] === 'not-here-wrap'
+	&& is_array( $reqHead ) === true && $reqHead['side'] === 'header' && is_array( $reqFoot ) === true && $reqFoot['side'] === 'footer' );
+check( 'the same root without requires, and with requires that names only features that are installed, is refused with the sentence of the roots',
+	str_starts_with( (string) \Nino\Blocks::validate( $reqSite, 'probe', $reqRoot( null, 'content' ) ), $reqRoots ) === true && str_starts_with( (string) \Nino\Blocks::validate( $reqSite, 'probe', $reqRoot( [ 'kit' ], 'content' ) ), $reqRoots ) === true );
+// A root the register knows that is no root of a block stays refused, with requires or not
+\Nino\Components::addComponent( $reqSite, 'probe-plain', [ 'label' => 'Plain', 'in' => [ 'page' ], 'offers' => [ 'flow' ], 'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '' ] ], 'template' => '<div[[id]] class="[[class]]">[[content]]</div>' ] );
+$reqPlain = static function( ?array $requires ) use ( $reqRoot ): array {
+
+	$parts = $reqRoot( $requires, 'content' );
+	$parts['tpl'] = "[probe-plain id=\"probe\"]\n\t[prose ~inner]\n[/probe-plain]";
+
+	return $parts;
+};
+check( 'a root that the register knows and that is no root of a block is refused with the sentence of the roots, with a feature in requires that is not installed or without requires',
+	str_starts_with( (string) \Nino\Blocks::validate( $reqSite, 'probe', $reqPlain( [ 'not-here' ] ) ), $reqRoots ) === true && str_starts_with( (string) \Nino\Blocks::validate( $reqSite, 'probe', $reqPlain( null ) ), $reqRoots ) === true );
+
+// The category of a form that rests is held to the side of its root: a section is no block of the header
+$reqSection = $reqParts( [ 'not-here' ], '', 'header' );
+$reqSection['json'] = json_encode( [ 'images' => (object) [] ] + json_decode( $reqSection['json'], true ) );
+$reqSection['tpl'] = "[band-wrap id=\"probe\"]\n\t[cd-timer ~title]\n[/band-wrap]";
+$reqSection['texts'] = [ 'de_DE' => json_encode( [ 'title' => 'Titel' ] ), 'en_US' => json_encode( [ 'title' => 'Title' ] ) ];
+$reqSectionOk = $reqSection;
+$reqSectionOk['json'] = str_replace( '"category":"header"', '"category":"content"', $reqSection['json'] );
+check( 'a form that rests is held to its category as any other: the category header for a root of a section, with a feature in requires, is refused with the sentence of the category',
+	str_starts_with( (string) \Nino\Blocks::validate( $reqSite, 'probe', $reqSection ), 'the category "header" is not one for a block whose root is of the side page' ) === true && is_array( \Nino\Blocks::validate( $reqSite, 'probe', $reqSectionOk ) ) === true );
+
+// A variant that calls a name nobody registered rests, and block.tpl stays what it is
+$reqLabel = [ 'de_DE' => 'Breit', 'en_US' => 'Wide' ];
+$reqVariant = static function( ?array $requires ) use ( $reqParts, $reqLabel ): array {
+
+	$parts = $reqParts( $requires, '[band-title ~title]' );
+	$meta = json_decode( $parts['json'], true );
+	$meta['label'] = [ 'de_DE' => 'Ganz', 'en_US' => 'Whole' ];
+	$meta['variants'] = [ 'wide' => [ 'label' => $reqLabel ] ];
+	$parts['json'] = json_encode( $meta );
+	$parts['variants'] = [ 'wide' => str_replace( '[band-title ~title]', '[cd-timer ~title]', $parts['tpl'] ) ];
+
+	return $parts;
+};
+$reqVar = \Nino\Blocks::validate( $reqSite, 'probe', $reqVariant( [ 'not-here' ] ) );
+check( 'a variant that calls a name nobody registered, under requires with a feature that is not installed, rests with that feature in its missing and block.tpl stays valid; without requires the block is refused with the sentence of the variant',
+	is_array( $reqVar ) === true && $reqVar['variants']['wide']['missing'] === [ 'not-here' ] && $reqVar['missing'] === [] && isset( $reqVar['tree'] ) === false && $reqVar['slots'] !== []
+	&& \Nino\Blocks::validate( $reqSite, 'probe', $reqVariant( null ) ) === 'variants/wide.tpl, at 0.1.1.1: unknown (cd-timer) - against the rules of the register' );
+
+// What stays a fault, with a feature in requires that is not installed: each beside the call of the name, since inside it the register looks at nothing
+$reqBeside = '[not-here-card ~title]';
+$reqStays = [
+	'a value outside what the attribute takes'		=> [ '[band-title ~title size="huge"]', 'outside (size)' ],
+	'an attribute the call does not take'					=> [ '[band-title ~title foo="x"]', 'foreign (foo)' ],
+	'a component at a place that is not its own'	=> [ '[band-wrap id="probe-2"][/band-wrap]', 'place (band-wrap)' ],
+	'html between the calls'											=> [ '<b>x</b>', ': free - against' ],
+	'a call that has html of its own'							=> [ '[raw]x[/raw]', 'html (raw)' ],
+	'a shortcode that has no schema'							=> [ '[csrf]', 'bare (csrf)' ],
+	'an id that stands twice'											=> [ '[/band-col][band-col id="probe-1"]', 'duplicate (id)' ],
+	'a textfill'																	=> [ '[[/project/x/y/z]]', 'holds "[["' ],
+	'the mark block on a call'										=> [ '[band-title ~title block="x"]', 'foreign (block)' ],
+	'the mark variant on a call'									=> [ '[band-title ~title variant="x"]', 'foreign (variant)' ],
+	'a source of the project'											=> [ '[band-title /project/company/general/name]', 'is neither ~name' ],
+	'an id inside that is not below the root'			=> [ '[/band-col][band-col id="other"]', 'does not begin with "probe-"' ],
+];
+$reqRested = [];
+$reqOther = [];
+
+foreach( $reqStays as $label => [ $fault, $sentence ] ) {
+
+	$answer = \Nino\Blocks::validate( $reqSite, 'probe', $reqParts( [ 'not-here' ], $reqBeside. $fault ) );
+
+	if( is_array( $answer ) === true )
+		$reqRested[] = $label;
+	else if( str_contains( $answer, $sentence ) === false )
+		$reqOther[] = $label. ': '. $answer;
+}
+
+check( 'each of '. count( $reqStays ). ' faults beside the call of a name nobody registered stays a fault with a feature in requires that is not installed, with its own sentence'. ( $reqRested === [] ? '' : ' - rests: '. implode( '; ', $reqRested ) ). ( $reqOther === [] ? '' : ' - other: '. implode( '; ', $reqOther ) ),
+	$reqRested === [] && $reqOther === [] );
+
+// The key in block.json: a list of one to eight keys of features, each once
+$reqMeta = static function( mixed $value ) use ( $reqSite, $reqParts ): array|string {
+
+	$parts = $reqParts( null, '[band-title ~title]' );
+	$meta = json_decode( $parts['json'], false );
+	$meta->requires = $value;
+	$parts['json'] = json_encode( $meta );
+
+	return \Nino\Blocks::validate( $reqSite, 'probe', $parts );
+};
+$reqBad = [
+	'a map'													=> (object) [ '0' => 'not-here' ],
+	'a map with names'							=> (object) [ 'a' => 'not-here' ],
+	'an empty list'									=> [],
+	'an empty map'									=> (object) [],
+	'nine keys'											=> [ 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9' ],
+	'a text'												=> 'not-here',
+	'a key that is no text'					=> [ 5 ],
+	'a key that is no slug'					=> [ 'Not-Here' ],
+	'a key of 41 characters'				=> [ 'a'. str_repeat( 'b', 40 ) ],
+	'a key that is twice in it'			=> [ 'not-here', 'other', 'not-here' ],
+	'a key that is empty'						=> [ '' ],
+];
+$reqNotRefused = [];
+
+foreach( $reqBad as $label => $value )
+	try {
+
+		if( is_string( $reqMeta( $value ) ) === false || str_contains( (string) $reqMeta( $value ), 'requires' ) === false )
+			$reqNotRefused[] = $label;
+	}
+	catch( \Throwable ) {
+		$reqNotRefused[] = $label. ' (throws)';
+	}
+
+check( 'a requires that is not a list of one to eight different keys of features, each of at most 40 characters, refuses the block with a sentence that names requires'. ( $reqNotRefused === [] ? '' : ' - not: '. implode( '; ', $reqNotRefused ) ), $reqNotRefused === [] );
+$reqEight = $reqMeta( [ 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8' ] );
+$reqLong = $reqMeta( [ 'a'. str_repeat( 'b', 39 ) ] );
+check( 'eight keys, and one of 40 characters, are taken; requires is a key of the block and keeps the order of the file',
+	is_array( $reqEight ) === true && $reqEight['requires'] === [ 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8' ] && is_array( $reqLong ) === true && $reqMeta( [ 'kit' ] )['requires'] === [ 'kit' ] && $reqMeta( [ 'kit' ] )['missing'] === [] );
+check( 'a block that names a feature and calls only components the register has is a block, and nothing is missing of it', is_array( $reqEight ) === true && $reqEight['missing'] === [] );
+
+// What was kept by the rules before requires: read once more, and a file whose blocks have no requires is read once more though its rules are the present
+blocksWrite( $reqOwn, 'resting', $reqParts( [ 'not-here' ], $reqCall ) );
+blocksRequest( $reqSite );
+\Nino\Blocks::all( $reqSite );
+$reqKept = (array) include $reqFile;
+$reqKept['rules'] = sha1( serialize( [ \Nino\Blocks::CATEGORIES, [ 'header', 'footer' ], 'blocks-can-bring-parts' ] ) );
+$reqKept['blocks']['resting']['missing'] = [ 'stale' ];
+\Nino\Filesystem::putFileContent( $reqSite, \Nino\Blocks::CACHE, $reqKept, true );
+unset( $reqSite['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $reqSite );
+check( 'a file kept by the rules of the blocks before they had requires is read once more, though its stamp is the stamp of the files: the block is what its folder says',
+	( \Nino\Blocks::all( $reqSite )['resting']['missing'] ?? null ) === [ 'not-here' ] );
+
+blocksRequest( $reqSite );
+\Nino\Blocks::all( $reqSite );
+$reqKept = (array) include $reqFile;
+
+foreach( array_keys( $reqKept['blocks'] ) as $key )
+	unset( $reqKept['blocks'][$key]['requires'] );
+
+$reqKept['blocks']['resting']['missing'] = [ 'stale' ];
+\Nino\Filesystem::putFileContent( $reqSite, \Nino\Blocks::CACHE, $reqKept, true );
+unset( $reqSite['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $reqSite );
+$reqShaped = \Nino\Blocks::all( $reqSite );
+check( 'a file whose blocks have no requires is read once more: every block listed has requires as a list',
+	count( $reqShaped ) > 0 && array_diff( array_map( static fn( array $block ): int => is_array( $block['requires'] ?? null ) ? 1 : 0, $reqShaped ), [ 1 ] ) === [] && ( $reqShaped['resting']['missing'] ?? null ) === [ 'not-here' ] );
+
+// A feature that is taken away by hand puts the block back to rest, and the stamp sees it
+mkdir( NINO_FEATURES_DIR. '/NotHere', 0755, true );
+file_put_contents( NINO_FEATURES_DIR. '/NotHere/NotHere.php', "<?php\ndeclare(strict_types=1);\nnamespace Nino\\Modules {\n\tclass NotHere {\n\t}\n}\n" );
+file_put_contents( NINO_FEATURES_DIR. '/NotHere/feature.php', "<?php\nreturn [ 'key' => 'not-here', 'name' => 'NotHere', 'version' => '1.0.0' ];\n" );
+blocksRequest( $reqSite );
+$reqWith = isset( \Nino\Blocks::all( $reqSite )['resting'] );
+\Nino\Filesystem::removeDir( NINO_FEATURES_DIR. '/NotHere' );
+blocksRequest( $reqSite );
+check( 'a feature that is put in and taken away is seen by the next request each time: the block is refused with it - the feature brings no such component - and rests without it', $reqWith === false && ( \Nino\Blocks::all( $reqSite )['resting']['missing'] ?? null ) === [ 'not-here' ] );
+
+\Nino\Filesystem::removeDir( ninoSandboxDir( $reqSite ) );
+ninoWarnings();
 
 \Nino\Filesystem::removeDir( ninoSandboxDir( $rootSite ) );
 \Nino\Filesystem::removeDir( ninoSandboxDir( $bare ) );
