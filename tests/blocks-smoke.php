@@ -1593,6 +1593,17 @@ blocksRequest( $partsSite );
 check( 'a file kept by the rules of the blocks before they took parts/, with a block that has it marked as refused, is read once more, though its stamp is the stamp of the files: the block is listed', isset( \Nino\Blocks::all( $partsSite )['brings'] ) === true
 	&& isset( \Nino\Blocks::rejected( $partsSite )['project/brings'] ) === false );
 
+// A file kept by the rules of the blocks before a loop held what its container holds: the block is marked as refused for a place, and the stamp is the stamp of the files
+$kept = (array) include $cache;
+$kept['rules'] = sha1( serialize( [ \Nino\Blocks::CATEGORIES, [ 'header', 'footer' ], 'blocks-can-require' ] ) );
+unset( $kept['blocks']['brings'] );
+$kept['rejected']['project/brings'] = 'block.tpl, at 0.1.1: place (text) - against the rules of the register';
+\Nino\Filesystem::putFileContent( $partsSite, \Nino\Blocks::CACHE, $kept, true );
+unset( $partsSite['./nino/filesystem/cache'][\Nino\Blocks::CACHE] );
+blocksRequest( $partsSite );
+check( 'a file kept by the rules of the blocks before a loop held what its container holds, with a block that has it marked as refused for a place, is read once more, though its stamp is the stamp of the files: the block is listed', isset( \Nino\Blocks::all( $partsSite )['brings'] ) === true
+	&& isset( \Nino\Blocks::rejected( $partsSite )['project/brings'] ) === false );
+
 \Nino\Filesystem::removeDir( ninoSandboxDir( $partsSite ) );
 
 // --- I. a block names the features it requires -------------------------------------------------------------

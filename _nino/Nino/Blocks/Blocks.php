@@ -145,8 +145,10 @@ namespace Nino {
 		private const string SOURCE = '/^~[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/D';
 		private const string PICTURE = '/^([a-z0-9]+(?:-[a-z0-9]+)*)\.(svg|webp|png|jpg)$/D';
 
-		// The shape of a block, in the hash of the rules: what was kept without the standard form, the hidden forms, the key unlisted, the folder parts/ and the key requires is read once more
-		private const string SHAPE = 'blocks-can-require';
+		// The shape of a block, in the hash of the rules: what was kept without the standard form, the hidden forms, the key unlisted, the folder parts/, the key requires
+		// and the place loop is read once more. The rules of the register are code, not a schema, so Components::version() does not see them: a block refused for
+		// a place a loop holds by a later rule (measured: "place (…)" served from this file after the rule changed) would stay refused until its files change
+		private const string SHAPE = 'loops-hold-what-their-container-holds';
 
 		// How many features block.json may name under requires
 		private const int MAX_REQUIRES = 8;
