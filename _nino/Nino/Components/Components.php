@@ -733,7 +733,7 @@ namespace Nino {
 		 *	What is wrong with a default, which written() puts into the css as it is: it is held to a safe shape for every kind, and to its kind
 		 *
 		 *	- not empty, at most 120 characters of letters, digits, spaces and . , % ( ) + * / # -, every bracket closed, no comment, no url()
-		 *	- choice: one of its options; colour: var(--brand-<role>); font: var(--brand-font-<word>); gradient: none, a gradient is none until a theme sets it; time: a time; number: a value of the token, or one
+		 *	- choice: one of its options; colour: var(--brand-<role>), a word of COLOURS or on-accent; font: var(--brand-font-<word>); gradient: none, a gradient is none until a theme sets it; time: a time; number: a value of the token, or one
 		 *	  var(--page-...) of a token of the page that is a number (a weight that reads the weight of the page); space, text and length: the shape alone
 		 *
 		 *	@param		array			$token				The token, with no 'default' yet
@@ -766,7 +766,8 @@ namespace Nino {
 					return in_array( $default, array_map( 'strval', array_keys( $token['options'] ) ), true ) === true ? null : 'is none of the options of the token';
 
 				case 'colour':
-					return preg_match( '/^var\(--brand-(ink|ink-quiet|accent|second|line|ground)\)$/D', $default ) === 1 ? null : 'is no var(--brand-<role>) of a role of the brand';
+					// on-accent is a default and no word of COLOURS: the writing on the accent, the standard of a filled button whose fill a theme may set
+					return preg_match( '/^var\(--brand-(ink|ink-quiet|accent|on-accent|second|line|ground)\)$/D', $default ) === 1 ? null : 'is no var(--brand-<role>) of a role of the brand';
 
 				case 'font':
 					// The roles are the words of FONTS, there is no second list of them to keep: the check and the sentence are made of it

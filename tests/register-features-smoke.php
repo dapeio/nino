@@ -1052,6 +1052,8 @@ $kinds = [
 	'a choice that is an option'				=> [ [ 'kind' => 'choice', 'options' => [ 'none' => 'N', 'upper' => 'U' ] ], 'upper', true ],
 	'a choice that is none'							=> [ [ 'kind' => 'choice', 'options' => [ 'none' => 'N', 'upper' => 'U' ] ], 'lower', false ],
 	'a colour that is a role'						=> [ [ 'kind' => 'colour' ], 'var(--brand-ink-quiet)', true ],
+	'a colour that is the writing on the accent'	=> [ [ 'kind' => 'colour' ], 'var(--brand-on-accent)', true ],
+	'a colour that is the writing on another role'	=> [ [ 'kind' => 'colour' ], 'var(--brand-on-ink)', false ],
 	'a colour that is no role'					=> [ [ 'kind' => 'colour' ], 'var(--brand-color-1)', false ],
 	'a colour that is a word'						=> [ [ 'kind' => 'colour' ], 'ink', false ],
 	'a font that is a word of the brand'	=> [ [ 'kind' => 'font' ], 'var(--brand-font-button)', true ],
