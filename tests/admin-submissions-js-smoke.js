@@ -389,6 +389,19 @@ console.log('Submissions panel');
 	w.answer( 200, { entries : [ ENTRIES[2] ], forms : FORMS, capped : '' } );
 	check( '...with nothing chosen any more', w.ids() === 'no-id-0' && w.mount.querySelectorAll('input').filter( el => el.checked === true ).length === 0 );
 
+	// One that a colleague deleted first is answered 200, { deleted : false }: it is gone, and the run goes on to the end with no notice
+	const g = world();
+	g.load();
+	check_( g.rows()[0] );
+	check_( g.rows()[1] );
+	fire( tag( byClass( g.mount, 'nino-admin-table-selection' )[0], 'button' )[1], 'click' );
+	fire( tag( g.dialog(), 'button' )[1], 'click' );
+	g.answer( 200, { deleted : false } );
+	check( 'a deletion that the server answers as gone before ends no run: the next is sent', g.requests[g.requests.length - 1].action === 'submissions/delete' && g.requests[g.requests.length - 1].payload.id === 'bbbbbbbbbbbbbbbb' );
+	g.answer( 200, { deleted : true } );
+	g.answer( 200, { entries : [ ENTRIES[2] ], forms : FORMS, capped : '' } );
+	check( '...and the list is read to show what is left, with no notice of a failure', byClass( g.mount, 'nino-admin-notice' ).length === 0 && g.ids() === 'no-id-0' );
+
 	// One that fails ends the run, and says how far it got
 	const t = world();
 	t.load();

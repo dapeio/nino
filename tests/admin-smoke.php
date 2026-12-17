@@ -2696,14 +2696,28 @@ ninoCounterSet( $appData, 'form-hour', [] );
 
 // Deleting one - the request a person makes about their own inquiry, and
 // the one write this panel does
-[ $status ] = callAdminPost( $appData, 'submissions/delete', [ 'id' => str_repeat( 'f', 16 ) ] );
-check( 'submissions/delete answers 404 for an id nothing carries', $status === 404 );
+// An id nothing carries is gone, and gone is what was asked for: no error, and the answer says this call removed nothing
+[ $status, $gone ] = callAdminPost( $appData, 'submissions/delete', [ 'id' => str_repeat( 'f', 16 ) ] );
+check( 'submissions/delete of an id nothing carries is no error: 200, { deleted: false }', $status === 200 && $gone === [ 'deleted' => false ] );
+
+[ $status, $gone ] = callAdminPost( $appData, 'submissions/delete', [ 'id' => 'no id at all' ] );
+check( '...whatever the text is: one that can be no id is gone too', $status === 200 && $gone === [ 'deleted' => false ] );
 
 [ $status ] = callAdminPost( $appData, 'submissions/delete', [ 'id' => [ 'not', 'a', 'string' ] ] );
-check( '...and for something that is not an id at all, without raising anything', $status === 404 );
+check( '...but something that is not text at all is no id: 404, without raising anything', $status === 404 );
 
-[ $status, $body ] = callAdminPost( $appData, 'submissions/delete', [ 'id' => $body['entries'][0]['id'] ] );
+[ , $before ] = callAdminPost( $appData, 'submissions/list' );
+[ $status, $body ] = callAdminPost( $appData, 'submissions/delete', [ 'id' => $before['entries'][0]['id'] ] );
 check( 'submissions/delete removes the one it names', $status === 200 && $body['deleted'] === true );
+
+[ $status, $body ] = callAdminPost( $appData, 'submissions/delete', [ 'id' => $before['entries'][0]['id'] ] );
+check( '...and the same id asked a second time, as by the colleague who was second, is no error: 200, { deleted: false }', $status === 200 && $body === [ 'deleted' => false ] );
+
+// Two editors delete the same submission one after the other: the log says who deleted it, once
+$logged = static fn(): int => count( array_filter( \Nino\Modules\Logs\Admin::recentLines( $appData, 500 ), static fn( string $line ): bool => str_contains( $line, 'Delete submission '. $before['entries'][0]['id'] ) ) );
+check( 'the delete that removed the submission is a line of the log, and the one that found it gone is none', $logged() === 1 );
+callAdminPost( $appData, 'submissions/delete', [ 'id' => $before['entries'][0]['id'] ] );
+check( '...whatever the number of times it is asked', $logged() === 1 );
 
 [ $status, $body ] = callAdminPost( $appData, 'submissions/list' );
 check( '...and the list is empty afterwards', $status === 200 && $body['entries'] === [] );

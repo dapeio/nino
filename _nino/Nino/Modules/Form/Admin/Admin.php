@@ -28,6 +28,10 @@ namespace Nino\Modules\Form {
 
 		public const string VIEW_PERM = '/_admin/submissions/view';
 
+		// The id the last delete of this request found nothing to remove for. The shell asks log() after the action with the
+		// payload alone, and a line says who deleted a submission: the one who deleted nothing, because a colleague was first, wrote none
+		private static ?string $_gone = null;
+
 		public static function actions(): array {
 			return [
 				'submissions/list' 		=> [ self::class, 'apiList' ],
@@ -65,7 +69,7 @@ namespace Nino\Modules\Form {
 		// anyone reads the line
 		public static function log( string $action, array $data ): string {
 			return match( $action ) {
-				'submissions/delete'	=> 'Delete submission '. \Nino\Admin\Admin::postString( $data, 'id' ),
+				'submissions/delete'	=> self::_wasGone( \Nino\Admin\Admin::postString( $data, 'id' ) ) === true ? '' : 'Delete submission '. \Nino\Admin\Admin::postString( $data, 'id' ),
 				default								=> '',
 			};
 		}
@@ -226,7 +230,8 @@ namespace Nino\Modules\Form {
 		}
 
 		/**
-		 *	Delete one recorded submission.
+		 *	Delete one recorded submission - or none, where nothing carries the id: gone is gone, and the answer is
+		 *	{ deleted: false } then. What is no text at all is no id and is refused
 		 *
 		 *	Guarded by the panel's own permission rather than a second one:
 		 *	whoever may read these inquiries is whoever answers them, and a
@@ -248,12 +253,28 @@ namespace Nino\Modules\Form {
 
 			$id = \Nino\Admin\Admin::postData()['id'] ?? null;
 
-			if( is_string( $id ) === false || \Nino\Form::remove( $appData, $id ) === false ) {
+			if( is_string( $id ) === false ) {
 				\Nino\Http::fail( $request, 404, 'no such submission' );
 				return;
 			}
 
-			\Nino\Http::ok( $request, [ 'deleted' => true ] );
+			// An id that nothing carries is gone, which is what was asked for: a colleague who deleted it first (or the same
+			// run of several, asked twice) is no failure. The answer says whether this call removed it, and the log says so
+			// by writing no line (see log())
+			$removed = \Nino\Form::remove( $appData, $id );
+
+			self::$_gone = $removed === true ? null : $id;
+
+			\Nino\Http::ok( $request, [ 'deleted' => $removed ] );
+		}
+
+		/** Whether the delete just made found nothing to remove for $id; read once */
+		private static function _wasGone( string $id ): bool {
+
+			$gone				= self::$_gone === $id;
+			self::$_gone = null;
+
+			return $gone;
 		}
 
 		/**
