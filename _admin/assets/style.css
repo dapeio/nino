@@ -152,6 +152,8 @@
 	   workbench sets the step (.nino-admin-input--short, --medium), a panel does not */
 	--nino-admin-field-short: 10rem;
 	--nino-admin-field-medium: 20rem;
+	/* The widest a form of a view is: the form ends here, and so do the buttons of its bar */
+	--nino-admin-form-max: 62rem;
 	--nino-admin-radius-pill: 999px;
 	--nino-admin-control-height: 38px;
 	--nino-admin-control-small: 30px;
@@ -579,7 +581,7 @@ a {
    column and keep the whole width; a form of a dialog or of a split is not in the column. The limit is on the form, not on the column, so
    that a view that holds a form and a list is bound only where the form is */
 :where(.nino-admin) .nino-admin-pane form:not( :is( dialog, .nino-admin-split ) form ) {
-	max-width: 62rem;
+	max-width: var(--nino-admin-form-max);
 }
 
 :where(.nino-admin) .nino-admin-pane {
@@ -4612,6 +4614,14 @@ a {
 		padding-left: var(--nino-admin-content-inline);
 	}
 
+	/* The bar of a form that ends at its maximum width is a child of that form and fixed to the screen: its ground stays across the whole
+	   width, and its buttons end where the form ends. The padding at the right is what the screen has to the right of the form - the bar
+	   begins at the rail, the form a content inline after it - and never less than the usual one, so that a form that fills its column
+	   leaves the bar as it is. A percentage here is a share of the width of the screen, the containing block of a fixed bar */
+	.nino-admin .nino-admin-pane form:not( :is( dialog, .nino-admin-split ) form ) > .nino-admin-actionbar {
+		padding-right: max( var(--nino-admin-content-inline), calc( 100% - var(--nino-admin-sidebar-width) - var(--nino-admin-content-inline) - var(--nino-admin-form-max) ) );
+	}
+
 	/* ---------------------------------------------- Workspace and fold */
 
 	/* A workspace panel (see layout() in the panel contract) takes the whole
@@ -4754,6 +4764,10 @@ a {
 
 	.nino-admin-shell--folded .nino-admin-actionbar {
 		left: var(--nino-admin-rail-folded-width);
+	}
+
+	.nino-admin-shell--folded .nino-admin-pane form:not( :is( dialog, .nino-admin-split ) form ) > .nino-admin-actionbar {
+		padding-right: max( var(--nino-admin-content-inline), calc( 100% - var(--nino-admin-rail-folded-width) - var(--nino-admin-content-inline) - var(--nino-admin-form-max) ) );
 	}
 }
 

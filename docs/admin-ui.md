@@ -36,6 +36,8 @@ surface          [outline] [settings] [preview]                         ┤  spl
 bar ──────────── [● Changed] line   [Undo] [Redo] [Save]               ┘  saveBar()
 ```
 
+The bar at the foot of a form ends its buttons where the form ends: from 64 rem on, in a view whose form is at its widest (62 rem), the ground of the bar still runs across the whole width, but the main button stands at the right edge of the cards, not at the edge of the screen; where the form fills its column and on a phone the bar is as it is. A bar is a child of its form, so a panel does nothing for it.
+
 The bars lie over the edge of what scrolls: the context bar at the head of the pane, the bar at the foot, and - below 64 rem, in the setup wizard too, where from 64 rem on the rail is a column at the side - the rail as a bar over the whole width at the head of the page. A field that the Tab key, `focus()` or a refused save brings into view is scrolled clear of them: the scroller keeps free the height of the rail where it sticks to the head and of the highest bar fixed to the foot, which the page measures (`Nino.adminUi.keepClear()`), and a view sets no padding of its own for it.
 
 | Part | Rule | Block |

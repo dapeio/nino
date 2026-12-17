@@ -614,11 +614,20 @@ $rulesOf = static function( string $css ): array {
 	return array_map( static fn( array $rule ): array => [ trim( (string) preg_replace( '/\s+/', ' ', $rule[1] ) ), trim( (string) preg_replace( '/\s+/', ' ', $rule[2] ) ) ], $found );
 };
 
-$formLimit = array_values( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => preg_match( '/\.nino-admin-pane form:not\( ?:is\( ?dialog, ?\.nino-admin-split ?\) form ?\)$/', $rule[0] ) === 1 && preg_match( '/(?:^|;) ?max-width: ?[\d.]+rem/', $rule[1] ) === 1 ) );
+$formLimit = array_values( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => preg_match( '/\.nino-admin-pane form:not\( ?:is\( ?dialog, ?\.nino-admin-split ?\) form ?\)$/', $rule[0] ) === 1 && preg_match( '/(?:^|;) ?max-width: ?var\((--nino-admin-form-max)\)/', $rule[1] ) === 1 ) );
 
-check( 'the form of a view in the column has a maximum width, and a form of a dialog and of a split view is not bound by it', count( $formLimit ) === 1 );
+check( 'the form of a view in the column has a maximum width, and a form of a dialog and of a split view is not bound by it', count( $formLimit ) === 1 && $rem( '--nino-admin-form-max' ) > 0 );
 
-preg_match( '/max-width: ?([\d.]+)rem/', $formLimit[0][1] ?? '', $limit );
+$limit = [ 1 => $rem( '--nino-admin-form-max' ) ];
+
+/*	The bar of such a form is its child and ends its buttons where the form ends: the padding at its right is what the screen leaves right of the form, read from the same token, for the rail open and
+	for the rail folded, and the usual one where that is less	*/
+$barRules = array_values( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => preg_match( '/\.nino-admin-pane form:not\( ?:is\( ?dialog, ?\.nino-admin-split ?\) form ?\) > \.nino-admin-actionbar$/', $rule[0] ) === 1 ) );
+
+$barRails = array_map( static fn( array $rule ): string => preg_match( '/padding-right: ?max\( ?var\(--nino-admin-content-inline\), ?calc\( ?100% - var\(--nino-admin-(sidebar|rail-folded)-width\) - var\(--nino-admin-content-inline\) - var\(--nino-admin-form-max\) ?\) ?\)/', $rule[1], $found ) === 1 ? $found[1] : '', $barRules );
+sort( $barRails );
+
+check( 'the bar of a form that is bound ends its buttons at the form: one rule for the rail open and one for the rail folded, each from the width of the screen less the rail, the inline room and the maximum of the form', $barRails === [ 'rail-folded', 'sidebar' ] );
 
 $steps = [ 'short' => '--nino-admin-field-short', 'medium' => '--nino-admin-field-medium' ];
 
@@ -682,7 +691,7 @@ foreach( $sets as $at )
 
 check( 'the step of the width of a field is not inside a :where() and weighs as much as the rule of the inputs by type and the rule of the select, after both', $stepAt >= 0 && count( $sets ) === 2 && $beaten === 2 && $weight( $all[$stepAt][0] ) > [ 0, 0, 0 ] );
 
-check( 'the steps of the width of a field grow from short to medium, and the form is wider than both', $rem( $steps['short'] ) > 0 && $rem( $steps['short'] ) < $rem( $steps['medium'] ) && (float) ( $limit[1] ?? 0 ) > $rem( $steps['medium'] ) );
+check( 'the steps of the width of a field grow from short to medium, and the form is wider than both', $rem( $steps['short'] ) > 0 && $rem( $steps['short'] ) < $rem( $steps['medium'] ) && $limit[1] > $rem( $steps['medium'] ) );
 
 /*	The word of a switch stands between its track and its name: the track has no order of its own (0), the word has one above it and the name one above the word's; the first line of a name of
 	two lines is where the track and the word stand	*/
