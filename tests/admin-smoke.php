@@ -2964,6 +2964,7 @@ foreach( [ 'de_DE', 'en_US' ] as $locale )
 echo "Dashboard head and the name of an account\n";
 
 pinDashboardHead( $appData );
+pinDashboardViews( $appData );
 pinPreviousLoginOfSession( $appData );
 pinLogLinesSince( $appData );
 pinAccountName( $appData );
@@ -3064,6 +3065,157 @@ function pinDashboardHead( array &$appData ): void {
 	ninoErrors( static function() use ( &$appData ): void { callAdminPost( $appData, 'dashboard/summary' ); }, $failure );
 	check( 'a callback that ends the request with Runtime::fail() is not one that is named in a warning: the Failure comes through', $failure instanceof \Nino\Failure );
 	\Nino\Callbacks::removeCallbacks( $appData, \Nino\Modules\Dashboard\Admin::HEAD );
+}
+
+/** What of Operations an answer holds: the keys the views Operations draws from */
+function operationsKeys( array $body ): array {
+	return array_values( array_intersect( [ 'tiles', 'notices', 'lastBackup', 'elements', 'recentActivity' ], array_keys( $body ) ) );
+}
+
+/** The names of the views an answer lists, in the order of its tabs */
+function viewNames( array $body ): array {
+	return array_column( $body['views'] ?? [], 'name' );
+}
+
+/**
+ *	The dashboard has views: Operations is the kernel's and an account that runs the website has it; a feature gives a first one in a callback of
+ *	\Nino\Modules\Dashboard\Admin::VIEWS. An account that has no right to run the website has Operations only where it has no view of a feature, and is
+ *	sent none of its data where it has one: the server leaves it out, not the browser
+ */
+function pinDashboardViews( array &$appData ): void {
+
+	$views = \Nino\Modules\Dashboard\Admin::VIEWS;
+	check( 'the callback features answer to give a view is named /nino/admin/dashboard/views', $views === '/nino/admin/dashboard/views' );
+
+	// The accounts: full access, an Editor, and an Editor that holds the right of one screen of the structure
+	$structure = '';
+	foreach( \Nino\Admin\Admin::allPanels( $appData ) as $panel )
+		if( $structure === '' && $panel['group'] === 'structure' && $panel['perm'] !== '' )
+			$structure = $panel['perm'];
+	check( 'the kernel has a screen of the structure that asks a right, for the Editor that has it', $structure !== '' );
+
+	\Nino\Auth::insertUser( $appData, 'vall@example.com', 'vall password', [ '/*' ] );
+	\Nino\Auth::insertUser( $appData, 'vplain@example.com', 'vplain password', [], 'editor' );
+	\Nino\Auth::insertUser( $appData, 'vfeature@example.com', 'vfeature password', [], 'editor' );
+	\Nino\Auth::insertUser( $appData, 'vstructure@example.com', 'vstructure password', [ $structure ], 'editor' );
+	// ...and Editors whose only right is the one of a screen of the group system: the backups, and the settings of a feature
+	\Nino\Auth::insertUser( $appData, 'vbackup@example.com', 'vbackup password', [ \Nino\Modules\Backups\Admin::MANAGE_PERM ], 'editor' );
+	\Nino\Auth::insertUser( $appData, 'vsettings@example.com', 'vsettings password', [ \Nino\Modules\Features\Admin::MANAGE_PERM ], 'editor' );
+	$passwords = [ 'vall' => 'vall password', 'vplain' => 'vplain password', 'vfeature' => 'vfeature password', 'vstructure' => 'vstructure password', 'vbackup' => 'vbackup password', 'vsettings' => 'vsettings password' ];
+
+	$ask = static function( string $who ) use ( &$appData, $passwords ): array {
+		\Nino\Auth::loginUser( $appData, $who. '@example.com', $passwords[$who] );
+		[ $status, $body ] = callAdminPost( $appData, 'dashboard/summary' );
+		return $status === 200 ? $body : [];
+	};
+
+	// A feature's callback decides which account has its page: it answers nothing for the account that has none
+	$gives = [ 'vall', 'vfeature', 'vstructure', 'vbackup', 'vsettings' ];
+	$given = [];
+	$callback = static function( array &$appData, array &$handed ) use ( &$gives, &$given ): array {
+		$given[] = array_keys( $handed );
+		$who = explode( '@', \Nino\Auth::getCurrentUser( $appData )['mail'] ?? '' )[0];
+		return in_array( $who, $gives, true ) === true ? $handed + [ 'hello' => [ 'label' => '/hello/view', 'data' => [ 'for' => $who ] ] ] : $handed;
+	};
+
+	// No view of a feature: Operations alone, for every account, with the data it has had
+	foreach( array_keys( $passwords ) as $who ) {
+		$body = $ask( $who );
+		check( 'with no view of a feature '. $who. ' has Operations alone, under the name betrieb', viewNames( $body ) === [ 'betrieb' ] && array_key_exists( 'viewData', $body ) === false
+			&& ( $body['views'][0]['label'] ?? '' ) === '/_admin/dashboard/view/operations' );
+		check( '...and the data of it: tiles, notices, the last backup, the types and the activity as the account may see them', array_diff( [ 'tiles', 'notices', 'lastBackup', 'elements' ], operationsKeys( $body ) ) === [] );
+	}
+	check( '...the Editor sees the tiles it may see, not those of the structure', in_array( 'routes', array_column( $ask( 'vplain' )['tiles'] ?? [], 'panel' ), true ) === false && in_array( 'routes', array_column( $ask( 'vall' )['tiles'] ?? [], 'panel' ), true ) === true );
+
+	\Nino\Callbacks::registerCallback( $appData, $views, $callback );
+
+	$body = $ask( 'vall' );
+	check( 'an account that runs the website has the view of the feature first and Operations after it', viewNames( $body ) === [ 'hello', 'betrieb' ] && $body['views'][0]['label'] === '/hello/view'
+		&& array_diff( [ 'tiles', 'notices', 'lastBackup', 'elements', 'recentActivity' ], operationsKeys( $body ) ) === [] );
+	check( '...the data of the feature\'s view is sent under its name', ( $body['viewData'] ?? null ) === [ 'hello' => [ 'for' => 'vall' ] ] );
+
+	$body = $ask( 'vfeature' );
+	check( 'an Editor with a view of a feature has that view alone', viewNames( $body ) === [ 'hello' ] && ( $body['viewData'] ?? null ) === [ 'hello' => [ 'for' => 'vfeature' ] ] );
+	check( '...and is sent no data of Operations at all - no tiles, notices, last backup, types or activity', operationsKeys( $body ) === [] );
+	check( '...the answer holds its views, the data of its view and the head, nothing else', array_diff( array_keys( $body ), [ 'views', 'viewData', 'head' ] ) === [] );
+
+	$body = $ask( 'vplain' );
+	check( 'an Editor the callback gives nothing has Operations, filtered by its rights, as the dashboard of an Editor is', viewNames( $body ) === [ 'betrieb' ] && array_key_exists( 'viewData', $body ) === false
+		&& array_diff( [ 'tiles', 'notices', 'lastBackup', 'elements' ], operationsKeys( $body ) ) === [] );
+
+	$body = $ask( 'vstructure' );
+	check( 'an Editor that holds the right of a screen of the structure has Operations behind its view', viewNames( $body ) === [ 'hello', 'betrieb' ] && array_diff( [ 'tiles', 'notices', 'elements' ], operationsKeys( $body ) ) === [] );
+
+	foreach( [ 'vbackup' => 'a screen of the system that asks a right (the backups)', 'vsettings' => 'the settings of a feature' ] as $who => $what ) {
+		$body = $ask( $who );
+		check( 'an Editor whose only right is '. $what. ' has Operations behind its view', viewNames( $body ) === [ 'hello', 'betrieb' ] && array_diff( [ 'tiles', 'notices', 'elements' ], operationsKeys( $body ) ) === [] );
+	}
+
+	// The head is every account's: what stands over the views
+	\Nino\Callbacks::registerCallback( $appData, \Nino\Modules\Dashboard\Admin::HEAD, static fn( array &$appData, array &$head ): array => $head + [ 'over' => [ 'x' => 1 ] ] );
+	check( 'the head stays for an account that has no Operations', ( $ask( 'vfeature' )['head'] ?? null ) === [ 'over' => [ 'x' => 1 ] ] && ( $ask( 'vplain' )['head'] ?? null ) === [ 'over' => [ 'x' => 1 ] ] );
+	\Nino\Callbacks::removeCallbacks( $appData, \Nino\Modules\Dashboard\Admin::HEAD );
+
+	// A second callback: it is handed the view so far and is not given a second view - the first stays
+	$handedSecond = null;
+	\Nino\Callbacks::registerCallback( $appData, $views, static function( array &$appData, array &$handed ) use ( &$handedSecond ): array {
+		$handedSecond = array_keys( $handed );
+		return $handed + [ 'other' => [ 'label' => 'Other', 'data' => [] ] ];
+	}, 6 );
+	ninoWarnings();
+	$body = $ask( 'vall' );
+	$warnings = ninoWarnings();
+	check( 'a second view of a feature is named in one warning and left out, the first stays', viewNames( $body ) === [ 'hello', 'betrieb' ] && array_keys( $body['viewData'] ?? [] ) === [ 'hello' ]
+		&& count( $warnings ) === 1 && str_starts_with( $warnings[0], 'Dashboard views' ) && str_contains( $warnings[0], "'other'" ) );
+	check( '...the second callback is handed the view the first gave', $handedSecond === [ 'hello' ] );
+	\Nino\Callbacks::removeCallbacks( $appData, $views );
+
+	// What is no view: a name that is no slug or is Operations', no label, a label that is no text or too long or no UTF-8, data that is no array
+	$wrong = [
+		'a name that is no slug'			=> [ 'Not a slug', [ 'label' => 'L', 'data' => [] ] ],
+		'the name of Operations'			=> [ 'betrieb', [ 'label' => 'L', 'data' => [] ] ],
+		'no label'										=> [ 'fine', [ 'data' => [] ] ],
+		'an empty label'							=> [ 'fine', [ 'label' => '', 'data' => [] ] ],
+		'a label that is no text'			=> [ 'fine', [ 'label' => 5, 'data' => [] ] ],
+		'a label that is too long'		=> [ 'fine', [ 'label' => str_repeat( 'a', \Nino\Modules\Dashboard\Admin::LABEL + 1 ), 'data' => [] ] ],
+		'a label that is no UTF-8'		=> [ 'fine', [ 'label' => "\xC3\x28", 'data' => [] ] ],
+		'data that is no array'				=> [ 'fine', [ 'label' => 'L', 'data' => 'text' ] ],
+		'no data'											=> [ 'fine', [ 'label' => 'L' ] ],
+		'no array at all'							=> [ 'fine', 'text' ],
+	];
+	foreach( $wrong as $kind => [ $name, $view ] ) {
+		\Nino\Callbacks::registerCallback( $appData, $views, static fn( array &$appData, array &$handed ): array => [ $name => $view ] );
+		ninoWarnings();
+		$body = $ask( 'vfeature' );
+		$warnings = ninoWarnings();
+		check( 'a view with '. $kind. ' is named in one warning and left out: the account has Operations, as with no view', viewNames( $body ) === [ 'betrieb' ] && array_key_exists( 'viewData', $body ) === false
+			&& count( $warnings ) === 1 && str_starts_with( $warnings[0], 'Dashboard views' ) );
+		\Nino\Callbacks::removeCallbacks( $appData, $views );
+	}
+
+	// A callback that fails must not take the Dashboard down
+	foreach( [
+		'answers no list'	=> static fn( array &$appData, array &$handed ): string => 'broken',
+		'throws'					=> static function( array &$appData, array &$handed ): array { throw new \RuntimeException( 'boom' ); },
+		'throws an Error'	=> static function( array &$appData, array &$handed ): array { throw new \TypeError( 'boom' ); },
+	] as $kind => $failing ) {
+		\Nino\Callbacks::registerCallback( $appData, $views, $failing, 4 );
+		\Nino\Callbacks::registerCallback( $appData, $views, $callback, 6 );
+		ninoWarnings();
+		$body = [];
+		$escaped = null;
+		try {
+			$body = $ask( 'vfeature' );
+		} catch( \Throwable $error ) {
+			$escaped = $error;
+		}
+		$warnings = ninoWarnings();
+		check( 'a callback that '. $kind. ' does not end the request', $escaped === null );
+		check( 'a callback that '. $kind. ' is named in one warning, the view of the next one is given', viewNames( $body ) === [ 'hello' ] && count( $warnings ) === 1 && str_starts_with( $warnings[0], 'Dashboard views' ) );
+		\Nino\Callbacks::removeCallbacks( $appData, $views );
+	}
+
+	\Nino\Auth::loginUser( $appData, 'visits@example.com', 'visits password' );
 }
 
 /** The login before this one is kept for the session that opens now, and stays what it was for the whole session: 0 for the first login of an account */

@@ -5,6 +5,8 @@
 return [
 	'[[/_admin/nav/dashboard]]'			=> 'Dashboard',
 	'[[/_admin/dashboard/error/load]]'			=> 'Couldn\'t load. Try again in a moment.',
+	'[[/_admin/dashboard/view/operations]]'	=> 'Operations',
+	'[[/_admin/dashboard/empty/view]]'	=> 'This view can\'t be shown right now. Reload the page and try again.',
 	'[[/_admin/dashboard/label/lastbackup]]' => 'Latest backup',
 	'[[/_admin/dashboard/label/elements]]'	=> 'Elements by type',
 	'[[/_admin/dashboard/label/activity]]'	=> 'Recent activity',
@@ -34,7 +36,7 @@ return [
 	'[[/_admin/dashboard/notice/open]]'	=> 'Open',
 
 	// The manual the "?" of the panel opens (see \Nino\Admin\Admin::manual()): the line of each handle its manual() names
-	'[[/_admin/dashboard/manual/intro]]'	=> 'The overview of your website: what needs your attention, and a few numbers at a glance.',
+	'[[/_admin/dashboard/manual/intro]]'	=> 'The overview of your website: what needs your attention, and a few numbers at a glance. Where there are several views, you switch between them at the top.',
 	'[[/_admin/dashboard/manual/notice]]'	=> 'What needs attention comes first – texts without a translation, mail that fails, legal texts to complete. Each notice says where to deal with it and leads you there.',
 	'[[/_admin/dashboard/manual/tile]]'	=> 'Each tile shows one number – element types, missing texts, submissions, active features, the latest backup. A click opens the panel behind it.',
 	'[[/_admin/dashboard/manual/element]]'	=> '“Elements by type” counts the entries of every list.',

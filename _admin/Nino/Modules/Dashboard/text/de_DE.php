@@ -5,6 +5,8 @@
 return [
 	'[[/_admin/nav/dashboard]]'			=> 'Dashboard',
 	'[[/_admin/dashboard/error/load]]'			=> 'Laden hat nicht geklappt. Versuch es gleich noch einmal.',
+	'[[/_admin/dashboard/view/operations]]'	=> 'Betrieb',
+	'[[/_admin/dashboard/empty/view]]'	=> 'Diese Ansicht lässt sich gerade nicht anzeigen. Lade die Seite neu und versuch es noch einmal.',
 	'[[/_admin/dashboard/label/lastbackup]]' => 'Letztes Backup',
 	'[[/_admin/dashboard/label/elements]]'	=> 'Elemente nach Typ',
 	'[[/_admin/dashboard/label/activity]]'	=> 'Letzte Aktivität',
@@ -34,7 +36,7 @@ return [
 	'[[/_admin/dashboard/notice/open]]'	=> 'Öffnen',
 
 	// The manual the "?" of the panel opens (see \Nino\Admin\Admin::manual()): the line of each handle its manual() names
-	'[[/_admin/dashboard/manual/intro]]'	=> 'Der Überblick über Deine Website: was Deine Aufmerksamkeit braucht und ein paar Zahlen auf einen Blick.',
+	'[[/_admin/dashboard/manual/intro]]'	=> 'Der Überblick über Deine Website: was Deine Aufmerksamkeit braucht und ein paar Zahlen auf einen Blick. Gibt es mehrere Ansichten, wechselst Du oben zwischen ihnen.',
 	'[[/_admin/dashboard/manual/notice]]'	=> 'Was Deine Aufmerksamkeit braucht, steht oben: Texte ohne Übersetzung, Mails, die nicht ankommen, fehlende Rechtstexte. Jeder Hinweis sagt, wo Du ihn erledigst, und führt Dich dorthin.',
 	'[[/_admin/dashboard/manual/tile]]'	=> 'Jede Kachel zeigt eine Zahl: Elementtypen, fehlende Textschlüssel, Anfragen, aktive Features, das letzte Backup. Ein Klick öffnet den zugehörigen Bereich.',
 	'[[/_admin/dashboard/manual/element]]'	=> '„Elemente nach Typ“ zählt die Einträge jeder Liste.',

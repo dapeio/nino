@@ -32,6 +32,13 @@ namespace Nino\Modules\Dashboard {
 		// dashboard, above the notices (see apiSummary())
 		public const string HEAD = '/nino/admin/dashboard/head';
 
+		// The callback a feature answers to give the dashboard a first view of its own, shown before Operations (see _views()): it is handed
+		// the views so far and answers them with its own, name => { label, data }
+		public const string VIEWS = '/nino/admin/dashboard/views';
+
+		// The name of the view the kernel brings, which holds what the dashboard shows an account that runs the website (see operations())
+		public const string OPERATIONS = 'betrieb';
+
 		// The callback a feature without a panel answers to offer tiles of its own, in the shape of declarations (see offer()
 		// and tiles()): it is handed the declarations so far and answers them with its own
 		public const string TILES = '/nino/admin/dashboard/tiles';
@@ -119,7 +126,15 @@ namespace Nino\Modules\Dashboard {
 		 *	adds its entry in a callback of HEAD, which is handed the entries
 		 *	so far and answers them with its own; an entry whose name is no
 		 *	lower-case slug or whose data is no array is named in a warning and left out, and there is no
-		 *	'head' in the answer where nothing is left
+		 *	'head' in the answer where nothing is left. Every account is sent it, whatever views it has
+		 *
+		 *	'views' are the tabs of the dashboard, [ { name, label } ] in their order: the view a feature gives
+		 *	first (a callback of VIEWS, see _views()), then Operations ('betrieb', see operations()), which is
+		 *	all of the data above - tiles, notices, lastBackup, elements, recentActivity. An account that does
+		 *	not have Operations is sent none of them, so its answer holds 'head', 'views' and 'viewData'
+		 *	only. 'viewData' is name => data of the view a feature gave, and is not in the answer where the
+		 *	account has none; a label is a fill key or a text, as the label of a tile is. There is always one
+		 *	view at least
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -139,10 +154,20 @@ namespace Nino\Modules\Dashboard {
 			//
 			// The notices are notices()'s, as the account that asks may see them; the
 			// key that names one for other callers is not the script's business
-			$body = [ 'tiles' => [], 'notices' => array_map( static fn( array $notice ): array => array_diff_key( $notice, [ 'key' => true ] ), self::notices( $appData ) ) ];
+			//
+			// What a feature gives is asked first, because whether an account has Operations as well depends on it. An
+			// account that has not is sent nothing of Operations: the browser leaving it out is no protection
+			$views = self::_views( $appData );
+			$operations = self::operations( $appData, $views !== [] );
 
-			if( class_exists( '\\Nino\\Modules\\Backups' ) === true )
-				$body['lastBackup'] = \Nino\Modules\Backups::lastDate( $appData );
+			$body = [];
+
+			if( $operations === true ) {
+				$body = [ 'tiles' => [], 'notices' => array_map( static fn( array $notice ): array => array_diff_key( $notice, [ 'key' => true ] ), self::notices( $appData ) ) ];
+
+				if( class_exists( '\\Nino\\Modules\\Backups' ) === true )
+					$body['lastBackup'] = \Nino\Modules\Backups::lastDate( $appData );
+			}
 
 			// Before the types are counted: what a callback puts in place - a
 			// type of elements, say - is one of them
@@ -151,10 +176,21 @@ namespace Nino\Modules\Dashboard {
 			if( $head !== [] )
 				$body['head'] = $head;
 
-			if( class_exists( '\\Nino\\Modules\\Elements\\Admin' ) === true )
+			$body['views'] = [];
+
+			foreach( $views as $name => $view )
+				$body['views'][] = [ 'name' => $name, 'label' => $view['label'] ];
+
+			if( $operations === true )
+				$body['views'][] = [ 'name' => self::OPERATIONS, 'label' => '/_admin/dashboard/view/operations' ];
+
+			if( $views !== [] )
+				$body['viewData'] = array_map( static fn( array $view ): array => $view['data'], $views );
+
+			if( $operations === true && class_exists( '\\Nino\\Modules\\Elements\\Admin' ) === true )
 				$body['elements'] = \Nino\Modules\Elements\Admin::typeCounts( $appData );
 
-			foreach( \Nino\Admin\Admin::allPanels( $appData ) as $panel ) {
+			foreach( $operations === true ? \Nino\Admin\Admin::allPanels( $appData ) : [] as $panel ) {
 
 				if( method_exists( $panel['class'], 'summary' ) === false )
 					continue;
@@ -189,7 +225,7 @@ namespace Nino\Modules\Dashboard {
 				$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => (string) ( $tile['value'] ?? '' ), 'label' => (string) ( $tile['label'] ?? $panel['label'] ) ];
 			}
 
-			if( class_exists( '\\Nino\\Modules\\Logs\\Admin' ) === true
+			if( $operations === true && class_exists( '\\Nino\\Modules\\Logs\\Admin' ) === true
 				&& \Nino\Auth::checkPermission( $appData, \Nino\Modules\Logs\Admin::VIEW_PERM ) === true )
 				$body['recentActivity'] = \Nino\Modules\Logs\Admin::recentLines( $appData, 8 );
 
@@ -1039,6 +1075,95 @@ namespace Nino\Modules\Dashboard {
 			}
 
 			return $head;
+		}
+
+		/**
+		 *	Whether the account has the view Operations. An account that may use a screen of the group system or structure
+		 *	that asks a right of its own - a type of elements or a route, a language or a backup, the settings of a feature -
+		 *	has it: it runs the website, and Operations is what it needs to see. The screen that asks no right (the one of the
+		 *	users, which every account may open) is no such screen. An account without such a right has Operations only where
+		 *	it has no view of a feature, and then it shows what the account may see, tile by tile and line by line, as the
+		 *	dashboard is for an editor: there is always one view
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		bool			$featureView	Whether a callback of VIEWS gave the account a view
+		 *
+		 *	@return 	bool
+		 */
+		public static function operations( array &$appData, bool $featureView ): bool {
+
+			if( $featureView === false )
+				return true;
+
+			foreach( \Nino\Admin\Admin::allPanels( $appData ) as $panel )
+				if( in_array( $panel['group'], [ 'system', 'structure' ], true ) === true && $panel['perm'] !== '' && \Nino\Admin\Admin::mayUse( $appData, $panel ) === true )
+					return true;
+
+			return false;
+		}
+
+		/**
+		 *	The view a feature gives the dashboard: every callback of VIEWS is handed the views so far and asked on its own, and
+		 *	what it answers is taken view by view. Whether an account has the view is the callback's: it answers none for an
+		 *	account that has no page of the feature. A callback is a feature's code and must not take the Dashboard down: one that
+		 *	throws, or answers no list, is named and its answer dropped; a view whose name is no lower-case slug (or is the name of
+		 *	Operations), whose label is no text of at most LABEL characters (in UTF-8) or whose data is no array is named and left out.
+		 *	One view is given and no more: the first stays, any other is named and left out
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										[ name => { label, data } ], at most one
+		 */
+		private static function _views( array &$appData ): array {
+
+			$views = [];
+
+			foreach( \Nino\Callbacks::registered( $appData, self::VIEWS ) as $callback ) {
+
+				$handed = $views;
+
+				try {
+					$answer = call_user_func_array( $callback, [ &$appData, &$handed ] ) ?? $handed;
+				}
+				// What ends a request ends this one: a callback that drops its views is no callback that ends it
+				catch( \Nino\Failure $failure ) {
+					throw $failure;
+				}
+				catch( \Throwable $error ) {
+					trigger_error( 'Dashboard views: a callback threw '. get_class( $error ). ' and its views are dropped', E_USER_WARNING );
+					continue;
+				}
+
+				if( is_array( $answer ) === false ) {
+					trigger_error( 'Dashboard views: a callback answered '. gettype( $answer ). ', not a list of views, and its answer is dropped', E_USER_WARNING );
+					continue;
+				}
+
+				foreach( $answer as $name => $view ) {
+
+					if( array_key_exists( $name, $views ) === true )
+						continue;
+
+					if( is_string( $name ) === false || preg_match( '/^[a-z][a-z0-9-]*$/D', $name ) !== 1 || $name === self::OPERATIONS ) {
+						trigger_error( 'Dashboard views: a view needs a lower-case slug for a name that is not \''. self::OPERATIONS. '\', \''. ( is_string( $name ) === true ? $name : gettype( $name ) ). '\' is left out', E_USER_WARNING );
+						continue;
+					}
+
+					if( is_array( $view ) === false || is_string( $view['label'] ?? null ) === false || $view['label'] === '' || mb_check_encoding( $view['label'], 'UTF-8' ) === false || mb_strlen( $view['label'], 'UTF-8' ) > self::LABEL || is_array( $view['data'] ?? null ) === false ) {
+						trigger_error( 'Dashboard views: the view \''. $name. '\' needs a label (text of at most '. self::LABEL. ' characters) and an array for data and is left out', E_USER_WARNING );
+						continue;
+					}
+
+					if( $views !== [] ) {
+						trigger_error( 'Dashboard views: a feature gives one view, \''. array_key_first( $views ). '\' stays and \''. $name. '\' is left out', E_USER_WARNING );
+						continue;
+					}
+
+					$views[$name] = [ 'label' => $view['label'], 'data' => $view['data'] ];
+				}
+			}
+
+			return $views;
 		}
 	}
 }

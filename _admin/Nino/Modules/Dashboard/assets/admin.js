@@ -10,7 +10,11 @@
  *													Nino.admin.onReady()'s own hashchange listener does the
  *													actual tab switch, nothing dashboard-specific needed there.
  *													Above the notices stand the areas a feature has registered
- *													(see head): the kernel draws none of its own.
+ *													(see head): the kernel draws none of its own. The panel has
+ *													views, shown as tabs in the head of the pane where there is
+ *													more than one: Operations is the kernel's (what the panel
+ *													showed before it had views), a feature may register one
+ *													before it (see views).
  *
  *	@package								Dape/Nino
  *	@author									David Perchermeier <mail@dape.io>
@@ -21,7 +25,24 @@
 
 	wn.Nino.admin = wn.Nino.admin || {};
 
+	// The view of the Dashboard a person chose last, held for the session in the memory of the page and in the sessionStorage of the
+	// browser (a session, not the account: another browser opens the first view). The pattern of the views of a directory in Nino.admin.js
+	let VIEW_CHOSEN = '';
+	const VIEW_KEY = 'nino-admin-dashboard-view';
+
+	// The name of the view the kernel brings (\Nino\Modules\Dashboard\Admin::OPERATIONS)
+	const OPERATIONS = 'betrieb';
+
 	Nino.admin.dashboard = {
+
+		// The last answer of the server, the views of it and the name of the one on show; the strip of tabs and the areas of the head drawn from it
+		_data : null,
+		_views : [],
+		_view : '',
+		_strip : null,
+		_areas : [],
+		// Whether the strip stands in the list itself: where there is no head of the pane to put it in
+		_stripInList : false,
 
 		/**
 		 *	Load the summary and render it. Same "always re-fetch" shape as
@@ -44,13 +65,68 @@
 		},
 
 		/**
-		 *	Re-fetch and re-show when the tab is switched to
+		 *	Re-fetch and re-show when the tab is switched to. The address is written at once, so that
+		 *	opening the Dashboard is a step of the history: the view it names, else the one
+		 *	last chosen, else none (the first); the answer of the server then writes the true one
 		 *
 		 *	@return		void
 		 */
 		showCurrent : function() {
-			Nino.admin.router.set( 'dashboard', [] );
-			Nino.admin.dashboard.init();
+
+			const dash = Nino.admin.dashboard;
+			const name = dash._wanted( dash._data === null ? null : dash._views.map( function( view ) { return view.name } ) );
+
+			Nino.admin.router.set( 'dashboard', name === '' ? [] : [ name ] );
+			dash.init();
+		},
+
+		/**
+		 *	The view the address names, else the one last chosen: what a person wants to see before the
+		 *	views are known (names null), or of the views there are
+		 *
+		 *	@param		{string[]|null}		names					The names of the views, null where they are not known yet
+		 *
+		 *	@return		{string}											'' for none: the first view
+		 */
+		_wanted : function( names ) {
+
+			const current = Nino.admin.router.current();
+			const address = current.panel === 'dashboard' && current.parts.length > 0 ? String( current.parts[0] ) : '';
+
+			return [ address, Nino.admin.dashboard._chosen() ].find( function( name ) {
+				return name !== '' && ( names === null || names.indexOf( name ) !== -1 );
+			} ) ?? '';
+		},
+
+		/**
+		 *	The view last chosen in this session, '' for none
+		 *
+		 *	@return		{string}
+		 */
+		_chosen : function() {
+
+			if( VIEW_CHOSEN !== '' )
+				return VIEW_CHOSEN;
+
+			try {
+				return String( wn.sessionStorage.getItem( VIEW_KEY ) ?? '' );
+			} catch( error ) {
+				return '';
+			}
+		},
+
+		/**
+		 *	@param		{string}		name
+		 *
+		 *	@return		void
+		 */
+		_choose : function( name ) {
+
+			VIEW_CHOSEN = name;
+
+			try {
+				wn.sessionStorage.setItem( VIEW_KEY, name );
+			} catch( error ) {}
 		},
 
 		/**
@@ -75,26 +151,160 @@
 		 *	@return		void
 		 */
 		_showError : function( status, response ) {
+			Nino.admin.dashboard._unstrip();
+			Nino.admin.dashboard._data = null;
 			Nino.adminUi.showError( dc.getElementById('dashboard-list'), status, response, '/_admin/dashboard/error/load' );
 		},
 
 		/**
-		 *	Render the whole panel: the areas of the features, the notices, a row
-		 *	of stat tiles, an element-per-type breakdown, then recent activity
+		 *	Render the panel from the answer: the areas of the features (over every view), the strip of
+		 *	tabs where there is more than one view, and the view on show
 		 *
-		 *	@param		{Object}	data					{ head?, notices?, elements, lastBackup, tiles, recentActivity? }
+		 *	@param		{Object}	data					{ head?, views?, viewData?, notices?, elements, lastBackup, tiles, recentActivity? } - an answer with no views has the one, Operations
 		 *
 		 *	@return		void
 		 */
 		_render : function( data ) {
 
+			const dash = Nino.admin.dashboard;
+
+			dash._data = data;
+			dash._views = dash._viewsOf( data );
+			dash._areas = dash.head.render( data.head );
+
+			const names = dash._views.map( function( view ) { return view.name } );
+
+			dash._view = names.length === 0 ? '' : ( dash._wanted( names ) || names[0] );
+
+			dash._unstrip();
+
+			if( dash._views.length > 1 ) {
+				dash._strip = Nino.adminUi.tabs( dash._views.map( function( view ) { return { key : view.name, label : view.label } } ), {
+					id : 'dashboard-tabbutton',
+					label : Nino.content.getText('/_admin/nav/dashboard'),
+					active : dash._view,
+					onSelect : function( name ) { dash._select( name ) },
+				} );
+
+				// In the head of the pane, beside the name; where the script is drawn somewhere else, as the first row of the list
+				const head = Nino.adminUi.panelHead( dc.getElementById('dashboard-list') );
+
+				dash._stripInList = head === null;
+
+				if( head !== null )
+					head.tabs( dash._strip.el );
+			}
+
+			// The address is the view's: #dashboard/dashboard/<name> where there is more than one, #dashboard where there is one
+			Nino.admin.router.set( 'dashboard', dash._views.length > 1 ? [ dash._view ] : [] );
+
+			dash._content();
+		},
+
+		/**
+		 *	The views of an answer, in the order of its list: the ones that are { name, label } with a lower-case slug for the name
+		 *	and a text for the label, the first of a name. An answer with no list has Operations alone
+		 *
+		 *	@param		{Object}		data
+		 *
+		 *	@return		{Object[]}									[ { name, label } ], the label as a word of the interface
+		 */
+		_viewsOf : function( data ) {
+
+			if( Array.isArray( data.views ) === false )
+				return [ { name : OPERATIONS, label : Nino.adminUi.text( '/_admin/dashboard/view/operations' ) } ];
+
+			const views = [];
+
+			data.views.forEach( function( view ) {
+
+				if( view === null || typeof view !== 'object' || typeof view.name !== 'string' || /^[a-z][a-z0-9-]*$/.test( view.name ) === false
+					|| typeof view.label !== 'string' || view.label === '' || views.some( function( kept ) { return kept.name === view.name } ) === true )
+					return;
+
+				views.push( { name : view.name, label : Nino.adminUi.text( view.label ) } );
+			} );
+
+			return views;
+		},
+
+		/**
+		 *	The strip of tabs goes: a screen with one view has none, and one that failed to load none to choose from
+		 *
+		 *	@return		void
+		 */
+		_unstrip : function() {
+
+			if( Nino.admin.dashboard._strip !== null )
+				Nino.admin.dashboard._strip.el.remove();
+
+			Nino.admin.dashboard._strip = null;
+			Nino.admin.dashboard._stripInList = false;
+		},
+
+		/**
+		 *	A tab was chosen: the view is drawn from the answer that is there - nothing is asked of the server - and the address and the
+		 *	memory of the session are written
+		 *
+		 *	@param		{string}		name
+		 *
+		 *	@return		void
+		 */
+		_select : function( name ) {
+
+			const dash = Nino.admin.dashboard;
+
+			if( name === dash._view )
+				return;
+
+			dash._view = name;
+			dash._choose( name );
+			Nino.admin.router.go( 'dashboard', [ name ] );
+			dash._content();
+		},
+
+		/**
+		 *	The list: the areas of the head, which stand over every view, and the view on show. A strip that is not in the head of the pane
+		 *	is the first row of it
+		 *
+		 *	@return		void
+		 */
+		_content : function() {
+
+			const dash = Nino.admin.dashboard;
 			const wrap = dc.getElementById('dashboard-list');
+
+			if( wrap === null )
+				return;
+
 			wrap.innerHTML = '';
 
-			// The areas of the features stand first of all
-			Nino.admin.dashboard.head.render( data.head ).forEach( function( area ) {
+			if( dash._strip !== null && dash._stripInList === true )
+				wrap.appendChild( dash._strip.el );
+
+			dash._areas.forEach( function( area ) {
 				wrap.appendChild( area );
 			} );
+
+			if( dash._view === OPERATIONS ) {
+				dash._operations( wrap, dash._data );
+				return;
+			}
+
+			const view = dash._view === '' ? null : dash.views.render( dash._view, ( dash._data.viewData ?? {} )[ dash._view ] );
+
+			wrap.appendChild( view !== null ? view : Nino.adminUi.emptyState( Nino.content.getText('/_admin/dashboard/empty/view') ) );
+		},
+
+		/**
+		 *	The view Operations: the notices, a row of stat tiles, an element-per-type breakdown, then recent activity
+		 *
+		 *	@param		{Element}	wrap
+		 *	@param		{Object}	data					The answer: { notices?, elements, lastBackup, tiles, recentActivity? }
+		 *
+		 *	@return		void
+		 */
+		_operations : function( wrap, data ) {
 
 			// What needs attention comes first (see the panel's apiSummary()):
 			// a fill key with its values, and the #panel where it is dealt
@@ -199,6 +409,65 @@
 				} );
 
 				return drawn;
+			},
+		},
+
+		/**
+		 *	The views of the Dashboard besides Operations, which is the kernel's. A feature registers one by name in its own
+		 *	script - Nino.admin.dashboard.views.add( name, render ) - and gives its data under the same name in a callback of the
+		 *	server (Dashboard\Admin::VIEWS); render( data ) answers the element the view shows, or null for nothing to show.
+		 *	Whether an account has the view, and where it stands among the tabs, is the server's: the answer's views name the
+		 *	tabs. A view that shows nothing, or whose script fails, is an empty state with a sentence. What the server sent is
+		 *	the view's to set as text
+		 */
+		views : {
+
+			_renders : {},
+
+			/**
+			 *	@param		{string}		name					The name of the view in the answer's views and viewData
+			 *	@param		{Function}	render				( data ) => Element|null
+			 *
+			 *	@return		void
+			 */
+			add : function( name, render ) {
+
+				if( typeof name !== 'string' || name === '' || name === OPERATIONS || typeof render !== 'function' )
+					return;
+
+				Nino.admin.dashboard.views._renders[name] = render;
+			},
+
+			/**
+			 *	@param		{string}		name
+			 *	@param		{*}					data					The answer's viewData of that name
+			 *
+			 *	@return		{Element|null}						What the view draws, null where it draws nothing, throws, or draws what is no element - the last two with a line in the console
+			 */
+			render : function( name, data ) {
+
+				const render = Object.hasOwn( Nino.admin.dashboard.views._renders, name ) === true ? Nino.admin.dashboard.views._renders[name] : null;
+
+				if( render === null )
+					return null;
+
+				// A script of a feature must not leave the Dashboard empty: a view that throws, or draws what is no element, is named
+				try {
+					const element = render( data );
+
+					if( element === null || element === undefined )
+						return null;
+
+					if( typeof element !== 'object' || element.nodeType !== 1 ) {
+						console.warn( 'Nino dashboard: the view "'+ name+ '" drew no element and is shown as empty' );
+						return null;
+					}
+
+					return element;
+				} catch( error ) {
+					console.warn( 'Nino dashboard: the view "'+ name+ '" threw and is shown as empty: '+ ( error && error.message ) );
+					return null;
+				}
 			},
 		},
 

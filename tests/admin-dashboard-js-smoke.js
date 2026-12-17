@@ -16,6 +16,12 @@
  *													file hold what draws them, in which order, and what
  *													leaves them out.
  *
+ *													The panel has views, tabs in the head of the pane where
+ *													there is more than one (Nino.admin.dashboard.views): the
+ *													pins of pinViews() hold which tabs there are, the address
+ *													each writes, what a session remembers, and that a view
+ *													that fails leaves a sentence.
+ *
  *	Usage: node tests/admin-dashboard-js-smoke.js
  */
 
@@ -61,9 +67,21 @@ wrap.id = 'dashboard-list';
 mount.appendChild( wrap );
 
 const requests = [];
+const bar = { hash : '', sets : 0, goes : 0 };
+const stored = {};
+const storage = {
+	getItem : function( key ) { return Object.prototype.hasOwnProperty.call( stored, key ) ? stored[key] : null },
+	setItem : function( key, value ) { stored[key] = String( value ) },
+};
 
 const Nino = {
-	admin : { router : codec.stub( { exists : codec.router.exists } ) },
+	admin : { router : codec.stub( {
+		exists : codec.router.exists,
+		// The address bar: what the panel writes is what it reads back
+		current : function() { return codec.read( bar.hash ) },
+		set : function( screen, parts ) { bar.hash = codec.check( screen, parts ); bar.sets++ },
+		go : function( screen, parts ) { bar.hash = codec.check( screen, parts ); bar.goes++ },
+	} ) },
 	events : { bindCallback : function() {} },
 	http : { sendRequest : function( uri, method, callback, data ) {
 		requests.push( { action : data.action, callback : callback } );
@@ -80,7 +98,7 @@ const sandbox = {
 	Nino : Nino,
 };
 sandbox.document.documentElement = { lang : 'de' };
-sandbox.window = { Nino : Nino };
+sandbox.window = { Nino : Nino, sessionStorage : storage };
 
 const context = vm.createContext( sandbox );
 load( '_admin/assets/Nino.admin.js', context );
@@ -187,6 +205,7 @@ check( '...and stands after the list it belongs to', activity.parentNode.childre
 
 pinHeadAreas();
 pinTile();
+pinViews();
 
 check( 'every address the panel drew - a tile, a type, the log - is written by the router and read back by it as the same screen', codec.written.length > 2 && codec.mismatches.length === 0 );
 
@@ -410,4 +429,266 @@ function pinTileAddresses() {
 	const row = byClass( panel.tile( { name : 'a:b', label : 'T', rows : [ { label : 'R', address : '#builder/frames/@new' }, { label : 'S', address : '#plain' }, { label : 'U', address : '#builder/frames' } ] } ), 'admin-dashboard-tile-row' );
 	Nino.admin.router = keep;
 	check( 'a tab named by its panel and its own name is a link to that screen, and a panel without tabs too', row.length === 3 && row[0].href === '#builder/frames/@new' && row[1].href === '#plain' && row[2].href === '#builder/frames' && own.mismatches.length === 0 );
+}
+
+
+// --- the views -------------------------------------------------------------
+
+/** A page of its own - the script in fresh state - over the storage given: { Nino, list, answers } */
+function freshPage( storage ) {
+
+	const list = element('div');
+	list.id = 'dashboard-list';
+	const answers = [];
+	const alone = { admin : { router : codec.stub( { exists : codec.router.exists } ) }, events : { bindCallback : function() {} },
+		http : { sendRequest : function( uri, method, callback, data ) { answers.push( callback ) } }, content : { getText : function( key ) { return text( key ) } } };
+	const own = { console : sandbox.console, document : Object.assign( documentOf( list ), { createTextNode : sandbox.document.createTextNode } ), Nino : alone };
+	own.document.documentElement = { lang : 'de' };
+	own.window = { Nino : alone, sessionStorage : storage };
+	const context = vm.createContext( own );
+	load( '_admin/assets/Nino.admin.js', context );
+	load( '_admin/Nino/Modules/Dashboard/assets/admin.js', context );
+	alone.admin.dashboard.views.add( 'hello', viewCard( 'hello' ) );
+
+	return { Nino : alone, list, answers };
+}
+
+function twoViews() {
+	return { tiles : [], notices : [], views : [ { name : 'hello', label : 'Hello' }, { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ], viewData : { hello : { text : 'Hi' } } };
+}
+
+/** A page of its own whose sessionStorage throws at every call, as a browser that denies it does: the Dashboard opens on its first view, and a choice is no error */
+function pinDeniedStorage() {
+
+	const page = freshPage( { getItem : function() { throw new Error('denied') }, setItem : function() { throw new Error('denied') } } );
+	page.Nino.admin.dashboard.init();
+	let threw = null;
+	try {
+		page.answers[0]( { status : 200, responseJSON : twoViews() } );
+	} catch( error ) {
+		threw = error;
+	}
+	check( 'where the browser denies the sessionStorage an answer is drawn and nothing throws', threw === null );
+	check( '...where the browser denies the sessionStorage the dashboard opens on its first view', tabsOf( page.list ).length === 2 && page.list.children[page.list.children.length - 1].id === 'view-hello' );
+}
+
+/** The view chosen is kept by the session: a page loaded again, with the script in fresh state and the same storage, opens on it */
+function pinReload() {
+
+	const kept = {};
+	const storage = { getItem : function( key ) { return Object.prototype.hasOwnProperty.call( kept, key ) ? kept[key] : null }, setItem : function( key, value ) { kept[key] = String( value ) } };
+
+	const before = freshPage( storage );
+	before.Nino.admin.dashboard.init();
+	before.answers[0]( { status : 200, responseJSON : twoViews() } );
+	tabsOf( before.list )[1].click();
+
+	const after = freshPage( storage );
+	after.Nino.admin.dashboard.init();
+	after.answers[0]( { status : 200, responseJSON : twoViews() } );
+	check( 'a view chosen is the one a page loaded again opens on, through the sessionStorage', selectedTab( after.list ) === text('/_admin/dashboard/view/operations') && findAll( after.list, el => el.id === 'view-hello' ).length === 0 );
+}
+
+/** The element a view draws: a card with its data as text */
+function viewCard( name ) {
+	return function( data ) {
+		const card = element('div');
+		card.id = 'view-'+ name;
+		card.textContent = String( ( data || {} ).text );
+		return card;
+	};
+}
+
+/** A pane of the shell around the list: the head the strip of tabs goes to, as Panels::panesHtml() writes it */
+function paneAround( list ) {
+
+	const pane = element('div');
+	pane.dataset.panel = 'dashboard';
+	const head = element('div');
+	head.className = 'admin-panel-head';
+	const title = element('h2');
+	title.className = 'admin-panel-title';
+	head.appendChild( title );
+	pane.appendChild( head );
+	pane.appendChild( list );
+
+	return { pane, head };
+}
+
+/** The tabs of the strip of an element, in their order, with the text they show */
+function tabsOf( root ) {
+	return findAll( root, el => el.attributes !== undefined && el.attributes.role === 'tab' );
+}
+
+function selectedTab( root ) {
+	const tab = tabsOf( root ).find( el => el.attributes['aria-selected'] === 'true' );
+	return tab === undefined ? null : tab.textContent;
+}
+
+/** The views are the tabs of the pane: one view has none, two have a strip in the head, the address and the session follow the choice */
+function pinViews() {
+
+	const operations = text('/_admin/dashboard/view/operations');
+	const empty = text('/_admin/dashboard/empty/view');
+	check( 'the words of the views: the tab of Operations and the sentence of a view that shows nothing, each in the interface language and not the key', operations !== '' && operations !== '/_admin/dashboard/view/operations'
+		&& empty !== '' && empty !== '/_admin/dashboard/empty/view' && operations !== empty );
+
+	const around = paneAround( wrap );
+	mount.appendChild( around.pane );
+	const outside = function() { return findAll( around.pane, el => el.attributes !== undefined && el.attributes.role === 'tablist' ) };
+
+	const shown = { tiles : [ { panel : 'users', value : '3', label : 'Users' } ], notices : [], lastBackup : '2024-05-03', recentActivity : [], elements : [] };
+	const both = Object.assign( {}, shown, { views : [ { name : 'hello', label : 'Hello' }, { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ], viewData : { hello : { text : 'Hi <b>x</b>' } },
+		head : { first : { text : 'One' } } } );
+
+	panel.head._areas = [];
+	panel.head.add( 'first', area( 'first' ) );
+	panel.views.add( 'hello', viewCard( 'hello' ) );
+
+	// One view: no strip, the view is what the dashboard shows, the address is the panel's
+	bar.hash = '';
+	show( Object.assign( {}, shown, { views : [ { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ] } ) );
+	check( 'one view has no tab', outside().length === 0 && tabsOf( around.pane ).length === 0 );
+	check( '...it is Operations, drawn as the dashboard is: the tiles', findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 );
+	check( '...and the address is the one of the panel', bar.hash === '#dashboard' );
+
+	show( Object.assign( {}, shown, { views : [ { name : 'hello', label : 'Hello' } ], viewData : { hello : { text : 'Only' } } } ) );
+	check( 'one view of a feature has no tab either, and Operations is not drawn', tabsOf( around.pane ).length === 0 && wrap.children.length === 1 && wrap.children[0].id === 'view-hello' && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 0 );
+
+	// Two views: a strip in the head, after the name, in the order of the answer
+	bar.hash = '';
+	show( both );
+	const tabs = tabsOf( around.head );
+	check( 'two views are two tabs in the head of the pane, in the order of the answer, the label a fill key resolved', tabs.length === 2 && tabs[0].textContent === 'Hello' && tabs[1].textContent === operations );
+	check( '...the strip stands after the name of the panel', around.head.children.length === 2 && around.head.children[0].className.indexOf('admin-panel-title') !== -1 && around.head.children[1].classList.contains('admin-panel-tabs') );
+	check( '...the list does not hold it', findAll( wrap, el => el.attributes !== undefined && el.attributes.role === 'tablist' ).length === 0 );
+	check( '#dashboard opens the first view, and the address says so, in the one form: #dashboard/dashboard/<name>', selectedTab( around.head ) === 'Hello' && bar.hash === '#dashboard/dashboard/hello' );
+	check( '...the view of the feature is drawn from its data, as text, and Operations is not', findAll( wrap, el => el.id === 'view-hello' )[0].textContent === 'Hi <b>x</b>' && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 0 );
+	check( '...the areas of the head stand over the view', wrap.children[0].id === 'area-first' && wrap.children[1].id === 'view-hello' );
+
+	// A tab chosen: no new request, the address and the memory of the session are written, the areas are the ones that were drawn
+	const asked = requests.length;
+	const goes = bar.goes;
+	const areaBefore = wrap.children[0];
+	tabs[0].click();
+	check( 'the tab that is on, chosen, writes nothing and draws nothing', bar.goes === goes && wrap.children[1] === findAll( wrap, el => el.id === 'view-hello' )[0] );
+	tabs[1].click();
+	check( 'a tab chosen draws that view and asks the server for nothing', requests.length === asked && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 && findAll( wrap, el => el.id === 'view-hello' ).length === 0 );
+	check( '...it writes the address as a step of the person, #dashboard/dashboard/betrieb', bar.goes === goes + 1 && bar.hash === '#dashboard/dashboard/betrieb' );
+	check( '...the strip shows it and stays where it was', selectedTab( around.head ) === operations && tabsOf( around.head )[0] === tabs[0] );
+	check( '...the areas of the head stay the elements they were, over every view', wrap.children[0] === areaBefore && wrap.children[0].id === 'area-first' );
+	check( '...and the session remembers it, under a key of its own', stored['nino-admin-dashboard-view'] === 'betrieb' );
+	tabs[0].click();
+	check( 'a tab chosen after another draws the first view and writes it', findAll( wrap, el => el.id === 'view-hello' ).length === 1 && bar.hash === '#dashboard/dashboard/hello' && stored['nino-admin-dashboard-view'] === 'hello' );
+
+	// #dashboard: the view last chosen, else the first; an address with a view goes before the memory
+	tabs[1].click();
+	bar.hash = '#dashboard';
+	show( both );
+	check( '#dashboard opens the view the session remembers, and writes it', selectedTab( around.head ) === operations && bar.hash === '#dashboard/dashboard/betrieb' && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 );
+	bar.hash = '#dashboard/dashboard/hello';
+	show( both );
+	check( 'an address with a view goes before the memory', selectedTab( around.head ) === 'Hello' && bar.hash === '#dashboard/dashboard/hello' && findAll( wrap, el => el.id === 'view-hello' ).length === 1 );
+	const extra = Object.assign( {}, both, { views : [ { name : 'hello', label : 'Hello' }, { name : 'gone', label : 'Gone' } ] } );
+	bar.hash = '';
+	show( extra );
+	tabsOf( around.head )[1].click();
+	check( 'the choice of a view that is gone is what the session remembers until it is asked for', stored['nino-admin-dashboard-view'] === 'gone' );
+	bar.hash = '#dashboard';
+	show( both );
+	check( 'a memory of a view the account does not have is none: the first is opened', selectedTab( around.head ) === 'Hello' && bar.hash === '#dashboard/dashboard/hello' );
+	bar.hash = '#dashboard/dashboard/nothing';
+	show( both );
+	check( 'an address with a view that is not there opens the first and is written over', selectedTab( around.head ) === 'Hello' && bar.hash === '#dashboard/dashboard/hello' );
+
+	// The panel is opened from the rail: the address is written at once, from what is known
+	tabsOf( around.head )[1].click();
+	bar.hash = '#dashboard';
+	const sets = bar.sets;
+	panel.showCurrent();
+	check( 'opening the panel writes the view of the memory at once and asks the server', bar.sets > sets && bar.hash === '#dashboard/dashboard/betrieb' && requests[requests.length - 1].action === 'dashboard/summary' );
+	requests[requests.length - 1].callback( { status : 200, responseJSON : both } );
+	check( '...the answer does not move it', bar.hash === '#dashboard/dashboard/betrieb' && selectedTab( around.head ) === operations );
+
+	// Fewer views than before: the strip goes
+	show( Object.assign( {}, shown, { views : [ { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ] } ) );
+	check( 'an answer with one view takes the strip away, and the address is the panel\'s', tabsOf( around.pane ).length === 0 && bar.hash === '#dashboard' );
+
+	// The session cannot hold anything: the choice is kept in the page
+	const keep = sandbox.window.sessionStorage;
+	sandbox.window.sessionStorage = { getItem : function() { throw new Error('denied') }, setItem : function() { throw new Error('denied') } };
+	bar.hash = '#dashboard';
+	show( both );
+	bar.hash = '#dashboard/dashboard/hello';
+	show( both );
+	let threw = null;
+	try {
+		tabsOf( around.head )[1].click();
+	} catch( error ) {
+		threw = error;
+	}
+	check( 'a tab chosen where the browser denies the sessionStorage throws nothing', threw === null );
+	check( '...it is drawn and written all the same', findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 && bar.hash === '#dashboard/dashboard/betrieb' );
+	bar.hash = '#dashboard';
+	show( both );
+	check( '...and the choice is kept in the page', selectedTab( around.head ) === operations );
+	sandbox.window.sessionStorage = keep;
+	pinDeniedStorage();
+	pinReload();
+
+	// A view that fails or shows nothing: a sentence, and the strip and the head stay
+	[ [ 'throws', function() { throw new Error('boom') }, true ], [ 'draws a string', function() { return '<b>x</b>' }, true ], [ 'draws an object that is no element', function() { return { tagName : 'DIV' } }, true ],
+		[ 'draws nothing', function() { return null }, false ], [ 'is not registered', null, false ] ].forEach( function( [ kind, render, named ] ) {
+		if( render === null )
+			delete panel.views._renders.hello;
+		else
+			panel.views._renders.hello = render;
+		warned.length = 0;
+		bar.hash = '#dashboard/dashboard/hello';
+		let threw = null;
+		try {
+			show( both );
+		} catch( error ) {
+			threw = error;
+		}
+		check( 'a view that '+ kind+ ' throws nothing out of the dashboard', threw === null );
+		const sentence = findAll( wrap, el => el.className.indexOf('nino-admin-empty') !== -1 );
+		check( 'a view that '+ kind+ ' shows the sentence of an empty view, not an empty dashboard', sentence.length === 1 && sentence[0].textContent.indexOf( empty ) !== -1 && wrap.children[0].id === 'area-first' && tabsOf( around.head ).length === 2 );
+		check( '...'+ ( named === true ? 'and is named in the console, by its name' : 'and says nothing in the console' ), named === true ? warned.length === 1 && warned[0].indexOf('"hello"') !== -1 : warned.length === 0 );
+	} );
+	panel.views.add( 'hello', viewCard( 'hello' ) );
+	panel.views.add( 'betrieb', function() { return element('div') } );
+	panel.views.add( '', viewCard( 'x' ) );
+	panel.views.add( 'broken', 'no function' );
+	check( 'a view is registered by a name and a function; the name of Operations, an empty name and a function that is none register nothing', Object.keys( panel.views._renders ).join() === 'hello' );
+
+	// An answer that lists no valid view, and one with entries that are no views
+	show( Object.assign( {}, shown, { views : [] } ) );
+	check( 'an answer with no view shows the sentence, not an empty dashboard', findAll( wrap, el => el.className.indexOf('nino-admin-empty') !== -1 ).length === 1 && tabsOf( around.pane ).length === 0 );
+	show( Object.assign( {}, shown, { views : [ null, 'x', { name : 'Bad name', label : 'L' }, { name : 'hello' }, { name : 'hello', label : 'Hello' }, { name : 'hello', label : 'Second' } ], viewData : { hello : { text : 'T' } } } ) );
+	check( 'an entry that is no view, a name that is no slug and a name given twice are left out of the strip', tabsOf( around.pane ).length === 0 && wrap.children[wrap.children.length - 1].id === 'view-hello' );
+
+	// A load that fails leaves no tabs standing over the error
+	show( both );
+	check( 'the strip is there before the load that fails', tabsOf( around.head ).length === 2 );
+	panel.init();
+	requests[requests.length - 1].callback( { status : 500, responseJSON : { error : 'boom', code : 'x' } } );
+	check( 'a load that fails leaves no tabs standing', tabsOf( around.pane ).length === 0 );
+
+	mount.removeChild( around.pane );
+
+	// Where the script is drawn somewhere other than a pane there is no head: the strip is the first row of the list
+	mount.appendChild( wrap );
+	panel.views.add( 'hello', viewCard( 'hello' ) );
+	const loose = { tiles : [], notices : [], views : [ { name : 'hello', label : 'Hello' }, { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ], viewData : { hello : { text : 'Loose' } } };
+	bar.hash = '#dashboard/dashboard/hello';
+	show( loose );
+	check( 'with no head of a pane the strip is the first row of the list, and a tab chosen keeps it there', wrap.children[0].attributes.role === 'tablist' && wrap.children[1].id === 'view-hello' );
+	tabsOf( wrap )[1].click();
+	check( '...the view is drawn under it', wrap.children[0].attributes.role === 'tablist' && wrap.children[1].id === 'admin-dashboard-tiles' && tabsOf( wrap ).length === 2 );
+	bar.hash = '';
+
+	bar.hash = '';
+	panel.head._areas = [];
+	panel._data = null;
 }
