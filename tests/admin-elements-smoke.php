@@ -821,10 +821,10 @@ check( 'apiTypes seeds the locale select with the native locale', $body['selecte
 file_put_contents( $sandbox. '/private/elements/labelled.php', '<?php return [
 	\'title\'	=> \'Labelled\',
 	\'model\'	=> [
-		\'title\'	=> [ \'type\' => \'string\', \'locale\' => true, \'label\' => [ \'en_US\' => \'Heading\', \'de_DE\' => \'Überschrift\' ] ],
-		\'place\'	=> [ \'type\' => \'string\', \'label\' => [ \'en_US\' => \'Where\' ] ],
-		\'seats\'	=> [ \'type\' => \'integer\', \'label\' => \'Seats\' ],
-		\'odd\'		=> [ \'type\' => \'string\', \'label\' => [ \'de_DE\' => \'\' ] ],
+		\'title\'	=> [ \'type\' => \'string\', \'locale\' => true, \'label\' => [ \'en_US\' => \'Heading\', \'de_DE\' => \'Überschrift\' ], \'hint\' => [ \'en_US\' => \'About the heading\', \'de_DE\' => \'Zur Überschrift\' ] ],
+		\'place\'	=> [ \'type\' => \'string\', \'label\' => [ \'en_US\' => \'Where\' ], \'hint\' => [ \'en_US\' => \'About the place\' ] ],
+		\'seats\'	=> [ \'type\' => \'integer\', \'label\' => \'Seats\', \'hint\' => \'About the seats\' ],
+		\'odd\'		=> [ \'type\' => \'string\', \'label\' => [ \'de_DE\' => \'\' ], \'hint\' => [ \'de_DE\' => \'\' ] ],
 		\'plain\'	=> [ \'type\' => \'string\' ],
 	],
 ];' );
@@ -833,11 +833,12 @@ $labelled = $body['types'][array_search( 'labelled', array_column( $body['types'
 check( 'apiTypes gives each field the label in the language of the workbench, else English, a plain string as it is', ( $labelled['title']['label'] ?? null ) === 'Überschrift' && ( $labelled['place']['label'] ?? null ) === 'Where' && ( $labelled['seats']['label'] ?? null ) === 'Seats' );
 check( '...a label with nothing in it is none, a field without one stays without, the rest of the model is as it is', array_key_exists( 'label', $labelled['odd'] ) === false && array_key_exists( 'label', $labelled['plain'] ) === false
 	&& $labelled['title']['locale'] === true && $labelled['seats']['type'] === 'integer' && array_keys( $labelled ) === [ 'title', 'place', 'seats', 'odd', 'plain' ] );
+check( '...the hint of a field is one string in the same way, one with nothing in it is none, a field without one stays without', ( $labelled['title']['hint'] ?? null ) === 'Zur Überschrift' && ( $labelled['place']['hint'] ?? null ) === 'About the place' && ( $labelled['seats']['hint'] ?? null ) === 'About the seats' && array_key_exists( 'hint', $labelled['odd'] ) === false && array_key_exists( 'hint', $labelled['plain'] ) === false );
 // The workbench speaks one language in a request: the session's is the request's (Admin::init())
 \Nino\Runtime::setSessionValue( $appData, './admin/locale', 'en_US' );
 \Nino\Locales::useLocale( $appData, 'en_US' );
 [ , $body ] = callDev( $appData, \Nino\Modules\Elements\Admin::class, 'apiTypes' );
-check( '...and in English where the workbench speaks it', ( $body['types'][array_search( 'labelled', array_column( $body['types'], 'type' ), true )]['model']['title']['label'] ?? null ) === 'Heading' );
+check( '...and in English where the workbench speaks it', ( $body['types'][array_search( 'labelled', array_column( $body['types'], 'type' ), true )]['model']['title']['label'] ?? null ) === 'Heading' && ( $body['types'][array_search( 'labelled', array_column( $body['types'], 'type' ), true )]['model']['title']['hint'] ?? null ) === 'About the heading' );
 \Nino\Runtime::setSessionValue( $appData, './admin/locale', 'de_DE' );
 \Nino\Locales::useLocale( $appData, 'de_DE' );
 
@@ -856,6 +857,8 @@ ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiSave' ], [
 $kept = \Nino\Filesystem::getFileContent( $appData, '/elements/labelled.php', false )['model'] ?? [];
 check( 'saving a type in the editor keeps the label of each field, one that is renamed with it, and gives none to a field that had none', ( $kept['title']['label']['de_DE'] ?? null ) === 'Überschrift' && ( $kept['venue']['label']['en_US'] ?? null ) === 'Where'
 	&& ( $kept['seats']['label'] ?? null ) === 'Seats' && array_key_exists( 'label', $kept['extra'] ) === false && array_key_exists( 'odd', $kept ) === false );
+check( '...and the hint of each field in the same way: kept in its language map or as a string, kept with a rename, none for a field that had none', ( $kept['title']['hint']['de_DE'] ?? null ) === 'Zur Überschrift' && ( $kept['venue']['hint']['en_US'] ?? null ) === 'About the place'
+	&& ( $kept['seats']['hint'] ?? null ) === 'About the seats' && array_key_exists( 'hint', $kept['extra'] ) === false );
 
 // A type says how many elements it holds - the second line of its row - and an element whose uri is long and not ascii
 // is one of them: the answer is still text, so the panel's answer can be encoded at all
@@ -1812,6 +1815,9 @@ check( 'reading the element for the form does not write its file', (string) file
 [ $status ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiCreate' ], [ 'uri' => 'labelcopy', 'title' => 'L', 'model' => [ 'a' => [ 'type' => 'string', 'label' => [ 'de_DE' => 'Eins', 'en_US' => 'One' ] ], 'b' => [ 'type' => 'string', 'label' => '' ], 'c' => [ 'type' => 'string', 'label' => [ 'de_DE' => 5 ] ] ] ] );
 $labelled = \Nino\Filesystem::getFileContent( $appData, '/elements/labelcopy.php', [] )['model'] ?? [];
 check( 'a type created with labels keeps those that are words in a language or in many, and drops what is none', $status === 200 && ( $labelled['a']['label'] ?? null ) === [ 'de_DE' => 'Eins', 'en_US' => 'One' ] && isset( $labelled['b']['label'] ) === false && isset( $labelled['c']['label'] ) === false );
+[ $status ] = ninoCall( $appData, [ \Nino\Modules\Elements\Types::class, 'apiCreate' ], [ 'uri' => 'hintcopy', 'title' => 'H', 'model' => [ 'a' => [ 'type' => 'string', 'hint' => [ 'de_DE' => 'Eins', 'en_US' => 'One' ] ], 'b' => [ 'type' => 'string', 'hint' => '' ], 'c' => [ 'type' => 'string', 'hint' => [ 'de_DE' => 5 ] ], 'd' => [ 'type' => 'string', 'hint' => 'Text' ] ] ] );
+$hinted = \Nino\Filesystem::getFileContent( $appData, '/elements/hintcopy.php', [] )['model'] ?? [];
+check( 'a type created with hints keeps those that are words in a language or in many, as the labels, and drops what is none', $status === 200 && ( $hinted['a']['hint'] ?? null ) === [ 'de_DE' => 'Eins', 'en_US' => 'One' ] && ( $hinted['d']['hint'] ?? null ) === 'Text' && isset( $hinted['b']['hint'] ) === false && isset( $hinted['c']['hint'] ) === false );
 
 echo "\n";
 

@@ -1839,12 +1839,15 @@
 			const elements = Nino.admin.elements;
 			const label = elements._fieldLabel( key );
 			const marked = elements._isMarkedRequired( key, field );
-			const help = elements._altHelp( key, field );
+			// What the type says about the field stands behind the (?) at its name, like every other sentence about a field: the
+			// sentence of the type first, then the one that says the field is the alt text of a picture or has one. It is never
+			// handed to a block as the option 'note', which is a line that stays in view
+			const help = [ field.hint, elements._altHelp( key, field ) ].filter( function( sentence ) { return typeof sentence === 'string' && sentence !== '' } ).join(' ') || undefined;
 			const fills = elements._fillsOf( key );
 			let handle = null;
 
 			if( field.type === 'string' && field.html === true )
-				handle = elements._htmlField( key, field, value, label, marked, fills );
+				handle = elements._htmlField( key, field, value, label, marked, help, fills );
 			else if( field.type === 'boolean' ) {
 
 				const row = Nino.adminUi.switchField( { key : key, label : label, checked : value === true, help : help } );
@@ -2016,7 +2019,7 @@
 		 *
 		 *	@return		{Object}
 		 */
-		_htmlField : function( key, field, value, label, marked, fills ) {
+		_htmlField : function( key, field, value, label, marked, help, fills ) {
 
 			// A contenteditable inside <label> is invalid interactive markup and can make drag-selection fail in
 			// Safari: rich text gets a semantic group
@@ -2032,6 +2035,13 @@
 			if( marked === true )
 				Nino.admin.elements._star( row );
 
+			// The editor is no block with a help option: the (?) is made here, at the name. It describes the text box through the
+			// editor, which takes one string of ids and replaces it as a whole - an error and its end pass the id of the help along
+			const helpButton = typeof help === 'string' && help !== '' ? Nino.adminUi.fieldHelp( help, { name : label } ) : null;
+
+			if( helpButton !== null )
+				name.appendChild( helpButton );
+
 			// A text whose work textfills decide: the "[ ]" at its name, for an account that may change it
 			if( fills !== undefined )
 				name.appendChild( Nino.adminUi.fillsButton( { load : fills.load, opener : function() { return Nino.admin.elements._htmlEditors[key] } }, null, label ) );
@@ -2046,6 +2056,11 @@
 			if( marked === true && typeof editor.mark === 'function' )
 				editor.mark( { required : true } );
 
+			const helpId = helpButton === null ? '' : helpButton.sentenceId;
+
+			if( helpId !== '' && typeof editor.mark === 'function' )
+				editor.mark( { describedBy : helpId } );
+
 			return {
 				el			: row,
 				controls	: [],
@@ -2055,13 +2070,13 @@
 				error		: function( id, text ) {
 					const sentence = Nino.adminUi.fieldError( row, null, id, text );
 					if( typeof editor.mark === 'function' )
-						editor.mark( { invalid : true, describedBy : id } );
+						editor.mark( { invalid : true, describedBy : ( id+ ' '+ helpId ).trim() } );
 					return sentence;
 				},
 				clear		: function() {
 					Nino.adminUi.clearFieldErrors( row );
 					if( typeof editor.mark === 'function' )
-						editor.mark( { invalid : false, describedBy : '' } );
+						editor.mark( { invalid : false, describedBy : helpId } );
 				},
 			};
 		},
@@ -2108,6 +2123,8 @@
 				if( marked === true )
 					Nino.admin.elements._star( list );
 
+				Nino.admin.elements._listHelp( list, store, help, label );
+
 				return {
 					el			: list,
 					controls	: [ store ],
@@ -2135,6 +2152,24 @@
 			const handle = Nino.admin.elements._plain( key, field, row, control, marked );
 
 			return handle;
+		},
+
+		/**
+		 *	The (?) at the name of a list of texts or of references, whose blocks have no option for it: made here, in the name,
+		 *	which is the first child of the list. The sentence describes the list's hidden store; the rows and buttons the
+		 *	list draws are not described by it
+		 *
+		 *	@param		{Element}		list
+		 *	@param		{Element}		store
+		 *	@param		{string|undefined}	help
+		 *	@param		{string}		label
+		 *
+		 *	@return		void
+		 */
+		_listHelp : function( list, store, help, label ) {
+
+			if( typeof help === 'string' && help !== '' )
+				list.children[0].appendChild( Nino.adminUi.fieldHelp( help, { field : store, name : label } ) );
 		},
 
 		/**
@@ -2166,6 +2201,8 @@
 				// reader is told which rows are the field's by the row names
 				if( marked === true )
 					Nino.admin.elements._star( list );
+
+				Nino.admin.elements._listHelp( list, store, help, label );
 
 				if( field.suffix )
 					list.appendChild( Nino.adminUi.el( 'span', 'nino-admin-field-suffix', field.suffix ) );

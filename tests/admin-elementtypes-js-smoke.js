@@ -485,17 +485,19 @@ check( 'a second save sends no rename - nothing at all: the form was drawn again
 
 forget();
 panel._openForm( 'roundtrip', true );
-answer( 200, got( { model : Object.assign( {}, MODEL, { title : Object.assign( { label : { de_DE : 'Titel' } }, MODEL.title ) } ) } ) );
+answer( 200, got( { model : Object.assign( {}, MODEL, { title : Object.assign( { label : { de_DE : 'Titel' }, hint : { de_DE : 'Zum Titel' } }, MODEL.title ) } ) } ) );
 forget();
 fire( findAll( form, function( el ) { return el.id === 'types-form-duplicate' } )[0], 'click' );
 check( 'Duplicate element type asks about the unsaved input of this form and of the elements next door, and then opens a dialog of the block with the identifier and the title', guarded.join() === 'types,elements' && dialogs.length === 1
 	&& dialogs[0].fields.map( function( field ) { return field.key } ).join() === 'uri,title' && dialogs[0].fields[0].required === true && dialogs[0].fields[0].help !== '' && dialogs[0].title === text('/_admin/types/label/duplicate') && dialogs[0].submit === dialogs[0].title );
 check( '...the identifier of the copy is checked before anything is sent: one of the types, and a slug', dialogs[0].fields[0].validate('roundtrip') !== '' && dialogs[0].fields[0].validate('Bad Name') !== '' && dialogs[0].fields[0].validate('copy') === '' );
-check( '...the words a field is called in the element form travel along to the copy, though the form has no control for them and never sends them in a save', JSON.stringify( panel._copyModel().title.label ) === JSON.stringify( { de_DE : 'Titel' } ) && panel._buildModel().title.label === undefined );
+check( '...the words a field is called by and described with in the element form travel along to the copy, though the form has no control for them and never sends them in a save', JSON.stringify( panel._copyModel().title.label ) === JSON.stringify( { de_DE : 'Titel' } ) && panel._buildModel().title.label === undefined
+	&& JSON.stringify( panel._copyModel().title.hint ) === JSON.stringify( { de_DE : 'Zum Titel' } ) && panel._buildModel().title.hint === undefined );
 const ctl = { closed : false, failed : null, close : function() { this.closed = true }, fail : function( key, words ) { this.failed = [ key, words ] } };
 dialogs[0].onSubmit( { uri : 'copy', title : '' }, ctl );
 check( 'the copy is created from the form as it stands, with the title of this type where none is given, and its numbering', requests.length === 1 && requests[0].action === 'types/create' && requests[0].payload.uri === 'copy' && requests[0].payload.title === 'Round trip'
 	&& Object.keys( requests[0].payload.model ).join() === Object.keys( fixture.typePayload.model ).join() && requests[0].payload.autoincrement === false );
+check( '...the copy sends the hint of the field with it, as it sends the label', JSON.stringify( requests[0].payload.model.title.hint ) === JSON.stringify( { de_DE : 'Zum Titel' } ) && JSON.stringify( requests[0].payload.model.title.label ) === JSON.stringify( { de_DE : 'Titel' } ) );
 answer( 409, { error : 'type already exists', code : 'types_exists', field : 'uri' } );
 check( 'a refusal of the server stands at the identifier in the dialog, which stays open', ctl.closed === false && ctl.failed !== null && ctl.failed[0] === 'uri' && ctl.failed[1] !== '' );
 dialogs[0].onSubmit( { uri : 'copy', title : 'Copy' }, ctl );

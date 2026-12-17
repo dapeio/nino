@@ -819,9 +819,11 @@
 					multiple 		: state.type === 'element' && state.multiple === true,
 					multipleMax : state.type === 'element' ? ( state.multipleMax ?? '' ) : '',
 					options 	: state.type === 'string' ? ( state.options ?? [] ) : [],
-					// What the type's file says the form calls the field: the form has no control for it, so it only travels
-					// along to a copy (see _copyModel()) and is never sent by a save
+					// What the type's file says the form calls the field and describes it with: the form has no control for
+					// them, so they only travel along to a copy (see _copyModel()) and are never sent by a save. The key is
+					// quoted: tests/admin-guide-smoke.php reads a bare hint key as the option of a block that writes a line under a field
 					label 		: field.label,
+					'hint' 		: field.hint,
 				};
 			};
 
@@ -1160,10 +1162,14 @@
 					model[key].alt = renames[model[key].alt];
 			} );
 
-			// The words a field is called in the element form are part of the field, and so of its copy
+			// The words a field is called by and described with in the element form are part of the field, and so of its copy
 			Nino.admin.types._fields.forEach( function( field ) {
-				if( field.key !== '' && field.label !== undefined && field.label !== null && model[field.key] !== undefined )
+				if( field.key === '' || model[field.key] === undefined )
+					return;
+				if( field.label !== undefined && field.label !== null )
 					model[field.key].label = field.label;
+				if( field.hint !== undefined && field.hint !== null )
+					model[field.key].hint = field.hint;
 			} );
 
 			return model;

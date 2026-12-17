@@ -1412,9 +1412,9 @@ signIn( $app, 'admin' );
 $seenBefore = count( $leaked );
 
 \Nino\Elements::insertElementType( $app, '/lt-a', [
-	'title'	=> [ 'type' => 'string', 'locale' => true, 'label' => [ 'de_DE' => 'Titel', 'en_US' => 'Heading' ] ],
-	'note'	=> [ 'type' => 'string', 'locale' => true, 'label' => 42 ],
-	'count'	=> [ 'type' => 'integer', 'label' => 'Count' ],
+	'title'	=> [ 'type' => 'string', 'locale' => true, 'label' => [ 'de_DE' => 'Titel', 'en_US' => 'Heading' ], 'hint' => [ 'de_DE' => 'Titel hint', 'en_US' => 'Heading hint' ] ],
+	'note'	=> [ 'type' => 'string', 'locale' => true, 'label' => 42, 'hint' => [ 'de_DE' => 5 ] ],
+	'count'	=> [ 'type' => 'integer', 'label' => 'Count', 'hint' => 'Count hint' ],
 	'body'	=> [ 'type' => 'string', 'locale' => true, 'html' => true ],
 	'pic'		=> [ 'type' => 'image', 'width' => 10, 'height' => 10 ],
 	'tags'	=> [ 'type' => 'array' ],
@@ -1472,6 +1472,7 @@ check( '...a type that is not numbered has no number to say; its fills are a lis
 $numbered = $typeRow( $types, 'lt-num' );
 check( '...a numbered type says so and the uri its next element gets', $numbered['autoincrement'] === true && $numbered['nextUri'] === \Nino\Elements::autoincrementUri( 2 ) );
 check( '...the label of a field is one string, a label that is none is removed, the rest of the model is as it is stored', $row['model']['title']['label'] === 'Titel' && $row['model']['count']['label'] === 'Count' && array_key_exists( 'label', $row['model']['note'] ) === false && $row['model']['title']['locale'] === true && array_keys( $row['model'] ) === [ 'title', 'note', 'count', 'body', 'pic', 'tags' ] );
+check( '...the hint of a field is one string like the label, a hint that is none is removed, and the stored model keeps both as maps', $row['model']['title']['hint'] === 'Titel hint' && $row['model']['count']['hint'] === 'Count hint' && array_key_exists( 'hint', $row['model']['note'] ) === false && array_key_exists( 'hint', $row['model']['body'] ) === false && \Nino\Elements::typeData( $app, 'lt-a' )['model']['title']['hint'] === [ 'de_DE' => 'Titel hint', 'en_US' => 'Heading hint' ] );
 check( '...a type that takes placeholders has them as fills for the account that may change the field', $typeRow( $types, 'legal' )['fills'] === [ 'text' => 'placeholder' ] );
 signIn( $app, 'described' );
 check( '...and none for an account that may not', $typeRow( \Nino\Elements::readTypes( $app ), 'legal' )['fills'] === [] && $typeRow( \Nino\Elements::readTypes( $app ), 'legal' )['rights']['insert'] === false );
@@ -1492,7 +1493,7 @@ foreach( [
 ] as $what => [ $requestLanguage, $sessionLanguage, $options, $title, $label ] ) {
 	$inRequest( $requestLanguage, $sessionLanguage );
 	$row = $typeRow( \Nino\Elements::readTypes( $app, $options ), 'lt-a' );
-	check( 'readTypes(): the title and the labels are in one language - '. $what, ( $row['title'] ?? null ) === $title && ( $row['model']['title']['label'] ?? null ) === $label );
+	check( 'readTypes(): the title, the labels and the hints are in one language - '. $what, ( $row['title'] ?? null ) === $title && ( $row['model']['title']['label'] ?? null ) === $label && ( $row['model']['title']['hint'] ?? null ) === $label. ' hint' );
 }
 $inRequest( 'de_DE', 'de_DE' );
 
@@ -1532,7 +1533,7 @@ $available = $app['/nino/locales/available'];
 $app['/nino/locales/available'] = [ 'en_US' ];
 $inRequest( 'en_US', 'de_DE' );
 $row = $typeRow( \Nino\Elements::readTypes( $app, [ 'locale' => 'de_DE' ] ), 'lt-a' );
-check( 'readTypes() of a language the site does not serve - the native language left out of the available ones - answers the title and the labels together in the language of the request', ( $row['title'] ?? null ) === 'Services' && ( $row['model']['title']['label'] ?? null ) === 'Heading' );
+check( 'readTypes() of a language the site does not serve - the native language left out of the available ones - answers the title, the labels and the hints together in the language of the request', ( $row['title'] ?? null ) === 'Services' && ( $row['model']['title']['label'] ?? null ) === 'Heading' && ( $row['model']['title']['hint'] ?? null ) === 'Heading hint' );
 $app['/nino/locales/available'] = $available;
 $inRequest( 'de_DE', 'de_DE' );
 

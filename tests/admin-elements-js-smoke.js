@@ -2450,6 +2450,82 @@ const buttonsOf = ( dlg ) => tag( byClass( dlg, 'nino-admin-filefield' )[0], 'bu
 	check( 'a write of a type drops what the panel cached: the elements on screen are gone, the types are asked for once more when the panel is shown', w.list.children.length === 0 && w.panel._rows.length === 0 && w.panel._ready === false );
 }
 
+// --- the hint of a field ------------------------------------------------------------------------------------------------
+
+{
+	// A type may say a sentence about a field. The form says it behind the (?) at the name of the field, as it says every sentence about
+	// a field, and the control is described by it - also while the field is refused. It is never a line under the field
+	const WORDS = { date : 'About the date', kind : 'About the kind', count : 'About the count', moment : 'About the moment', flag : 'About the flag', text : 'About the text', photo : 'About the photo', body : 'About the body', tags : 'About the tags', maker : 'About the maker', makers : 'About the makers' };
+	const model = {
+		date : { type : 'date', required : true, hint : WORDS.date },
+		kind : { type : 'string', options : [ 'first', 'second' ], hint : WORDS.kind },
+		count : { type : 'integer', hint : WORDS.count },
+		moment : { type : 'datetime', hint : WORDS.moment },
+		flag : { type : 'boolean', hint : WORDS.flag },
+		text : { type : 'string', maxlength : 50, hint : WORDS.text },
+		photo : { type : 'image', alt : 'caption', hint : WORDS.photo },
+		caption : { type : 'string', locale : true },
+		body : { type : 'string', html : true, required : true, hint : WORDS.body },
+		tags : { type : 'array', hint : WORDS.tags },
+		maker : { type : 'element', elementType : 'roundtrip', hint : WORDS.maker },
+		makers : { type : 'element', elementType : 'roundtrip', multiple : 5, hint : WORDS.makers },
+		bare : { type : 'string' },
+	};
+	const HINTED = { type : 'hinted', title : 'Hinted', count : 0, model : model, rights : { insert : true, delete : true, update : {} }, fills : {}, autoincrement : false, nextUri : '' };
+
+	const w = world();
+	w.panel.init();
+	w.answer( 200, { types : [ HINTED ], locales : [ 'de_DE', 'en_US' ], selectedLocale : 'de_DE' } );
+	w.forget();
+	w.openType('hinted');
+	w.load( [], [ 'date' ] );
+	fire( w.newButton(), 'click' );
+	const d = w.dialog();
+
+	const tokens = el => String( el.attributes['aria-describedby'] ?? '' ).split(/\s+/).filter( token => token !== '' );
+	const helps = () => byClass( d, 'nino-admin-help-text' );
+	/** The sentence of the (?) that says the words: the element that holds them, once */
+	const helpOf = words => { const found = helps().filter( el => el.textContent === words ); return found.length === 1 ? found[0] : null };
+	const buttonOf = words => { const sentence = helpOf( words ); return sentence === null ? null : byClass( sentence.parentNode, 'nino-admin-help-button' )[0] ?? null };
+	const control = key => key === 'photo' ? byClass( byClass( d, 'nino-admin-filefield' )[0], 'nino-admin-btn-secondary' )[0] : w.field( d, key );
+	// A date and a time, a file button and its name, are one group, which the sentence describes: the group the control stands in counts, as for a screen reader it names the control
+	const described = ( key, words ) => {
+		const sentence = helpOf( words );
+		if( sentence === null || sentence.id.indexOf('nino-admin-help-') !== 0 )
+			return false;
+		for( let up = control( key ); up !== null && up !== undefined && up !== d; up = key === 'moment' || key === 'photo' ? up.parentNode : null )
+			if( tokens( up ).includes( sentence.id ) )
+				return true;
+		return false;
+	};
+	const keys = Object.keys( WORDS );
+	const altWords = w.h.ui.format( text('/_admin/elements/help/image-alt'), w.panel._fieldLabel('caption') );
+	const photoWords = WORDS.photo+ ' '+ altWords;
+
+	check( 'a field the type gives a hint has the (?) at its name, and the sentence of the hint is behind it - a date, a moment, a choice, a number, a switch, a text, a rich text, a list of texts, a reference, a list of references',
+		[ 'date', 'moment', 'kind', 'count', 'flag', 'text', 'body', 'tags', 'maker', 'makers' ].every( key => helpOf( WORDS[key] ) !== null && buttonOf( WORDS[key] ) !== null ) );
+	check( '...and the control is described by that sentence, by its help id - the date, the moment (by its group), the choice, the number, the switch, the text', [ 'date', 'moment', 'kind', 'count', 'flag', 'text' ].every( key => described( key, WORDS[key] ) ) );
+	check( '...so is the list of texts and the list of references, through its store, and the reference too', [ 'tags', 'maker', 'makers' ].every( key => described( key, WORDS[key] ) ) );
+	check( '...and so is the text box of a rich text, through its editor', helpOf( WORDS.body ) !== null && w.editors[0].marks.filter( one => typeof one.describedBy === 'string' ).pop()?.describedBy === helpOf( WORDS.body )?.id );
+	check( 'a picture that is given an alt text says the hint and then the sentence about the alt text, in the one (?), and its file field is described by it', helpOf( photoWords ) !== null && described( 'photo', photoWords ) );
+	check( 'a field with no hint has no (?) of its own, unless it is the alt text of a picture or the uri; the model\'s hint is no line under any field', byClass( d, 'nino-admin-help-button' ).length === keys.length + 2 /* the alt text, the uri */ && tokens( w.field( d, 'bare' ) ).every( token => token.indexOf('nino-admin-help-') !== 0 )
+		&& tag( d, 'small' ).concat( byClass( d, 'nino-admin-field-note' ), byClass( d, 'nino-admin-hint' ) ).every( el => keys.every( key => el.textContent.indexOf( WORDS[key] ) === -1 ) ) );
+
+	// a save that is refused: the sentence of the refusal first, the help behind it
+	const editor = w.editors[0];
+	const marked = () => editor.marks.filter( one => typeof one.describedBy === 'string' ).pop()?.describedBy;
+	w.forget();
+	w.save( d );
+	const dateHelp = helpOf( WORDS.date )?.id;
+	check( 'a refused field is described by its sentence and then by the help, and both are on screen', w.sentences( d ).some( el => el.id === 'elements-error-date' ) && tokens( w.field( d, 'date' ) ).join() === [ 'elements-error-date', dateHelp ].join() && w.field( d, 'date' ).attributes['aria-invalid'] === 'true' );
+	check( '...so is a rich text, in its text box', marked() === 'elements-error-body '+ helpOf( WORDS.body )?.id );
+	w.type( w.field( d, 'date' ), '2026-05-01' );
+	check( 'a field that is put right is described by its help alone', tokens( w.field( d, 'date' ) ).join() === dateHelp && w.field( d, 'date' ).attributes['aria-invalid'] === undefined );
+	editor.value = '<p>x</p>';
+	w.save( d );
+	check( '...and so is the rich text, once it is accepted', w.sentences( d ).some( el => el.id === 'elements-error-body' ) === false && marked() === helpOf( WORDS.body )?.id );
+}
+
 // --- text is text -------------------------------------------------------------------------------------------------------
 
 const script = fs.readFileSync( path.join( __dirname, '../_admin/Nino/Modules/Elements/assets/admin.js' ), 'utf8' );

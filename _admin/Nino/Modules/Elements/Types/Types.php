@@ -575,11 +575,12 @@ namespace Nino\Modules\Elements {
 						self::_migrateFieldShape( $appData, $typeData, $key, $isLocale );
 				}
 
-				// The editor has no control for the label a type gives a field, so
-				// the save does not hear of it: what the type file holds stays
+				// The editor has no control for the label and the hint a type gives a field, so
+				// the save does not hear of them: what the type file holds stays
 				foreach( $newModel as $key => $field )
-					if( is_array( $oldModel[$key] ?? null ) === true && array_key_exists( 'label', $oldModel[$key] ) === true )
-						$newModel[$key]['label'] = $oldModel[$key]['label'];
+					foreach( [ 'label', 'hint' ] as $word )
+						if( is_array( $oldModel[$key] ?? null ) === true && array_key_exists( $word, $oldModel[$key] ) === true )
+							$newModel[$key][$word] = $oldModel[$key][$word];
 
 				// An empty title keeps the title the file stores where that is a text, and writes the name of the type for one that is
 				// none or no text (a hand-written array): the file holds its title as a string, which is what the form edits
@@ -974,14 +975,18 @@ namespace Nino\Modules\Elements {
 			$title = trim( \Nino\Admin\Admin::postString( $data, 'title' ) );
 			$model = self::cleanModel( $data['model'] ?? [] );
 
-			// The words a field is called in the element form are no part of what the editor makes (it has no control for
-			// them), but a copy of a type carries them: a label that is valid - a string, or a language => string map - is kept
+			// The words a field is called by and described with in the element form are no part of what the editor makes (it has
+			// no control for them), but a copy of a type carries them: a label or a hint that is valid - a string, or a
+			// language => string map - is kept
 			foreach( $model as $key => $field ) {
 
-				$label = is_array( $data['model'] ) === true && is_array( $data['model'][$key] ?? null ) === true ? ( $data['model'][$key]['label'] ?? null ) : null;
+				foreach( [ 'label', 'hint' ] as $word ) {
 
-				if( $label !== null && \Nino\Features::localizedValid( $label ) === true )
-					$model[$key]['label'] = $label;
+					$value = is_array( $data['model'] ) === true && is_array( $data['model'][$key] ?? null ) === true ? ( $data['model'][$key][$word] ?? null ) : null;
+
+					if( $value !== null && \Nino\Features::localizedValid( $value ) === true )
+						$model[$key][$word] = $value;
+				}
 			}
 
 			$danglingReference = self::_unknownReferencedType( $appData, $model );

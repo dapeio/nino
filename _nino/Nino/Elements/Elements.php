@@ -1103,14 +1103,14 @@ namespace Nino {
 		 *	'locale'
 		 *
 		 *	A row is [ 'type' => the bare name, 'title' => typeTitle() in the language, 'count' => the number of its elements,
-		 *	'model' => the stored model, each 'label' of a field one string in the language (a label that is neither a string
-		 *	nor a locale => string map is removed, see \Nino\Features::localized()), 'rights' => rights(), 'fills' => [ field =>
+		 *	'model' => the stored model, each 'label' and each 'hint' of a field one string in the language (one that is neither
+		 *	a string nor a locale => string map is removed, see \Nino\Features::localized()), 'rights' => rights(), 'fills' => [ field =>
 		 *	'placeholder' ] for the fields that take placeholders and that the account may change - [] for none -, 'autoincrement'
 		 *	=> whether the type numbers its elements, 'nextUri' => the uri a numbered type assigns next, '' for another ]. An empty
 		 *	model and empty fills are [] here; the panel's answer writes the fills as an object
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
-		 *	@param		array 		$options			'locale' => string: the language of the title and of the labels; '', none, or one the site does not serve is the language of the request
+		 *	@param		array 		$options			'locale' => string: the language of the title, of the labels and of the hints; '', none, or one the site does not serve is the language of the request
 		 *
 		 *	@return 	array							[ 'ok' => true, 'types' => a list of rows ]
 		 */
@@ -1350,26 +1350,32 @@ namespace Nino {
 		}
 
 		/**
-		 *	A model as the form is drawn from it: the 'label' a type gives a field
-		 *	- a string or a locale => string map - is the one string for the language
-		 *	(see \Nino\Features::localized()), and a label that is neither is none
+		 *	A model as the form is drawn from it: the 'label' and the 'hint' a type gives a field
+		 *	- each a string or a locale => string map - are the one string for the language
+		 *	(see \Nino\Features::localized()), and one that is neither is none
 		 *
 		 *	@param		array 		$model				The model of a type
 		 *	@param		string		$locale				The language of the labels
 		 *
-		 *	@return 	array										The model, each label a string
+		 *	@return 	array										The model, each label and each hint a string
 		 */
 		static private function _labelled( array $model, string $locale ): array {
 
 			foreach( $model as $key => $field ) {
 
-				if( is_array( $field ) === false || array_key_exists( 'label', $field ) === false )
+				if( is_array( $field ) === false )
 					continue;
 
-				if( \Nino\Features::localizedValid( $field['label'] ) === true )
-					$model[$key]['label'] = \Nino\Features::localized( $field['label'], $locale );
-				else
-					unset( $model[$key]['label'] );
+				foreach( [ 'label', 'hint' ] as $word ) {
+
+					if( array_key_exists( $word, $field ) === false )
+						continue;
+
+					if( \Nino\Features::localizedValid( $field[$word] ) === true )
+						$model[$key][$word] = \Nino\Features::localized( $field[$word], $locale );
+					else
+						unset( $model[$key][$word] );
+				}
 			}
 
 			return $model;
