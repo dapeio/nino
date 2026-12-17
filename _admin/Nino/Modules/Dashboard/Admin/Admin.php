@@ -55,7 +55,11 @@ namespace Nino\Modules\Dashboard {
 		public const float BUDGET			= 1.0;
 
 		public static function actions(): array {
-			return [ 'dashboard/summary' => [ self::class, 'apiSummary' ] ];
+			return [
+				'dashboard/summary'	=> [ self::class, 'apiSummary' ],
+				'dashboard/offer'		=> [ self::class, 'apiOffer' ],
+				'dashboard/tiles'		=> [ self::class, 'apiTiles' ],
+			];
 		}
 
 		public static function nav(): array {
@@ -178,6 +182,48 @@ namespace Nino\Modules\Dashboard {
 				$body['recentActivity'] = \Nino\Modules\Logs\Admin::recentLines( $appData, 8 );
 
 			$request['/nino/http/response']['body'] = $body;
+		}
+
+		/**
+		 *	The tiles the signed-in account may see, as offer() makes them: { tiles: [ { name, label, kind, options }, ... ] }.
+		 *	Like dashboard/summary it is open to every account that is signed in (\Nino\Admin\Admin::guard()): the right of each tile is
+		 *	the collector's. The module has no log(), so reading the offer is no line in the log, and nothing is cached
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		&$request			(reference) Current server request
+		 *
+		 *	@return 	void
+		 */
+		public static function apiOffer( array &$appData, array &$request ): void {
+
+			if( \Nino\Admin\Admin::guard( $appData, $request ) === false )
+				return;
+
+			$request['/nino/http/response']['body'] = [ 'tiles' => self::offer( $appData ) ];
+		}
+
+		/**
+		 *	The data of the tiles asked for, as tiles() answers them: { tiles: [ canonical tile with its 'name' first, ... ] }, a list
+		 *	in the order asked. The payload is { tiles: [ { name, options } ] }; it is untrusted: one that holds no list answers
+		 *	an empty list, and an entry that is no object with a name is passed over by tiles(). A name that is unseen, unknown or malformed is answered
+		 *	by leaving it out, the same bytes for all three - there is no error code for it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		&$request			(reference) Current server request
+		 *
+		 *	@return 	void
+		 */
+		public static function apiTiles( array &$appData, array &$request ): void {
+
+			if( \Nino\Admin\Admin::guard( $appData, $request ) === false )
+				return;
+
+			$asked = \Nino\Admin\Admin::postData()['tiles'] ?? null;
+
+			// tiles() passes over an entry that is no object with a name; a payload that is no list is no list of tiles
+			$asked = is_array( $asked ) === true && array_is_list( $asked ) === true ? $asked : [];
+
+			$request['/nino/http/response']['body'] = [ 'tiles' => array_values( self::tiles( $appData, $asked ) ) ];
 		}
 
 		/**

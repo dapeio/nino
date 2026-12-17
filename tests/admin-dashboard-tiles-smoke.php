@@ -768,5 +768,142 @@ for( $number = 1; $number <= Dashboard::ASKED; $number++ )
 [ $answer ] = tilesAs( $work, 'full@example.com', array_merge( [ '', [ 'name' => '' ], $over ], $names ) );
 check( 'an empty name and a name over the limit count toward nothing: 24 names that are valid are all answered', array_keys( $answer ) === $names );
 
+echo "\nthe actions dashboard/offer and dashboard/tiles - real requests through handlePost()\n";
+
+$declare();
+$calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
+
+/** One request through the real dispatch as $mail (signed out for null): [ status, body ]; the warnings of it are in $actionWarnings */
+function actionAs( array &$work, ?string $mail, string $action, array $data = [] ): array {
+
+	global $password, $actionWarnings;
+
+	if( $mail === null )
+		\Nino\Auth::logoutUser( $work );
+	else
+		\Nino\Auth::loginUser( $work, $mail, $password );
+
+	ninoWarnings();
+	[ $status, $body ] = ninoCall( $work, [ \Nino\Admin\Admin::class, 'handlePost' ], $data, $action );
+	$actionWarnings = ninoWarnings();
+
+	return [ $status, $body ];
+}
+
+/** The names of the tiles an answer carries, in order */
+function namesOf( mixed $body ): array {
+	return array_column( is_array( $body ) === true && is_array( $body['tiles'] ?? null ) === true ? $body['tiles'] : [], 'name' );
+}
+
+check( 'the module answers both actions', array_keys( Dashboard::actions() ) === [ 'dashboard/summary', 'dashboard/offer', 'dashboard/tiles' ] );
+
+// The first request after a sign-in writes the login line: this one is made before the lines are counted below
+actionAs( $work, 'full@example.com', 'dashboard/offer' );
+
+[ $status, $body ] = actionAs( $work, 'full@example.com', 'dashboard/offer' );
+check( 'dashboard/offer answers 200 with { tiles } and nothing else', $status === 200 && is_array( $body ) === true && array_keys( $body ) === [ 'tiles' ] && array_is_list( $body['tiles'] ) === true );
+check( '...the tiles are what offer() answers for the account, as { name, label, kind, options }', json_encode( $body['tiles'] ) === json_encode( Dashboard::offer( $work ) ) && count( $body['tiles'] ) > 5
+	&& array_reduce( $body['tiles'], static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options' ], true ) );
+check( '...with no data of a tile read: the panels are asked for what they offer, the declarations are not asked for data', $calls === [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ] );
+
+$seerOffer = namesOf( actionAs( $work, 'seer@example.com', 'dashboard/offer' )[1] );
+$blindOffer = namesOf( actionAs( $work, 'blind@example.com', 'dashboard/offer' )[1] );
+check( 'an account with the right of a tile is offered it, one without is not: the right of the hook tiles, the panels it may use', in_array( 'hook:seen', $seerOffer, true ) === true && in_array( 'hook:secret', $seerOffer, true ) === false
+	&& in_array( 'tilesguarded:open', $seerOffer, true ) === true && in_array( 'tilesguarded:inner', $seerOffer, true ) === false );
+check( '...and one with no right of them is offered none of the hook and none of the guarded panel', array_filter( $blindOffer, static fn( string $name ): bool => str_starts_with( $name, 'hook:' ) || str_starts_with( $name, 'tilesguarded:' ) ) === []
+	&& in_array( 'tilescounted:a', $blindOffer, true ) === true );
+check( 'the answer does not depend on what the request holds: a payload is ignored', json_encode( actionAs( $work, 'seer@example.com', 'dashboard/offer', [ 'tiles' => [ [ 'name' => 'hook:secret' ] ], 'x' => 1 ] )[1] ) === json_encode( [ 'tiles' => Dashboard::offer( $work ) ] ) );
+
+echo "\ndashboard/tiles - what is answered\n";
+
+[ $status, $body ] = actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => [ [ 'name' => 'tilescounted:a' ], [ 'name' => 'hook:seen', 'options' => [ 'rows' => 5 ] ], [ 'name' => 'hook:links' ] ] ] );
+check( 'dashboard/tiles answers 200 with { tiles }, a list of tiles with their name first, in the order asked', $status === 200 && array_keys( $body ) === [ 'tiles' ] && array_is_list( $body['tiles'] ) === true && namesOf( $body ) === [ 'tilescounted:a', 'hook:seen', 'hook:links' ]
+	&& array_reduce( $body['tiles'], static fn( bool $all, array $tile ): bool => $all && array_keys( $tile ) === [ 'name', 'key', 'label', 'count', 'kind', 'action', 'more', 'figures', 'rows', 'series', 'options', 'perm' ], true ) );
+check( '...the tiles are those tiles() answers, the options given reach the data', $body['tiles'][1]['count'] === '4' && $body['tiles'][1]['kind'] === 'todo' && $calls['seen'] === [ [ 'rows' => 5, 'names' => true ] ] && $actionWarnings === [] );
+[ , $reversed ] = actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => [ [ 'name' => 'hook:links' ], [ 'name' => 'hook:seen' ], [ 'name' => 'tilescounted:a' ] ] ] );
+check( '...in the order asked, whichever it is', namesOf( $reversed ) === [ 'hook:links', 'hook:seen', 'tilescounted:a' ] );
+
+[ , $body ] = actionAs( $work, 'links-only@example.com', 'dashboard/tiles', [ 'tiles' => [ [ 'name' => 'hook:links' ] ] ] );
+check( 'the addresses of a tile to a panel the account may not open are gone in the answer as they are in tiles()', $body['tiles'][0]['action'] === null && array_column( $body['tiles'][0]['rows'], 'address' ) === [ '', '#tilescounted/x', '', '' ] );
+
+$asked = [];
+for( $number = 1; $number <= Dashboard::ASKED + 6; $number++ )
+	$asked[] = [ 'name' => 'tilescounted:a', 'options' => [ 'n' => $number ] ];
+[ , $body ] = actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => $asked ] );
+check( 'a name asked a second time is one tile', namesOf( $body ) === [ 'tilescounted:a' ] );
+
+echo "\ndashboard/tiles - an unseen name, an unknown one and a malformed one are answered alike\n";
+
+foreach( [ 'seer@example.com' => 'hook:secret', 'blind@example.com' => 'hook:seen' ] as $mail => $unseen ) {
+
+	$calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
+	$sent = [];
+
+	foreach( [
+		'unseen'					=> [ [ 'name' => $unseen ] ],
+		'unknown'					=> [ [ 'name' => 'hook:nosuch' ] ],
+		'unknown panel'		=> [ [ 'name' => 'nosuch:nothing' ] ],
+		'no colon'				=> [ [ 'name' => 'nocolon' ] ],
+		'empty'						=> [ [ 'name' => '' ] ],
+		'a number'				=> [ [ 'name' => 7 ] ],
+		'a list'					=> [ [ 'name' => [ $unseen ] ] ],
+		'no name'					=> [ [ 'options' => [] ] ],
+		'too long'				=> [ [ 'name' => str_repeat( 'x', 300 ) ] ],
+		'not an object'		=> [ $unseen ],
+		'a list of names'	=> [ [ $unseen ] ],
+		'null'						=> [ null ],
+		'no entries'			=> [],
+	] as $kind => $entries ) {
+		[ $status, $body ] = actionAs( $work, $mail, 'dashboard/tiles', [ 'tiles' => $entries ] );
+		$sent[$kind] = json_encode( [ $status, $body, $actionWarnings ] );
+	}
+
+	foreach( [ 'a string' => 'x', 'a number' => 5, 'null' => null, 'an object of tiles' => [ 'a' => [ 'name' => $unseen ] ], 'true' => true ] as $kind => $payload )
+		$sent['tiles as '. $kind] = json_encode( [ ...actionAs( $work, $mail, 'dashboard/tiles', [ 'tiles' => $payload ] ), $actionWarnings ] );
+
+	$sent['no tiles'] = json_encode( [ ...actionAs( $work, $mail, 'dashboard/tiles', [] ), $actionWarnings ] );
+	$sent['a list as the payload'] = json_encode( [ ...actionAs( $work, $mail, 'dashboard/tiles', [ [ 'name' => $unseen ] ] ), $actionWarnings ] );
+
+	check( $mail. ': a name it may not see, one that does not exist and a malformed payload of every kind answer the same bytes - 200, an empty list, no warning', count( array_unique( $sent ) ) === 1 && $sent['unseen'] === '[200,{"tiles":[]},[]]' );
+	check( '...and no data of a tile it may not see is read', $calls === [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ] );
+}
+
+[ $status, $body ] = actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => [ 'x', 5, null, [ 'name' => 'tilescounted:a' ], [ 'tilescounted:b' ], [ 'name' => 'nosuch:x' ], [ 'name' => 'tilescounted:c' ] ] ] );
+check( 'entries that are no objects are passed over and the others answered', $status === 200 && namesOf( $body ) === [ 'tilescounted:a', 'tilescounted:c' ] );
+[ $status, $body ] = actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => [ 'k' => [ 'name' => 'tilescounted:a' ] ] ] );
+check( 'a payload whose tiles are not a list is no list of tiles: an empty answer', $status === 200 && $body === [ 'tiles' => [] ] );
+
+echo "\nthe two actions are no event of the log and keep nothing\n";
+
+actionAs( $work, 'full@example.com', 'dashboard/offer' );
+$before = \Nino\Modules\Logs\Admin::recentLines( $work, 500 );
+check( 'the module has no log() of its own: a read is no line', method_exists( Dashboard::class, 'log' ) === false );
+actionAs( $work, 'full@example.com', 'dashboard/offer' );
+actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => [ [ 'name' => 'hook:seen' ], [ 'name' => 'hook:nosuch' ] ] ] );
+check( '...the activity log holds the same lines after both actions', \Nino\Modules\Logs\Admin::recentLines( $work, 500 ) === $before );
+actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => [ [ 'name' => 'hook:seen' ] ] ] );
+$calls['seen'] = [];
+actionAs( $work, 'full@example.com', 'dashboard/tiles', [ 'tiles' => [ [ 'name' => 'hook:seen' ] ] ] );
+check( '...and an answer is not kept: the data of a tile is read for each request', count( $calls['seen'] ) === 1 );
+
+echo "\nnot signed in\n";
+
+$refused = [];
+foreach( [ 'dashboard/summary', 'dashboard/offer', 'dashboard/tiles' ] as $action ) {
+	$refused[$action] = actionAs( $work, null, $action, [ 'tiles' => [ [ 'name' => 'tilescounted:a' ] ] ] );
+	check( $action. ' with no session is refused, and no data is read', $refused[$action][0] !== 200 && ( $refused[$action][1]['tiles'] ?? null ) === null );
+}
+check( 'dashboard/offer and dashboard/tiles refuse as dashboard/summary does: the same status and body', json_encode( $refused['dashboard/offer'] ) === json_encode( $refused['dashboard/summary'] ) && json_encode( $refused['dashboard/tiles'] ) === json_encode( $refused['dashboard/summary'] ) );
+
+// handlePost() asks for a session before it calls an action; the guard of the action itself is what holds where an earlier callback (the csrf guard) has refused the request
+foreach( [ 'apiOffer', 'apiTiles' ] as $method ) {
+	\Nino\Auth::loginUser( $work, 'full@example.com', $password );
+	[ $status, $body ] = ninoCall( $work, [ Dashboard::class, $method ], [ 'tiles' => [ [ 'name' => 'tilescounted:a' ] ] ], null, 403 );
+	check( $method. '() of a request an earlier callback has refused answers nothing: the status stays, there is no body', $status === 403 && $body === null );
+	\Nino\Auth::logoutUser( $work );
+	[ $status, $body ] = ninoCall( $work, [ Dashboard::class, $method ], [ 'tiles' => [ [ 'name' => 'tilescounted:a' ] ] ] );
+	check( $method. '() called with no session is refused with the answer of summary(), and sends no tile', $status !== 200 && ( $body['tiles'] ?? null ) === null );
+}
+
 echo "\n";
 ninoDone( $appData );

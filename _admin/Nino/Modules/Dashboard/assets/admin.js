@@ -203,6 +203,219 @@
 		},
 
 		/**
+		 *	One tile of the offer, of any kind, as an element: the card the Dashboard of the overview and the page of the
+		 *	editors are built of. The data is a canonical tile as dashboard/tiles answers it (see Admin::tiles()):
+		 *	{ name, label, count, kind, action, more, figures, rows, series }. A part the data does not have is not drawn.
+		 *
+		 *	Everything is set as text. Only the four labels the contract lets a feature give as a fill key - the tile's, the
+		 *	action's, the more's and a figure's - go through Nino.adminUi.text(); a count, a figure's value and every field of
+		 *	a row are the text they are, whatever they start with. An address is written by the router and by nothing else (see
+		 *	_href()): one the router does not read draws no link, and an action or a more without a link is not drawn
+		 *
+		 *	@param		{Object}		data
+		 *
+		 *	@return		{Element}										div.nino-admin-card.admin-dashboard-tile[data-tile][data-kind]
+		 */
+		tile : function( data ) {
+
+			const dash = Nino.admin.dashboard;
+			data = data !== null && typeof data === 'object' ? data : {};
+
+			const todo = data.kind === 'todo';
+			const count = data.count === null || data.count === undefined ? '' : String( data.count );
+			const open = todo === true && count !== '' && count !== '0';
+
+			const card = Nino.adminUi.el( 'div', 'nino-admin-card admin-dashboard-tile'+ ( open === true ? ' is-todo' : '' ) );
+			card.dataset.tile = String( data.name ?? '' );
+			card.dataset.kind = todo === true ? 'todo' : 'stock';
+
+			const head = Nino.adminUi.el( 'div', 'admin-dashboard-tile-head' );
+			head.appendChild( Nino.adminUi.el( 'h2', 'admin-dashboard-tile-title', Nino.adminUi.text( data.label ) ) );
+
+			if( count !== '' ) {
+				const number = Nino.adminUi.el( 'span', 'admin-dashboard-tile-count', count );
+
+				// The mark of a tile with something to do: a pill in the colour of a warning - and the number says it as well
+				if( open === true ) {
+					number.className += ' nino-admin-badge';
+					number.dataset.state = 'warn';
+				}
+
+				head.appendChild( number );
+			}
+
+			card.appendChild( head );
+
+			if( Array.isArray( data.figures ) === true && data.figures.length > 0 ) {
+
+				const figures = Nino.adminUi.el( 'ul', 'admin-dashboard-tile-figures' );
+
+				data.figures.forEach( function( figure ) {
+
+					if( figure === null || typeof figure !== 'object' )
+						return;
+
+					const item = Nino.adminUi.el( 'li', 'admin-dashboard-tile-figure' );
+					item.appendChild( Nino.adminUi.el( 'span', 'admin-dashboard-tile-figure-value', String( figure.value ?? '' ) ) );
+					item.appendChild( Nino.adminUi.el( 'span', 'admin-dashboard-tile-figure-label', Nino.adminUi.text( figure.label ) ) );
+					figures.appendChild( item );
+				} );
+
+				if( figures.children.length > 0 )
+					card.appendChild( figures );
+			}
+
+			const series = dash._series( data.series );
+
+			if( series !== null )
+				card.appendChild( series );
+
+			if( Array.isArray( data.rows ) === true && data.rows.length > 0 ) {
+
+				const rows = Nino.adminUi.el( 'ul', 'admin-dashboard-tile-rows' );
+
+				data.rows.forEach( function( row ) {
+
+					if( row === null || typeof row !== 'object' )
+						return;
+
+					const href = dash._href( row.address );
+					const line = Nino.adminUi.el( href === null ? 'span' : 'a', 'admin-dashboard-tile-row' );
+
+					if( href !== null )
+						line.href = href;
+
+					line.appendChild( Nino.adminUi.el( 'span', 'admin-dashboard-tile-row-label', String( row.label ?? '' ) ) );
+
+					[ [ 'hint', 'admin-dashboard-tile-row-hint' ], [ 'tail', 'admin-dashboard-tile-row-tail' ], [ 'mark', 'admin-dashboard-tile-row-mark nino-admin-badge' ] ].forEach( function( part ) {
+						if( row[part[0]] !== undefined && row[part[0]] !== null && String( row[part[0]] ) !== '' )
+							line.appendChild( Nino.adminUi.el( 'span', part[1], String( row[part[0]] ) ) );
+					} );
+
+					const item = Nino.adminUi.el( 'li', 'admin-dashboard-tile-row-item' );
+					item.appendChild( line );
+					rows.appendChild( item );
+				} );
+
+				if( rows.children.length > 0 )
+					card.appendChild( rows );
+			}
+
+			const links = Nino.adminUi.el( 'div', 'admin-dashboard-tile-links' );
+
+			[ [ 'action', 'admin-dashboard-tile-action' ], [ 'more', 'admin-dashboard-tile-more' ] ].forEach( function( part ) {
+
+				const link = data[part[0]];
+				const href = link !== null && typeof link === 'object' ? dash._href( link.address ) : null;
+
+				if( href === null )
+					return;
+
+				const a = Nino.adminUi.el( 'a', 'nino-admin-linkbutton '+ part[1], Nino.adminUi.text( link.label ) );
+				a.href = href;
+				links.appendChild( a );
+			} );
+
+			if( links.children.length > 0 )
+				card.appendChild( links );
+
+			return card;
+		},
+
+		/**
+		 *	The address of a tile as a link, or null. The address is the text the server wrote (\Nino\AdminAddress::of()):
+		 *	#panel[/tab[/part...]], a part a word (@new) or a key in one segment. It is taken apart and written anew by the
+		 *	router, the one writer of addresses (href()); it is a link only if what the router writes is the address itself -
+		 *	a panel or a tab the page does not have, a part that is no part and any other form are none
+		 *
+		 *	@param		{*}					address
+		 *
+		 *	@return		{string|null}
+		 */
+		_href : function( address ) {
+
+			// The router reads an address of at most 4096 characters after the #; a longer one is none (script.js, MAX)
+			if( typeof address !== 'string' || address.length - 1 > 4096 || address.charAt(0) !== '#' )
+				return null;
+
+			const router = Nino.admin.router;
+			const segments = address.slice( 1 ).split('/');
+
+			if( segments.length < 1 || segments.slice( 0, 2 ).some( function( name ) { return /^[a-z][a-z0-9-]*$/.test( name ) === false } ) )
+				return null;
+
+			const parts = [];
+
+			for( const segment of segments.slice( 2 ) ) {
+
+				if( /^@[a-z][a-z0-9-]*$/.test( segment ) === true ) {
+					parts.push( router.word( segment.slice( 1 ) ) );
+					continue;
+				}
+
+				let key;
+
+				try {
+					key = decodeURIComponent( segment );
+				} catch( error ) {
+					return null;
+				}
+
+				if( key === '' || /[\u0000-\u001f\u007f]/.test( key ) === true )
+					return null;
+
+				parts.push( key );
+			}
+
+			// The screen a tab belongs to is called by its uri: the tab itself, or the panel's name before it (see the router's addresses)
+			const screens = segments.length === 1 ? [ segments[0] ] : [ segments[1], segments[0]+ '-'+ segments[1] ];
+
+			for( const screen of screens )
+				if( router.exists( screen ) === true && router.href( screen, parts ) === address )
+					return address;
+
+			return null;
+		},
+
+		/**
+		 *	A series of numbers as a small line: an inline svg that only decorates (aria-hidden, drawn in the colour of the
+		 *	text, currentColor). Nothing for a series that is no list of at least two finite numbers
+		 *
+		 *	@param		{*}					series
+		 *
+		 *	@return		{Element|null}
+		 */
+		_series : function( series ) {
+
+			if( Array.isArray( series ) === false || series.length < 2 || series.some( function( n ) { return typeof n !== 'number' || Number.isFinite( n ) === false } ) )
+				return null;
+
+			const min = Math.min.apply( null, series );
+			const max = Math.max.apply( null, series );
+			const last = series.length - 1;
+
+			const points = series.map( function( n, at ) {
+				const y = max === min ? 15 : 28 - ( n - min ) / ( max - min ) * 26;
+				return ( at / last * 100 ).toFixed( 2 )+ ','+ y.toFixed( 2 );
+			} ).join(' ');
+
+			const svg = dc.createElementNS( 'http://www.w3.org/2000/svg', 'svg' );
+			svg.setAttribute( 'class', 'admin-dashboard-tile-series' );
+			svg.setAttribute( 'viewBox', '0 0 100 30' );
+			svg.setAttribute( 'preserveAspectRatio', 'none' );
+			svg.setAttribute( 'aria-hidden', 'true' );
+			svg.setAttribute( 'focusable', 'false' );
+
+			const line = dc.createElementNS( 'http://www.w3.org/2000/svg', 'polyline' );
+			line.setAttribute( 'points', points );
+			line.setAttribute( 'fill', 'none' );
+			line.setAttribute( 'stroke', 'currentColor' );
+			svg.appendChild( line );
+
+			return svg;
+		},
+
+		/**
 		 *	One notice: its text with every %s filled, in order, from the
 		 *	values - the values are text, never markup - and a link into the
 		 *	panel it names

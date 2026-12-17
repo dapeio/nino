@@ -10,7 +10,12 @@
  *													the module is there (see the panel's assets()), so the
  *													same layer rules apply - the shell's stylesheet fixes the
  *													layer order, this one only ever adds to nino.tool, scoped
- *													to the panel's own ids.
+ *													to the panel's own ids. The tile every card of the overview
+ *													is drawn as (Nino.admin.dashboard.tile()) is scoped to the
+ *													pane of the panel, #admin-content-dashboard, and holds only
+ *													the arrangement of its title, figures, line, rows and links:
+ *													the card, the pill and the link-button are the design
+ *													system's.
  *
  *	@package								Dape/Nino
  *	@author									David Perchermeier <mail@dape.io>
@@ -58,6 +63,127 @@
 	align-items: center;
 	min-height: var(--nino-admin-control-icon-small);
 	margin-top: var(--nino-admin-space-3);
+	font-size: var(--nino-admin-text-sm);
+}
+
+/* --------------------------------------------------------------- A tile
+   Nino.admin.dashboard.tile(): title and count in a line, then figures, the series, rows, links */
+#admin-content-dashboard .admin-dashboard-tile {
+	display: flex;
+	flex-direction: column;
+	gap: var(--nino-admin-space-4);
+}
+#admin-content-dashboard .admin-dashboard-tile > * {
+	margin: 0;
+}
+#admin-content-dashboard .admin-dashboard-tile-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--nino-admin-space-4);
+}
+#admin-content-dashboard .admin-dashboard-tile-title {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+#admin-content-dashboard .admin-dashboard-tile-count {
+	flex: none;
+	font-size: var(--nino-admin-text-lg);
+	font-weight: var(--nino-admin-weight-heavy);
+	font-variant-numeric: tabular-nums;
+}
+/* The pill of a tile with something to do is the size of a pill of the design system, not of the number */
+#admin-content-dashboard .admin-dashboard-tile-count.nino-admin-badge {
+	font-size: var(--nino-admin-text-xs);
+}
+#admin-content-dashboard .admin-dashboard-tile-figures,
+#admin-content-dashboard .admin-dashboard-tile-rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+#admin-content-dashboard .admin-dashboard-tile-figures {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--nino-admin-space-4) var(--nino-admin-space-7);
+}
+#admin-content-dashboard .admin-dashboard-tile-figure {
+	display: flex;
+	flex-direction: column;
+}
+#admin-content-dashboard .admin-dashboard-tile-figure-value {
+	font-size: var(--nino-admin-text-xl);
+	font-weight: var(--nino-admin-weight-heavy);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.1;
+}
+#admin-content-dashboard .admin-dashboard-tile-figure-label {
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-xs);
+}
+
+/* Drawn in the colour of the text around it; the line keeps its width however the box is stretched */
+#admin-content-dashboard .admin-dashboard-tile-series {
+	display: block;
+	width: 100%;
+	height: var(--nino-admin-control-height);
+	color: var(--editor-text-secondary);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2px;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+#admin-content-dashboard .admin-dashboard-tile-series polyline {
+	vector-effect: non-scaling-stroke;
+}
+#admin-content-dashboard .admin-dashboard-tile-rows {
+	display: flex;
+	flex-direction: column;
+}
+#admin-content-dashboard .admin-dashboard-tile-row-item + .admin-dashboard-tile-row-item {
+	border-top: 1px solid var(--editor-separator);
+}
+#admin-content-dashboard .admin-dashboard-tile-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--nino-admin-space-1) var(--nino-admin-space-4);
+	min-height: var(--nino-admin-control-icon-small);
+	padding: var(--nino-admin-space-3) 0;
+	color: inherit;
+	text-decoration: none;
+}
+#admin-content-dashboard .admin-dashboard-tile-row-label {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+#admin-content-dashboard .admin-dashboard-tile-row-hint,
+#admin-content-dashboard .admin-dashboard-tile-row-tail {
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-sm);
+	overflow-wrap: anywhere;
+}
+#admin-content-dashboard .admin-dashboard-tile-row-hint {
+	flex: 1 1 100%;
+	order: 1;
+}
+/* The tail and the mark stand at the end of the line the label is on */
+#admin-content-dashboard .admin-dashboard-tile-row-label {
+	flex: 1 1 0;
+}
+#admin-content-dashboard .admin-dashboard-tile-row-tail {
+	white-space: nowrap;
+}
+#admin-content-dashboard .admin-dashboard-tile-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--nino-admin-space-3) var(--nino-admin-space-6);
+}
+#admin-content-dashboard .admin-dashboard-tile-links .nino-admin-linkbutton {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--nino-admin-control-icon-small);
 	font-size: var(--nino-admin-text-sm);
 }
 

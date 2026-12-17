@@ -63,7 +63,7 @@ mount.appendChild( wrap );
 const requests = [];
 
 const Nino = {
-	admin : { router : codec.stub() },
+	admin : { router : codec.stub( { exists : codec.router.exists } ) },
 	events : { bindCallback : function() {} },
 	http : { sendRequest : function( uri, method, callback, data ) {
 		requests.push( { action : data.action, callback : callback } );
@@ -97,6 +97,9 @@ console.log('Admin Dashboard');
 
 const mailText = 'Mail delivery has been failing since %s (%s failed attempts).';
 moduleEn['/_admin/dashboard/notice/mail'] = mailText;
+// A string of a row that starts like a fill key: if the script resolved it, it would not come out as it went in
+const slashed = '/posts/x';
+moduleEn[slashed] = 'resolved by mistake';
 
 // --- the component ---------------------------------------------------------
 
@@ -183,6 +186,7 @@ check( '"Show all" is a link to the Log with the class of a link-button - the ta
 check( '...and stands after the list it belongs to', activity.parentNode.children[activity.parentNode.children.indexOf( activity ) + 1] === all );
 
 pinHeadAreas();
+pinTile();
 
 check( 'every address the panel drew - a tile, a type, the log - is written by the router and read back by it as the same screen', codec.written.length > 2 && codec.mismatches.length === 0 );
 
@@ -265,4 +269,145 @@ function pinHeadAreaThatFails() {
 		check( 'an area that '+ kind+ ' leaves the others and the tiles drawn', ids.join() === 'area-fine,area-also-fine,admin-dashboard-tiles' );
 		check( '...'+ ( kind === 'null' ? 'and says nothing, an area may draw none' : 'and is named in the console, by its name' ), kind === 'null' ? warned.length === 0 : warned.length === 1 && warned[0].indexOf('"bad"') !== -1 );
 	} );
+}
+
+
+// --- the tile --------------------------------------------------------------
+
+/** The elements of a drawn tile that carry a class */
+function byClass( root, name ) {
+	return findAll( root, el => el.classList.contains( name ) );
+}
+
+/** The text of the first element of a class, or null */
+function textOf( root, name ) {
+	const found = byClass( root, name )[0];
+	return found === undefined ? null : found.textContent;
+}
+
+/** Nino.admin.dashboard.tile(): one card for any canonical tile, drawn from text alone */
+function pinTile() {
+
+	const keyed = '/_admin/dashboard/label/all';
+	const resolved = text( keyed );
+	check( 'the fill key the tile is probed with has a word', resolved !== '' && resolved !== keyed );
+
+	const keyedMore = '/_admin/dashboard/label/activity';
+	const resolvedMore = text( keyedMore );
+	check( 'the fill key of the more has a word that is not the action\'s', resolvedMore !== '' && resolvedMore !== keyedMore && resolvedMore !== resolved );
+
+	const full = { name : 'elements:posts', key : 'posts', label : keyed, count : '12', kind : 'todo',
+		action : { label : keyed, address : '#elements/elements/posts/@new' }, more : { label : keyedMore, address : '#elements/elements/posts' },
+		figures : [ { value : '3', label : 'Open' }, { value : slashed, label : keyed } ],
+		rows : [ { label : slashed, hint : slashed, tail : slashed, mark : slashed, address : '#elements/elements/posts/post-1' }, { label : 'Plain', hint : '', tail : '', mark : '', address : '' } ],
+		series : [ 1, 3, 2, 5 ], options : {}, perm : '' };
+
+	askedKeys.length = 0;
+	const card = panel.tile( full );
+
+	check( 'a tile is a card of the design system with the class of the module, its name and its kind on it', card.tagName === 'DIV' && card.classList.contains( 'nino-admin-card' ) && card.classList.contains( 'admin-dashboard-tile' )
+		&& card.dataset.tile === 'elements:posts' && card.dataset.kind === 'todo' );
+	check( '...the title is the label, a fill key resolved, and the count stands beside it', textOf( card, 'admin-dashboard-tile-title' ) === resolved && byClass( card, 'admin-dashboard-tile-title' ).length === 1 && byClass( card, 'admin-dashboard-tile-title' )[0].tagName === 'H2'
+		&& textOf( card, 'admin-dashboard-tile-count' ) === '12' && byClass( card, 'admin-dashboard-tile-title' )[0].parentNode === byClass( card, 'admin-dashboard-tile-count' )[0].parentNode );
+	const action = byClass( card, 'admin-dashboard-tile-action' )[0];
+	const more = byClass( card, 'admin-dashboard-tile-more' )[0];
+	check( '...the action and the more are links with the address the router writes, the label of the action a resolved fill key', action !== undefined && more !== undefined && action.tagName === 'A'
+		&& action.href === '#elements/elements/posts/@new' && action.textContent === resolved
+		&& more.tagName === 'A' && more.href === '#elements/elements/posts' && more.textContent === resolvedMore );
+
+	const figures = byClass( card, 'admin-dashboard-tile-figure' );
+	check( 'a figure is a value and a label: the label a resolved fill key, the value the text it is', figures.length === 2 && textOf( figures[0], 'admin-dashboard-tile-figure-value' ) === '3' && textOf( figures[0], 'admin-dashboard-tile-figure-label' ) === 'Open'
+		&& textOf( figures[1], 'admin-dashboard-tile-figure-value' ) === slashed && textOf( figures[1], 'admin-dashboard-tile-figure-label' ) === resolved );
+
+	const rows = byClass( card, 'admin-dashboard-tile-row' );
+	check( 'a row with an address is a link to it, a row without one is no link', rows.length === 2 && rows[0].tagName === 'A' && rows[0].href === '#elements/elements/posts/post-1' && rows[1].tagName !== 'A' && rows[1].href === '' );
+	check( 'the label, the hint, the tail and the mark of a row are text, a string that starts with a slash too: it is not read as a fill key', rows.length === 2 && textOf( rows[0], 'admin-dashboard-tile-row-label' ) === slashed
+		&& textOf( rows[0], 'admin-dashboard-tile-row-hint' ) === slashed && textOf( rows[0], 'admin-dashboard-tile-row-tail' ) === slashed && textOf( rows[0], 'admin-dashboard-tile-row-mark' ) === slashed );
+	check( '...a row has no hint, tail or mark drawn for what it does not have', rows.length === 2 && textOf( rows[1], 'admin-dashboard-tile-row-label' ) === 'Plain' && byClass( rows[1], 'admin-dashboard-tile-row-hint' ).length === 0
+		&& byClass( rows[1], 'admin-dashboard-tile-row-tail' ).length === 0 && byClass( rows[1], 'admin-dashboard-tile-row-mark' ).length === 0 );
+
+	const bareRow = byClass( panel.tile( { name : 'a:b', label : 'T', rows : [ { label : 'Bare' } ] } ), 'admin-dashboard-tile-row' )[0];
+	check( '...a row with the label alone is drawn the same', bareRow !== undefined && bareRow.children.length === 1 && bareRow.tagName !== 'A' );
+
+	const words = panel.tile( Object.assign( {}, full, { count : slashed } ) );
+	check( 'a count that starts with a slash is the text it is', textOf( words, 'admin-dashboard-tile-count' ) === slashed );
+	check( 'only the labels of the tile, the action, the more and a figure ask for a word: nothing of a count, a value or a row does', askedKeys.indexOf( slashed ) === -1 && askedKeys.indexOf( keyed ) !== -1 );
+
+	const svg = findAll( card, el => el.tagName === 'SVG' );
+	check( 'a series is one small svg that only decorates and draws in the colour of the text', svg.length === 1 && svg[0].attributes['aria-hidden'] === 'true'
+		&& findAll( svg[0], el => el.tagName === 'POLYLINE' ).length === 1 && findAll( svg[0], el => el.tagName === 'POLYLINE' )[0].attributes.stroke === 'currentColor'
+		&& findAll( svg[0], el => el.tagName === 'POLYLINE' )[0].attributes.points.split(' ').length === 4 );
+	check( '...a flat series is drawn too', findAll( panel.tile( { name : 'a:b', label : 'T', series : [ 2, 2, 2 ] } ), el => el.tagName === 'SVG' ).length === 1 );
+	check( '...but a single number is no line', findAll( panel.tile( { name : 'a:b', label : 'T', series : [ 2 ] } ), el => el.tagName === 'SVG' ).length === 0 );
+	[ [ 1, '2' ], [ 1, NaN ], [ 1, Infinity ], [ 1, null ], 'text', {}, [] ].forEach( function( series ) {
+		check( '...nor is '+ JSON.stringify( series ) , findAll( panel.tile( { name : 'a:b', label : 'T', series : series } ), el => el.tagName === 'SVG' ).length === 0 );
+	} );
+
+	// Nothing but entries that are no objects: no empty list is drawn
+	const hollow = panel.tile( { name : 'a:b', label : 'T', figures : [ null, 'x', 5 ], rows : [ null, 'x', 5 ] } );
+	check( 'a list of figures or rows that holds no object draws nothing', hollow.children.length === 1 && findAll( hollow, el => el.tagName === 'UL' ).length === 0 );
+	check( 'a count of zero is drawn, as stock and as todo', textOf( panel.tile( { name : 'a:b', label : 'T', count : '0' } ), 'admin-dashboard-tile-count' ) === '0' && textOf( panel.tile( { name : 'a:b', label : 'T', kind : 'todo', count : '0' } ), 'admin-dashboard-tile-count' ) === '0'
+		&& textOf( panel.tile( { name : 'a:b', label : 'T', count : 0 } ), 'admin-dashboard-tile-count' ) === '0' );
+
+	// The one tile that has nothing but its name and its title
+	const bare = panel.tile( { name : 'a:b', label : 'Title' } );
+	check( 'a tile with only a label draws its title and nothing more', textOf( bare, 'admin-dashboard-tile-title' ) === 'Title' && bare.children.length === 1 && bare.dataset.kind === 'stock'
+		&& byClass( bare, 'admin-dashboard-tile-count' ).length === 0 && findAll( bare, el => [ 'UL', 'A', 'SVG' ].indexOf( el.tagName ) !== -1 ).length === 0 );
+	check( '...and one that is no object draws a card too', panel.tile( null ).classList.contains( 'admin-dashboard-tile' ) && panel.tile( 'x' ).dataset.tile === '' );
+	check( 'a kind that is not todo is stock', panel.tile( { name : 'a:b', label : 'T', kind : 'urgent' } ).dataset.kind === 'stock' );
+
+	// The mark of a tile with something to do
+	const marked = function( data ) { return panel.tile( Object.assign( { name : 'a:b', label : 'T' }, data ) ).classList.contains( 'is-todo' ) };
+	check( 'a todo with a count other than nothing or zero is marked', marked( { kind : 'todo', count : '1' } ) === true && marked( { kind : 'todo', count : '12 new' } ) === true );
+	check( '...a todo with no count, an empty one or zero is not', marked( { kind : 'todo' } ) === false && marked( { kind : 'todo', count : '' } ) === false && marked( { kind : 'todo', count : '0' } ) === false && marked( { kind : 'todo', count : null } ) === false );
+	check( '...and a stock never is', marked( { kind : 'stock', count : '12' } ) === false && marked( { count : '12' } ) === false );
+	check( '...the count of a marked tile is a pill of the design system, in the state of a warning', byClass( card, 'admin-dashboard-tile-count' )[0].classList.contains( 'nino-admin-badge' ) && byClass( card, 'admin-dashboard-tile-count' )[0].dataset.state === 'warn'
+		&& byClass( panel.tile( { name : 'a:b', label : 'T', count : '12' } ), 'admin-dashboard-tile-count' )[0].classList.contains( 'nino-admin-badge' ) === false );
+
+	// Markup in any field is the text it is
+	const evil = '<img src=x onerror=alert(1)>';
+	const text2 = panel.tile( { name : evil, label : evil, count : evil, action : { label : evil, address : '#elements' }, more : { label : evil, address : '#elements' }, figures : [ { value : evil, label : evil } ],
+		rows : [ { label : evil, hint : evil, tail : evil, mark : evil } ] } );
+	check( 'markup in any field is text: no element but the ones the tile makes', findAll( text2, el => el.tagName === 'IMG' || el.tagName === '#TEXT' || el.tagName === 'SCRIPT' ).length === 0
+		&& findAll( text2, el => el.textContent === evil ).length === 10 && text2.dataset.tile === evil );
+
+	pinTileAddresses();
+}
+
+/** An address is drawn as a link only where the router writes it, as it is: any other is no link, and a tile that has only that to show for its action does not draw it */
+function pinTileAddresses() {
+
+	const good = [ '#elements', '#elements/types', '#elements/elements/posts', '#elements/elements/posts/post-1', '#elements/elements/posts/@new', '#elements/types/@new', '#elements/elements/a%2Fb/%40new',
+		'#users/roles/@new', '#elements/elements/%C3%A4' ];
+	good.forEach( function( address ) {
+		const row = byClass( panel.tile( { name : 'a:b', label : 'T', rows : [ { label : 'R', address : address } ] } ), 'admin-dashboard-tile-row' )[0];
+		check( 'the address '+ address+ ' is a link, written by the router', row !== undefined && row.tagName === 'A' && row.href === address );
+	} );
+
+	const bad = [ 'javascript:alert(1)', 'https://example.org/', '//example.org/', '#', '#Elements', '#nopanel', '#elements/nopanel', '#elements/nopanel/x', '#elements/elements/%zz', '#elements/elements//x', '#elements/elements/',
+		'#elements/elements/a b', '#elements/elements/%0A', '#elements/elements/%00', '#elements/elements/@New', '#elements/elements/%41', '#elements/elements/@new/', '#elements/types/<x>', '#elements/elements/"onclick="x', '',
+		null, undefined, 5, [ '#elements' ], { address : '#elements' }, '#'+ 'a'.repeat( 5000 ) ];
+	bad.forEach( function( address ) {
+		const tile = panel.tile( { name : 'a:b', label : 'T', rows : [ { label : 'R', address : address } ], action : { label : 'A', address : address }, more : { label : 'M', address : address } } );
+		const row = byClass( tile, 'admin-dashboard-tile-row' )[0];
+		check( 'the address '+ JSON.stringify( String( address ).slice( 0, 40 ) )+ ' is no link: the row stays, the action and the more are not drawn', row !== undefined && row.tagName !== 'A' && row.href === '' && textOf( row, 'admin-dashboard-tile-row-label' ) === 'R'
+			&& findAll( tile, el => el.tagName === 'A' ).length === 0 );
+	} );
+	// The router reads at most 4096 characters after the #: at the limit a link, one over none
+	const edge = '#elements/elements/';
+	[ [ 4096, true ], [ 4097, false ] ].forEach( function( [ length, linked ] ) {
+		const address = edge+ 'a'.repeat( length - ( edge.length - 1 ) );
+		const row = byClass( panel.tile( { name : 'a:b', label : 'T', rows : [ { label : 'R', address : address } ], action : { label : 'A', address : address } } ), 'admin-dashboard-tile-row' )[0];
+		check( 'an address of '+ length+ ' characters after the # that the router writes back as it is '+ ( linked === true ? 'is a link' : 'is none, one over the limit of the router' ), row !== undefined && ( row.tagName === 'A' ) === linked );
+	} );
+	check( 'an action or a more that is no object, or has no address, is not drawn', findAll( panel.tile( { name : 'a:b', label : 'T', action : 'x', more : null } ), el => el.tagName === 'A' ).length === 0
+		&& findAll( panel.tile( { name : 'a:b', label : 'T', action : { label : 'A' } } ), el => el.tagName === 'A' ).length === 0 );
+
+	// A tab that is called by its panel's name before it is a screen of its own, written #panel/tab
+	const own = shellRouter( { builder : [ [ 'builder', 'builder' ], [ 'builder-frames', 'frames' ] ], plain : [] } );
+	const keep = Nino.admin.router;
+	Nino.admin.router = own.stub( { exists : own.router.exists } );
+	const row = byClass( panel.tile( { name : 'a:b', label : 'T', rows : [ { label : 'R', address : '#builder/frames/@new' }, { label : 'S', address : '#plain' }, { label : 'U', address : '#builder/frames' } ] } ), 'admin-dashboard-tile-row' );
+	Nino.admin.router = keep;
+	check( 'a tab named by its panel and its own name is a link to that screen, and a panel without tabs too', row.length === 3 && row[0].href === '#builder/frames/@new' && row[1].href === '#plain' && row[2].href === '#builder/frames' && own.mismatches.length === 0 );
 }
