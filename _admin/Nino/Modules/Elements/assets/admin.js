@@ -115,6 +115,9 @@
 		// The element a form that makes an entry is the copy of: the uri, and whether the copy was asked for by the row of the directory
 		_copying				: null,
 		_copyNow				: false,
+		// Whether the elements that are chosen in the list are being deleted: the run is one after the other, and a second one
+		// must not start while the first is on its way
+		_removing				: false,
 		// The translation the list's cells show - the workbench's content
 		// locale at the time the list was read, so a record that left asks for a new reading
 		_listLocale			: '',
@@ -150,6 +153,8 @@
 		DEFAULT_MAXLENGTH : 2000,
 		// How many lines a card of the directory has under 40 rem at most (the guide: a card with more is a record)
 		CARD_LINES : 5,
+		// How many names the question to delete several elements lists; the rest is one line that says how many more
+		NAMES_LISTED : 10,
 
 		/**
 		 *	Load the available element types and render the type picker
@@ -1240,7 +1245,8 @@
 			const elements = Nino.admin.elements;
 
 			elements._frame();
-			elements._directory = Nino.adminUi.directory( {
+
+			const options = {
 				mount			: elements._mount,
 				rowKey		: '.uri',
 				columns		: elements._directoryColumns(),
@@ -1252,7 +1258,17 @@
 				actions		: elements._actions,
 				onOpen		: function( row ) { elements._open( row['.uri'], null ) },
 				rows			: elements._rows,
-			} );
+			};
+
+			// The right to delete is the type's, not a row's: the list of a type is chosen from as a whole or not at all, as the red button of each row is
+			if( elements._mayDelete() === true )
+				options.select = {
+					label		: Nino.content.getText('/_admin/elements/select/page'),
+					rowLabel	: function( row ) { return Nino.adminUi.format( Nino.content.getText('/_admin/elements/select/row'), elements._headingText( row ) ) },
+					actions	: [ { key : 'delete', label : Nino.content.getText('/_admin/elements/bulk/delete'), danger : true, run : function( keys, opener ) { elements._removeMany( keys, opener ) } } ],
+				};
+
+			elements._directory = Nino.adminUi.directory( options );
 
 			if( elements._record === null )
 				elements._record = elements._makeRecord();
@@ -4094,6 +4110,153 @@
 
 				if( around === undefined || elements._directory.focusRow( around['.uri'] ) === false )
 					elements._directory.focusSearch();
+			} );
+		},
+
+		/**
+		 *	Delete the elements that are chosen in the list: one question that says how many and names the first ten, then the
+		 *	delete of the server for each, one after the other - never _delete(), whose conflict question would stand once for each
+		 *	element. An element the server will not delete (no right, or changed since the list was read) stays chosen and the run
+		 *	goes on; anything else (no network, a session that ended, an answer that is none) ends it and the rest stays chosen. The
+		 *	list is drawn once, at the end, from what the server said it deleted, and the one sentence over it says how many that were.
+		 *	An element that is already gone is answered with 200 by the server, so it counts as deleted
+		 *
+		 *	@param		{Array}				keys					The uris of the chosen rows, in the order of the rows
+		 *	@param		{Element}			[opener]			The button of the bar, which the question gives the focus back to
+		 *
+		 *	@return		void
+		 */
+		_removeMany : function( keys, opener ) {
+
+			const elements = Nino.admin.elements;
+
+			if( elements._removing === true )
+				return;
+
+			const rows = elements._rows.filter( function( row ) { return keys.indexOf( row['.uri'] ) !== -1 } );
+
+			if( rows.length === 0 )
+				return;
+
+			// "n elements" has no sentence for one: the question of the row is the one
+			if( rows.length === 1 ) {
+				// The sentence of an earlier run is not about this one
+				elements._directory.notice('');
+				return elements._removeRow( rows[0], opener );
+			}
+
+			const type = elements._currentType;
+			const directory = elements._directory;
+			const total = rows.length;
+			const names = rows.slice( 0, elements.NAMES_LISTED ).map( function( row ) { return elements._currentTypeTitle+ ' /'+ row['.uri'] } );
+
+			if( total > elements.NAMES_LISTED )
+				names.push( Nino.adminUi.format( Nino.content.getText('/_admin/elements/confirm/delete-many-more'), total - elements.NAMES_LISTED ) );
+
+			Nino.adminUi.confirm( 'destructive', {
+				title			: Nino.content.getText('/_admin/elements/confirm/delete-many-title'),
+				message		: Nino.adminUi.format( Nino.content.getText('/_admin/elements/confirm/delete-many'), total ),
+				details		: names,
+				yes				: Nino.content.getText('/_admin/elements/confirm/delete-many-title'),
+				no				: Nino.content.getText('/_admin/common/label/cancel'),
+				opener		: opener,
+				onChoose	: function( ok ) {
+
+					if( ok === false )
+						return;
+
+					const before = directory.rows().map( function( row ) { return row['.uri'] } );
+					const gone = [];
+					let why = null;
+					let changed = false;
+
+					// The buttons of the bar stand still while the run is on its way: a second press would start a second run over the same elements
+					const bar = opener !== undefined && opener !== null && opener.parentNode !== null && opener.parentNode !== undefined ? Array.from( opener.parentNode.querySelectorAll('button') ) : [];
+					elements._removing = true;
+					bar.forEach( function( button ) { button.disabled = true } );
+
+					const finish = function() {
+
+						elements._removing = false;
+						bar.forEach( function( button ) { button.disabled = false } );
+
+						if( gone.length > 0 )
+							Nino.admin.touch('elements');
+
+						const every = gone.length === total;
+						const sentence = every === true
+							? Nino.adminUi.format( Nino.content.getText('/_admin/elements/msg/deleted-many'), total )
+							: Nino.adminUi.format( Nino.content.getText('/_admin/elements/msg/deleted-some'), gone.length, total, why );
+
+						// Another type or another screen is on show: its list is not this one's to draw
+						if( elements._directory !== directory || elements._currentType !== type )
+							return Nino.adminUi.say( sentence );
+
+						const show = function() {
+
+							// Another type or screen may have come while the list was read
+							if( elements._directory !== directory || elements._currentType !== type )
+								return Nino.adminUi.say( sentence );
+
+							elements._rows = elements._rows.filter( function( row ) { return gone.indexOf( row['.uri'] ) === -1 } );
+							elements._syncReferences();
+							// What is left of the choice stays chosen: setRows() keeps the keys the new rows still hold
+							directory.setRows( elements._rows, { keep : true } );
+
+							// The row after the first that went, else the last that is left, else the search
+							const left = before.filter( function( key ) { return gone.indexOf( key ) === -1 } );
+							const at = before.findIndex( function( key ) { return gone.indexOf( key ) !== -1 } );
+							const near = left[ Math.min( at, left.length - 1 ) ];
+
+							if( near === undefined || directory.focusRow( near ) === false )
+								directory.focusSearch();
+
+							if( every === true ) {
+								directory.notice('');
+								Nino.adminUi.say( sentence );
+							} else
+								directory.notice( sentence );
+						};
+
+						// An element that changed in another window is not what the list shows, and its stamp is the old one: the list is read once, so that the next run sends what the server holds
+						if( changed === true )
+							elements._loadRows( true, show, show );
+						else
+							show();
+					};
+
+					const next = function( at ) {
+
+						if( at >= total )
+							return finish();
+
+						const element = rows[at]['.element'];
+
+						elements._write( 'delete', { type : type, uri : rows[at]['.uri'], was : { global : element.global, locales : element.locales } }, function( status, response ) {
+
+							if( status === 200 && response !== null ) {
+								gone.push( rows[at]['.uri'] );
+								return next( at + 1 );
+							}
+
+							// The first sentence is the one that says why the rest is left
+							if( why === null )
+								why = elements._errorText( status, response, '/_admin/elements/error/delete' );
+
+							// What the server will not delete as things are goes on to the next; anything else is not about this element - a 403 of the session's token among it
+							const code = response !== null && typeof response === 'object' ? response.code : undefined;
+
+							if( ( status === 403 && code === 'elements_delete_not_allowed' ) || ( status === 409 && code === 'elements_delete_changed' ) ) {
+								changed = changed || status === 409;
+								return next( at + 1 );
+							}
+
+							finish();
+						} );
+					};
+
+					next( 0 );
+				},
 			} );
 		},
 

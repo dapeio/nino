@@ -200,7 +200,8 @@ function world( hash ) {
 		rows : () => findAll( list, el => el.tagName === 'TR' && el.dataset.row !== undefined ),
 		ids : () => w.rows().map( el => el.dataset.row ),
 		row : key => w.rows().find( el => el.dataset.row === key ),
-		cells : key => w.row( key ).children.filter( el => el.tagName === 'TD' ),
+		// The box that chooses the row is a cell of its own in front of the cells of the fields
+		cells : key => w.row( key ).children.filter( el => el.tagName === 'TD' && has( el, 'nino-admin-table-select' ) === false ),
 		heads : () => findAll( list, el => el.tagName === 'TH' && el.dataset.key !== undefined ),
 		search : () => tag( list, 'input' ).find( el => el.type === 'search' ),
 		buttons : key => byClass( w.row( key ), 'nino-admin-row-actions' )[0].children,
@@ -1316,6 +1317,238 @@ const TWO = () => [ entry('hammer', { locales : { de_DE : fixture.stored.locales
 	w.answerAsk('/_admin/elements/confirm/delete-title');
 	w.answer( 500, null );
 	check( 'a deletion that failed is said over the list, and the row stays', w.ids().join() === 'saw' && byClass( w.list, 'nino-admin-notice' ).length === 1 );
+}
+
+// --- delete several -------------------------------------------------------------------------------------------
+
+/** n elements e01.. of the type "roundtrip" */
+const MANY = n => Array.from( { length : n }, ( _, i ) => entry( 'e'+ String( i + 1 ).padStart( 2, '0' ) ) );
+const sentence = ( key, ...numbers ) => numbers.reduce( ( said, number ) => said.replace( '%n', () => String( number ) ), text( key ) );
+
+{
+	// The rows are chosen by their boxes; the bar over the list has the deletion, in red
+	const w = world().start( 'roundtrip', MANY( 12 ) );
+	const box = key => tag( w.row( key ), 'input' )[0];
+	const choose = keys => keys.forEach( key => { box( key ).checked = true; fire( box( key ), 'click' ) } );
+	const selection = () => byClass( w.list, 'nino-admin-table-selection' )[0];
+	const chosen = () => w.rows().filter( row => tag( row, 'input' )[0].checked === true ).map( row => row.dataset.row );
+	const press = () => fire( tag( selection(), 'button' )[0], 'click', { currentTarget : tag( selection(), 'button' )[0] } );
+	const lines = d => findAll( d, el => el.tagName === 'LI' ).map( el => el.textContent );
+	const all = () => MANY( 12 ).map( one => one.uri );
+
+	check( 'an account that may delete in the type has a box in front of every row, named by the element', w.rows().every( row => tag( row, 'input' )[0]?.type === 'checkbox' )
+		&& box('e01').attributes['aria-label'] === w.h.ui.format( text('/_admin/elements/select/row'), 'Hammer' ) && text('/_admin/elements/select/row').indexOf('%s') !== -1 );
+	choose( [ 'e01', 'e02', 'e03' ] );
+	const bar = tag( selection(), 'button' )[0];
+	check( '...and the bar of the chosen rows has the deletion, the one that takes away in red', bar.textContent === text('/_admin/elements/bulk/delete') && has( bar, 'nino-admin-btn-danger' ) && text('/_admin/elements/bulk/delete') !== '' );
+
+	w.forget();
+	press();
+	const q = w.asking();
+	check( 'the deletion asks once, in the destructive weight, with the number and the names of the elements, and sends nothing before the answer', q !== null && w.requests.length === 0
+		&& byClass( q, 'nino-admin-dialog-title' )[0].textContent === text('/_admin/elements/confirm/delete-many-title') && text('/_admin/elements/confirm/delete-many-title') !== text('/_admin/elements/confirm/delete-title')
+		&& words( q ).indexOf( sentence( '/_admin/elements/confirm/delete-many', 3 ) ) !== -1 && text('/_admin/elements/confirm/delete-many').indexOf('%n') !== -1
+		&& lines( q ).join('|') === 'Round trip /e01|Round trip /e02|Round trip /e03' && tag( q, 'button' ).some( b => b.textContent === text('/_admin/elements/confirm/delete-many-title') && has( b, 'nino-admin-btn-danger' ) ) );
+	w.answerAsk('/_admin/common/label/cancel');
+	check( '...a No sends nothing and the rows stay chosen', w.requests.length === 0 && chosen().join() === 'e01,e02,e03' && w.ids().length === 12 );
+
+	// a long choice is cut after ten names
+	choose( all().slice( 3 ) );
+	press();
+	const long = w.asking();
+	check( 'twelve chosen: the question names ten and says how many more there are, and counts all twelve', lines( long ).length === 11 && lines( long )[9] === 'Round trip /e10' && lines( long )[10] === sentence( '/_admin/elements/confirm/delete-many-more', 2 )
+		&& words( long ).indexOf( sentence( '/_admin/elements/confirm/delete-many', 12 ) ) !== -1 && text('/_admin/elements/confirm/delete-many-more').indexOf('%n') !== -1 );
+	w.answerAsk('/_admin/common/label/cancel');
+	check( '...ten chosen are named in full, with no line of more', ( () => { fire( tag( selection(), 'button' ).at(-1), 'click' ); choose( all().slice( 0, 10 ) ); press(); const ten = w.asking(); const ok = lines( ten ).length === 10 && words( ten ).indexOf( text('/_admin/elements/confirm/delete-many-more').replace( '%n', '' ) ) === -1; w.answerAsk('/_admin/common/label/cancel'); return ok } )() );
+	fire( tag( selection(), 'button' ).at(-1), 'click' );
+	check( 'a type that may not delete has no box and no bar: the right is the type\'s', ( () => { const p = world().start( 'plain', [] ); return tag( p.list, 'input' ).filter( el => el.type === 'checkbox' ).length === 0 && byClass( p.list, 'nino-admin-table-selection' ).length === 0 } )() );
+}
+
+{
+	// the run: one request after the other, each the delete of one element with the stamp it was read with
+	const w = world().start( 'roundtrip', MANY( 5 ) );
+	const box = key => tag( w.row( key ), 'input' )[0];
+	const choose = keys => keys.forEach( key => { box( key ).checked = true; fire( box( key ), 'click' ) } );
+	const selection = () => byClass( w.list, 'nino-admin-table-selection' )[0];
+	const chosen = () => w.rows().filter( row => tag( row, 'input' )[0].checked === true ).map( row => row.dataset.row );
+	const press = () => fire( tag( selection(), 'button' )[0], 'click', { currentTarget : tag( selection(), 'button' )[0] } );
+
+	choose( [ 'e01', 'e02', 'e04' ] );
+	w.forget();
+	press();
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	check( 'a yes sends the delete of the first chosen element, with the stamp of what it was read as, and not a second before it is answered', w.requests.length === 1 && w.requests[0].action === 'elements/delete' && w.requests[0].payload.uri === 'e01' && w.requests[0].payload.type === 'roundtrip'
+		&& JSON.stringify( w.requests[0].payload.was ) === JSON.stringify( { global : fixture.stored.global, locales : fixture.stored.locales } ) && w.pending().length === 1 );
+	check( '...and the buttons of the bar stand still while it is on its way: a second press asks nothing', tag( selection(), 'button' ).every( b => b.disabled === true ) && ( press(), w.asking() === null ) && w.pending().length === 1 );
+	w.reply( 200, { ok : true } );
+	check( '...the next goes when the first is answered', w.requests.length === 2 && w.requests[1].payload.uri === 'e02' && w.pending().length === 1 );
+	w.reply( 200, { ok : true } );
+	check( '...and an element that is gone already is a 200 and counts', w.requests.length === 3 && w.requests[2].payload.uri === 'e04' );
+	w.reply( 200, { ok : true } );
+	check( 'when all went: one sentence with the number, the rows are out of the list, nothing is chosen and the list is not read', w.toasts.join() === sentence( '/_admin/elements/msg/deleted-many', 3 ) && w.ids().join() === 'e03,e05' && chosen().length === 0 && w.requests.length === 3 && w.pending().length === 0 );
+	check( '...the types are told once, not for each element', w.touches.join() === 'elements' );
+	check( '...the bar is let go and the focus is on the row that took the place of the first that went', byClass( w.list, 'nino-admin-table-selection' ).every( bar => has( bar, 'nino-admin-hidden' ) ) && w.row('e03').focused === true );
+}
+
+{
+	// one that the server will not delete stays chosen and the run goes on; the number is the true one
+	const w = world().start( 'roundtrip', MANY( 6 ) );
+	const box = key => tag( w.row( key ), 'input' )[0];
+	const choose = keys => keys.forEach( key => { box( key ).checked = true; fire( box( key ), 'click' ) } );
+	const selection = () => byClass( w.list, 'nino-admin-table-selection' )[0];
+	const chosen = () => w.rows().filter( row => tag( row, 'input' )[0].checked === true ).map( row => row.dataset.row );
+	const press = () => fire( tag( selection(), 'button' )[0], 'click', { currentTarget : tag( selection(), 'button' )[0] } );
+
+	choose( [ 'e01', 'e02', 'e03', 'e04' ] );
+	w.forget();
+	press();
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	w.reply( 200, { ok : true } );
+	w.reply( 409, { error : 'changed since it was read', code : 'elements_delete_changed', stored : { global : {}, locales : {} } } );
+	check( 'a 409 elements_delete_changed is no conflict question: that element is not deleted and the run goes on to the next', w.asking() === null && w.requests.length === 3 && w.requests[2].payload.uri === 'e03' );
+	w.reply( 403, { error : 'no', code : 'elements_delete_not_allowed', params : [] } );
+	check( '...and so is a 403', w.requests.length === 4 && w.requests[3].payload.uri === 'e04' );
+	w.reply( 200, { ok : true } );
+	check( 'a run that had a 409 reads the list once at its end, and not before', w.requests.filter( r => r.action === 'elements/list' ).length === 1 && w.pending().length === 1 && byClass( w.list, 'nino-admin-notice' ).length === 0 );
+	const meanwhile = copy( fixture.stored );
+	meanwhile.locales.de_DE.title = 'Changed meanwhile';
+	w.load( [ entry('e02', { global : meanwhile.global, locales : meanwhile.locales }), entry('e03'), entry('e05'), entry('e06') ] );
+	check( 'it ends with the number that went, over the list, with the sentence of the first refusal behind it, and no toast', byClass( w.list, 'nino-admin-notice' ).length === 1
+		&& byClass( w.list, 'nino-admin-notice' )[0].textContent === sentence( '/_admin/elements/msg/deleted-some', 2, 4 ).replace( '%s', text('/_admin/error/elements_delete_changed') ) && w.toasts.length === 0 );
+	check( '...the list is what the server holds: the changed element shows what the server holds, and the two the server kept are the ones that stay chosen', w.ids().join() === 'e02,e03,e05,e06' && chosen().join() === 'e02,e03' && words( w.row('e02') ).indexOf('Changed meanwhile') !== -1 && w.touches.join() === 'elements' );
+	w.forget();
+	press();
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	check( 'the next run sends the stamp the server holds, so the element that changed is deleted', w.requests[0].payload.uri === 'e02' && JSON.stringify( w.requests[0].payload.was ) === JSON.stringify( { global : meanwhile.global, locales : meanwhile.locales } ) );
+	w.reply( 200, { ok : true } );
+	w.reply( 200, { ok : true } );
+	check( '...and says all went, with no list read, as no 409 was in it', w.toasts.join() === sentence( '/_admin/elements/msg/deleted-many', 2 ) && w.requests.filter( r => r.action === 'elements/list' ).length === 0 && w.ids().join() === 'e05,e06' );
+}
+
+{
+	// anything else ends the run: the rest is not sent and stays chosen
+	const w = world().start( 'roundtrip', MANY( 5 ) );
+	const box = key => tag( w.row( key ), 'input' )[0];
+	const choose = keys => keys.forEach( key => { box( key ).checked = true; fire( box( key ), 'click' ) } );
+	const selection = () => byClass( w.list, 'nino-admin-table-selection' )[0];
+	const chosen = () => w.rows().filter( row => tag( row, 'input' )[0].checked === true ).map( row => row.dataset.row );
+	const press = () => fire( tag( selection(), 'button' )[0], 'click', { currentTarget : tag( selection(), 'button' )[0] } );
+
+	choose( [ 'e01', 'e02', 'e03', 'e04', 'e05' ] );
+	w.forget();
+	press();
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	w.reply( 200, { ok : true } );
+	w.reply( 200, { ok : true } );
+	w.reply( 500, null );
+	check( 'a 500 in the middle ends the run: nothing more is sent', w.requests.length === 3 && w.pending().length === 0 );
+	check( '...it says how many went - 2 of 5, not 5 - and why the rest stayed', byClass( w.list, 'nino-admin-notice' )[0]?.textContent === sentence( '/_admin/elements/msg/deleted-some', 2, 5 ).replace( '%s', '(500) '+ text('/_admin/elements/error/delete') ) );
+	check( '...the list shows what is left and exactly that stays chosen, the bar can be pressed', w.ids().join() === 'e03,e04,e05' && chosen().join() === 'e03,e04,e05' && tag( selection(), 'button' ).every( b => b.disabled === false ) && w.touches.join() === 'elements' );
+	w.forget();
+	press();
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	check( '...and what is left can be deleted by the next run', w.requests.length === 1 && w.requests[0].payload.uri === 'e03' );
+	w.reply( 200, null );
+	check( 'an answer of 200 that says nothing is no deletion: it ends the run and is not counted', w.requests.length === 1 && w.ids().join() === 'e03,e04,e05' && byClass( w.list, 'nino-admin-notice' )[0]?.textContent.indexOf( sentence( '/_admin/elements/msg/deleted-some', 0, 3 ).split('%s')[0] ) === 0 );
+	w.forget();
+	press();
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	w.reply( 200, { ok : true } );
+	w.reply( 200, { ok : true } );
+	w.reply( 200, { ok : true } );
+	check( 'a run that deletes all it was given takes the notice of the one before it off the list and says so in the words of the whole', byClass( w.list, 'nino-admin-notice' ).length === 0 && w.toasts.join() === sentence( '/_admin/elements/msg/deleted-many', 3 ) && w.ids().length === 0 );
+}
+
+{
+	// the page the list was on stays where it is
+	const w = world().start( 'roundtrip', MANY( 60 ) );
+	fire( byClass( w.list, 'nino-admin-table-step' )[1], 'click' );
+	const first = w.ids()[0];
+	const chose = tag( w.rows()[0], 'input' )[0];
+	chose.checked = true;
+	fire( chose, 'click' );
+	const second = tag( w.rows()[1], 'input' )[0];
+	second.checked = true;
+	fire( second, 'click' );
+	const bar = tag( byClass( w.list, 'nino-admin-table-selection' )[0], 'button' )[0];
+	w.forget();
+	fire( bar, 'click', { currentTarget : bar } );
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	w.reply( 200, { ok : true } );
+	w.reply( 200, { ok : true } );
+	check( 'the list is drawn where it stood: on the page the chosen rows were on, with the next row of it in focus', first === 'e51' && w.ids()[0] === 'e53' && w.ids().length === 8 && w.row('e53').focused === true );
+}
+
+{
+	// the list that a run with a 409 reads at its end does not come: the run says what it did from the rows it has
+	const w = world().start( 'roundtrip', MANY( 4 ) );
+	[ 'e01', 'e02', 'e03' ].forEach( key => { const b = tag( w.row( key ), 'input' )[0]; b.checked = true; fire( b, 'click' ) } );
+	const bar = tag( byClass( w.list, 'nino-admin-table-selection' )[0], 'button' )[0];
+	w.forget();
+	fire( bar, 'click', { currentTarget : bar } );
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	w.reply( 409, { error : 'changed since it was read', code : 'elements_delete_changed', stored : { global : {}, locales : {} } } );
+	w.reply( 200, { ok : true } );
+	w.reply( 200, { ok : true } );
+	check( 'a run with a 409 asks for the list at its end', w.pending().length === 1 && w.pending()[0].action === 'elements/list' );
+	w.reply( 500, null );
+	check( '...and where that read fails the sentence with the true number stands over the list, drawn from the rows the panel has, with the rest chosen', byClass( w.list, 'nino-admin-notice' ).length === 1
+		&& byClass( w.list, 'nino-admin-notice' )[0].textContent === sentence( '/_admin/elements/msg/deleted-some', 2, 3 ).replace( '%s', text('/_admin/error/elements_delete_changed') ) && w.ids().join() === 'e01,e04'
+		&& w.rows().filter( row => tag( row, 'input' )[0].checked === true ).map( row => row.dataset.row ).join() === 'e01' );
+}
+
+{
+	// only the two refusals of the element go on: every other one ends the run
+	const refusal = ( status, body ) => {
+		const w = world().start( 'roundtrip', MANY( 3 ) );
+		[ 'e01', 'e02', 'e03' ].forEach( key => { const b = tag( w.row( key ), 'input' )[0]; b.checked = true; fire( b, 'click' ) } );
+		const bar = tag( byClass( w.list, 'nino-admin-table-selection' )[0], 'button' )[0];
+		w.forget();
+		fire( bar, 'click', { currentTarget : bar } );
+		w.answerAsk('/_admin/elements/confirm/delete-many-title');
+		w.reply( status, body );
+		return w;
+	};
+	check( 'a 409 that is no change - a veto, a file that could not be written - ends the run', ( () => { const w = refusal( 409, { error : 'vetoed', code : 'elements_vetoed', params : [] } ); return w.requests.length === 1 && w.pending().length === 0 && byClass( w.list, 'nino-admin-notice' ).length === 1 } )()
+		&& ( () => { const w = refusal( 409, { error : 'x', code : 'elements_save_failed', params : [] } ); return w.requests.length === 1 && w.pending().length === 0 } )() );
+	check( 'a 403 of the session\'s token ends the run, and only the 403 of the right to delete goes on', ( () => { const w = refusal( 403, { error : 'csrf', code : 'csrf' } ); return w.requests.length === 1 && w.pending().length === 0 } )()
+		&& ( () => { const w = refusal( 403, { error : 'no', code : 'elements_delete_not_allowed', params : [] } ); return w.requests.length === 2 } )() );
+}
+
+{
+	// the list that is on screen when the run ends is the only one a run draws into
+	const w = world().start( 'roundtrip', MANY( 3 ) );
+	[ 'e01', 'e02', 'e03' ].forEach( key => { const b = tag( w.row( key ), 'input' )[0]; b.checked = true; fire( b, 'click' ) } );
+	const bar = tag( byClass( w.list, 'nino-admin-table-selection' )[0], 'button' )[0];
+	w.forget();
+	fire( bar, 'click', { currentTarget : bar } );
+	w.answerAsk('/_admin/elements/confirm/delete-many-title');
+	const old = w.panel._directory;
+	w.reply( 200, { ok : true } );
+	fire( byClass( w.list, 'nino-admin-back-link' )[0], 'click' );
+	w.openType('plain');
+	const listing = w.pending().find( r => r.action === 'elements/list' );
+	listing.answered = true;
+	listing.callback( { status : 200, responseJSON : { columns : [ 'name' ], elements : [] } } );
+	w.reply( 500, null );
+	check( 'a run that ends where another type is on show is on show says it as a toast and draws no notice into the list that is on show', w.panel._directory !== old && byClass( w.list, 'nino-admin-notice' ).length === 0
+		&& w.toasts.join() === sentence( '/_admin/elements/msg/deleted-some', 1, 3 ).replace( '%s', '(500) '+ text('/_admin/elements/error/delete') ) && w.touches.join() === 'elements' );
+}
+
+{
+	// one chosen: the question of the one, not "1 elements"
+	const w = world().start( 'roundtrip', MANY( 3 ) );
+	const b = tag( w.row('e02'), 'input' )[0];
+	b.checked = true;
+	fire( b, 'click' );
+	const bar = tag( byClass( w.list, 'nino-admin-table-selection' )[0], 'button' )[0];
+	w.forget();
+	w.panel._directory.notice('a sentence of an earlier run');
+	fire( bar, 'click', { currentTarget : bar } );
+	check( 'one chosen row is asked as the red button of the row asks, and the sentence of an earlier run is off the list', byClass( w.asking(), 'nino-admin-dialog-title' )[0].textContent === text('/_admin/elements/confirm/delete-title') && byClass( w.list, 'nino-admin-notice' ).length === 0 );
+	w.answerAsk('/_admin/elements/confirm/delete-title');
+	w.answer( 200, {} );
+	check( '...and is deleted', w.ids().join() === 'e01,e03' );
 }
 
 // --- two windows: one question, in one place --------------------------------------------------------------
