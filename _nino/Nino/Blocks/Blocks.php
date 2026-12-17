@@ -314,11 +314,31 @@ namespace Nino {
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	array										'<origin>/<folder>' => the reason, as the rest of a sentence
+		 *	@return 	array										'<origin>/<folder>' => the reason, as the rest of a sentence - for a block that has the key of another place's, 'the key is the one of the block of "<origin>" already',
+		 *																	which the logs do not carry where that origin is the project or the theme (see covered())
 		 */
 		public static function rejected( array &$appData ): array {
 
 			return self::_state( $appData )['rejected'];
+		}
+
+		/**
+		 *	The blocks of a place that the project or the theme puts out with a block of the same key: meant, since the copy of a block keeps its key in the theme
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$origin				The key of the feature, or 'project'
+		 *
+		 *	@return 	array										key of the block => the origin that has it, 'project' or the key of the theme
+		 */
+		public static function covered( array &$appData, string $origin ): array {
+
+			$covered = [];
+
+			foreach( self::rejected( $appData ) as $where => $why )
+				if( str_starts_with( $where, $origin. '/' ) === true && preg_match( '/^the key is the one of the block of "([^"]+)" already$/', $why, $found ) === 1 && self::_covers( $found[1] ) === true )
+					$covered[substr( $where, strlen( $origin ) + 1 )] = $found[1];
+
+			return $covered;
 		}
 		/**
 		 *	The places blocks are read from: the project's own folder, the features that are on by their keys - each after the features it requires
@@ -667,6 +687,7 @@ namespace Nino {
 					$where = $root['origin']. '/'. $name;
 					$parts = self::_read( $root, $name );
 					$block = is_string( $parts ) === true ? $parts : self::validate( $appData, $name, $parts );
+					$covered = false;
 
 					// One key, one block: the one of the place that stands first of the ranks - the project, the
 					// features, the hook - and, at one rank, the first; of two features the one \Nino\Features::winner() names. The block of a
@@ -689,7 +710,11 @@ namespace Nino {
 							$takes = $win ?? $root['origin'];
 
 							$rejected[$blocks[$name]['origin']. '/'. $name] = 'the key is the one of the block of "'. $takes. '" already';
-							self::_said( $appData, $blocks[$name]['origin']. '/'. $name, 'Blocks: block "'. self::_shown( $name ). '" of "'. $blocks[$name]['origin']. '": the key is the one of the block of "'. $takes. '" already - not listed' );
+
+							// A block of the project or of the theme that has the key of a block of a feature is meant: the copy of a block keeps its key in the theme. Listed
+							// by rejected() and left out of the log
+							if( self::_covers( $takes ) === false )
+								self::_said( $appData, $blocks[$name]['origin']. '/'. $name, 'Blocks: block "'. self::_shown( $name ). '" of "'. $blocks[$name]['origin']. '": the key is the one of the block of "'. $takes. '" already - not listed' );
 							unset( $blocks[$name] );
 
 							// The block a third feature has by the rule: one that was put out before the feature came that makes it the owner
@@ -698,16 +723,22 @@ namespace Nino {
 								$blocks[$name] = $held[$name][$takes];
 								unset( $rejected[$takes. '/'. $name] );
 								$block = 'the key is the one of the block of "'. $takes. '" already';
+								$covered = self::_covers( $takes );
 							}
 						}
-						else
+						else {
+
 							$block = 'the key is the one of the block of "'. $blocks[$name]['origin']. '" already';
+							$covered = self::_covers( $blocks[$name]['origin'] );
+						}
 					}
 
 					if( is_string( $block ) === true ) {
 
 						$rejected[$where] = $block;
-						self::_said( $appData, $where, 'Blocks: block "'. self::_shown( $name ). '" of "'. $root['origin']. '": '. $block. ' - not listed' );
+
+						if( $covered === false )
+							self::_said( $appData, $where, 'Blocks: block "'. self::_shown( $name ). '" of "'. $root['origin']. '": '. $block. ' - not listed' );
 
 						continue;
 					}
@@ -1981,6 +2012,18 @@ namespace Nino {
 				return true;
 
 			return $type !== null && $written[0] === '.' && isset( \Nino\Elements::PLACEHOLDERS[$type]['model'][substr( $written, 1 )] ) === true;
+		}
+
+		/**
+		 *	Whether a block of the place may put out the block of a feature with the same key and say nothing of it: the project and the theme
+		 *
+		 *	@param		string		$origin				The origin of the block that keeps the key
+		 *
+		 *	@return 	bool
+		 */
+		private static function _covers( string $origin ): bool {
+
+			return $origin === 'project' || $origin === \Nino\Packages::THEME;
 		}
 
 		/**

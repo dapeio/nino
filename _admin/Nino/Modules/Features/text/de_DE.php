@@ -39,6 +39,8 @@ return [
 	'[[/_admin/features/label/requires]]'			=> 'Benötigt: %s',
 	'[[/_admin/features/label/circle]]'		=> 'Dieses Feature und die Features, die es benötigt, benötigen sich gegenseitig. Jedes lässt sich trotzdem ausschalten.',
 	'[[/_admin/features/label/component-refused]]'	=> 'Nicht registriert: %s',
+	'[[/_admin/features/label/block-covered-theme]]'	=> 'Block „%s“ ist verdeckt. Das Theme „%s“ hat einen eigenen Block mit demselben Kurznamen.',
+	'[[/_admin/features/label/block-covered-project]]'	=> 'Block „%s“ ist verdeckt. Das Projekt hat einen eigenen Block mit demselben Kurznamen.',
 	'[[/_admin/features/label/rejected]]'		=> 'Nicht geladen, weil das Manifest abgelehnt wurde',
 	'[[/_admin/features/label/missing]]'		=> '„%s“ ist eingeschaltet, aber nicht installiert. Das Feature liegt im Katalog; installiere es dort. Bis dahin werden seine Komponenten nicht angezeigt.',
 	'[[/_admin/features/label/rejected-active]]'	=> 'Eingeschaltet, aber das Manifest wurde abgelehnt. Das Feature läuft nur unvollständig.',

@@ -39,8 +39,8 @@ function blocksCopy( string $from, string $to ): void {
 
 blocksCopy( __DIR__. '/fixtures/kit/Kit', NINO_FEATURES_DIR. '/Kit' );
 
-// Three features of the project's own: Aaa and Zzz that bring blocks (on where the test says so), and Gone that brings a component and is off
-foreach( [ 'Aaa' => 'aaa', 'Zzz' => 'zzz', 'Gone' => 'gone' ] as $directory => $key ) {
+// Four features of the project's own: Aaa and Zzz that bring blocks (on where the test says so), Theme - the key of the feature of a theme - that brings blocks, and Gone that brings a component and is off
+foreach( [ 'Aaa' => 'aaa', 'Zzz' => 'zzz', 'Theme' => 'theme', 'Gone' => 'gone' ] as $directory => $key ) {
 
 	mkdir( NINO_FEATURES_DIR. '/'. $directory, 0755, true );
 	file_put_contents( NINO_FEATURES_DIR. '/'. $directory. '/'. $directory. ".php", "<?php\ndeclare(strict_types=1);\nnamespace Nino\\Modules {\n\tclass ". $directory. " {\n\t}\n}\n" );
@@ -881,7 +881,7 @@ check( 'a block with variants is a block, and a dot-name in variants/ is the fil
 check( 'a folder variants/ that is a link, and a template in it that is one, are no variants: the block is no block'. ( $variantLink === true && $variantFileLink === true ? '' : ' (no links here: not run)' ),
 	$variantLink === false || $variantFileLink === false || ( isset( $all['var-link'], $all['var-link-file'] ) === false && isset( $rejected['project/var-link'], $rejected['project/var-link-file'] ) === true && str_contains( $rejected['project/var-link'], 'variants is a link' ) === true ) );
 check( 'a block that is refused is said once, with its reason, and nothing else is said but an entry of the hook that is none', count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, 'with-code' ) ) ) === 1
-	&& count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, '"/nino/blocks"' ) ) ) === 3 && count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, '"label"' ) ) ) === 1 && count( $said ) === count( $rejected ) + 3 );
+	&& count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, '"/nino/blocks"' ) ) ) === 3 && count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, '"label"' ) ) ) === 1 && count( $said ) === count( $rejected ) - count( \Nino\Blocks::covered( $appData, 'theme-probe' ) ) + 3 );
 
 // What decides between two blocks of one key: the project, the features by their keys
 blocksWrite( NINO_FEATURES_DIR. '/Aaa/blocks', 'hero', blocksParts() );
@@ -895,6 +895,86 @@ ninoWarnings();
 check( 'the order of the roots is the project, the features by key, the hook: a block of the project is not put out by a feature that comes later, one of a feature is put out by one of a feature that stands earlier in the modules - not by one of an earlier key - and what is put out says by whom',
 	array_column( \Nino\Blocks::roots( $appData ), 'origin' ) === [ 'project', 'aaa', 'kit', 'zzz', 'theme-probe', 'label-bad', 'label-less' ] && $all['hero']['origin'] === 'kit' && $all['pricing']['origin'] === 'project'
 	&& str_contains( (string) ( $rejected['aaa/hero'] ?? '' ), '"kit"' ) && str_contains( (string) ( $rejected['zzz/pricing'] ?? '' ), '"project"' ) );
+
+// A block of the project or of the theme that has the key of the block of a feature is meant - the copy of a block keeps its key in the theme: rejected() names it, the log does not,
+// whichever of the two is read first; of two features, and of the theme that stands behind a feature in the modules, the one that is put out is said
+$coverSite = blocksSite();
+$coverOwn = ninoSandboxDir( $coverSite ). '/private/blocks';
+blocksWrite( NINO_FEATURES_DIR. '/Aaa/blocks', 'under-theme-first', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Theme/blocks', 'under-theme-first', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Theme/blocks', 'under-theme-later', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Zzz/blocks', 'under-theme-later', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Aaa/blocks', 'under-project', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Theme/blocks', 'under-project', blocksParts() );
+blocksWrite( $coverOwn, 'under-project', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Aaa/blocks', 'over-theme', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Theme/blocks', 'over-theme', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Aaa/blocks', 'two-features', blocksParts() );
+blocksWrite( NINO_FEATURES_DIR. '/Zzz/blocks', 'two-features', blocksParts() );
+$coverWarned = static fn( array $lines, string $key ): int => count( array_filter( $lines, static fn( string $line ): bool => str_contains( $line, 'block "'. $key. '"' ) ) );
+$coverWhy = static fn( string $origin ): string => 'the key is the one of the block of "'. $origin. '" already';
+
+$coveredKeys = static function( string $origin ) use ( &$coverSite ): array {
+
+	$covered = \Nino\Blocks::covered( $coverSite, $origin );
+	ksort( $covered );
+
+	return $covered;
+};
+
+// aaa, theme, zzz are read in this order; the theme has the name where it stands first in the modules
+$coverSite['/nino/modules'] = [ '\\Nino\\Modules\\Theme', '\\Nino\\Modules\\Aaa', '\\Nino\\Modules\\Zzz' ];
+blocksRequest( $coverSite );
+$coverAll = \Nino\Blocks::all( $coverSite );
+$coverRejected = \Nino\Blocks::rejected( $coverSite );
+$coverSaid = ninoWarnings();
+check( 'a block of the theme puts out the block of a feature that was read before it, and the one of a feature that is read after it: rejected() says whose the key is, word for word, and nothing is said',
+	( $coverAll['under-theme-first']['origin'] ?? '' ) === 'theme' && ( $coverRejected['aaa/under-theme-first'] ?? '' ) === $coverWhy( 'theme' ) && $coverWarned( $coverSaid, 'under-theme-first' ) === 0
+	&& ( $coverAll['under-theme-later']['origin'] ?? '' ) === 'theme' && ( $coverRejected['zzz/under-theme-later'] ?? '' ) === $coverWhy( 'theme' ) && $coverWarned( $coverSaid, 'under-theme-later' ) === 0 );
+check( 'a block of the project puts out the block of a feature and the one of the theme, word for word, and nothing is said',
+	( $coverAll['under-project']['origin'] ?? '' ) === 'project' && ( $coverRejected['aaa/under-project'] ?? '' ) === $coverWhy( 'project' ) && ( $coverRejected['theme/under-project'] ?? '' ) === $coverWhy( 'project' ) && $coverWarned( $coverSaid, 'under-project' ) === 0 );
+check( 'covered() lists the blocks of a place that the project or the theme has the key of, by the origin that has it, and none of a place that was put out by another feature',
+	$coveredKeys( 'aaa' ) === [ 'over-theme' => 'theme', 'under-project' => 'project', 'under-theme-first' => 'theme' ] && \Nino\Blocks::covered( $coverSite, 'theme' ) === [ 'under-project' => 'project' ]
+	&& \Nino\Blocks::covered( $coverSite, 'zzz' ) === [ 'under-theme-later' => 'theme' ] && ( $coverRejected['zzz/two-features'] ?? '' ) === $coverWhy( 'aaa' ) );
+check( 'of two features the one that is put out is said, in the order they are read in and the other', $coverWarned( $coverSaid, 'two-features' ) === 1 );
+
+\Nino\Filesystem::removeDir( ninoSandboxDir( $coverSite ) );
+$coverSite = blocksSite();
+blocksWrite( ninoSandboxDir( $coverSite ). '/private/blocks', 'under-project', blocksParts() );
+$coverSite['/nino/modules'] = [ '\\Nino\\Modules\\Zzz', '\\Nino\\Modules\\Aaa', '\\Nino\\Modules\\Theme' ];
+blocksRequest( $coverSite );
+$coverAll = \Nino\Blocks::all( $coverSite );
+$coverRejected = \Nino\Blocks::rejected( $coverSite );
+$coverSaid = ninoWarnings();
+check( 'a block of a feature that stands before the theme in the modules puts out the block of the theme, and that is said; one of two features is said, however they stand',
+	( $coverAll['over-theme']['origin'] ?? '' ) === 'aaa' && ( $coverRejected['theme/over-theme'] ?? '' ) === $coverWhy( 'aaa' ) && $coverWarned( $coverSaid, 'over-theme' ) === 1
+	&& ( $coverAll['two-features']['origin'] ?? '' ) === 'zzz' && ( $coverRejected['aaa/two-features'] ?? '' ) === $coverWhy( 'zzz' ) && $coverWarned( $coverSaid, 'two-features' ) === 1
+	&& \Nino\Blocks::covered( $coverSite, 'theme' ) === [ 'under-project' => 'project' ] );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $coverSite ) );
+
+// A third feature that makes the theme the owner: Ub requires Wq, Vc and Wq require each other, the modules stand Ub, theme, Vc, Wq, and the features are read theme, Ub, Vc, Wq. Of theme and Ub
+// the owner is Ub; once Vc is read - which brings the key too - it is the theme, and Ub and Vc are put out by it: the block of Ub that was listed, and the block of Vc that is read
+foreach( [ 'Ub' => [ 'u-b', [ 'w-q' ] ], 'Vc' => [ 'v-c', [ 'w-q' ] ], 'Wq' => [ 'w-q', [ 'v-c' ] ] ] as $directory => [ $key, $requires ] ) {
+
+	mkdir( NINO_FEATURES_DIR. '/'. $directory, 0755, true );
+	file_put_contents( NINO_FEATURES_DIR. '/'. $directory. '/'. $directory. ".php", "<?php\ndeclare(strict_types=1);\nnamespace Nino\\Modules {\n\tclass ". $directory. " {\n\t}\n}\n" );
+	file_put_contents( NINO_FEATURES_DIR. '/'. $directory. '/feature.php', "<?php\nreturn [ 'key' => '". $key. "', 'name' => '". $directory. "', 'version' => '1.0.0', 'requires' => ". var_export( $requires, true ). " ];\n" );
+}
+
+foreach( [ 'Theme', 'Ub', 'Vc' ] as $directory )
+	blocksWrite( NINO_FEATURES_DIR. '/'. $directory. '/blocks', 'third-k', blocksParts() );
+
+$thirdSite = blocksSite();
+$thirdSite['/nino/modules'] = [ '\\Nino\\Modules\\Ub', '\\Nino\\Modules\\Theme', '\\Nino\\Modules\\Vc', '\\Nino\\Modules\\Wq' ];
+blocksRequest( $thirdSite );
+$thirdAll = \Nino\Blocks::all( $thirdSite );
+$thirdRejected = \Nino\Blocks::rejected( $thirdSite );
+$thirdSaid = ninoWarnings();
+check( 'a block of the theme that is the owner by the rule of winner() only once the third feature is read puts out the block that was listed and the third one, word for word, and neither is said',
+	( $thirdAll['third-k']['origin'] ?? '' ) === 'theme' && ( $thirdRejected['u-b/third-k'] ?? '' ) === 'the key is the one of the block of "theme" already' && ( $thirdRejected['v-c/third-k'] ?? '' ) === 'the key is the one of the block of "theme" already'
+	&& isset( $thirdRejected['theme/third-k'] ) === false
+	&& array_filter( $thirdSaid, static fn( string $line ): bool => str_contains( $line, 'block "third-k" of "v-c"' ) === true || str_contains( $line, 'block "third-k" of "u-b"' ) === true ) === [] );
+\Nino\Filesystem::removeDir( ninoSandboxDir( $thirdSite ) );
 
 // The hook may say 'first' => true: the entry has the rank of the project, so that its block is not put out by one of a feature - and the project, listed first, is not put out by it
 $firstSite = blocksSite();
@@ -928,6 +1008,9 @@ check( 'a block of a hook that is first beats the block of a feature of its key,
 	( $firstAll['hero']['origin'] ?? '' ) === 'hook-first' && str_contains( (string) ( $firstWhy['kit/hero'] ?? '' ), '"hook-first"' ) === true && str_contains( (string) ( $firstWhy['hook-plain/hero'] ?? '' ), '"kit"' ) === true
 	&& ( $firstAll['pricing']['origin'] ?? '' ) === 'project' && str_contains( (string) ( $firstWhy['hook-first/pricing'] ?? '' ), '"project"' ) === true
 	&& ( $firstAll['only-first']['origin'] ?? '' ) === 'hook-first' && ( $firstAll['only-plain']['origin'] ?? '' ) === 'hook-plain' );
+check( 'a block of a hook that is first puts out the block of a feature with a warning, since the key is no one of the project or the theme: the hook entry is a place of its own; the project that puts out the hook entry is not said',
+	in_array( 'Blocks: block "hero" of "kit": the key is the one of the block of "hook-first" already - not listed', $firstSaid, true ) === true
+	&& array_filter( $firstSaid, static fn( string $line ): bool => str_contains( $line, 'block "pricing"' ) === true ) === [] );
 \Nino\Filesystem::removeDir( ninoSandboxDir( $firstSite ) );
 
 // A component that a feature which is off brings: the block is listed and needs that feature

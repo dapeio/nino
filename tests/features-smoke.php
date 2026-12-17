@@ -1837,7 +1837,7 @@ check( 'asked again it is no longer running, and the answer says so the way ever
 $appData['/nino/modules'] = $listedBefore;
 unset( $appData['./nino/features/all'] );
 $byKey = array_column( $body['features'], null, 'key' );
-check( 'every entry has the same keys', array_keys( $byKey['sample'] ) === [ 'key', 'name', 'description', 'manual', 'manualSections', 'category', 'maturity', 'version', 'installed', 'active', 'update', 'requires', 'dependents', 'circle', 'problems', 'components', 'calledIn', 'unit', 'data', 'settings', 'settingsTab' ] );
+check( 'every entry has the same keys', array_keys( $byKey['sample'] ) === [ 'key', 'name', 'description', 'manual', 'manualSections', 'category', 'maturity', 'version', 'installed', 'active', 'update', 'requires', 'dependents', 'circle', 'problems', 'components', 'covered', 'calledIn', 'unit', 'data', 'settings', 'settingsTab' ] );
 $units = array_column( $body['features'], 'unit', 'key' );
 ksort( $units );
 check( 'every entry says whether the feature brings an install unit - the two below features/ that have a directory of it do, the others do not', $units === [ 'boxy' => false, 'helper' => true, 'old' => false, 'sample' => true ] && array_keys( $units ) === $listed );
@@ -2367,6 +2367,69 @@ unset( $appData['./nino/features/all'] );
 \Nino\Features::remove( $appData, 'cards' );
 check( 'a feature that brings no component leaves no key of names in its record', $cardsRecord() === [ 'version' => '1.0.0', 'settings' => [] ] );
 unset( $appData['/nino/features']['cards'] );
+ninoWarnings();
+
+// --- A block that the project or the theme puts out ---------------------------------------------------------
+
+echo "Features::componentProblems and coveredBlocks - a block that the project or the theme has the key of\n";
+
+// Three features of this run's own below the fixtures, made here and gone with the run: one that brings the component the blocks stand on, the theme (the feature of the key 'theme'), and a second feature
+$coverFeatures = [ 'Covbase' => 'cov-base', 'Theme' => 'theme', 'Covmore' => 'cov-more' ];
+register_shutdown_function( static function() use ( $coverFeatures ): void {
+
+	foreach( array_keys( $coverFeatures ) as $directory )
+		\Nino\Filesystem::removeDir( \Nino\Features::dir(). '/'. $directory );
+} );
+
+$coverBlock = static function( string $dir, string $key ): void {
+
+	mkdir( $dir. '/'. $key. '/text', 0755, true );
+	file_put_contents( $dir. '/'. $key. '/block.json', json_encode( [ 'name' => [ 'de_DE' => 'Probe', 'en_US' => 'Probe' ], 'description' => [ 'de_DE' => 'Eine Probe', 'en_US' => 'A probe' ], 'category' => 'content', 'rank' => 5, 'images' => [] ] ) );
+	file_put_contents( $dir. '/'. $key. '/block.tpl', '[cov-wrap id="probe"][/cov-wrap]' );
+	file_put_contents( $dir. '/'. $key. '/text/de_DE.json', '{}' );
+	file_put_contents( $dir. '/'. $key. '/text/en_US.json', '{}' );
+};
+
+foreach( $coverFeatures as $directory => $key ) {
+
+	$dir = \Nino\Features::dir(). '/'. $directory;
+	mkdir( $dir. '/components', 0755, true );
+	file_put_contents( $dir. '/'. $directory. '.php', "<?php\nnamespace Nino\\Modules { class ". $directory. " {} }\n" );
+	file_put_contents( $dir. '/feature.php', "<?php\nreturn [ 'key' => '". $key. "', 'name' => [ 'en_US' => '". $directory. " feature', 'de_DE' => '". $directory. "-Feature' ], 'version' => '1.0.0' ];\n" );
+}
+
+$dir = \Nino\Features::dir(). '/Covbase';
+mkdir( $dir. '/components/cov-wrap', 0755, true );
+mkdir( $dir. '/groups/cov', 0755, true );
+file_put_contents( $dir. '/components/cov-wrap/component.php', "<?php\nreturn [ 'group' => 'cov', 'label' => [ 'de_DE' => 'Rahmen', 'en_US' => 'Frame' ], 'in' => [ 'page' ], 'offers' => [], 'block' => 'page', 'attributes' => [ 'id' => [ 'type' => 'id', 'default' => '', 'label' => 'Id' ] ] ];\n" );
+file_put_contents( $dir. '/components/cov-wrap/template.tpl', '<section>[[content]]</section>' );
+file_put_contents( $dir. '/groups/cov/group.php', "<?php\nreturn [ 'label' => [ 'de_DE' => 'Rahmen', 'en_US' => 'Frame' ], 'tokens' => [] ];\n" );
+
+foreach( [ 'theme-key' => [ 'cov-more', 'theme' ], 'feature-key' => [ 'cov-base', 'cov-more' ], 'project-key' => [ 'cov-more' ] ] as $blockKey => $owners )
+	foreach( $owners as $owner )
+		$coverBlock( \Nino\Features::dir(). '/'. array_search( $owner, $coverFeatures, true ). '/blocks', $blockKey );
+
+$coverSite = ninoSandbox( 'covered' );
+$coverSite['./nino/filesystem/path'] = dirname( __DIR__ );
+$coverSite['/nino/modules'] = [ '\\Nino\\Modules\\Theme', '\\Nino\\Modules\\Covbase', '\\Nino\\Modules\\Covmore' ];
+$coverBlock( ninoSandboxDir( $coverSite ). '/private/blocks', 'project-key' );
+ninoWarnings();
+unset( $coverSite['./nino/features/all'], $coverSite['./nino/features/listed'] );
+\Nino\Features::registerComponents( $coverSite );
+$coverWhy = static fn( string $origin ): string => 'the key is the one of the block of "'. $origin. '" already';
+$coverProblems = static fn( string $key ): array => array_values( array_filter( \Nino\Features::componentProblems( $coverSite, $key ), static fn( string $problem ): bool => str_starts_with( $problem, 'block "' ) ) );
+
+$coverRejected = \Nino\Blocks::rejected( $coverSite );
+ksort( $coverRejected );
+check( 'the blocks of the fixtures are read: the theme, and the project, have the key of a block of a feature - and of the other feature the one that stands first in the modules has it',
+	$coverRejected === [ 'cov-more/feature-key' => $coverWhy( 'cov-base' ), 'cov-more/project-key' => $coverWhy( 'project' ), 'cov-more/theme-key' => $coverWhy( 'theme' ) ] );
+check( 'componentProblems() has no sentence for a block that the theme puts out or the project puts out, and the sentence for one that another feature puts out',
+	$coverProblems( 'cov-more' ) === [ 'block "feature-key": '. $coverWhy( 'cov-base' ) ] && $coverProblems( 'cov-base' ) === [] && $coverProblems( 'theme' ) === [] );
+check( 'coveredBlocks() has the blocks that the project or the theme puts out, with the name of the one that has the key in the language asked for, and none for the block another feature puts out, for the feature that has no such block, for one that is off and for one that is none',
+	\Nino\Features::coveredBlocks( $coverSite, 'cov-more', 'de_DE' ) === [ [ 'block' => 'project-key', 'of' => 'project', 'by' => 'Projekt' ], [ 'block' => 'theme-key', 'of' => 'theme', 'by' => 'Theme-Feature' ] ]
+	&& \Nino\Features::coveredBlocks( $coverSite, 'cov-more', 'en_US' ) === [ [ 'block' => 'project-key', 'of' => 'project', 'by' => 'Project' ], [ 'block' => 'theme-key', 'of' => 'theme', 'by' => 'Theme feature' ] ]
+	&& \Nino\Features::coveredBlocks( $coverSite, 'cov-base', 'en_US' ) === [] && \Nino\Features::coveredBlocks( $coverSite, 'theme', 'en_US' ) === [] && \Nino\Features::coveredBlocks( $coverSite, 'nope', 'en_US' ) === []
+	&& ( static function() use ( $coverSite ): bool { $coverSite['/nino/modules'] = [ '\\Nino\\Modules\\Theme', '\\Nino\\Modules\\Covbase' ]; unset( $coverSite['./nino/features/all'], $coverSite['./nino/features/listed'], $coverSite['./nino/blocks/state'] ); return \Nino\Features::coveredBlocks( $coverSite, 'cov-more', 'en_US' ) === []; } )() );
 ninoWarnings();
 
 ninoDone( $appData );

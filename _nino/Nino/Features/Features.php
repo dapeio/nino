@@ -1623,9 +1623,12 @@ namespace Nino {
 
 			$problems = array_merge( $unread, array_values( $read['rejected'] ), array_values( $refused ), self::_demosForeign( $appData, $feature, $read, array_map( 'strval', array_diff( array_keys( $read['components'] ), array_keys( $refused ) ) ), array_keys( $builtOn ) ) );
 
-			// A block of its own that another place has, by the rule of winner(): the reason says whose the key is
+			// A block of its own that another feature has, by the rule of winner(): the reason says whose the key is. One that the project or the theme has is
+			// meant (see coveredBlocks()) and no problem
+			$covered = \Nino\Blocks::covered( $appData, $key );
+
 			foreach( \Nino\Blocks::rejected( $appData ) as $where => $why )
-				if( str_starts_with( $where, $key. '/' ) === true && str_contains( $why, 'the key is the one of the block of' ) === true )
+				if( str_starts_with( $where, $key. '/' ) === true && str_contains( $why, 'the key is the one of the block of' ) === true && isset( $covered[substr( $where, strlen( $key ) + 1 )] ) === false )
 					$problems[] = 'block "'. self::_shown( substr( $where, strlen( $key ) + 1 ) ). '": '. $why;
 
 			foreach( array_keys( $read['groups'] ) as $group )
@@ -1637,6 +1640,39 @@ namespace Nino {
 					$problems[] = 'component "'. $name. '" is the feature "'. $appData[\Nino\Components::OWNERS]['names'][$name]. '"\'s';
 
 			return $problems;
+		}
+
+		/**
+		 *	The blocks of a feature that is on that the project or the theme puts out with a block of the same key: no problem, the copy of a block keeps its key in the
+		 *	theme - the Features panel says them quietly. [] for a feature that is off or has no folder blocks/
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$key					The key of a feature
+		 *	@param		string		$locale				The locale of the name of the place that has the block
+		 *
+		 *	@return 	array										List of [ 'block' => the key of the block, 'of' => 'project' or 'theme', 'by' => the name of the project or of the theme ]
+		 */
+		public static function coveredBlocks( array &$appData, string $key, string $locale ): array {
+
+			$feature = self::get( $appData, $key );
+
+			// A feature without a folder of blocks has none to cover, and the list of blocks is not worked out for it: asked while a feature is applied, before
+			// its components are registered, the kernel would say each block of the others it cannot list yet - measured with theme/convert (theme-pages-smoke)
+			if( $feature === null || $feature['active'] === false || is_dir( $feature['dir']. '/blocks' ) === false )
+				return [];
+
+			$covered = \Nino\Blocks::covered( $appData, $key );
+
+			if( $covered === [] )
+				return [];
+
+			$list = [];
+			$blocks = \Nino\Blocks::all( $appData );
+
+			foreach( $covered as $name => $by )
+				$list[] = [ 'block' => self::_shown( (string) $name ), 'of' => $by === 'project' ? 'project' : 'theme', 'by' => self::localized( $blocks[$name]['label'] ?? $by, $locale ) ];
+
+			return $list;
 		}
 
 		/**

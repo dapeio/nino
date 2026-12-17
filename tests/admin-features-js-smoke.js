@@ -199,7 +199,7 @@ const FEATURES = [
 		components : [], calledIn : { total : 0, templates : [] }, problems : [ 'requires Nino ^0.9, this is 1.0.0', 'requires the php extension "no_such_extension"' ], settings : [], settingsTab : '', unit : false },
 	{ key : 'plain', name : 'Plain', description : 'Nothing to set.', category : 'ui', maturity : '', version : '1.0.0', installed : '0.9.0', active : true, update : true, requires : [], components : [],
 		calledIn : { total : 3, templates : [ 'page-home', 'page-about' ] }, problems : [], settings : [], settingsTab : '', unit : false },
-	{ key : 'sample', name : 'Beispiel-Feature', description : 'Prüft den ganzen Feature-Vertrag.', manual : 'Setze `data-sample="on"` auf den Container.', category : 'content', maturity : 'Beispiel', version : '1.2.0', installed : '1.2.0', active : true, update : false, requires : [], components : [ 'component "x" is refused' ], calledIn : { total : 0, templates : [] }, problems : [], unit : true, settings : [
+	{ key : 'sample', name : 'Beispiel-Feature', description : 'Prüft den ganzen Feature-Vertrag.', manual : 'Setze `data-sample="on"` auf den Container.', category : 'content', maturity : 'Beispiel', version : '1.2.0', installed : '1.2.0', active : true, update : false, requires : [], components : [ 'component "x" is refused' ], covered : [ { block : 'menu-header', of : 'project', by : 'Projekt' }, { block : 'hero', of : 'theme', by : 'Mein Theme' } ], calledIn : { total : 0, templates : [] }, problems : [], unit : true, settings : [
 		{ name : 'enabled', type : 'bool', label : 'Aktiv', hint : '', required : false, min : null, max : null, maxlength : null, unit : '', options : [], value : true },
 		{ name : 'limit', type : 'int', label : 'Limit', hint : 'Items per page', required : false, min : 1, max : 50, maxlength : null, unit : 'items', options : [], value : 7 },
 		{ name : 'title', type : 'string', label : 'Title', hint : '', required : true, min : null, max : null, maxlength : 40, unit : '', options : [], value : 'Again' },
@@ -424,6 +424,10 @@ check( 'what it is and what can be set on it are the two tabs of the block, over
 	&& tabButtons[0].attributes['aria-controls'] === aboutPane.id && form.children.indexOf( tabs ) < form.children.indexOf( aboutPane ) );
 check( 'what has to be seen is not hidden in the view: the line of facts, and what the kernel did not register as notices at the top', byTag( form, 'p' ).some( function( el ) { return hasClass( el, 'nino-admin-hint' ) && el.textContent.indexOf( 'Beispiel' ) === 0 && el.textContent.indexOf( '1.2.0' ) !== -1 } )
 	&& findAll( form, function( el ) { return hasClass( el, 'nino-admin-notice' ) } ).map( textOf ).join('|') === text('/_admin/features/label/component-refused').replace( '%s', 'component "x" is refused' ) );
+check( 'a block that the project or the theme puts out with a block of its key is a quiet hint of its own for each, with the block and who has the key, and no notice - the feature that has none gets none',
+	byTag( form, 'p' ).filter( function( el ) { return hasClass( el, 'nino-admin-hint' ) } ).map( textOf ).filter( function( line ) { return line.indexOf( 'menu-header' ) !== -1 || line.indexOf( 'hero' ) !== -1 } ).join('|')
+		=== text('/_admin/features/label/block-covered-project').replace( '%s', 'menu-header' )+ '|'+ text('/_admin/features/label/block-covered-theme').replace( '%s', 'hero' ).replace( '%s', 'Mein Theme' )
+	&& findAll( form, function( el ) { return hasClass( el, 'nino-admin-notice' ) } ).length === 1 );
 
 // The controls are the blocks, each carrying its name, and the secret never carries a value
 const controls = form.querySelectorAll('[data-key]');

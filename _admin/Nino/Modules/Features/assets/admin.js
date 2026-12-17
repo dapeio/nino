@@ -2593,6 +2593,9 @@
 			feature.problems.forEach( function( problem ) { form.appendChild( Nino.adminUi.notice( problem ) ) } );
 			feature.components.forEach( function( reason ) { form.appendChild( Nino.adminUi.notice( Nino.adminUi.format( Nino.content.getText('/_admin/features/label/component-refused'), reason ) ) ) } );
 
+			// A block that the project or the theme puts out with a block of the same key is meant, so a hint and no notice
+			( feature.covered || [] ).forEach( function( covered ) { form.appendChild( Nino.adminUi.hint( covered.of === 'theme' ? Nino.adminUi.format( Nino.content.getText('/_admin/features/label/block-covered-theme'), covered.block, covered.by ) : Nino.adminUi.format( Nino.content.getText('/_admin/features/label/block-covered-project'), covered.block ) ) ) } );
+
 			/*	Where the feature has a panel of its own the settings are edited
 				there, in a tab of that panel (see settings.js): this view then
 				draws neither the form nor a Save for it - one form of a feature's

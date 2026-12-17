@@ -2035,6 +2035,8 @@ namespace Nino\Modules\Features {
 				'problems'		=> $feature['problems'],
 				// Why a component or a group of a feature that is on is not registered - nothing that keeps it from running, so no problem of the ones above
 				'components'	=> \Nino\Features::componentProblems( $appData, $feature['key'] ),
+				// Its blocks that the project or the theme puts out with a block of the same key: meant, so a hint and no problem
+				'covered'			=> \Nino\Features::coveredBlocks( $appData, $feature['key'], $locale ),
 				// The templates that call its components: what the question before a switch-off names, since a page of them draws nothing while it is off
 				'calledIn'		=> self::_calledIn( $appData, $feature['key'] ),
 				// Whether it brings an install unit, which is what the Apply again action works on

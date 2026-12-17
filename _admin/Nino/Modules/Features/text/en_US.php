@@ -39,6 +39,8 @@ return [
 	'[[/_admin/features/label/requires]]'			=> 'Requires: %s',
 	'[[/_admin/features/label/circle]]'		=> 'This feature and the features it requires depend on each other. Each one can still be switched off.',
 	'[[/_admin/features/label/component-refused]]'	=> 'Not registered: %s',
+	'[[/_admin/features/label/block-covered-theme]]'	=> 'Block “%s” is covered. The theme “%s” has its own block with the same short name.',
+	'[[/_admin/features/label/block-covered-project]]'	=> 'Block “%s” is covered. The project has its own block with the same short name.',
 	'[[/_admin/features/label/rejected]]'		=> 'Not loaded because its manifest was rejected',
 	'[[/_admin/features/label/missing]]'		=> '“%s” is switched on but not installed. The feature is in the catalogue; install it from there. Until then, its components aren’t shown.',
 	'[[/_admin/features/label/rejected-active]]'	=> 'Switched on, but its manifest was rejected. The feature runs only partly.',
