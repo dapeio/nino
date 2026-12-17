@@ -66,6 +66,85 @@ class TilesSmokeModule {
 	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeBarePanel', 'TilesSmokeRichPanel', 'TilesSmokeCountlessPanel', 'TilesSmokeBothPanel' ]; }
 }
 
+/** A panel with a right of its own, that counts how often its summary() is asked and offers two tiles, one with a perm */
+class TilesSmokeGuardedPanel {
+	public static int $asked = 0;
+	public static function actions(): array { return [ 'tilesguarded/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilesguarded', 'Guarded panel', 40 ]; }
+	public static function perm(): string { return '/_admin/tilesguarded/view'; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array {
+		self::$asked++;
+		return [ 'tiles' => [
+			[ 'key' => 'open', 'label' => 'Open', 'count' => 1 ],
+			[ 'key' => 'inner', 'label' => 'Inner', 'count' => 2, 'perm' => '/_admin/tilesguarded/inner' ],
+		] ];
+	}
+}
+
+/** A panel every account may use, three tiles, a count of the asks, and links to panels that an account may not open */
+class TilesSmokeCountedPanel {
+	public static int $asked = 0;
+	public static function actions(): array { return [ 'tilescounted/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilescounted', 'Counted panel', 30 ]; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array {
+		self::$asked++;
+		return [ 'tiles' => [
+			[ 'key' => 'a', 'label' => 'A', 'count' => 1 ],
+			[ 'key' => 'b', 'label' => 'B', 'action' => [ 'label' => 'Go', 'address' => '#tilesguarded' ], 'more' => [ 'label' => 'All', 'address' => '#tilescounted' ],
+				'rows' => [ [ 'label' => 'closed', 'address' => '#tilesguarded/x' ], [ 'label' => 'open', 'address' => '#tilescounted/x' ] ] ],
+			[ 'key' => 'c', 'label' => 'C' ],
+		] ];
+	}
+}
+
+/** A panel whose summary() throws */
+class TilesSmokeThrowingPanel {
+	public static function actions(): array { return [ 'tilesthrowing/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilesthrowing', 'Throwing panel', 35 ]; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array { throw new \RuntimeException( 'boom' ); }
+}
+
+/** A tab whose right lies in the area of its panel: an account with the door and no description in the area may use it without holding its perm */
+class TilesSmokeDoorTab {
+	public static function actions(): array { return [ 'tilesdoortab/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilesdoortab', 'Door tab', 50 ]; }
+	public static function perm(): string { return '/_admin/tilesdoor/part'; }
+	public static function scope(): string { return '/_admin/tilesdoor/'; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array {
+		return [ 'tiles' => [
+			[ 'key' => 'summary', 'label' => 'Door tab', 'count' => 5 ],
+			[ 'key' => 'gated', 'label' => 'Gated', 'perm' => '/_admin/tilesdoor/part' ],
+		] ];
+	}
+}
+
+class TilesSmokeDoorHost {
+	public static function actions(): array { return []; }
+	public static function nav(): array { return [ 'tilesdoor', 'Door host', 51 ]; }
+	public static function perm(): string { return '/_admin/tilesdoor/manage'; }
+	public static function tabs(): array { return [ 'TilesSmokeDoorTab' ]; }
+}
+
+/** A panel whose summary() ends the request */
+class TilesSmokeFailingPanel {
+	public static function actions(): array { return []; }
+	public static function nav(): array { return [ 'tilesfailing', 'Failing panel', 36 ]; }
+	public static function summary( array &$appData ): ?array { \Nino\Runtime::fail( 'ends the request' ); }
+}
+
+class TilesSmokeFailModule {
+	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokeFailingPanel' ]; }
+}
+
+/** The module that brings the panels the collector is probed with */
+class TilesSmokeOfferModule {
+	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeCountedPanel', 'TilesSmokeGuardedPanel', 'TilesSmokeThrowingPanel', 'TilesSmokeDoorHost' ]; }
+}
+
 /** The tile of $raw, and the warnings it raised */
 function tileOf( array $raw ): array {
 
@@ -229,6 +308,8 @@ foreach( [
 }
 [ $tile ] = tileOf( [ 'key' => 'k', 'label' => 'T', 'options' => [ 'Not-A-Slug' => [ 'label' => 'O', 'kind' => 'bool', 'default' => true ], 3 => [ 'label' => 'O', 'kind' => 'bool', 'default' => true ] ] ] );
 check( 'an option whose name is no slug is dropped', $tile !== null && $tile['options'] === [] );
+[ $tile ] = tileOf( [ 'key' => 'k', 'label' => 'T', 'options' => [ 'as-key' => [ 'label' => '/looks/like/a/key', 'kind' => 'bool', 'default' => true ], 'as-text' => [ 'label' => 'A word', 'kind' => 'bool', 'default' => false ] ] ] );
+check( 'the label of an option is a word of the feature: a fill key or text, kept as it was given', ( $tile['options']['as-key']['label'] ?? '' ) === '/looks/like/a/key' && ( $tile['options']['as-text']['label'] ?? '' ) === 'A word' );
 [ $tile ] = tileOf( [ 'key' => 'k', 'label' => 'T', 'perm' => 5 ] );
 check( 'a perm that is a number is dropped: nothing but a string is a permission', $tile !== null && $tile['perm'] === '' );
 
@@ -293,6 +374,399 @@ check( 'a panel that answers only tiles is sent once, as its first tile: { panel
 $both = array_values( array_filter( $tiles, static fn( array $tile ): bool => $tile['panel'] === 'tilesboth' ) );
 check( 'an answer with a label and tiles is sent as the plain form: the label, an empty value', json_encode( $both ) === '[{"panel":"tilesboth","value":"","label":"Both"}]' );
 check( 'every tile of the panels has exactly the keys panel, value and label', array_reduce( $tiles, static fn( bool $all, array $tile ): bool => $all && array_keys( $tile ) === [ 'panel', 'value', 'label' ], true ) );
+
+echo "\nThe collector - the hook, the right before the data, offer() and tiles()\n";
+
+check( 'the callback features answer to is named /nino/admin/dashboard/tiles', Dashboard::TILES === '/nino/admin/dashboard/tiles' );
+check( 'one call reads at most 24 names and spends at most a second', Dashboard::ASKED === 24 && Dashboard::BUDGET === 1.0 );
+
+$work = $appData;
+$work['/nino/modules'] = [ 'TilesSmokeOfferModule' ];
+
+$password = 'correct horse battery staple';
+ninoUser( $work, 'full@example.com', [ '/*' ] );
+ninoUser( $work, 'seer@example.com', [ '/_admin/hook/seen', '/_admin/tilesguarded/view' ] );
+ninoUser( $work, 'inner@example.com', [ '/_admin/hook/seen', '/_admin/tilesguarded/view', '/_admin/tilesguarded/inner' ] );
+ninoUser( $work, 'blind@example.com', [ '/_admin/something/else' ] );
+ninoUser( $work, 'door@example.com', [ '/_admin/tilesdoor/manage' ] );
+
+/** Signs in as $mail and answers tiles() for $names (or asked entries) and the warnings it raised */
+function tilesAs( array &$work, string $mail, array $asked ): array {
+
+	global $password;
+	\Nino\Auth::loginUser( $work, $mail, $password );
+	ninoWarnings();
+	$answer = Dashboard::tiles( $work, array_map( static fn( mixed $entry ): mixed => is_string( $entry ) === true ? [ 'name' => $entry ] : $entry, $asked ) );
+
+	return [ $answer, ninoWarnings() ];
+}
+
+/** Signs in as $mail and answers offer(): the names, in order */
+function offerAs( array &$work, string $mail ): array {
+
+	global $password;
+	\Nino\Auth::loginUser( $work, $mail, $password );
+	ninoWarnings();
+
+	return array_column( Dashboard::offer( $work ), 'name' );
+}
+
+$calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
+
+$declare = static function() use ( &$work, &$calls ): void {
+
+	\Nino\Callbacks::removeCallbacks( $work, Dashboard::TILES );
+	\Nino\Callbacks::registerCallback( $work, Dashboard::TILES, static function( array &$appData, array $offered ) use ( &$calls ): array {
+		return $offered + [
+			'hook:seen' => [ 'label' => 'Seen', 'perm' => '/_admin/hook/seen', 'kind' => 'todo', 'ignored' => 1,
+				'options' => [ 'rows' => [ 'label' => 'Rows', 'kind' => 'int', 'default' => 3, 'min' => 1, 'max' => 5 ], 'names' => [ 'label' => 'Names', 'kind' => 'bool', 'default' => true ] ],
+				'data' => static function( array &$appData, array $options ) use ( &$calls ): array {
+					$calls['seen'][] = $options;
+					return [ 'count' => 4, 'rows' => [ [ 'label' => 'Row' ] ], 'key' => 'other', 'label' => 'Other', 'kind' => 'stock', 'perm' => '/x', 'options' => [], 'name' => 'x', 'junk' => 1 ];
+				} ],
+			'hook:secret' => [ 'label' => 'Secret', 'perm' => '/_admin/hook/secret', 'data' => static function( array &$appData, array $options ) use ( &$calls ): array { $calls['secret']++; return [ 'count' => 9 ]; } ],
+			'hook:links' => [ 'label' => 'Links', 'perm' => '/_admin/hook/seen', 'data' => static function( array &$appData, array $options ) use ( &$calls ): array {
+				$calls['links']++;
+				return [ 'action' => [ 'label' => 'Go', 'address' => '#tilesguarded' ], 'more' => [ 'label' => 'All', 'address' => '#tilescounted' ],
+					'rows' => [ [ 'label' => 'closed', 'address' => '#tilesguarded/x' ], [ 'label' => 'open', 'address' => '#tilescounted/x' ], [ 'label' => 'unknown', 'address' => '#nopanel' ], [ 'label' => 'none' ] ] ];
+			} ],
+			'hook:door' => [ 'label' => 'Door', 'perm' => '/_admin/tilesdoor/part', 'data' => static function( array &$appData, array $options ) use ( &$calls ): array { $calls['door']++; return [ 'count' => 1 ]; } ],
+			'hook:empty' => [ 'label' => 'Empty', 'perm' => '/_admin/hook/seen', 'data' => static fn( array &$appData, array $options ): ?array => null ],
+		];
+	} );
+};
+$declare();
+
+echo "\nthe right is checked before the data is read\n";
+
+$full = offerAs( $work, 'full@example.com' );
+check( 'an account with every right is offered the tiles of the panels, then the tiles of the hook, in the order they were registered', array_slice( $full, -5 ) === [ 'hook:seen', 'hook:secret', 'hook:links', 'hook:door', 'hook:empty' ]
+	&& in_array( 'tilescounted:a', $full, true ) === true && in_array( 'tilesguarded:inner', $full, true ) === true );
+$panelNames = array_slice( $full, 0, -5 );
+$uris = array_keys( \Nino\Admin\Admin::allPanels( $work ) );
+$order = array_map( static fn( string $name ): int => (int) array_search( substr( $name, 0, (int) strrpos( $name, ':' ) ), $uris, true ), $panelNames );
+$sorted = $order;
+sort( $sorted );
+check( '...the tiles of the panels in the order of allPanels(), the tiles of one panel in the order it answers them', $order === $sorted && array_search( 'tilescounted:a', $full, true ) < array_search( 'tilescounted:b', $full, true )
+	&& array_search( 'tilescounted:b', $full, true ) < array_search( 'tilescounted:c', $full, true ) );
+
+$offer = Dashboard::offer( $work );
+check( '...each entry is { name, label, kind, options } and no more: no data of a tile, no perm', array_reduce( $offer, static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options' ], true ) );
+$seenEntry = array_values( array_filter( $offer, static fn( array $entry ): bool => $entry['name'] === 'hook:seen' ) )[0] ?? [];
+check( '...a declared tile has the label, the kind and the options as tile() keeps them', ( $seenEntry['label'] ?? '' ) === 'Seen' && ( $seenEntry['kind'] ?? '' ) === 'todo' && array_keys( $seenEntry['options'] ?? [] ) === [ 'rows', 'names' ] );
+check( 'offer() reads no data of a declared tile', $calls['seen'] === [] && $calls['secret'] === 0 && $calls['links'] === 0 );
+
+$seer = offerAs( $work, 'seer@example.com' );
+check( 'an account without the right of a tile is not offered it: the right of hook:seen gives hook:seen, hook:links and hook:empty and not hook:secret nor hook:door', array_slice( $seer, -3 ) === [ 'hook:seen', 'hook:links', 'hook:empty' ] && in_array( 'hook:secret', $seer, true ) === false && in_array( 'hook:door', $seer, true ) === false );
+check( '...a panel tile that names a perm needs it as well: without it only the tile with no perm of the panel', in_array( 'tilesguarded:open', $seer, true ) === true && in_array( 'tilesguarded:inner', $seer, true ) === false );
+check( '...and with it, that tile too', in_array( 'tilesguarded:inner', offerAs( $work, 'inner@example.com' ), true ) === true );
+$blind = offerAs( $work, 'blind@example.com' );
+check( 'an account with no right of the tiles is offered the tiles of the panels everybody may use, and of nothing else: not a panel it may not use, not a hook tile', in_array( 'tilescounted:a', $blind, true ) === true
+	&& array_filter( $blind, static fn( string $name ): bool => str_starts_with( $name, 'hook:' ) || str_starts_with( $name, 'tilesguarded:' ) ) === [] );
+
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'hook:seen', 'tilescounted:a' ] );
+check( 'tiles() answers name => the tile as tile() keeps it, with its name first, in the order asked, and raises no warning', array_keys( $answer ) === [ 'hook:seen', 'tilescounted:a' ] && $warnings === []
+	&& array_keys( $answer['hook:seen'] ) === array_merge( [ 'name' ], [ 'key', 'label', 'count', 'kind', 'action', 'more', 'figures', 'rows', 'series', 'options', 'perm' ] ) );
+check( '...the declaration wins for key, label, kind, options and perm; the data gives the count and the rows and nothing it was not asked for', $answer['hook:seen']['key'] === 'seen' && $answer['hook:seen']['label'] === 'Seen' && $answer['hook:seen']['kind'] === 'todo'
+	&& $answer['hook:seen']['perm'] === '/_admin/hook/seen' && array_keys( $answer['hook:seen']['options'] ) === [ 'rows', 'names' ] && $answer['hook:seen']['count'] === '4' && count( $answer['hook:seen']['rows'] ) === 1 );
+check( '...a panel tile is the tile its summary() offers', $answer['tilescounted:a']['count'] === '1' && $answer['tilescounted:a']['label'] === 'A' );
+
+$calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
+$asked = [ 'hook:seen', 'hook:secret', 'hook:links', 'hook:door', 'hook:empty', 'tilesguarded:inner', 'tilesguarded:open' ];
+[ $answer, $warnings ] = tilesAs( $work, 'seer@example.com', $asked );
+check( 'an account answers only the tiles it may see: hook:seen and hook:links, the open tile of the panel it may use, and not hook:secret, hook:door nor the inner tile', array_keys( $answer ) === [ 'hook:seen', 'hook:links', 'tilesguarded:open' ] && $warnings === [] );
+check( '...the data of a tile it may not see is never called, the data of the others once each; nothing to show (null) is no tile and no warning', $calls['secret'] === 0 && $calls['door'] === 0 && $calls['links'] === 1 && count( $calls['seen'] ) === 1 );
+
+$calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
+[ $answer ] = tilesAs( $work, 'blind@example.com', $asked );
+check( 'an account without any right of them is answered nothing of them and no data is called', array_diff_key( $answer, [ 'tilescounted:a' => 1 ] ) === [] && $calls === [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ] );
+
+echo "\nthe right is the one the workbench checks\n";
+
+// The account holds the door of the area and nothing more: the Door tab opens for it (mayUse()) although it does not hold the perm of the tab
+\Nino\Auth::loginUser( $work, 'door@example.com', $password );
+check( 'the account with the door only does not hold the perm of the tab and does hold the door', \Nino\Auth::checkPermission( $work, '/_admin/tilesdoor/part' ) === false && \Nino\Auth::checkPermission( $work, '/_admin/tilesdoor/manage' ) === true );
+$calls['door'] = 0;
+[ $answer ] = tilesAs( $work, 'door@example.com', [ 'hook:door', 'tilesdoortab:summary' ] );
+check( 'a tile whose perm is the perm of a screen is asked as that screen is: the door opens it where checkPermission() alone would refuse', array_keys( $answer ) === [ 'hook:door', 'tilesdoortab:summary' ] && $calls['door'] === 1 );
+check( '...and offer() has both', array_intersect( [ 'hook:door', 'tilesdoortab:summary' ], offerAs( $work, 'door@example.com' ) ) === [ 'hook:door', 'tilesdoortab:summary' ] );
+[ $answer ] = tilesAs( $work, 'door@example.com', [ 'tilesdoortab:gated' ] );
+check( 'a tile of a panel that names the perm of a screen is asked as that screen is, in tiles() and in offer(): the door opens it', array_keys( $answer ) === [ 'tilesdoortab:gated' ] && in_array( 'tilesdoortab:gated', offerAs( $work, 'door@example.com' ), true ) === true );
+[ $answer ] = tilesAs( $work, 'blind@example.com', [ 'tilesdoortab:gated' ] );
+check( '...and an account without the door gets it in neither', $answer === [] && in_array( 'tilesdoortab:gated', offerAs( $work, 'blind@example.com' ), true ) === false );
+[ $answer ] = tilesAs( $work, 'blind@example.com', [ 'hook:door', 'tilesdoortab:summary' ] );
+check( '...an account without the door gets neither', $answer === [] );
+
+echo "\na name the account may not see answers as a name that does not exist\n";
+
+foreach( [ 'seer@example.com' => [ 'hook:secret', 'hook:door', 'tilesguarded:inner' ], 'blind@example.com' => [ 'hook:seen', 'tilesguarded:open', 'tilesguarded:inner', 'tilesdoortab:summary' ] ] as $mail => $unseen ) {
+
+	$calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
+	$counted = TilesSmokeGuardedPanel::$asked;
+	$names = [ 'unseen' => $unseen, 'unknown' => [ 'hook:nosuch', 'nosuch:nothing', 'tilesguarded:nosuch', 'tilescounted:nosuch', 'nocolon', 'tiles-guarded:open', ':', '::', 'hook:' ] ];
+	$answers = [];
+
+	foreach( $names as $kind => $list )
+		foreach( $list as $name ) {
+			[ $answer, $warnings ] = tilesAs( $work, $mail, [ $name ] );
+			$answers[$kind][] = json_encode( [ $answer, $warnings ] );
+		}
+
+	check( $mail. ': a name it may not see answers like an unknown one - the same empty answer, the same absence of a warning - and none of their data is read', count( array_unique( array_merge( $answers['unseen'], $answers['unknown'] ) ) ) === 1
+		&& $answers['unseen'][0] === '[[],[]]' && $calls === [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ] );
+}
+
+$counted = TilesSmokeGuardedPanel::$asked;
+tilesAs( $work, 'blind@example.com', [ 'tilesguarded:open', 'tilesguarded:inner', 'tilesguarded:nosuch' ] );
+check( 'the summary() of a panel the account may not use is not asked, whatever name is asked of it', TilesSmokeGuardedPanel::$asked === $counted );
+
+[ $answer, $warnings ] = tilesAs( $work, 'seer@example.com', [ 'tilesguarded:nosuch', 'hook:secret' ] );
+check( 'a name that does not exist in a panel the account may use and one it may not see give the same answer too', $answer === [] && $warnings === [] );
+
+echo "\noptions\n";
+
+$calls['seen'] = [];
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen' ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => 5, 'names' => false ] ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => 1, 'names' => true ] ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => 6, 'names' => 0 ] ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => 0, 'names' => 'false' ] ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => '4', 'names' => null, 'other' => 7 ] ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => 4.0, 'names' => [ true ] ] ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => 'rows' ] ] );
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => true ] ] ] );
+check( 'with no options given the data gets the defaults, in the order of the declaration', $calls['seen'][0] === [ 'rows' => 3, 'names' => true ] );
+check( 'an int within min and max and a bool as it is given are passed', $calls['seen'][1] === [ 'rows' => 5, 'names' => false ] && $calls['seen'][2] === [ 'rows' => 1, 'names' => true ] );
+check( 'an int over the max or under the min, and a bool that is no bool, are the default', $calls['seen'][3] === [ 'rows' => 3, 'names' => true ] && $calls['seen'][4] === [ 'rows' => 3, 'names' => true ] );
+check( 'a string, a float, a bool or an array for an int, null for a bool, an option that is not declared and options that are no list: the default, and what is not declared never reaches the data', $calls['seen'][5] === [ 'rows' => 3, 'names' => true ]
+	&& $calls['seen'][6] === [ 'rows' => 3, 'names' => true ] && $calls['seen'][7] === [ 'rows' => 3, 'names' => true ] && $calls['seen'][8] === [ 'rows' => 3, 'names' => true ] );
+
+echo "\nthe names asked\n";
+
+$declareMany = static function( int $count ) use ( &$work, &$calls ): void {
+
+	\Nino\Callbacks::removeCallbacks( $work, Dashboard::TILES );
+	\Nino\Callbacks::registerCallback( $work, Dashboard::TILES, static function( array &$appData, array $offered ) use ( $count, &$calls ): array {
+		for( $number = 1; $number <= $count; $number++ )
+			$offered['many:t'. $number] = [ 'label' => 'T'. $number, 'perm' => '/_admin/hook/seen', 'data' => static function( array &$appData, array $options ) use ( &$calls, $number ): array { $calls['many'][] = $number; return [ 'count' => $number ]; } ];
+		return $offered;
+	} );
+};
+$declareMany( 30 );
+$names = [];
+for( $number = 1; $number <= 30; $number++ )
+	$names[] = 'many:t'. $number;
+
+$calls['many'] = [];
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', $names );
+check( 'at most 24 names are read, the first 24 in the order asked; the rest is ignored with no warning', count( $answer ) === Dashboard::ASKED && array_keys( $answer ) === array_slice( $names, 0, Dashboard::ASKED ) && $calls['many'] === range( 1, Dashboard::ASKED ) && $warnings === [] );
+
+$calls['many'] = [];
+[ $answer ] = tilesAs( $work, 'full@example.com', array_merge( [ 'many:t3', 'many:t3', [ 'name' => 'many:t3', 'options' => [] ] ], array_slice( $names, 0, 24 ) ) );
+check( 'a name asked twice counts once, in its first place: it is read once and 24 different names are answered', $calls['many'][0] === 3 && count( $calls['many'] ) === 24 && count( $answer ) === 24 && array_keys( $answer )[0] === 'many:t3' );
+
+$calls['seen'] = [];
+$declare();
+tilesAs( $work, 'full@example.com', [ [ 'name' => 'hook:seen', 'options' => [ 'rows' => 5 ] ], [ 'name' => 'hook:seen', 'options' => [ 'rows' => 1 ] ] ] );
+check( 'a name asked twice is read once, with the options of its first place', count( $calls['seen'] ) === 1 && $calls['seen'][0]['rows'] === 5 );
+$declareMany( 30 );
+
+$calls['many'] = [];
+[ $answer ] = tilesAs( $work, 'full@example.com', [ 5, null, [ 'options' => [] ], [ 'name' => 7 ], [ 'name' => [ 'many:t1' ] ], [ 'name' => '' ], 'text-without-colon', [ 'name' => str_repeat( 'x', 300 ) ], 'many:t2' ] );
+check( 'what is no entry with a name is passed over; the others are answered', array_keys( $answer ) === [ 'many:t2' ] && $calls['many'] === [ 2 ] );
+check( 'asked nothing answers nothing', Dashboard::tiles( $work, [] ) === [] );
+
+echo "\nthe hook is as robust as the head\n";
+
+$declareFailing = static function( array $callbacks ) use ( &$work ): void {
+
+	\Nino\Callbacks::removeCallbacks( $work, Dashboard::TILES );
+
+	foreach( $callbacks as $prio => $callback )
+		\Nino\Callbacks::registerCallback( $work, Dashboard::TILES, $callback, $prio );
+};
+$good = static fn( string $name ): callable => static fn( array &$appData, array $offered ): array => $offered + [ $name => [ 'label' => 'Good '. $name, 'perm' => '/_admin/hook/seen', 'data' => static fn( array &$appData, array $options ): array => [ 'count' => 1 ] ] ];
+
+foreach( [
+	'throws'							=> static function( array &$appData, array $offered ): array { throw new \RuntimeException( 'boom' ); },
+	'answers no list'			=> static fn( array &$appData, array $offered ): string => 'broken',
+] as $kind => $callback ) {
+	$declareFailing( [ 4 => $good( 'good:first' ), 5 => $callback, 6 => $good( 'good:last' ) ] );
+	$ignored = offerAs( $work, 'full@example.com' );
+	[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'good:first', 'good:last' ] );
+	check( 'a callback that '. $kind. ' is named in one warning and its answer dropped; the tiles of the others stand', count( $warnings ) === 1 && str_starts_with( $warnings[0], 'Dashboard tiles' ) && array_keys( $answer ) === [ 'good:first', 'good:last' ] );
+}
+
+$declareFailing( [ 4 => $good( 'good:first' ), 5 => static fn( array &$appData, array $offered ): ?array => null, 6 => $good( 'good:last' ) ] );
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'good:first', 'good:last' ] );
+check( 'a callback that answers nothing (null) leaves the declarations as they were, with no warning', array_keys( $answer ) === [ 'good:first', 'good:last' ] && $warnings === [] );
+
+$declareFailing( [ 5 => static function( array &$appData, array $offered ): array { \Nino\Runtime::fail( 'ends the request' ); } ] );
+$failure = null;
+ninoErrors( static function() use ( &$work ): void { Dashboard::offer( $work ); }, $failure );
+check( 'a callback that ends the request with Runtime::fail() is not one that is named in a warning: the Failure comes through', $failure instanceof \Nino\Failure );
+
+$declareFailing( [ 5 => static function( array &$appData, array $offered ): array {
+	return $offered + [
+		'good:one' => [ 'label' => 'One', 'perm' => '/_admin/hook/seen', 'data' => static fn( array &$appData, array $options ): array => [] ],
+		'Bad:one' => [ 'label' => 'One', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+		'bad:One' => [ 'label' => 'One', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+		'bad_one:x' => [ 'label' => 'One', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+		'nocolon' => [ 'label' => 'One', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+		'a:b:c' => [ 'label' => 'One', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+		'tilescounted:own' => [ 'label' => 'Of a panel', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+		'bad:noperm' => [ 'label' => 'No perm', 'data' => static fn(): array => [] ],
+		'bad:emptyperm' => [ 'label' => 'Empty perm', 'perm' => '', 'data' => static fn(): array => [] ],
+		'bad:arrayperm' => [ 'label' => 'Perm', 'perm' => [ '/x' ], 'data' => static fn(): array => [] ],
+		'bad:nodata' => [ 'label' => 'No data', 'perm' => '/_admin/hook/seen' ],
+		'bad:notcallable' => [ 'label' => 'No data', 'perm' => '/_admin/hook/seen', 'data' => 'no::such' ],
+		'bad:nolabel' => [ 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+		'bad:text' => 'no array',
+		3 => [ 'label' => 'Numbered', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [] ],
+	];
+} ] );
+ninoWarnings();
+$names = offerAs( $work, 'full@example.com' );
+$warnings = array_values( array_filter( ninoWarnings(), static fn( string $line ): bool => str_contains( $line, 'tilesthrowing' ) === false ) );
+$hooked = array_values( array_filter( $names, static fn( string $name ): bool => str_contains( $name, ':' ) && in_array( explode( ':', $name )[0], [ 'good', 'bad', 'bad_one', 'tilescounted', 'a' ], true ) ) );
+check( 'a declaration is left out where its name is no <source>:<key> of two lower-case slugs, its source is the uri of a panel, it has no perm (missing, empty, no string), no callable data, no label, or is no array', $hooked === [ 'tilescounted:a', 'tilescounted:b', 'tilescounted:c', 'good:one' ] );
+check( '...each is named in a warning: all the ones left out, and none for the one that is kept', count( $warnings ) === 14 && array_reduce( $warnings, static fn( bool $all, string $line ): bool => $all && str_starts_with( $line, 'Dashboard tiles' ), true ) );
+
+echo "\na name that is taken stays with the first\n";
+
+$taken = static fn( string $label ): callable => static fn( array &$appData, array $offered ): array => [ 'same:one' => [ 'label' => $label, 'perm' => '/_admin/hook/seen', 'data' => static fn( array &$appData, array $options ): array => [ 'count' => $label === 'First' ? 1 : 2 ] ] ];
+$declareFailing( [ 4 => $taken( 'First' ), 5 => $taken( 'Second' ) ] );
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'same:one' ] );
+check( 'two callbacks declare one name differently: the first stays, the second is named in one warning', $answer['same:one']['label'] === 'First' && $answer['same:one']['count'] === '1' && count( $warnings ) === 1 );
+$declareFailing( [ 4 => $taken( 'First' ), 5 => static fn( array &$appData, array $offered ): array => $offered ] );
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'same:one' ] );
+check( '...a callback that hands back what it was handed has no warning to raise', $answer['same:one']['label'] === 'First' && $warnings === [] );
+
+echo "\nwhat a callback of the data does\n";
+
+$declareFailing( [ 5 => static function( array &$appData, array $offered ): array {
+	$perm = '/_admin/hook/seen';
+	return $offered + [
+		'data:good' => [ 'label' => 'Good', 'perm' => $perm, 'data' => static fn( array &$appData, array $options ): array => [ 'count' => 3 ] ],
+		'data:throws' => [ 'label' => 'Throws', 'perm' => $perm, 'data' => static function( array &$appData, array $options ): array { throw new \RuntimeException( 'boom' ); } ],
+		'data:text' => [ 'label' => 'Text', 'perm' => $perm, 'data' => static fn( array &$appData, array $options ): string => 'not a list' ],
+		'data:false' => [ 'label' => 'False', 'perm' => $perm, 'data' => static fn( array &$appData, array $options ): bool => false ],
+		'data:null' => [ 'label' => 'Null', 'perm' => $perm, 'data' => static fn( array &$appData, array $options ): ?array => null ],
+		'data:last' => [ 'label' => 'Last', 'perm' => $perm, 'data' => static fn( array &$appData, array $options ): array => [ 'count' => 4 ] ],
+	];
+} ] );
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'data:good', 'data:throws', 'data:text', 'data:false', 'data:null', 'data:last' ] );
+check( 'a tile whose data throws, or answers no list, is left out with a warning each; null is nothing to show and says nothing; the others stand', array_keys( $answer ) === [ 'data:good', 'data:last' ] && count( $warnings ) === 3
+	&& array_reduce( $warnings, static fn( bool $all, string $line ): bool => $all && str_starts_with( $line, 'Dashboard tiles' ), true ) );
+
+$declareFailing( [ 5 => static function( array &$appData, array $offered ): array {
+	return $offered + [ 'data:fails' => [ 'label' => 'Fails', 'perm' => '/_admin/hook/seen', 'data' => static function( array &$appData, array $options ): array { \Nino\Runtime::fail( 'ends the request' ); } ] ];
+} ] );
+$failure = null;
+ninoErrors( static function() use ( &$work ): void { Dashboard::tiles( $work, [ [ 'name' => 'data:fails' ] ] ); }, $failure );
+check( 'a data that ends the request with Runtime::fail() is not one that is named in a warning: the Failure comes through', $failure instanceof \Nino\Failure );
+
+echo "\nthe budget\n";
+
+$slept = [];
+$declareFailing( [ 5 => static function( array &$appData, array $offered ) use ( &$slept ): array {
+	foreach( [ 'slow:a', 'slow:b', 'slow:c' ] as $name )
+		$offered[$name] = [ 'label' => $name, 'perm' => '/_admin/hook/seen', 'data' => static function( array &$appData, array $options ) use ( &$slept, $name ): array {
+			$slept[] = $name;
+			if( $name === 'slow:a' )
+				usleep( (int) ( ( Dashboard::BUDGET + 0.2 ) * 1000000 ) );
+			return [ 'count' => 1 ];
+		} ];
+	return $offered;
+} ] );
+$began = hrtime( true );
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'slow:a', 'slow:b', 'slow:c', 'nosuch:name' ] );
+$took = ( hrtime( true ) - $began ) / 1e9;
+check( 'once the time of a call is spent the tiles not yet read are left out and never read: only the tile that took too long is answered', array_keys( $answer ) === [ 'slow:a' ] && $slept === [ 'slow:a' ] );
+check( '...with one warning that names the tiles left out', count( $warnings ) === 1 && str_contains( $warnings[0], 'slow:b' ) && str_contains( $warnings[0], 'slow:c' ) && str_contains( $warnings[0], 'nosuch:name' ) && str_starts_with( $warnings[0], 'Dashboard tiles' ) );
+check( '...and the call took the time of the first tile and no more', $took < 5.0 );
+
+$slept = [];
+[ $answer, $warnings ] = tilesAs( $work, 'full@example.com', [ 'slow:b', 'slow:c' ] );
+check( 'a call within its time reads every tile and has no warning', array_keys( $answer ) === [ 'slow:b', 'slow:c' ] && $slept === [ 'slow:b', 'slow:c' ] && $warnings === [] );
+
+echo "\npanel tiles\n";
+
+$declareFailing( [] );
+$counted = [ TilesSmokeCountedPanel::$asked, TilesSmokeGuardedPanel::$asked ];
+[ $answer, $warnings ] = tilesAs( $work, 'inner@example.com', [ 'tilescounted:a', 'tilescounted:b', 'tilescounted:c', 'tilesguarded:open', 'tilesguarded:inner', 'tilescounted:a' ] );
+check( 'the tiles of a panel the account may use are answered, those with a perm too when it is held', array_keys( $answer ) === [ 'tilescounted:a', 'tilescounted:b', 'tilescounted:c', 'tilesguarded:open', 'tilesguarded:inner' ] && $warnings === [] );
+check( '...the summary() of a panel is asked once for each call, however many of its tiles are asked', TilesSmokeCountedPanel::$asked === $counted[0] + 1 && TilesSmokeGuardedPanel::$asked === $counted[1] + 1 );
+$counted = [ TilesSmokeCountedPanel::$asked, TilesSmokeGuardedPanel::$asked ];
+offerAs( $work, 'inner@example.com' );
+check( '...and once for each call of offer()', TilesSmokeCountedPanel::$asked === $counted[0] + 1 && TilesSmokeGuardedPanel::$asked === $counted[1] + 1 );
+
+[ $answer, $warnings ] = tilesAs( $work, 'seer@example.com', [ 'tilesthrowing:summary', 'tilescounted:a' ] );
+check( 'a panel whose summary() throws offers none, named in one warning; the tiles of the others stand', array_keys( $answer ) === [ 'tilescounted:a' ] && count( $warnings ) === 1 && str_contains( $warnings[0], 'tilesthrowing' ) );
+
+echo "\naddresses to a panel the account may not open\n";
+
+$declareFailing( [ 5 => static function( array &$appData, array $offered ): array { return $offered + [ 'hook:links' => [ 'label' => 'Links', 'perm' => '/_admin/hook/seen', 'data' => static function( array &$appData, array $options ): array {
+	return [ 'action' => [ 'label' => 'Go', 'address' => '#tilesguarded' ], 'more' => [ 'label' => 'All', 'address' => '#tilescounted' ],
+		'rows' => [ [ 'label' => 'closed', 'address' => '#tilesguarded/x' ], [ 'label' => 'open', 'address' => '#tilescounted/x' ], [ 'label' => 'unknown', 'address' => '#nopanel' ], [ 'label' => 'none' ] ] ];
+} ] ]; } ] );
+[ $answer ] = tilesAs( $work, 'full@example.com', [ 'hook:links' ] );
+check( 'an account that may open the panels keeps the addresses to them; one to a panel there is none of is dropped, a row without an address has none', $answer['hook:links']['action']['address'] === '#tilesguarded' && $answer['hook:links']['more']['address'] === '#tilescounted'
+	&& array_column( $answer['hook:links']['rows'], 'address' ) === [ '#tilesguarded/x', '#tilescounted/x', '', '' ] && count( $answer['hook:links']['rows'] ) === 4 );
+
+ninoUser( $work, 'links-only@example.com', [ '/_admin/hook/seen' ] );
+[ $answer ] = tilesAs( $work, 'links-only@example.com', [ 'hook:links' ] );
+check( 'an account that may not open a panel loses the address to it: the action goes whole, a row stays without its address', $answer['hook:links']['action'] === null && count( $answer['hook:links']['rows'] ) === 4
+	&& array_column( $answer['hook:links']['rows'], 'address' ) === [ '', '#tilescounted/x', '', '' ] && array_column( $answer['hook:links']['rows'], 'label' ) === [ 'closed', 'open', 'unknown', 'none' ] );
+check( '...an address to a panel it may open stays: the more', $answer['hook:links']['more'] === [ 'label' => 'All', 'address' => '#tilescounted' ] );
+
+$declareFailing( [ 5 => static function( array &$appData, array $offered ): array { return $offered + [ 'hook:more' => [ 'label' => 'More', 'perm' => '/_admin/hook/seen', 'data' => static fn( array &$appData, array $options ): array => [ 'more' => [ 'label' => 'All', 'address' => '#tilesguarded' ] ] ] ]; } ] );
+[ $answer ] = tilesAs( $work, 'links-only@example.com', [ 'hook:more' ] );
+check( 'a more to a panel the account may not open goes whole', array_key_exists( 'more', $answer['hook:more'] ) === true && $answer['hook:more']['more'] === null );
+
+[ $answer ] = tilesAs( $work, 'links-only@example.com', [ 'tilescounted:b' ] );
+check( 'the tile of a panel is cleaned the same way: for an account that may not open the guarded panel its action and its row address are gone, the address of the panel it may open stays', $answer['tilescounted:b']['action'] === null
+	&& $answer['tilescounted:b']['rows'][0]['address'] === '' && $answer['tilescounted:b']['rows'][1]['address'] === '#tilescounted/x' && $answer['tilescounted:b']['more']['address'] === '#tilescounted' );
+
+echo "\nfurther pins of the collector\n";
+
+// A summary() that ends the request is no panel that is named in a warning
+$failing = $work;
+$failing['/nino/modules'] = [ 'TilesSmokeFailModule' ];
+\Nino\Auth::loginUser( $failing, 'full@example.com', $password );
+foreach( [ 'offer' => static function() use ( &$failing ): void { Dashboard::offer( $failing ); }, 'tiles' => static function() use ( &$failing ): void { Dashboard::tiles( $failing, [ [ 'name' => 'tilesfailing:summary' ] ] ); } ] as $call => $run ) {
+	$failure = null;
+	ninoErrors( $run, $failure );
+	check( 'a summary() that ends the request with Runtime::fail() comes through '. $call. '(), as a Failure', $failure instanceof \Nino\Failure );
+}
+
+// A callback is handed what the callbacks before it declared
+$handed = [];
+\Nino\Callbacks::removeCallbacks( $work, Dashboard::TILES );
+\Nino\Callbacks::registerCallback( $work, Dashboard::TILES, static fn( array &$appData, array $offered ): array => $offered + [ 'first:one' => [ 'label' => 'One', 'perm' => '/_admin/hook/seen', 'data' => static fn( array &$appData, array $options ): array => [] ] ], 4 );
+\Nino\Callbacks::registerCallback( $work, Dashboard::TILES, static function( array &$appData, array $offered ) use ( &$handed ): array { $handed[] = array_keys( $offered ); return $offered; }, 5 );
+offerAs( $work, 'full@example.com' );
+check( 'a second callback is handed the declarations of the first, the first is handed none', $handed === [ [ 'first:one' ] ] );
+
+// The length of a name asked
+$long = str_repeat( 'a', 99 ). ':'. str_repeat( 'b', Dashboard::NAME - 100 );
+$over = str_repeat( 'a', 99 ). ':'. str_repeat( 'b', Dashboard::NAME - 99 );
+\Nino\Callbacks::removeCallbacks( $work, Dashboard::TILES );
+\Nino\Callbacks::registerCallback( $work, Dashboard::TILES, static function( array &$appData, array $offered ) use ( $long, $over ): array {
+	foreach( [ $long, $over ] as $name )
+		$offered[$name] = [ 'label' => 'Long', 'perm' => '/_admin/hook/seen', 'data' => static fn( array &$appData, array $options ): array => [ 'count' => 1 ] ];
+	return $offered;
+} );
+check( 'the fixture names are one at the limit and one over it', strlen( $long ) === Dashboard::NAME && strlen( $over ) === Dashboard::NAME + 1 );
+[ $answer ] = tilesAs( $work, 'full@example.com', [ $over, $long ] );
+check( 'a name at the limit is read; a declared tile whose name is one byte over it is left out of tiles()', array_keys( $answer ) === [ $long ] );
+
+$declareMany( 30 );
+$names = [];
+for( $number = 1; $number <= Dashboard::ASKED; $number++ )
+	$names[] = 'many:t'. $number;
+[ $answer ] = tilesAs( $work, 'full@example.com', array_merge( [ '', [ 'name' => '' ], $over ], $names ) );
+check( 'an empty name and a name over the limit count toward nothing: 24 names that are valid are all answered', array_keys( $answer ) === $names );
 
 echo "\n";
 ninoDone( $appData );

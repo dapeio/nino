@@ -32,6 +32,10 @@ namespace Nino\Modules\Dashboard {
 		// dashboard, above the notices (see apiSummary())
 		public const string HEAD = '/nino/admin/dashboard/head';
 
+		// The callback a feature without a panel answers to offer tiles of its own, in the shape of declarations (see offer()
+		// and tiles()): it is handed the declarations so far and answers them with its own
+		public const string TILES = '/nino/admin/dashboard/tiles';
+
 		// What a rich tile may hold (see tile()): the entries of each list and the characters of each text. What is more is cut
 		public const int PER_SOURCE		= 8;
 		public const int FIGURES			= 3;
@@ -44,6 +48,11 @@ namespace Nino\Modules\Dashboard {
 		public const int LABEL				= 80;
 		public const int VALUE				= 40;
 		public const int PERM					= 200;
+
+		// What one call of tiles() takes: the names it reads and the seconds it may spend reading them
+		public const int ASKED				= 24;
+		public const int NAME					= 200;
+		public const float BUDGET			= 1.0;
 
 		public static function actions(): array {
 			return [ 'dashboard/summary' => [ self::class, 'apiSummary' ] ];
@@ -245,9 +254,9 @@ namespace Nino\Modules\Dashboard {
 		 *	            only with 'int'; a default that does not fit kind and range drops the option
 		 *	  perm      the permission its list requires (the collector checks it)
 		 *
-		 *	Text and key are told apart by field. Only the label of the tile, of 'action', of 'more' and of a figure
-		 *	may be a fill key - a string starting with '/', which the script resolves as Nino.adminUi.text() does. Every
-		 *	value, count and field of 'rows' (and the label of an option) is literal text, whatever it starts with.
+		 *	Text and key are told apart by field. Only the label of the tile, of 'action', of 'more', of a figure
+		 *	and of an option may be a fill key - a string starting with '/', which the script resolves as Nino.adminUi.text() does. Every
+		 *	value, count and field of 'rows' is literal text, whatever it starts with.
 		 *	A string is kept only as valid UTF-8 and cut at a character: a row's label ROW_LABEL, its hint HINT, tail TAIL
 		 *	and mark MARK, a figure's value and the count VALUE, any other label LABEL. A value that is no string
 		 *	(a number for a count or a value excepted) is dropped. An address is kept only where it starts with '#', as
@@ -414,6 +423,294 @@ namespace Nino\Modules\Dashboard {
 			}
 
 			return $options;
+		}
+
+		/**
+		 *	Every tile the signed-in account may see, in a stable order: the tiles of the panels in the order of
+		 *	allPanels() - of a panel the account may use, as its summary() offers them (see answerTiles()), each that names
+		 *	a perm only with that right - then the declarations of the callbacks of TILES in the order they were registered,
+		 *	each only with its right. The right is \Nino\Admin\Admin::permitted(), the check guardPerm() makes. Reads no data
+		 *	of a declared tile: a panel's summary() is what a panel offers and holds its tiles
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										[ { name, label, kind, options }, ... ], name being '<source>:<key>'
+		 */
+		public static function offer( array &$appData ): array {
+
+			$panels		= \Nino\Admin\Admin::allPanels( $appData );
+			$cache		= [];
+			$offered	= [];
+
+			foreach( $panels as $uri => $panel )
+				if( self::_panelOffers( $appData, $panel ) === true )
+					foreach( self::_panelTiles( $appData, $panel, $cache ) as $tile )
+						if( $tile['perm'] === '' || \Nino\Admin\Admin::permitted( $appData, $tile['perm'] ) === true )
+							$offered[] = [ 'name' => $panel['uri']. ':'. $tile['key'], 'label' => $tile['label'], 'kind' => $tile['kind'], 'options' => $tile['options'] ];
+
+			foreach( self::_declared( $appData, $panels ) as $name => $declaration )
+				if( \Nino\Admin\Admin::permitted( $appData, $declaration['perm'] ) === true )
+					$offered[] = [ 'name' => $name, 'label' => $declaration['label'], 'kind' => $declaration['kind'], 'options' => $declaration['options'] ];
+
+			return $offered;
+		}
+
+		/**
+		 *	The data of the tiles a browser asks for, as the account that is signed in may see them. $asked is untrusted:
+		 *	a list of { name, options } of any type, and what is no such entry is passed over. At most ASKED different names
+		 *	are read, in the order they were asked; a name asked twice is one, and an empty one or one of more than NAME bytes is no name
+		 *	(it is passed over and counts toward nothing).
+		 *
+		 *	A name the account may not see - its right is not held, or its panel may not be opened - answers exactly as a name
+		 *	that does not exist: it is left out, with no line in the log, and no data of it is read (a declared tile's data()
+		 *	only after its right is checked, a panel's summary() only of a panel the account may use). Options are the ones the
+		 *	tile declares: a bool must be a bool, an int an int within min and max, and anything else is the default.
+		 *
+		 *	The call is given BUDGET seconds (measured with hrtime) from its start: once they are spent, every name not yet read
+		 *	is left out, named in one warning. A declared tile whose data() throws (a \Nino\Failure passes) or answers no list is
+		 *	named in a warning and left out, and the others stand; null is nothing to show. An address of a tile - the action,
+		 *	the more, a row's - to a panel the account may not open is dropped: a row stays without it, an action or a more goes
+		 *	whole
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$asked				[ { name, options }, ... ]
+		 *
+		 *	@return 	array										[ name => tile as tile() keeps it, with 'name' first ], in the order asked
+		 */
+		public static function tiles( array &$appData, array $asked ): array {
+
+			$started	= hrtime( true );
+			$panels		= \Nino\Admin\Admin::allPanels( $appData );
+			$wanted		= [];
+
+			foreach( $asked as $entry ) {
+
+				if( count( $wanted ) >= self::ASKED )
+					break;
+
+				$name = is_array( $entry ) === true ? ( $entry['name'] ?? null ) : null;
+
+				if( is_string( $name ) === false || $name === '' || strlen( $name ) > self::NAME || array_key_exists( $name, $wanted ) === true )
+					continue;
+
+				$wanted[$name] = is_array( $entry['options'] ?? null ) === true ? $entry['options'] : [];
+			}
+
+			$declared	= self::_declared( $appData, $panels );
+			$cache		= [];
+			$opens		= [];
+			$answer		= [];
+			$left			= [];
+
+			// The panel an address opens is the first part after the #; one the account may not open, or none, is no address for it
+			$mayOpen = static function( string $address ) use ( &$appData, $panels, &$opens ): bool {
+
+				if( preg_match( '/^#([^\/]+)/D', $address, $found ) !== 1 )
+					return false;
+
+				return $opens[$found[1]] ??= array_key_exists( $found[1], $panels ) === true && \Nino\Admin\Admin::mayUse( $appData, $panels[$found[1]] ) === true;
+			};
+
+			foreach( $wanted as $name => $given ) {
+
+				$name = (string) $name;
+
+				if( $left !== [] || ( hrtime( true ) - $started ) / 1e9 > self::BUDGET ) {
+					$left[] = $name;
+					continue;
+				}
+
+				$tile = null;
+
+				if( array_key_exists( $name, $declared ) === true ) {
+
+					if( \Nino\Admin\Admin::permitted( $appData, $declared[$name]['perm'] ) === true )
+						$tile = self::_data( $appData, $name, $declared[$name], $given );
+				}
+				else {
+
+					$at			= strrpos( $name, ':' );
+					$panel	= $at === false ? null : ( $panels[substr( $name, 0, $at )] ?? null );
+
+					if( $panel !== null && self::_panelOffers( $appData, $panel ) === true )
+						foreach( self::_panelTiles( $appData, $panel, $cache ) as $candidate )
+							if( $candidate['key'] === substr( $name, $at + 1 ) ) {
+
+								if( $candidate['perm'] === '' || \Nino\Admin\Admin::permitted( $appData, $candidate['perm'] ) === true )
+									$tile = $candidate;
+
+								break;
+							}
+				}
+
+				if( $tile === null )
+					continue;
+
+				foreach( [ 'action', 'more' ] as $link )
+					if( $tile[$link] !== null && $mayOpen( $tile[$link]['address'] ) === false )
+						$tile[$link] = null;
+
+				foreach( $tile['rows'] as $index => $row )
+					if( $row['address'] !== '' && $mayOpen( $row['address'] ) === false )
+						$tile['rows'][$index]['address'] = '';
+
+				$answer[$name] = [ 'name' => $name ] + $tile;
+			}
+
+			if( $left !== [] )
+				trigger_error( 'Dashboard tiles: the time of '. self::BUDGET. ' s for one call is spent, the tiles not read are left out: '
+					. implode( ', ', array_map( static fn( string $name ): string => preg_replace( '/[^A-Za-z0-9:_\/-]/', '?', $name ) ?? '', $left ) ), E_USER_WARNING );
+
+			return $answer;
+		}
+
+		/** Whether a panel is asked for tiles: it has a summary() and the account may use it */
+		private static function _panelOffers( array &$appData, array $panel ): bool {
+			return method_exists( $panel['class'], 'summary' ) === true && \Nino\Admin\Admin::mayUse( $appData, $panel ) === true;
+		}
+
+		/**
+		 *	The tiles one panel offers, as answerTiles() makes them; its summary() is called once for each call of the collector
+		 *	($cache holds the answer). One that throws (not a \Nino\Failure) offers none, named in a warning
+		 */
+		private static function _panelTiles( array &$appData, array $panel, array &$cache ): array {
+
+			if( array_key_exists( $panel['uri'], $cache ) === true )
+				return $cache[$panel['uri']];
+
+			$cache[$panel['uri']] = [];
+
+			try {
+				$answer = $panel['class']::summary( $appData );
+			}
+			catch( \Nino\Failure $failure ) {
+				throw $failure;
+			}
+			catch( \Throwable $error ) {
+				trigger_error( 'Dashboard tiles: the summary of '. $panel['uri']. ' threw '. get_class( $error ). ' and its tiles are left out', E_USER_WARNING );
+				return [];
+			}
+
+			return $cache[$panel['uri']] = is_array( $answer ) === true ? self::answerTiles( $answer, $panel['uri'] ) : [];
+		}
+
+		/**
+		 *	The data of one declared tile, as tile() keeps it, or null: the options chosen, data() called - the right is the
+		 *	caller's to have checked - and its answer taken. The declaration's key, label, kind, options and perm win over what
+		 *	the answer says; the fields of the answer that are no data of a tile are ignored
+		 */
+		private static function _data( array &$appData, string $name, array $declaration, array $given ): ?array {
+
+			$options = [];
+
+			foreach( $declaration['options'] as $option => $rule ) {
+
+				$value = $given[$option] ?? null;
+
+				if( $rule['kind'] === 'bool' )
+					$options[$option] = is_bool( $value ) === true ? $value : $rule['default'];
+				else
+					$options[$option] = is_int( $value ) === true && $value >= ( $rule['min'] ?? PHP_INT_MIN ) && $value <= ( $rule['max'] ?? PHP_INT_MAX ) ? $value : $rule['default'];
+			}
+
+			try {
+				$answer = call_user_func_array( $declaration['data'], [ &$appData, $options ] );
+			}
+			catch( \Nino\Failure $failure ) {
+				throw $failure;
+			}
+			catch( \Throwable $error ) {
+				trigger_error( 'Dashboard tiles: the data of \''. $name. '\' threw '. get_class( $error ). ' and the tile is left out', E_USER_WARNING );
+				return null;
+			}
+
+			if( $answer === null )
+				return null;
+
+			if( is_array( $answer ) === false ) {
+				trigger_error( 'Dashboard tiles: the data of \''. $name. '\' answered '. gettype( $answer ). ', not a list, and the tile is left out', E_USER_WARNING );
+				return null;
+			}
+
+			return self::tile( array_intersect_key( $declaration, [ 'key' => 1, 'label' => 1, 'kind' => 1, 'options' => 1, 'perm' => 1 ] )
+				+ array_intersect_key( $answer, [ 'count' => 1, 'action' => 1, 'figures' => 1, 'rows' => 1, 'more' => 1, 'series' => 1 ] ), $declaration['source'] );
+		}
+
+		/**
+		 *	The tiles the callbacks of TILES declare, name => tile as tile() keeps it, with the 'source' and the 'data'.
+		 *	Every callback is handed the declarations so far and asked on its own, as _head() does: one that throws (a
+		 *	\Nino\Failure passes) or answers no list is named in a warning and its answer dropped. A declaration is left out,
+		 *	named in a warning, where its name is no '<source>:<key>' of two lower-case slugs, its source is a panel's uri, it is
+		 *	no array, its perm is no string or empty, its data is no callable or tile() refuses it. A name that is taken
+		 *	stays with the first
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$panels				allPanels()
+		 *
+		 *	@return 	array
+		 */
+		private static function _declared( array &$appData, array $panels ): array {
+
+			$declared = [];
+
+			foreach( \Nino\Callbacks::registered( $appData, self::TILES ) as $callback ) {
+
+				$handed = $declared;
+
+				try {
+					$answer = call_user_func_array( $callback, [ &$appData, $handed ] ) ?? $handed;
+				}
+				catch( \Nino\Failure $failure ) {
+					throw $failure;
+				}
+				catch( \Throwable $error ) {
+					trigger_error( 'Dashboard tiles: a callback threw '. get_class( $error ). ' and its tiles are dropped', E_USER_WARNING );
+					continue;
+				}
+
+				if( is_array( $answer ) === false ) {
+					trigger_error( 'Dashboard tiles: a callback answered '. gettype( $answer ). ', not a list of tiles, and its answer is dropped', E_USER_WARNING );
+					continue;
+				}
+
+				foreach( $answer as $name => $declaration ) {
+
+					if( array_key_exists( $name, $declared ) === true ) {
+
+						if( $declared[$name] !== $declaration )
+							trigger_error( 'Dashboard tiles: the name \''. $name. '\' is taken, the first one stays', E_USER_WARNING );
+
+						continue;
+					}
+
+					if( is_string( $name ) === false || preg_match( '/^([a-z][a-z0-9-]*):([a-z][a-z0-9-]*)$/D', $name, $parts ) !== 1 ) {
+						trigger_error( 'Dashboard tiles: a tile needs \'<source>:<key>\' of two lower-case slugs for a name, \''. ( is_string( $name ) === true ? $name : gettype( $name ) ). '\' is left out', E_USER_WARNING );
+						continue;
+					}
+
+					if( array_key_exists( $parts[1], $panels ) === true ) {
+						trigger_error( 'Dashboard tiles: the source of \''. $name. '\' is the uri of a panel, whose tiles the panel offers, and the tile is left out', E_USER_WARNING );
+						continue;
+					}
+
+					if( is_array( $declaration ) === false || is_string( $declaration['perm'] ?? null ) === false || $declaration['perm'] === '' ) {
+						trigger_error( 'Dashboard tiles: \''. $name. '\' needs a declaration with a perm and is left out', E_USER_WARNING );
+						continue;
+					}
+
+					if( is_callable( $declaration['data'] ?? null ) === false ) {
+						trigger_error( 'Dashboard tiles: \''. $name. '\' needs a data that is callable and is left out', E_USER_WARNING );
+						continue;
+					}
+
+					$tile = self::tile( [ 'key' => $parts[2] ] + $declaration, $parts[1] );
+
+					if( $tile !== null )
+						$declared[$name] = $tile + [ 'source' => $parts[1], 'data' => $declaration['data'] ];
+				}
+			}
+
+			return $declared;
 		}
 
 		/**

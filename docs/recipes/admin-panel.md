@@ -64,7 +64,7 @@ request:
 | `tab()` | no | what the tab strip calls this panel's own screen, when its nav label will not do (Language: `'Languages'`) |
 | `assets()` | no | project-relative `.js`/`.css` files the panel brings, bundled into `/_admin/.cache/` after the shell's own |
 | `text()` | no | directory holding the panel's `<locale>.php` fill files |
-| `summary( &$appData )` | no | a Dashboard tile `[ 'value' => ..., 'label' => ... ]`, `null` for none |
+| `summary( &$appData )` | no | a Dashboard tile `[ 'value' => ..., 'label' => ... ]`, or rich tiles `[ 'tiles' => [ ... ] ]` ([the tiles of a panel](../_admin.md#the-tiles-of-a-panel)); `null` for none. A feature without a panel offers tiles through [a callback](../_admin.md#tiles-without-a-panel) |
 | `log( $action, $data )` | no | the activity-log line for a completed action, `''` for none |
 | `scopes( &$appData )` | no | the scoped permissions the panel knows, for the roles tab's three lists, see below: `[ { scope, door, label, areas } ]` |
 

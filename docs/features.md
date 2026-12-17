@@ -314,6 +314,7 @@ methods on a feature's classes:
 | `upgrade( array &$appData, string $fromVersion ): bool` | by `\Nino\Features::activate()` ([Updates](#updates-and-the-upgrade-hook)) | `false` refuses the update, anything else goes on |
 | `component<Name>()` | by the register of components when the component is drawn | draws it ([Components in folders](#components-in-folders)) |
 | a callback of `'/nino/admin/dashboard/head'` | by the Dashboard, once for each answer of its summary, with the areas so far, `name => data` | the areas it answers, which the script of a panel draws above the notices ([The head of the Dashboard](_admin.md#the-head-of-the-dashboard)) |
+| a callback of `'/nino/admin/dashboard/tiles'` | by the Dashboard, when it offers its tiles and when it reads the ones asked for, with the declarations so far, `'<source>:<key>' => declaration` | the declarations it adds: tiles of a feature that has no panel, each with the permission its data needs ([Tiles without a panel](_admin.md#tiles-without-a-panel)) |
 | a callback of `'/nino/admin/backup'` | before every backup packs its files - the daily one, Back up now and the safety snapshot of a restore - with `{ dataDir, staging }` | packs the copy of its data that the feature wrote into `staging` where the live file stands ([Data, backup and restore](#data-backup-and-restore)) |
 | a callback of `'/nino/admin/restore'` | by the Backups panel and the recovery page, with `{ dataDir, staging }`; an exception is caught and named in the answer | none; a file it takes out of the staging is not copied ([Data, backup and restore](#data-backup-and-restore)) |
 | on a panel class: `log( $action, $data )`, `summary( &$appData )`, `scopes( &$appData )` | after an action that completed; by the Dashboard; by the roles tab | the line of the activity log (`''` for none); a tile `{ value, label }` or `{ tiles: [ … ] }` ([rich tiles](_admin.md#the-tiles-of-a-panel)); the scoped permissions |
@@ -696,7 +697,7 @@ namespace Nino\Modules\Hello {
 - `summary( &$appData )` answers the Dashboard a tile: `{ value, label }`, or `{ tiles: [ … ] }` with
   rich tiles - each a `key` (a lower-case slug, which with the panel names the tile), a `label`, a
   `count` and, as it needs them, a `kind`, an `action`, `figures`, `rows`, a `series`, `options` and a
-  `perm`. Only the labels of a tile, its action, its more and its figures may be fill keys; the
+  `perm`. Only the labels of a tile, its action, its more, its figures and its options may be fill keys; the
   values, counts and fields of a row are always literal text. The shape and its limits are in
   [the tiles of a panel](_admin.md#the-tiles-of-a-panel).
 
