@@ -1342,7 +1342,7 @@ to the script on the shell root (`data-work-locale`, `data-native-locale` and th
 languages in `data-locales`), and `Nino.admin.workLocale` is the one source of it: `current`
 is the code, `native` the language the project's own words are in, and it starts as that. It is
 not the language the workbench is drawn in - that is the interface language, which the picker of
-the settings menu sets (`\Nino\Admin\Admin::sessionLocale()`) - and the two are never called
+the account menu sets (`\Nino\Admin\Admin::sessionLocale()`) - and the two are never called
 by one name: "Edit content in" and "Interface language".
 
 A view reads `current` whenever it draws, and follows the language where one of its levels is

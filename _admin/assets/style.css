@@ -440,7 +440,6 @@ a {
 
 :where(.nino-admin) .nino-admin-rail-user {
 	justify-content: flex-end;
-	gap: var(--nino-admin-space-5);
 	min-width: 0;
 	color: var(--nino-admin-rail-muted);
 	font-size: var(--nino-admin-text-sm);
@@ -4443,13 +4442,16 @@ a {
 		box-shadow: none;
 	}
 
+	/* The account is the last row of the rail, under the list */
 	.nino-admin .nino-admin-rail-user {
-		padding: var(--nino-admin-space-1) var(--nino-admin-space-3) .1rem var(--nino-admin-space-8);
-		border-color: var(--nino-admin-rail-border);
-		background: var(--editor-bg);
+		flex: 0 0 auto;
+		flex-direction: column;
+		align-items: stretch;
+		justify-content: flex-start;
+		gap: var(--nino-admin-space-1);
+		padding-top: var(--nino-admin-space-4);
+		border-top: 1px solid var(--nino-admin-rail-border);
 		color: var(--nino-admin-rail-muted);
-		margin: 0 calc( var(--nino-admin-space-6) * -1 );
-		justify-content: space-between;
 	}
 
 	.nino-admin .nino-admin-rail-danger {
@@ -4658,8 +4660,10 @@ a {
 	}
 
 	/* Folded, the rail is a column of icons: the brand mark, the fold button
-	   and one icon per panel. Everything that needs words - the account row,
-	   the group headings, the labels - waits for the unfold */
+	   and one icon per panel. Everything that needs words - the name, the
+	   group headings, the labels - waits for the unfold; what has a name of
+	   its own that is read out stays and keeps to its icon (the account and
+	   the link to the website, in the rules of #admin-page-wrap below) */
 	.nino-admin-shell--folded {
 		grid-template-columns: var(--nino-admin-rail-folded-width) minmax(0, 1fr);
 	}
@@ -4669,7 +4673,7 @@ a {
 		padding-left: var(--nino-admin-space-3);
 	}
 
-	.nino-admin-shell--folded :is(.nino-admin-brand-copy, .nino-admin-rail-user, .nino-admin-nav-group) {
+	.nino-admin-shell--folded .nino-admin-nav-group {
 		display: none;
 	}
 
@@ -4690,7 +4694,7 @@ a {
 
 	/* The chip keeps to its first letter, in a round of its own: its word is
 	   read out as it was, and the letter is not (the empty alternative) */
-	.nino-admin-shell--folded .nino-admin-rail-user > .nino-admin-mode-chip {
+	.nino-admin-shell--folded .nino-admin-rail-head > .nino-admin-mode-chip {
 		display: grid;
 		place-items: center;
 		align-self: center;
@@ -4701,11 +4705,11 @@ a {
 		font-size: 0;
 	}
 
-	.nino-admin-shell--folded .nino-admin-rail-user > .nino-admin-mode-chip:empty {
+	.nino-admin-shell--folded .nino-admin-rail-head > .nino-admin-mode-chip:empty {
 		display: none;
 	}
 
-	.nino-admin-shell--folded .nino-admin-rail-user > .nino-admin-mode-chip::before {
+	.nino-admin-shell--folded .nino-admin-rail-head > .nino-admin-mode-chip::before {
 		content: attr(data-initial);
 		content: attr(data-initial) / "";
 		font-size: var(--nino-admin-text-xs);
@@ -7397,9 +7401,9 @@ a {
 	gap: var(--nino-admin-space-4);
 	min-width: 0;
 }
-/*	On the desktop the head of the rail is the brand row: the account block
- *	under it is the first thing in the rail's body, not part of the head, and
- *	it starts at the line that closes the brand row, with no space between. The
+/*	On the desktop the head of the rail is the brand row: the notice of the site
+ *	and the chip of the mode under it are the first things in the rail's body, not
+ *	part of the row, and they start at the line that closes the brand row. The
  *	row is as high as a panel's head and closed by the same line, bled through
  *	the padding of the rail and of its head to both edges, so that the two
  *	lines are one line across the workbench (see the head of a panel above).
@@ -7432,15 +7436,110 @@ a {
 	#admin-page-wrap.nino-admin-shell--folded .nino-admin-rail-head {
 		margin-bottom: var(--nino-admin-space-3);
 	}
+	/* The link to the website stands over the fold button, the order the Tab key has them in */
 	#admin-page-wrap.nino-admin-shell--folded .nino-admin-rail-toggle {
+		top: calc(var(--nino-admin-head-height) + .25rem + var(--nino-admin-control-icon) + var(--nino-admin-space-2));
+	}
+	/*	Folded, the link to the website is an icon over the fold button, in the same
+	 *	column and fixed to it as that is (the brand row stays as high as a panel's
+	 *	head and holds the mark alone); the word is out of sight and the link keeps
+	 *	its name. The name of the project is out as the words of the brand are */
+	#admin-page-wrap.nino-admin-shell--folded .nino-admin-brand-copy {
+		position: static;
+	}
+	/* The two icons are fixed to the column under the brand row: what follows them stands under both */
+	#admin-page-wrap.nino-admin-shell--folded .admin-brand {
+		margin-bottom: calc(var(--nino-admin-space-1) + 2 * var(--nino-admin-control-icon) + 2 * var(--nino-admin-space-2));
+	}
+	#admin-page-wrap.nino-admin-shell--folded .nino-admin-brand-copy > strong {
+		display: none;
+	}
+	#admin-page-wrap.nino-admin-shell--folded #admin-user-follow {
+		position: absolute;
+		left: 1rem;
 		top: calc(var(--nino-admin-head-height) + .25rem);
+		justify-content: center;
+		width: var(--nino-admin-control-icon);
+		height: var(--nino-admin-control-icon);
+		border-radius: var(--editor-radius-sm);
+	}
+	#admin-page-wrap.nino-admin-shell--folded #admin-user-follow svg {
+		display: block;
+	}
+	#admin-page-wrap.nino-admin-shell--folded #admin-user-follow:hover {
+		background: var(--nino-admin-rail-hover);
+		color: var(--editor-text);
+		text-decoration: none;
+	}
+	#admin-page-wrap.nino-admin-shell--folded #admin-user-follow > span {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	/*	The chip stands under the head, at the left of the rail, under the notice
+	 *	where there is one; folded it is the round of the rule of the design system,
+	 *	in the middle of the column */
+	#admin-page-wrap .nino-admin-rail-head > .nino-admin-mode-chip {
+		margin: var(--nino-admin-space-4) 0 0;
+	}
+	#admin-page-wrap:not(.nino-admin-shell--folded) .nino-admin-rail-head > .nino-admin-mode-chip {
+		align-self: flex-start;
 	}
 }
-/*	On a phone the brand and the account share one row, and the address is what
- *	gives way: the brand keeps the room of its words */
-@media (max-width: 38rem) {
+/*	Below the sidebar the rail is a bar: the brand at its left and the account at
+ *	its right end, one row, and under them, each the width of the bar, the notice
+ *	of the site, the chip of the mode and the list - the phone's select. The head
+ *	gives its children to the grid of the bar (display: contents), so that the
+ *	notice and the chip are rows of the bar and not of the head, whose height the
+ *	account would follow. A row that has nothing in it takes no room: the margins
+ *	of what is in it make the space, not the gap of the grid. The bar is never
+ *	wider than the window, because the name is what gives way and the button of
+ *	the account is bound to a share of the window (at 320px with a name of sixty
+ *	characters, too).
+ *
+ *	The account is the last element of the rail, as on the desktop, and stands at
+ *	the top right of the grid: the Tab key reaches it after the select, which is
+ *	under it. A stand in the DOM before the list would put it before the list on
+ *	the desktop, where it is the foot; the order of the DOM is that of the desktop
+ *	and the one place where the eye and the Tab key differ is this one */
+@media (max-width: 63.999rem) {
+	#admin-page-wrap .nino-admin-rail {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: start;
+		column-gap: var(--nino-admin-space-5);
+		row-gap: 0;
+	}
+	#admin-page-wrap .nino-admin-rail-head {
+		display: contents;
+	}
 	#admin-page-wrap .nino-admin-rail-head > .admin-brand {
-		flex-shrink: 0;
+		grid-column: 1;
+		grid-row: 1;
+	}
+	#admin-page-wrap .nino-admin-rail-user {
+		grid-column: 2;
+		grid-row: 1;
+		align-self: center;
+	}
+	#admin-page-wrap .nino-admin-rail-head > #admin-rail-notice {
+		grid-column: 1 / -1;
+		grid-row: 2;
+		margin-top: var(--nino-admin-space-4);
+	}
+	#admin-page-wrap .nino-admin-rail-head > .nino-admin-mode-chip {
+		grid-column: 1 / -1;
+		grid-row: 3;
+		justify-self: start;
+		margin: var(--nino-admin-space-4) 0 0;
+	}
+	#admin-page-wrap .nino-admin-nav {
+		grid-column: 1 / -1;
+		grid-row: 4;
+		margin-top: var(--nino-admin-space-4);
 	}
 }
 /*	The notice that the site shows its maintenance page (see the Maintenance
@@ -7448,9 +7547,8 @@ a {
  *	warning colours of the notice above a panel - an amber bar and a tint, and
  *	the sentence as well, the colour is never the only signal. A site online
  *	leaves the slot empty and the slot takes no room. On the top bar below 64rem
- *	the head wraps only while the slot holds the notice, which is then a row of
- *	its own under the brand and the account (with the slot empty the head is
- *	one row, as it is without this block); folded, it is the icon alone in a
+ *	the notice is a row of its own under the brand and the account, the width
+ *	of the bar (see the grid of the bar above); folded, it is the icon alone in a
  *	square, and the sentence is still its name (the label is read out, see .nino-admin-nav-label) */
 #admin-rail-notice:empty {
 	display: none;
@@ -7483,21 +7581,11 @@ a {
 	display: inline-grid;
 	color: var(--editor-orange-ink);
 }
-@media (max-width: 63.999rem) {
-	#admin-page-wrap .nino-admin-rail-head:has(> #admin-rail-notice:not(:empty)) {
-		flex-wrap: wrap;
-		row-gap: var(--nino-admin-space-4);
-	}
-}
 @media (min-width: 64rem) {
 	#admin-page-wrap .nino-admin-rail-head > #admin-rail-notice {
 		order: 0;
 		flex: 0 0 auto;
 		margin-top: var(--nino-admin-space-4);
-	}
-	/* The fold button is fixed to the column under the brand mark: the notice stands under it */
-	#admin-page-wrap.nino-admin-shell--folded .nino-admin-rail-head > #admin-rail-notice {
-		margin-top: calc(var(--nino-admin-space-8) + var(--nino-admin-space-5));
 	}
 	#admin-page-wrap.nino-admin-shell--folded #admin-rail-notice > .nino-admin-rail-notice-link {
 		justify-content: center;
@@ -7507,41 +7595,58 @@ a {
 		border-inline-start-width: 1px;
 	}
 }
-#admin-user-email {
+/*	The link to the website, the second line of the head under the name of the
+ *	project: the window it opens is the follow window (see templates/page-follow.tpl).
+ *	Its word is its name; on a folded rail the word is out of sight and not out of
+ *	the tree, and the symbol before it is the link (see the folded rail below) */
+#admin-user-follow {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--nino-admin-space-2);
+	max-width: 100%;
+	min-width: 0;
+	min-height: var(--nino-admin-control-icon-small);
+	color: var(--nino-admin-rail-muted);
+	font-size: var(--nino-admin-text-xs);
+	font-weight: var(--nino-admin-weight-medium);
+	line-height: 1.2;
+	text-decoration: none;
+}
+#admin-user-follow:hover {
+	color: var(--editor-blue);
+	text-decoration: underline;
+}
+/*	The symbol is the link where the rail is folded and the word is out of sight;
+ *	where the word shows, it is the link */
+#admin-user-follow svg {
+	display: none;
+	flex: 0 0 auto;
+	width: 16px;
+	height: 16px;
+}
+#admin-user-follow > span {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-/*	The two actions of the block are icons: the window of the website (see
- *	templates/page-follow.tpl) and "Log out", each named by its aria-label. The
- *	title of "Log out" is its word, the title of the window says what it does,
- *	for a mouse. They are a box of the size of the settings button
- *	beside them, the icon painted in the middle of it, and the hover is the
- *	soft surface that button has; "Log out" keeps its red on the icon */
-#admin-user-follow,
-#admin-user-logout {
-	display: inline-grid;
-	flex: 0 0 auto;
-	place-items: center;
-	width: 2rem;
-	height: 2rem;
-	min-width: var(--nino-admin-control-icon-small);
-	min-height: var(--nino-admin-control-icon-small);
-	border-radius: var(--editor-radius-sm);
+/*	The name of the project is one line: where the head has no room for it, it
+ *	ends in an ellipsis (its title holds the whole name), and the head is never
+ *	wider than the rail or, on a phone, than the window - what gives way is the
+ *	name, and the mark, the link and the button of the account keep their room */
+#admin-page-wrap .nino-admin-rail-head > .admin-brand,
+#admin-page-wrap .nino-admin-brand-copy {
+	min-width: 0;
 }
-#admin-user-follow:hover {
-	background: var(--editor-blue-soft);
-	text-decoration: none;
+#admin-page-wrap .nino-admin-brand-copy {
+	flex: 1 1 auto;
+	max-width: 100%;
 }
-#admin-user-logout:hover:not(:disabled) {
-	background: var(--editor-red-soft);
-	text-decoration: none;
-}
-#admin-user-follow svg,
-#admin-user-logout svg {
-	width: 16px;
-	height: 16px;
+#admin-page-wrap .nino-admin-brand-copy > strong {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 /*	What gives way to a narrow place stays for a screen reader (the rule of
  *	.nino-admin-sr-only, once for everything here that does): the label of the
@@ -7569,71 +7674,145 @@ a {
  *	Open/closed is the same .admin-hidden utility every drill-down uses. */
 #admin-nav-ui {
 	position: relative;
-	flex: 0 0 auto;
+	min-width: 0;
 }
-/*	One box for the two bar controls, whatever icon is inside them: the gear
- *	draws at 16px and the theme toggle at 24px, and a button sized by its own
- *	glyph would make the pair different sizes and the theme toggle change
- *	height with the theme it is showing. The box is the hit area, the icon is
- *	only what is painted in the middle of it */
-#admin-nav-ui-toggle, #admin-theme-toggle {
-	display: grid;
-	place-items: center;
-	width: 2rem;
-	height: 2rem;
-	min-height: 0;
-	padding: 0;
-	flex: 0 0 auto;
+/*	The account is one button, a row of the round with the first letter of the
+ *	address, the address and a chevron that points the way the menu opens. The
+ *	box is the hit area, whatever is inside it: a target of 24px (WCAG 2.2 SC
+ *	2.5.8), as the three buttons of the appearance are (one rule for both). Its
+ *	name is the address, which is its text: it has no label of its own, and
+ *	where the rail is folded the address is out of sight and not out of the tree */
+#admin-nav-ui-toggle,
+#admin-appearance button {
+	min-width: var(--nino-admin-control-icon-small);
+	min-height: var(--nino-admin-control-icon-small);
+}
+#admin-nav-ui-toggle {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: var(--nino-admin-space-4);
+	width: 100%;
+	padding: var(--nino-admin-space-2) var(--nino-admin-space-3);
 	border-radius: var(--editor-radius-sm);
 	background: transparent;
 	box-shadow: none;
-	font-size: var(--nino-admin-text-lg);
-	line-height: 1;
+	color: var(--nino-admin-rail-text);
+	font-size: var(--nino-admin-text-sm);
+	font-weight: var(--nino-admin-weight-medium);
+	line-height: 1.2;
+	text-align: start;
 }
-#admin-nav-ui-toggle:hover:not(:disabled), #admin-theme-toggle:hover:not(:disabled) {
+#admin-nav-ui-toggle:hover:not(:disabled) {
 	background: var(--editor-blue-soft);
 }
-/*	Three icons, one visible: the one the current theme state means. All three
- *	are laid out the same way - an svg left at its inline default sits on the
- *	text baseline and would give the button a different height than the two
- *	that are blocks */
-#admin-theme-toggle .admin-theme-toggle-system {
-	display:block;
+#admin-user-email {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
-#admin-theme-toggle .admin-theme-toggle-dark,
-#admin-theme-toggle .admin-theme-toggle-light,
-body.theme-light #admin-theme-toggle .admin-theme-toggle-system,
-body.theme-dark #admin-theme-toggle .admin-theme-toggle-system {
-	display:none;
+#admin-nav-ui-toggle .admin-user-initial {
+	display: grid;
+	flex: 0 0 auto;
+	place-items: center;
+	width: var(--nino-admin-control-icon);
+	height: var(--nino-admin-control-icon);
+	border-radius: var(--nino-admin-radius-pill);
+	background: var(--editor-blue-soft);
+	box-shadow: inset 0 0 0 1px var(--editor-blue);
+	color: var(--editor-text);
+	font-size: var(--nino-admin-text-sm);
+	font-weight: var(--nino-admin-weight-strong);
+	line-height: 1;
 }
-body.theme-light #admin-theme-toggle .admin-theme-toggle-light,
-body.theme-dark #admin-theme-toggle .admin-theme-toggle-dark {
-	display:block;
+#admin-nav-ui-toggle .admin-user-chevron {
+	flex: 0 0 auto;
+	width: 16px;
+	height: 16px;
+	color: var(--nino-admin-rail-muted);
+	transition: transform .15s ease;
 }
-#admin-nav-ui-toggle svg {
-	width:16px;
-	height:16px;
+#admin-nav-ui-toggle[aria-expanded="true"] .admin-user-chevron {
+	transform: rotate(180deg);
 }
-#admin-theme-toggle svg {
-	margin: 4px;
-}
-
+/*	The menu of the account opens from the button: upwards over the list on the
+ *	rail's foot - on a phone downwards from the bar, see the rules of the widths -
+ *	and is never higher than the window. Its rows are a column: the appearance,
+ *	the languages, and the way out, which is the last and red */
 #admin-nav-ui-menu {
 	position: absolute;
-	top: 100%;
+	bottom: calc(100% + var(--nino-admin-space-2));
+	left: 0;
 	right: 0;
 	z-index: 20;
 	display: flex;
-	align-items: center;
-	gap: var(--nino-admin-space-3);
-	margin-top: var(--nino-admin-space-2);
-	padding: var(--nino-admin-space-3) var(--nino-admin-space-5);
+	flex-direction: column;
+	gap: var(--nino-admin-space-5);
+	max-height: calc(100dvh - 2 * var(--nino-admin-space-6));
+	overflow-y: auto;
+	padding: var(--nino-admin-space-5);
 	border: 1px solid var(--editor-border);
 	border-radius: var(--editor-radius-sm);
 	background: var(--editor-bg-elevated);
 	box-shadow: var(--editor-shadow);
 }
-/*	Same flat reset as the theme toggle, so it reads as one family of small bar
+/*	The appearance is three buttons of one group, the one that is on filled
+ *	(aria-pressed, in the rule of .nino-admin-chip) */
+#admin-appearance {
+	display: flex;
+	flex-direction: column;
+	gap: var(--nino-admin-space-1);
+	min-width: 0;
+}
+#admin-appearance-label {
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-xs);
+	line-height: 1.2;
+}
+#admin-appearance .admin-appearance-choices {
+	display: flex;
+	gap: var(--nino-admin-space-2);
+}
+#admin-appearance button {
+	flex: 1 1 0;
+	padding-inline: var(--nino-admin-space-2);
+	border: 1px solid var(--editor-border);
+	box-shadow: none;
+	color: var(--editor-text);
+}
+#admin-appearance button[aria-pressed="true"] {
+	border-color: var(--editor-blue);
+}
+/*	The way out: a word and a symbol, red, on a row of its own that spans the
+ *	menu to its edges under a hairline */
+#admin-user-logout {
+	display: flex;
+	align-items: center;
+	gap: var(--nino-admin-space-4);
+	min-height: var(--nino-admin-control-small);
+	padding: var(--nino-admin-space-4) var(--nino-admin-space-5);
+	border-radius: 0 0 var(--editor-radius-sm) var(--editor-radius-sm);
+	background: transparent;
+	box-shadow: none;
+	color: var(--editor-red-ink);
+	font-size: var(--nino-admin-text-sm);
+	text-align: start;
+}
+#admin-nav-ui-menu > #admin-user-logout {
+	margin: 0 calc(var(--nino-admin-space-5) * -1) calc(var(--nino-admin-space-5) * -1);
+	border-top: 1px solid var(--editor-separator);
+}
+#admin-user-logout:hover:not(:disabled) {
+	background: var(--editor-red-soft);
+}
+#admin-user-logout svg {
+	flex: 0 0 auto;
+	width: 16px;
+	height: 16px;
+}
+/*	A flat reset, so it reads as one family of small bar
  *	controls rather than a form field - and stays compact no matter how many
  *	locales are configured. Its indicator is set in this file's nino.local
  *	section: the design system owns the form-field chevron, this is a bar
@@ -7704,47 +7883,38 @@ body.theme-dark #admin-theme-toggle .admin-theme-toggle-dark {
 /* ------------------------------------------------------- Desktop app shell */
 
 /*	The rail+pane grid, the rail surface, the vertical nav and the pane all come
- *	from .nino-admin-shell--rail in the design system. Only the user block's own
- *	wrapping is local. */
+ *	from .nino-admin-shell--rail in the design system. Only the account's own
+ *	places are local. */
 
 @media (min-width: 64rem) {
-	#admin-user {
-		flex-wrap: wrap;
-		justify-content: flex-start;
-		gap:0;
-		padding: var(--nino-admin-space-3) var(--nino-admin-space-5) var(--nino-admin-space-1) var(--nino-admin-space-8)
-	}
-	#admin-user-email {
-		flex: 1 0 100%;
-		/* The focus ring of the icons under it does not touch the box */
-		margin-bottom: var(--nino-admin-space-2);
-		font-size: var(--nino-admin-text-xs);
-	}
-	/*	The icons stand under the address, in the same place whichever mode the
-	 *	project is in, and the word of the mode, where there is one, at the
-	 *	other end of the row. The menu opens towards the pane from the settings
-	 *	button, which is no longer the last thing in the row */
-	#admin-nav-ui-menu {
-		top: calc(100% + .25rem);
-		right: auto;
-		left: -.25rem;
-	}
-	/*	The language the content is edited in stands under the icons, a row of
-	 *	its own, while the rail is open; folded, and on a phone, the settings
-	 *	menu has it */
+	/*	The language the content is edited in stands under the address of the
+	 *	account, in the line of the address (the width of the round and the gap
+	 *	are the room before it), while the rail is open; folded, and on a phone,
+	 *	the menu has it - one choice to see at a time */
 	#admin-page-wrap:not(.nino-admin-shell--folded) #admin-user .nino-admin-worklocale--rail {
 		display: flex;
-		flex: 1 0 100%;
-		margin-top: var(--nino-admin-space-2);
+		padding-inline-start: calc(var(--nino-admin-space-3) + var(--nino-admin-control-icon) + var(--nino-admin-space-4));
 	}
 	#admin-page-wrap:not(.nino-admin-shell--folded) .nino-admin-worklocale--menu {
 		display: none;
 	}
-	/*	Folded, the menu opens beside the column of icons, over the pane, and not over the icons below the button */
+	/*	The menu opens upwards from the foot of the rail, and the chevron points up
+	 *	where it is shut and down where it is open */
+	#admin-nav-ui-toggle .admin-user-chevron {
+		transform: rotate(180deg);
+	}
+	#admin-nav-ui-toggle[aria-expanded="true"] .admin-user-chevron {
+		transform: none;
+	}
+	/*	Folded, the menu opens beside the column of icons, over the pane, from the
+	 *	foot of the column upwards */
 	#admin-page-wrap.nino-admin-shell--folded #admin-nav-ui-menu {
-		top: 0;
+		bottom: 0;
 		left: calc(100% + var(--nino-admin-space-3));
-		margin-top: 0;
+		right: auto;
+		width: max-content;
+		min-width: 14rem;
+		max-width: calc(100vw - var(--nino-admin-rail-folded-width) - 2 * var(--nino-admin-space-6));
 	}
 	/*	Folded (see Nino.admin.rail in script.js), the brand row stacks: the
 	 *	mark above the fold button, both centred in the icon column */
@@ -7752,23 +7922,27 @@ body.theme-dark #admin-theme-toggle .admin-theme-toggle-dark {
 		flex-direction: column;
 		gap: var(--nino-admin-space-3);
 	}
-	/*	The account block waits for the unfold, and three things in it stay, one
-	 *	under the other in the middle of the column: the icon of the window of
-	 *	the website, the settings button - its menu holds the language of the
-	 *	content beside the one of the interface, which the rail has no room for
-	 *	here - and in development the letter of the mode */
+	/*	What the account keeps on a folded rail is its round, centred in the
+	 *	column: the address is out of sight and keeps naming the button */
 	#admin-page-wrap.nino-admin-shell--folded #admin-user {
-		display: flex;
-		flex-direction: column;
-		flex-wrap: nowrap;
 		align-items: center;
-		gap: var(--nino-admin-space-1);
 		margin: 0;
-		/* Under the fold button, which is fixed to the column below the brand mark */
-		padding: var(--nino-admin-space-legend) 0 var(--nino-admin-space-2);
-		background: none;
+		padding: var(--nino-admin-space-3) 0 var(--nino-admin-space-2);
 	}
-	#admin-page-wrap.nino-admin-shell--folded #admin-user > :not(#admin-user-follow, #admin-mode-chip, #admin-nav-ui) {
+	#admin-page-wrap.nino-admin-shell--folded #admin-nav-ui-toggle {
+		justify-content: center;
+		width: auto;
+		padding: var(--nino-admin-space-1);
+	}
+	#admin-page-wrap.nino-admin-shell--folded #admin-user-email {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+	#admin-page-wrap.nino-admin-shell--folded #admin-nav-ui-toggle .admin-user-chevron {
 		display: none;
 	}
 }
@@ -7808,7 +7982,7 @@ body.theme-dark #admin-theme-toggle .admin-theme-toggle-dark {
 
 /* The language content is edited in (Nino.admin.workLocale) is a choice of
    the same kind as the interface language and looks like it: a word and a flat
-   dropdown, in the account area of the rail and in the settings menu. Below the
+   dropdown, at the foot of the rail and in the account menu. Below the
    sidebar breakpoint and folded the rail's one is out of the way */
 #admin-page-wrap .nino-admin-worklocale {
 	display: flex;
@@ -7850,13 +8024,37 @@ body.theme-dark #admin-theme-toggle .admin-theme-toggle-dark {
 	outline: 2px solid var(--editor-blue);
 	outline-offset: 2px;
 }
-/* Two labelled choices side by side in the menu give way to a narrow screen: the menu is as wide as they are, its place is
-   only as wide as the button it opens from */
-#admin-nav-ui-menu {
-	flex-wrap: wrap;
-	align-items: flex-end;
-	width: max-content;
-	max-width: calc(100vw - 2 * var(--nino-admin-space-6));
+/* Below the sidebar the menu opens downwards from the account at the right end of the bar, as wide as its rows need and never wider than the window;
+   the button of the account is bound to a share of the window, whatever the address is */
+@media (max-width: 63.999rem) {
+	#admin-nav-ui-toggle {
+		width: auto;
+		max-width: min(14rem, 45vw);
+	}
+	#admin-nav-ui-menu {
+		top: calc(100% + var(--nino-admin-space-2));
+		bottom: auto;
+		left: auto;
+		right: 0;
+		width: max-content;
+		min-width: 14rem;
+		max-width: calc(100vw - 2 * var(--nino-admin-space-6));
+	}
+}
+/* On the narrowest windows the account is its round and its chevron, and the room goes to the name of the project; the address is out of sight and
+   keeps naming the button. Measured at 320px with a name of sixty characters: the link under the name was cut after ten */
+@media (max-width: 23.999rem) {
+	#admin-nav-ui-toggle {
+		padding: var(--nino-admin-space-1);
+	}
+	#admin-user-email {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
 }
 
 /* The badge of the language in a context bar keeps its size when the bar is narrow */

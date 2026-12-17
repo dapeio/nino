@@ -36,7 +36,7 @@
 		// Where the page last shown is kept, in this browser
 		URI_KEY : 'nino-admin-follow-uri',
 
-		// Where the workbench keeps its theme (see Nino.admin.theme in script.js)
+		// Where the workbench keeps its theme (see Nino.admin.appearance in script.js)
 		THEME_KEY : 'nino-admin-theme',
 
 		_dir : '',

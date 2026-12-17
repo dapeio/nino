@@ -190,13 +190,15 @@ function ringOf( body ) {
 // their beginning
 check( 'the list action bar wraps, so a long action label cannot be pushed off a phone screen',
 	/\.nino-admin-list-actions \{[^}]*flex-wrap: wrap;/s.test( sharedCss ) );
-// The two bar controls in the account row are one hit area each, not one
-// glyph each: sized by the button, so the pair cannot drift apart and the
-// theme toggle cannot change height with the theme it is showing
-// One rule for both ids, a width and a height of their own, each a target of at least 24 px (WCAG 2.2 SC 2.5.8)
-const railButtons = ruleBody( workbenchCss, '#admin-nav-ui-toggle, #admin-theme-toggle' );
-check( 'the rail\'s icon buttons share one box, independent of the icon inside them: one rule gives both a width and a height of 24 px or more',
-	[ 'width', 'height' ].every( property => lengthPx( ( new RegExp( '(?:^|[;{\\s])'+ property+ ':\\s*([^;]+);' ).exec( railButtons ) ?? [ '', '' ] )[1] ) >= 24 ) );
+// The account button and the three buttons of the appearance are one hit area each, sized by the button and not by what is in it, and a target of at
+// least 24 px (WCAG 2.2 SC 2.5.8): one rule gives all four a minimum width and a minimum height, as tokens whose value the stylesheet itself declares
+const railButtons = ruleBody( workbenchCss, '#admin-nav-ui-toggle,\n#admin-appearance button' );
+const tokenPx = function( value ) {
+	const token = /^var\((--[a-z-]+)\)$/.exec( String( value ).trim() );
+	return token === null ? NaN : lengthPx( ( new RegExp( '\\s'+ token[1]+ ':\\s*([^;]+);' ).exec( css ) ?? [ '', '' ] )[1] );
+};
+check( 'the account button and the buttons of the appearance are one box, independent of what is inside them: one rule gives them a minimum width and a minimum height of 24 px or more',
+	[ 'min-width', 'min-height' ].every( property => tokenPx( ( new RegExp( '(?:^|[;{\\s])'+ property+ ':\\s*([^;]+);' ).exec( railButtons ) ?? [ '', '' ] )[1] ) >= 24 ) );
 // The pane's head is the pane's own bar, not a title floating in the
 // content: the context bar's surface, edge to edge, closing at the top. The
 // name brings no margin of its own, so the row's padding is the one spacing
@@ -388,9 +390,9 @@ check( 'a clickable table row draws its own ring, inside the row the scroller wo
 	check( 'every ring of the focus named here reads 3:1 on the page and on a card, in both schemes'+ ( faint.length ? ' - '+ faint.join(', ') : '' ), faint.length === 0 );
 
 	// What a screen reader is given, and what a phone is given
-	const foldedHidden = /\.nino-admin-shell--folded :is\(([^)]*)\) \{[^}]*display: none;/.exec( sharedCss );
+	const foldedHidden = Array.from( sharedCss.matchAll( /\.nino-admin-shell--folded ([^{]*) \{[^}]*display: none;/g ) );
 	check( 'a folded rail does not take the label of its links out of the accessibility tree: it is hidden the way .nino-admin-sr-only hides, and display: none is for the rest',
-		foldedHidden !== null && foldedHidden[1].includes('nino-admin-nav-label') === false && /\.nino-admin-shell--folded \.nino-admin-nav-label \{[^}]*clip-path: inset\(50%\);/s.test( sharedCss ) );
+		foldedHidden.length > 0 && foldedHidden.every( rule => rule[1].includes('nino-admin-nav-label') === false ) && /\.nino-admin-shell--folded \.nino-admin-nav-label \{[^}]*clip-path: inset\(50%\);/s.test( sharedCss ) );
 	check( 'the strip of tabs in a pane\'s head and the toolbar of a rich text field wrap - at 390 px neither lets the page scroll sideways, and neither cuts a tab off at the edge of a strip',
 		/> \.admin-panel-head > \.admin-panel-tabs \{[^}]*flex-wrap: wrap;/s.test( workbenchCss ) && !/> \.admin-panel-head > \.admin-panel-tabs \{[^}]*overflow-x:/s.test( workbenchCss ) && /\.nino-admin-richtext-toolbar \{[^}]*flex-wrap: wrap;/s.test( sharedCss ) );
 }
@@ -401,7 +403,7 @@ check( 'a clickable table row draws its own ring, inside the row the scroller wo
 	const loginTemplate = fs.readFileSync( path.join( __dirname, '../_admin/templates/page-login.tpl' ), 'utf8' );
 	check( 'the workbench opens with a link past the rail, the first element of the shell, to the main landmark - which is no target of the focus until the link is followed: one that was would take it from a click on any text in the pane',
 		/<div id="admin-page-wrap"[^>]*>\s*<a class="nino-admin-skip" href="#admin-content-wrap">\[\[\/_admin\/label\/skip\]\]<\/a>\s*<aside/.test( indexTemplate ) && /<main id="admin-content-wrap"(?![^>]*tabindex)[^>]*>/.test( indexTemplate ) );
-	check( 'the settings menu is a disclosure - aria-expanded on its button - and promises no menu widget',
+	check( 'the account menu is a disclosure - aria-expanded on its button - and promises no menu widget',
 		/id="admin-nav-ui-toggle"[^>]*aria-expanded="false"/.test( indexTemplate ) && indexTemplate.includes('aria-haspopup') === false );
 	check( 'the login form is the content of a main landmark', /<main>\s*<form id="form-login"[\s\S]*<\/form>\s*<\/main>/.test( loginTemplate ) );
 }

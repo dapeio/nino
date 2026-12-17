@@ -54,6 +54,15 @@ namespace Nino\Admin {
 		// names and the one it remembers
 		public const string FOLLOW_PATH = '/^\/(?!\/)(?!_admin(?:[\/?#]|$))[^\s<>"\'\\\\\x00-\x1f\x7f]*$/iD';
 
+		// What the head of the rail names when the project has no name of its
+		// own: the product. The setup wizard writes PLACEHOLDER_NAME as the name
+		// of a project that was given none (install/library/base/text/global.php),
+		// and the shell takes that word for no name at all. The word is copied
+		// here and not read from the wizard's file, since a delivery drops the
+		// wizard's directory once the project is set up
+		public const string PLACEHOLDER_NAME = 'Your Company';
+		public const string PRODUCT_NAME = 'Nino';
+
 		/*	The language switchers, the fragments this class renders itself -
 			declared once rather than concatenated inside _localePickerHtml().
 			Being a property is the point: a project that wants a different
@@ -71,7 +80,7 @@ namespace Nino\Admin {
 				'localepicker'	=> '<select id="admin-localepicker" aria-label="[[/_admin/label/language]]">[[content]]</select>',
 				'locale-option'	=> '<option value="?locale=[[locale]]"[[selected]]>[[label]]</option>',
 				// The choice of the language content is edited in (see contentLocale()),
-				// once in the account area of the rail and once in the settings menu,
+				// once at the foot of the rail and once in the account menu,
 				// each with its word: the stylesheet shows the one that fits the rail's
 				// state, and Nino.admin.workLocale fills both with the same options
 				'worklocale-rail'	=> '<div class="nino-admin-worklocale nino-admin-worklocale--rail"><label for="admin-worklocale-rail">[[/_admin/label/worklocale]]</label><select id="admin-worklocale-rail" data-worklocale></select></div>',
@@ -296,6 +305,8 @@ namespace Nino\Admin {
 				'[[/_admin/worklocale/current]]'	=> self::contentLocale( $appData ),
 				'[[/_admin/worklocale/native]]'		=> \Nino\Locales::getNativeLocale( $appData ),
 				'[[/_admin/worklocale/locales]]'	=> str_replace( '[', '&#91;', htmlspecialchars( json_encode( $workLocales, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) ?: '[]', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ) ),
+				'[[/_admin/project/name]]'				=> self::_projectName( $appData ),
+				'[[/_admin/user/initial]]'				=> self::_userInitial( $appData ),
 				'[[/_admin/worklocale/rail]]'			=> count( $workLocales ) > 1 ? self::$html['worklocale-rail'] : '',
 				'[[/_admin/worklocale/menu]]'			=> count( $workLocales ) > 1 ? self::$html['worklocale-menu'] : '',
 				'[[/_admin/nav]]'						=> self::navHtml( $appData ),
@@ -1174,6 +1185,47 @@ namespace Nino\Admin {
 			}
 
 			return str_replace( '[[content]]', $options, self::$html['localepicker'] );
+		}
+
+		/**
+		 *	The name the head of the rail gives the project: the name of the company
+		 *	in the language the workbench speaks, the text the title of the page
+		 *	takes as well. A project with no name - or with the word the setup wizard
+		 *	writes for none (PLACEHOLDER_NAME) - is called by the product's name.
+		 *
+		 *	The text is kept without tags and with its quotes as entities (see
+		 *	\Nino\Text::saveBatch()), so it is read as text first and escaped once,
+		 *	for the place it stands in, as every other fill of the shell is
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	string										Escaped for text and for an attribute, with its '[' as an entity
+		 */
+		private static function _projectName( array &$appData ): string {
+
+			$name = \Nino\Html::getFills( $appData )['[[/project/company/general/name]]'] ?? '';
+			$name = is_string( $name ) === true ? trim( html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) : '';
+
+			if( $name === '' || $name === self::PLACEHOLDER_NAME )
+				$name = self::PRODUCT_NAME;
+
+			return str_replace( '[', '&#91;', htmlspecialchars( $name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ) );
+		}
+
+		/**
+		 *	The first character of the mail address of the account that is signed
+		 *	in, in capitals: what the round of the account's button says
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	string										Escaped for text, with its '[' as an entity
+		 */
+		private static function _userInitial( array &$appData ): string {
+
+			$user		= \Nino\Auth::getCurrentUser( $appData );
+			$mail 	= $user !== false ? (string) ( $user['mail'] ?? '' ) : '';
+
+			return str_replace( '[', '&#91;', htmlspecialchars( mb_strtoupper( mb_substr( $mail, 0, 1, 'UTF-8' ), 'UTF-8' ), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ) );
 		}
 
 		/**

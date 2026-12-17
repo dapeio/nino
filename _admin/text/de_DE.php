@@ -17,7 +17,10 @@ return [
 	'[[/_admin/login/msg/pending]]'	=> 'Eingabe wird geprüft.',
 
 	'[[/_admin/user/logout]]'				=> 'Abmelden',
-	'[[/_admin/user/theme]]'					=> 'Hell/Dunkel umschalten',
+	'[[/_admin/user/appearance]]'			=> 'Darstellung',
+	'[[/_admin/user/appearance/light]]'	=> 'Hell',
+	'[[/_admin/user/appearance/dark]]'	=> 'Dunkel',
+	'[[/_admin/user/appearance/system]]'	=> 'System',
 	'[[/_admin/user/settings]]'			=> 'Einstellungen',
 	'[[/_admin/user/rail]]'					=> 'Navigation ein- oder ausklappen',
 
@@ -26,7 +29,7 @@ return [
 	'[[/_admin/follow/label/reload]]'	=> 'Neu laden',
 	'[[/_admin/follow/label/switch]]'	=> 'Bearbeiteter Seite folgen',
 	'[[/_admin/follow/label/frame]]'	=> 'Website',
-	'[[/_admin/follow/label/open]]'	=> 'Website in eigenem Fenster öffnen',
+	'[[/_admin/follow/label/view]]'	=> 'Webseite ansehen',
 	'[[/_admin/follow/hint/switch]]'	=> 'An: Nach dem Speichern zeigt das Fenster die Seite, die Du gerade bearbeitet hast. Aus: Das Fenster lädt die angezeigte Seite neu.',
 	'[[/_admin/follow/hint/open]]'	=> 'Öffnet die Website in einem eigenen Fenster, das Du neben die Workbench legen kannst. Nach jedem Speichern wird es neu geladen.',
 

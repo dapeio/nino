@@ -782,20 +782,72 @@ check( 'a signed-in page is filled with production and an open site where config
 check( '...with the mode and the maintenance page the project is in', $stateOf( 'development', true ) === [ 'development', '1' ] && $stateOf( 'production', false ) === [ 'production', '0' ] );
 check( '...and a mode that is neither of the two - a hand-edited file - reads as production, whatever its type', array_unique( array_map( static fn( mixed $mode ): string => $stateOf( $mode, false )[0], [ 'staging', '', 'Development', true, 1, [ 'development' ], null ] ) ) === [ 'production' ] );
 check( '...and only a maintenance status that is true is a maintenance page', $stateOf( 'production', 'yes' )[1] === '0' && $stateOf( 'production', 1 )[1] === '0' && $stateOf( 'production', true )[1] === '1' );
+
+/*	The head of the rail names the project (/_admin/project/name): the name of the company, the text the title of the page takes as well, read as the text
+	it is - it is kept without tags, with its quotes as entities - and written once for an attribute and for text; a project with no name, or with the
+	word the setup wizard writes for none, is called by the product	*/
+$projectName = static function( mixed $name, ?string $mail = null ) use ( $withModule ): array {
+	$state = $withModule;
+	\Nino\Html::addFills( $state, [ '[[/project/company/general/name]]' => $name ], '*' );
+	if( $mail !== null )
+		$state['./nino/auth/current']['mail'] = $mail;
+	$request = [ '/nino/http/response' => [ 'statusCode' => 200, 'body' => '[template /_admin/templates/page-index]' ] ];
+	\Nino\Admin\Admin::handleGet( $state, $request );
+	return [ \Nino\Html::renderTextfill( $state, '/_admin/project/name' ), \Nino\Html::renderTextfill( $state, '/_admin/user/initial' ), \Nino\Html::renderHtml( $state, '<strong title="[[/_admin/project/name]]">[[/_admin/project/name]]</strong><b>[[/_admin/user/initial]]</b>' ) ];
+};
+check( 'the name of the project is the name of the head: the text of the company in the language of the workbench',
+	$projectName( 'Acme' )[0] === 'Acme' && $projectName( 'Acme' )[2] === '<strong title="Acme">Acme</strong><b>D</b>' );
+check( '...a project with no name - empty, white space only, or the word the setup wizard writes for none - is called by the product',
+	array_unique( array_map( static fn( string $name ): string => $projectName( $name )[0], [ '', '   ', " \t\n", \Nino\Admin\Admin::PLACEHOLDER_NAME, '  '. \Nino\Admin\Admin::PLACEHOLDER_NAME. ' ' ] ) ) === [ \Nino\Admin\Admin::PRODUCT_NAME ]
+	&& $projectName( 'Acme' )[0] !== \Nino\Admin\Admin::PRODUCT_NAME );
+check( '...and a name that only starts like it is a name: the placeholder is a whole word',
+	$projectName( \Nino\Admin\Admin::PLACEHOLDER_NAME. ' Ltd' )[0] === \Nino\Admin\Admin::PLACEHOLDER_NAME. ' Ltd' );
+check( '...the quotes the text is kept with come out as text once - an entity read, then written - and an ampersand, a tag and a quote of the text cannot end the attribute or open a tag',
+	$projectName( 'Fish &amp; Chips &quot;Ltd&quot;' )[0] === 'Fish &amp; Chips &quot;Ltd&quot;' && $projectName( 'Fish & Chips "Ltd"' )[0] === 'Fish &amp; Chips &quot;Ltd&quot;'
+	&& $projectName( '<b onclick="x()">Acme</b>' )[0] === '&lt;b onclick=&quot;x()&quot;&gt;Acme&lt;/b&gt;' && $projectName( "O'Neil" )[0] === 'O&#039;Neil' );
+$callName = $projectName( 'x[[/_admin/mode]]y [template /_admin/templates/page-follow]' );
+check( '...a "[" in it opens no fill and no call: it is written as the entity a browser reads back, in the text and in the title, and nothing of the shell is drawn in its place',
+	$callName[0] === 'x&#91;&#91;/_admin/mode]]y &#91;template /_admin/templates/page-follow]'
+	&& str_contains( $callName[2], 'title="x&#91;&#91;/_admin/mode]]y' ) && str_contains( $callName[2], 'production' ) === false && str_contains( $callName[2], '[[' ) === false && str_contains( $callName[2], '[template' ) === false );
+$wizardText = dirname( __DIR__ ). '/_admin/install/library/base/text/global.php';
+check( 'the word the shell takes for no name is the word the setup wizard writes for a project that was given none: the wizard\'s own file says the same, so that a change of the one is red until the other follows',
+	is_file( $wizardText ) === true && ( (array) include $wizardText )['[[/project/company/general/name]]'] === \Nino\Admin\Admin::PLACEHOLDER_NAME && \Nino\Admin\Admin::PLACEHOLDER_NAME !== '' );
+/*	The round of the account's button says the first character of the address, in capitals - a character, not a byte - and, like the address, never as markup	*/
+check( 'the round says the first character of the account\'s address in capitals, a letter of several bytes included',
+	$projectName( 'Acme', 'zoe@example.com' )[1] === 'Z' && $projectName( 'Acme', 'élan@example.com' )[1] === 'É' && $projectName( 'Acme', 'Ärger@example.com' )[1] === 'Ä' && $projectName( 'Acme', '7up@example.com' )[1] === '7' );
+check( '...and an address that starts with a quote or a bracket - a quoted local part passes the check of every panel - is text and no markup: the character is escaped, and a "[" is the entity',
+	$projectName( 'Acme', '"<script>"@example.com' )[1] === '&quot;' && $projectName( 'Acme', '[x]@example.com' )[1] === '&#91;' && $projectName( 'Acme', '<b>@example.com' )[1] === '&lt;'
+	&& str_contains( $projectName( 'Acme', '[x]@example.com' )[2], '[x' ) === false );
 $indexTemplate = (string) file_get_contents( dirname( __DIR__ ). '/_admin/templates/page-index.tpl' );
-check( 'the template hands both to the shell root, and the account block of the rail has the chip as a link to the Config panel for the shell to fill',
-	preg_match( '/<div id="admin-page-wrap"[^>]* data-mode="\[\[\/_admin\/mode\]\]"[^>]* data-maintenance="\[\[\/_admin\/maintenance\]\]"/', $indexTemplate ) === 1
-	&& preg_match( '/<div id="admin-user"[^>]*>(?:(?!<div id="admin-user"|<nav ).)*<a id="admin-mode-chip" class="nino-admin-mode-chip"[^>]* href="#config"[^>]*><\/a>/s', $indexTemplate ) === 1
-	&& substr_count( $indexTemplate, 'id="admin-mode-chip"' ) === 1 );
 $headOffset = strpos( $indexTemplate, 'id="admin-bar-head"' );
+$navOffset = strpos( $indexTemplate, '<nav id="admin-nav-wrap"' );
 $userOffset = strpos( $indexTemplate, 'id="admin-user"' );
 $chipOffset = strpos( $indexTemplate, 'id="admin-mode-chip"' );
-$brandBlock = substr( $indexTemplate, $headOffset, $userOffset - $headOffset );
-check( 'nothing stands between the brand row and the account block of the rail but the brand row: no chip, no link', $headOffset !== false && $userOffset !== false && $chipOffset > $userOffset && str_contains( $brandBlock, 'class="admin-brand"' ) && str_contains( $brandBlock, 'id="admin-rail-toggle"' ) && preg_match( '/<(?:a|button)\b(?![^>]* id="admin-rail-toggle")/', $brandBlock ) === 0 );
-$userOrder = array_map( static fn( string $id ): int|false => strpos( $indexTemplate, 'id="'. $id. '"' ), [ 'admin-user-email', 'admin-user-follow', 'admin-user-logout', 'admin-nav-ui-toggle', 'admin-mode-chip' ] );
-$userSorted = $userOrder;
-sort( $userSorted );
-check( 'the account block reads the address, the window of the website, "Log out", the settings and last the mode: the order of the Tab key and of the eye', !in_array( false, $userOrder, true ) && $userOrder === $userSorted );
+check( 'the template hands both to the shell root, and the head of the rail has the chip as a link to the Config panel for the shell to fill, under the brand row and before the list',
+	preg_match( '/<div id="admin-page-wrap"[^>]* data-mode="\[\[\/_admin\/mode\]\]"[^>]* data-maintenance="\[\[\/_admin\/maintenance\]\]"/', $indexTemplate ) === 1
+	&& preg_match( '/<a id="admin-mode-chip" class="nino-admin-mode-chip"[^>]* href="#config"[^>]*><\/a>/', $indexTemplate ) === 1
+	&& substr_count( $indexTemplate, 'id="admin-mode-chip"' ) === 1
+	&& $headOffset !== false && $navOffset !== false && $chipOffset > $headOffset && $chipOffset < $navOffset
+	&& $chipOffset > strpos( $indexTemplate, 'id="admin-rail-notice"' ) );
+// The brand row: what stands in it is read out of the template, to hold that nothing else is put between the mark and the list
+$brandStart = strpos( $indexTemplate, 'class="admin-brand"' );
+$brandRow = substr( $indexTemplate, $brandStart, strpos( $indexTemplate, 'id="admin-rail-notice"' ) - $brandStart );
+preg_match_all( '/<(?:a|button)\b[^>]* id="([^"]+)"/', $brandRow, $brandActions );
+check( 'the brand row is the mark, the name of the project - a line whose title is the whole name - and under it the link to the website, then the fold button: no other link or button between the head and the list',
+	$brandActions[1] === [ 'admin-user-follow', 'admin-rail-toggle' ]
+	&& preg_match( '/<strong title="\[\[\/_admin\/project\/name\]\]">\[\[\/_admin\/project\/name\]\]<\/strong>\s*<a id="admin-user-follow"/', $brandRow ) === 1
+	&& $userOffset > $navOffset );
+// The order of the Tab key is the order of the eye: the head (link, fold), the chip, the list, then the account and its menu (appearance, the languages, the way out), then the language of the content
+$eyeOrder = array_map( static fn( string $marker ): int|false => strpos( $indexTemplate, $marker ), [ 'id="admin-user-follow"', 'id="admin-rail-toggle"', 'id="admin-mode-chip"', '<nav id="admin-nav-wrap"', 'id="admin-nav-ui-toggle"', 'data-appearance="light"', 'data-appearance="dark"', 'data-appearance="system"', '[[/_admin/localepicker]]', '[[/_admin/worklocale/menu]]', 'id="admin-user-logout"', '[[/_admin/worklocale/rail]]' ] );
+$eyeSorted = $eyeOrder;
+sort( $eyeSorted );
+check( 'the Tab order is the order of the eye: the link to the website, the fold button, the chip, the list, the account, its menu - light, dark, system, the language of the interface, the language of the content, log out - and the language of the content at the foot',
+	!in_array( false, $eyeOrder, true ) && $eyeOrder === $eyeSorted && $eyeOrder[4] > $eyeOrder[3] );
+// The three buttons of the appearance are one group with a name: the role and the element that names it, which is there
+check( 'the buttons of the appearance are a group a screen reader names: role group, named by an element of the template that says the word of the appearance',
+	preg_match( '/<div id="admin-appearance"[^>]* role="group"[^>]* aria-labelledby="([^"]+)"/', $indexTemplate, $appearanceGroup ) === 1
+	&& preg_match( '/<span id="'. preg_quote( $appearanceGroup[1] ?? '-', '/' ). '"[^>]*>\[\[\/_admin\/user\/appearance\]\]<\/span>/', $indexTemplate ) === 1 );
+
 /*	The window that shows the website next to the workbench (/_admin/?follow):
 	a query of the workbench's own address - a path of its own is no file, and a
 	server that forwards what is no file to the site's index.php never reaches the
@@ -860,40 +912,55 @@ check( 'the template is a page of its own: the directory on the root, a frame wi
 	&& preg_match( '/<iframe\b[^>]*\ssrc=/', $followTemplate ) === 0
 	&& preg_match( '/<a [^>]*href="\[\[\/nino\/dir\]\]\/_admin\/"/', $followTemplate ) === 1
 	&& str_contains( $followTemplate, '[assets /_admin/.cache/follow.js]' ) && str_contains( $followTemplate, '[jstext]' ) );
-check( 'the rail\'s account block opens it in a window of its own that a second click finds again - a link, not a script',
-	preg_match( '/<div id="admin-user"[^>]*>.*?<a id="admin-user-follow"[^>]* href="\[\[\/nino\/dir\]\]\/_admin\/\?follow"[^>]* target="nino-follow"[^>]* rel="opener"[^>]*>/s', $indexTemplate ) === 1
+check( 'the head of the rail opens it in a window of its own that a second click finds - a link, not a script',
+	preg_match( '/<a id="admin-user-follow"[^>]* href="\[\[\/nino\/dir\]\]\/_admin\/\?follow"[^>]* target="nino-follow"[^>]* rel="opener"[^>]*>/', $indexTemplate ) === 1
 	&& preg_match( '/<a id="admin-user-follow"[^>]* title="\[\[[^\]]+\]\]"/', $indexTemplate ) === 1 );
-// The two actions of the block are icons: an element that is only an svg, named by its title and its aria-label and by nothing a person reads
-$iconAction = static function( string $template, string $tag, string $id ): ?array {
+// The word an action of the rail shows, and what names it: an element's attributes, its inner markup and its text without the symbol
+$railAction = static function( string $template, string $tag, string $id ): ?array {
 	if( preg_match( '/<'. $tag. '\b([^>]* id="'. $id. '"[^>]*)>(.*?)<\/'. $tag. '>/s', $template, $found ) !== 1 )
 		return null;
 	preg_match( '/ title="(\[\[[^\]]+\]\])"/', $found[1], $title );
-	preg_match( '/ aria-label="(\[\[[^\]]+\]\])"/', $found[1], $aria );
-	return [ 'attributes' => $found[1], 'title' => $title[1] ?? '', 'aria' => $aria[1] ?? '', 'inner' => $found[2], 'text' => trim( strip_tags( preg_replace( '/<svg\b.*?<\/svg>/s', '', $found[2] ) ) ) ];
+	return [ 'attributes' => $found[1], 'title' => $title[1] ?? '', 'aria' => str_contains( $found[1], ' aria-label=' ), 'inner' => $found[2], 'text' => trim( strip_tags( preg_replace( '/<svg\b.*?<\/svg>/s', '', $found[2] ) ) ) ];
 };
-$followIcon = $iconAction( $indexTemplate, 'a', 'admin-user-follow' );
-$logoutIcon = $iconAction( $indexTemplate, 'button', 'admin-user-logout' );
-check( 'the window of the website is an icon without a word on the page, named by its aria-label, the word of the key that names it, and its title is the sentence that says what it does',
-	$followIcon !== null && $followIcon['text'] === '' && substr_count( $followIcon['inner'], '<svg' ) === 1 && str_contains( $followIcon['inner'], 'aria-hidden="true"' )
-	&& $followIcon['title'] === '[[/_admin/follow/hint/open]]' && $followIcon['aria'] === '[[/_admin/follow/label/open]]' );
-check( '"Log out" is an icon button without a word on the page, named by its title and its aria-label, and the icon keeps the red of the danger class',
-	$logoutIcon !== null && $logoutIcon['text'] === '' && substr_count( $logoutIcon['inner'], '<svg' ) === 1 && str_contains( $logoutIcon['inner'], 'aria-hidden="true"' )
-	&& $logoutIcon['title'] === '[[/_admin/user/logout]]' && $logoutIcon['aria'] === '[[/_admin/user/logout]]'
-	&& preg_match( '/ class="[^"]*\bnino-admin-rail-danger\b[^"]*"/', $logoutIcon['attributes'] ) === 1 && str_contains( $logoutIcon['attributes'], 'type="button"' ) );
+$followLink = $railAction( $indexTemplate, 'a', 'admin-user-follow' );
+$logoutButton = $railAction( $indexTemplate, 'button', 'admin-user-logout' );
+$accountButton = $railAction( $indexTemplate, 'button', 'admin-nav-ui-toggle' );
+check( 'the link to the website says its word - the name a person reads is the name it has, which has no aria-label to differ from it - with the symbol of a window beside it that is no name, and its title is the sentence that says what it does',
+	$followLink !== null && $followLink['text'] === '[[/_admin/follow/label/view]]' && $followLink['aria'] === false && substr_count( $followLink['inner'], '<svg' ) === 1 && str_contains( $followLink['inner'], 'aria-hidden="true"' )
+	&& $followLink['title'] === '[[/_admin/follow/hint/open]]' );
+check( '"Log out" is a button with its word and a symbol that is no name, the last thing of the account menu, red by the danger class, and the script finds it by its id',
+	$logoutButton !== null && $logoutButton['text'] === '[[/_admin/user/logout]]' && $logoutButton['aria'] === false && substr_count( $logoutButton['inner'], '<svg' ) === 1 && str_contains( $logoutButton['inner'], 'aria-hidden="true"' )
+	&& preg_match( '/ class="[^"]*\bnino-admin-rail-danger\b[^"]*"/', $logoutButton['attributes'] ) === 1 && str_contains( $logoutButton['attributes'], 'type="button"' )
+	&& preg_match( '/id="admin-nav-ui-menu"[^>]*>.*id="admin-user-logout"(?:(?!<\/button>).)*<\/button>\s*<\/div>\s*<\/div>\s*\[\[\/_admin\/worklocale\/rail\]\]/s', $indexTemplate ) === 1 );
+check( 'the account button holds the round with the first letter, the address as its text - the name the button has, so it has no aria-label - and a chevron; the address is the span the scripts read, once, as the fill of the account says it',
+	$accountButton !== null && $accountButton['aria'] === false && str_contains( $accountButton['attributes'], 'aria-expanded="false"' ) && str_contains( $accountButton['attributes'], 'aria-haspopup' ) === false
+	&& str_contains( $accountButton['inner'], '<span class="admin-user-initial" aria-hidden="true">[[/_admin/user/initial]]</span>' ) && substr_count( $accountButton['inner'], 'id="admin-user-email"' ) === 1
+	&& str_contains( $accountButton['inner'], '<span id="admin-user-email">[[/nino/auth/user]]</span>' ) );
+// A target of 24 px, the floor of the pointer (WCAG 2.2 SC 2.5.8): a rule of the stylesheet gives the minimum height as a token whose value is read from the stylesheet itself
 $railCss = (string) file_get_contents( dirname( __DIR__ ). '/_admin/assets/style.css' );
-check( 'both icons are a box of at least 24 px, the floor of the pointer target',
-	preg_match( '/#admin-user-follow,\s*#admin-user-logout\s*\{[^}]*\bmin-width:\s*var\(--nino-admin-control-icon-small\);[^}]*\bmin-height:\s*var\(--nino-admin-control-icon-small\);/', $railCss ) === 1 );
+$targetOf = static function( string $selector ) use ( $railCss ): float {
+	if( preg_match( '/(?:^|\n)'. preg_quote( $selector, '/' ). '\s*\{([^}]*)\}/', $railCss, $rule ) !== 1 || preg_match( '/\bmin-height:\s*var\((--[a-z-]+)\)/', $rule[1], $token ) !== 1
+		|| preg_match( '/\s'. preg_quote( $token[1], '/' ). ':\s*(\d*\.?\d+)px;/', $railCss, $size ) !== 1 )
+		return 0.0;
+	return (float) $size[1];
+};
+check( 'the link to the website, the account button with the three buttons of the appearance, and the way out are each a target of at least 24 px',
+	$targetOf( '#admin-user-follow' ) >= 24 && $targetOf( "#admin-nav-ui-toggle,\n#admin-appearance button" ) >= 24 && $targetOf( '#admin-user-logout' ) >= 24 );
 check( 'the settings button has a title as well as its name',
 	preg_match( '/<button\b[^>]* id="admin-nav-ui-toggle"[^>]* title="\[\[\/_admin\/user\/settings\]\]"/', $indexTemplate ) === 1 );
 check( 'an empty mode chip is not drawn, in the design system and on the folded rail',
 	preg_match( '/:where\(\.nino-admin\) \.nino-admin-mode-chip:empty\s*\{\s*display: none;/', $railCss ) === 1
-	&& preg_match( '/--folded \.nino-admin-rail-user > \.nino-admin-mode-chip:empty\s*\{\s*display: none;/', $railCss ) === 1 );
-check( 'on a phone the brand keeps the room of its words, so that the address is what gives way',
-	preg_match( '/@media \(max-width: 38rem\) \{\s*#admin-page-wrap \.nino-admin-rail-head > \.admin-brand \{\s*flex-shrink: 0;/', $railCss ) === 1 );
-check( 'the address leaves room under it for the focus ring of the icons',
-	preg_match( '/#admin-user-email \{\s*flex: 1 0 100%;[^}]*margin-bottom: var\(--nino-admin-space-2\);/', $railCss ) === 1 );
-check( 'on the desktop the head of the rail has no gap between the brand row and the account block',
-	preg_match( '/@media \(min-width: 64rem\) \{\s*#admin-page-wrap \.nino-admin-rail \{[^}]*\}\s*#admin-page-wrap \.nino-admin-rail-head \{\s*gap: 0;/', $railCss ) === 1 );
+	&& preg_match( '/--folded \.nino-admin-rail-head > \.nino-admin-mode-chip:empty\s*\{\s*display: none;/', $railCss ) === 1 );
+check( 'the name of the project is what gives way to a narrow place: the brand row and its copy may shrink below what they hold, and the name is one line that ends in an ellipsis - so the rail, on a phone the bar, is never wider than the window',
+	preg_match( '/#admin-page-wrap \.nino-admin-rail-head > \.admin-brand,\s*#admin-page-wrap \.nino-admin-brand-copy \{\s*min-width: 0;/', $railCss ) === 1
+	&& preg_match( '/#admin-page-wrap \.nino-admin-brand-copy > strong \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s', $railCss ) === 1
+	&& preg_match( '/@media \(max-width: 38rem\) \{\s*#admin-page-wrap \.nino-admin-rail-head > \.admin-brand \{\s*flex-shrink: 0;/', $railCss ) === 0 );
+check( 'below the sidebar the head gives its children to the bar: the notice and the chip are rows of the bar, under the brand row that holds the account, and the head is no row that the account follows',
+	preg_match( '/@media \(max-width: 63\.999rem\) \{\s*#admin-page-wrap \.nino-admin-rail \{\s*display: grid;.*?#admin-page-wrap \.nino-admin-rail-head \{\s*display: contents;/s', $railCss ) === 1
+	&& preg_match( '/#admin-page-wrap \.nino-admin-rail-head > #admin-rail-notice \{\s*grid-column: 1 \/ -1;/', $railCss ) === 1 );
+check( 'the account is the last row of the rail: the list takes the room that is left and the account does not grow, and on the desktop the head has no gap between the brand row and what stands under it',
+	preg_match( '/\.nino-admin \.nino-admin-nav \{\s*flex: 1 1 auto;/', $railCss ) === 1 && preg_match( '/\.nino-admin \.nino-admin-rail-user \{\s*flex: 0 0 auto;/', $railCss ) === 1
+	&& preg_match( '/@media \(min-width: 64rem\) \{\s*#admin-page-wrap \.nino-admin-rail \{[^}]*\}\s*#admin-page-wrap \.nino-admin-rail-head \{\s*gap: 0;/', $railCss ) === 1 );
 preg_match_all( '/\[\[(\/_admin\/follow\/[a-z\/-]+)\]\]/', $followTemplate. $indexTemplate, $followKeys );
 foreach( [ 'en_US', 'de_DE' ] as $locale ) {
 	$followFills = (array) include dirname( __DIR__ ). '/_admin/text/'. $locale. '.php';
@@ -1172,16 +1239,18 @@ check( 'the login page is what a signed-out visitor gets, and the working langua
 	str_contains( $outPage['/nino/http/response']['body'], 'page-login' ) && \Nino\Admin\Admin::contentLocale( $signedOut ) === $signedOut['/nino/locales/native']
 	&& \Nino\Runtime::getSessionValue( $signedOut, './admin/content-locale', 'unwritten' ) === 'unwritten' );
 check( 'a project of one language has no select at all, and the page still names the language', $onePage['rail'] === '' && $onePage['menu'] === '' && count( $onePage['locales'] ) === 1 );
-check( 'the template carries the language, the native one and the names on the shell root, and the choice stands once in the account block - after the mode, on a row of its own - and once in the settings menu',
+check( 'the template carries the language, the native one and the names on the shell root, and the choice stands once at the foot of the rail - under the account button, after the list - and once in the account menu, before the way out',
 	preg_match( '/<div id="admin-page-wrap"[^>]* data-work-locale="\[\[\/_admin\/worklocale\/current\]\]"[^>]* data-native-locale="\[\[\/_admin\/worklocale\/native\]\]"[^>]* data-locales="\[\[\/_admin\/worklocale\/locales\]\]"/', $indexTemplate ) === 1
-	&& strpos( $indexTemplate, '[[/_admin/worklocale/rail]]' ) > strpos( $indexTemplate, 'id="admin-mode-chip"' ) && strpos( $indexTemplate, '[[/_admin/worklocale/rail]]' ) < strpos( $indexTemplate, '<nav id="admin-nav-wrap"' )
-	&& strpos( $indexTemplate, '[[/_admin/worklocale/menu]]' ) > strpos( $indexTemplate, 'id="admin-nav-ui-menu"' ) && strpos( $indexTemplate, '[[/_admin/worklocale/menu]]' ) < strpos( $indexTemplate, 'id="admin-mode-chip"' ) );
+	&& substr_count( $indexTemplate, '[[/_admin/worklocale/rail]]' ) === 1 && substr_count( $indexTemplate, '[[/_admin/worklocale/menu]]' ) === 1
+	&& strpos( $indexTemplate, '[[/_admin/worklocale/rail]]' ) > strpos( $indexTemplate, '</nav>' ) && strpos( $indexTemplate, '[[/_admin/worklocale/rail]]' ) > strpos( $indexTemplate, 'id="admin-user-logout"' )
+	&& strpos( $indexTemplate, '[[/_admin/worklocale/menu]]' ) > strpos( $indexTemplate, 'id="admin-nav-ui-menu"' ) && strpos( $indexTemplate, '[[/_admin/worklocale/menu]]' ) < strpos( $indexTemplate, 'id="admin-user-logout"' ) );
 $railCss = (string) file_get_contents( dirname( __DIR__ ). '/_admin/assets/style.css' );
-check( 'the stylesheet shows one of the two choices: the rail\'s only while the rail is open on a screen that has one, the menu\'s everywhere else - and the settings button stays when the rail is folded, since it holds the choice then',
+check( 'the stylesheet shows one of the two choices: the rail\'s only while the rail is open on a screen that has one, the menu\'s everywhere else - and the account button stays when the rail is folded, since its menu holds the choice then',
 	preg_match( '/#admin-page-wrap \.nino-admin-worklocale--rail\s*\{\s*display:\s*none;/', $railCss ) === 1
 	&& preg_match( '/@media \(min-width: 64rem\) \{.*?#admin-page-wrap:not\(\.nino-admin-shell--folded\) #admin-user \.nino-admin-worklocale--rail\s*\{\s*display:\s*flex;/s', $railCss ) === 1
 	&& preg_match( '/#admin-page-wrap:not\(\.nino-admin-shell--folded\) \.nino-admin-worklocale--menu\s*\{\s*display:\s*none;/', $railCss ) === 1
-	&& preg_match( '/#admin-user > :not\(#admin-user-follow, #admin-mode-chip, #admin-nav-ui\)\s*\{\s*display:\s*none;/', $railCss ) === 1 );
+	&& preg_match( '/#admin-page-wrap\.nino-admin-shell--folded #admin-nav-ui-toggle \{[^}]*justify-content: center;/', $railCss ) === 1
+	&& preg_match( '/#admin-page-wrap\.nino-admin-shell--folded #admin-user-email \{\s*position: absolute;/', $railCss ) === 1 );
 check( 'the two words are told apart in both interface languages: "Edit content in" is not the interface language\'s word',
 	array_map( static fn( string $locale ): bool => ( $fills = require dirname( __DIR__ ). '/_admin/text/'. $locale. '.php' ) && ( $fills['[[/_admin/label/worklocale]]'] ?? '' ) !== '' && $fills['[[/_admin/label/worklocale]]'] !== $fills['[[/_admin/label/language]]'], [ 'de_DE', 'en_US' ] ) === [ true, true ] );
 

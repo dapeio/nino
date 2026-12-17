@@ -490,25 +490,35 @@ const pageWrap = node( 'admin-page-wrap', {} );
 // The first stop of the page, and the pane it jumps to
 const skipLink = node( '', {} );
 const contentWrap = node( 'admin-content-wrap', {} );
-// The settings menu: the button that opens it, and what it holds
+// The account menu: the button that opens it, and what it holds - the group of the three buttons of the appearance (light, dark, system), a select, and the way out
 const settingsWrap = node( 'admin-nav-ui', {} );
 const settingsToggle = node( 'admin-nav-ui-toggle', {} );
 const settingsMenu = node( 'admin-nav-ui-menu', {} );
-const themeToggle = node( 'admin-theme-toggle', {} );
-settingsMenu.children = [ themeToggle ];
-themeToggle.parent = settingsMenu;
+const appearanceGroup = node( 'admin-appearance', {} );
+const appearanceButtons = [ 'light', 'dark', 'system' ].map( function( value ) { return node( '', { appearance : value } ) } );
+appearanceGroup.children = appearanceButtons;
+appearanceButtons.forEach( function( button ) { button.parent = appearanceGroup } );
+appearanceGroup.querySelectorAll = function( selector ) { return selector === 'button[data-appearance]' ? appearanceButtons : [] };
+const menuLogout = node( 'admin-user-logout', {} );
+settingsMenu.children = [ appearanceGroup, menuLogout ];
+appearanceGroup.parent = settingsMenu;
+menuLogout.parent = settingsMenu;
 settingsWrap.children = [ settingsToggle, settingsMenu ];
 settingsToggle.parent = settingsWrap;
 settingsMenu.parent = settingsWrap;
+// The root of the page and its body, which the appearance writes to
+const pageRoot = node( 'html', {} );
+const pageBody = { className : '' };
 const shellNodes = {
 	'admin-page-wrap' : pageWrap,
 	'admin-content-wrap' : contentWrap,
 	'admin-nav-ui' : settingsWrap,
 	'admin-nav-ui-toggle' : settingsToggle,
 	'admin-nav-ui-menu' : settingsMenu,
+	'admin-appearance' : appearanceGroup,
 	'admin-nav-wrap' : railNav,
 	'admin-bar-wrap' : node( 'admin-bar-wrap', {} ),
-	'admin-user-logout' : node( 'admin-user-logout', {} ),
+	'admin-user-logout' : menuLogout,
 	'admin-content-dashboard' : dashboardPane,
 	'admin-content-users' : usersPane,
 	'admin-tab-roles' : rolesPane,
@@ -531,6 +541,7 @@ shellNodes['admin-localepicker'] = picker;
 const browser = { entries : [ '#users' ], states : [ null ], at : 0, traversals : [], timers : [] };
 const storage = {};
 const windowListeners = {};
+const docKeydown = [];
 const shell = {
 	console : console,
 	location : { hash : '#users', href : '' },
@@ -552,12 +563,13 @@ const shell = {
 	setTimeout : function( fn, ms ) { browser.timers.push( { fn : fn, ms : ms } ); return browser.timers.length },
 	clearTimeout : function() {},
 	document : {
-		documentElement : null, body : null,
+		documentElement : pageRoot, body : pageBody,
 		title : 'Admin | Site',
 		get activeElement() { return focusedNode },
 		getElementById : function( id ) { return shellNodes[id] ?? null },
 		createElement : function( tag ) { return fakeElement( tag ) },
-		addEventListener : function() {},
+		// The keydown listeners of the page, kept to send them the Escape of a dialog
+		addEventListener : function( type, fn ) { if( type === 'keydown' ) docKeydown.push( fn ) },
 		querySelectorAll : function( selector ) {
 			if( selector === '.nino-admin-skip' )
 				return [ skipLink ];
@@ -648,18 +660,91 @@ check( '...which can take it for the jump: the pane is made a target of the focu
 contentWrap.listeners.blur();
 check( '...and is none again as the focus leaves it, so that a click on a text in the pane starts the Tab key after the text', contentWrap.getAttribute('tabindex') === null );
 
-/*	The settings menu is a disclosure. Closing it with the Escape key takes the
+/*	The account menu is a disclosure. Closing it with the Escape key takes the
 	focus out of the page when it was in the menu: a hidden element keeps no
 	focus. It goes back to the button that opened it. A click on another control
 	closes the menu too, and the focus is on that control by then	*/
 settingsToggle.setAttribute( 'aria-expanded', 'true' );
-themeToggle.focus();
+appearanceButtons[1].focus();
 shell.Nino.admin.navUi.close();
 check( 'the menu closed with the focus in it gives the focus to the button that opened it', settingsMenu.classList.contains('admin-hidden') === true && settingsToggle.getAttribute('aria-expanded') === 'false' && settingsToggle.focused === true );
 settingsMenu.classList.remove('admin-hidden');
 railLinks.users.focus();
 shell.Nino.admin.navUi.close();
 check( '...and not when it was elsewhere: it stays on the control the person went to', settingsMenu.classList.contains('admin-hidden') === true && railLinks.users.focused === true && settingsToggle.focused === false );
+
+/*	The menu closes when the focus leaves it - the Tab key out of its last row, a click on another control. Where the focus goes is where it stays: the
+	menu does not pull it back. A focus that moves inside the account (button to menu and back, one row to the next) leaves it open, and so does a
+	focusout that names no target - the window lost the focus, or a click landed on a place that takes none - where the click rule closes it	*/
+const focusout = function( from, to ) {
+	from.focus();
+	settingsWrap.listeners.focusout( { target : from, relatedTarget : to } );
+};
+const openMenu = function() {
+	settingsMenu.classList.remove('admin-hidden');
+	settingsToggle.setAttribute( 'aria-expanded', 'true' );
+};
+openMenu();
+focusout( appearanceButtons[0], appearanceButtons[1] );
+check( 'a focus that moves from one row of the menu to another leaves it open', settingsMenu.classList.contains('admin-hidden') === false && settingsToggle.getAttribute('aria-expanded') === 'true' );
+focusout( menuLogout, settingsToggle );
+check( '...and so does the focus that goes back to the button of the account', settingsMenu.classList.contains('admin-hidden') === false );
+focusout( appearanceButtons[2], null );
+check( '...and a focus that leaves for no element at all (the window lost it)', settingsMenu.classList.contains('admin-hidden') === false );
+// A question of the workbench - log out, another language of the interface over unsaved input - is a dialog that takes the focus out of the menu
+// and gives it back to the row that asked when it is cancelled: the row has to be there, so the menu stays open under the dialog
+const dialogButton = { closest : function( selector ) { return selector === 'dialog' ? {} : null } };
+focusout( menuLogout, dialogButton );
+check( 'the focus that goes into a dialog of the workbench leaves the menu open: the row that asked is still on screen to take the focus back', settingsMenu.classList.contains('admin-hidden') === false && settingsToggle.getAttribute('aria-expanded') === 'true' );
+menuLogout.focus();
+check( '...and the cancel of the question gives the focus back to it: the row that asked has it', menuLogout.focused === true && settingsMenu.classList.contains('admin-hidden') === false );
+docKeydown.forEach( function( fn ) { fn( { key : 'Escape', target : dialogButton } ) } );
+check( 'Escape inside that dialog is the dialog\'s: it leaves the menu open, so the row that asked is there to take the focus back', settingsMenu.classList.contains('admin-hidden') === false );
+docKeydown.forEach( function( fn ) { fn( { key : 'Escape', target : { closest : function() { return null } } } ) } );
+check( '...while Escape anywhere else closes the menu', settingsMenu.classList.contains('admin-hidden') === true );
+openMenu();
+focusout( menuLogout, { closest : function() { return null } } );
+check( '...while an element outside the account that is no dialog closes it', settingsMenu.classList.contains('admin-hidden') === true );
+openMenu();
+focusout( menuLogout, railLinks.dashboard );
+check( 'the focus that leaves for an element outside the account closes the menu and says so on its button, and the button does not take the focus back, though the focus was in the menu as it left', settingsMenu.classList.contains('admin-hidden') === true && settingsToggle.getAttribute('aria-expanded') === 'false' && settingsToggle.focused === false );
+openMenu();
+railLinks.users.focus();
+settingsWrap.listeners.focusout( { target : menuLogout, relatedTarget : railLinks.users } );
+check( '...and the control the focus went to keeps it', settingsMenu.classList.contains('admin-hidden') === true && railLinks.users.focused === true && settingsToggle.focused === false );
+/*	The appearance: three buttons of one group - light, dark, system - and the one that is on says so. The block is not Nino.admin.theme: the Theme feature's
+	panel attaches itself under that name and takes the block with it, and the choice with it	*/
+const pressedNow = function() { return appearanceButtons.map( function( button ) { return button.getAttribute('aria-pressed') } ).join() };
+const [ lightButton, darkButton, systemButton ] = appearanceButtons;
+// A block under the name of the Theme feature's panel, or none at all, is a failed check and not a crash: what follows goes on with the buttons that have no listener
+const press = function( button ) { if( typeof button.listeners.click === 'function' ) button.listeners.click() };
+const initAppearance = function() { if( typeof shell.Nino.admin.appearance?.init === 'function' ) shell.Nino.admin.appearance.init() };
+check( 'the block is not under the name of the panel of the Theme feature - nothing of the shell is Nino.admin.theme - and a panel that takes that name leaves the appearance as it is',
+	shell.Nino.admin.theme === undefined && typeof shell.Nino.admin.appearance === 'object' && ( function() {
+		shell.Nino.admin.theme = { init : function() { throw new Error( 'the panel of the theme was asked to draw the appearance' ) } };
+		press( darkButton );
+		const worked = pageRoot.getAttribute('data-theme') === 'dark' && storage['nino-admin-theme'] === 'dark' && pressedNow() === 'false,true,false';
+		delete shell.Nino.admin.theme;
+		press( systemButton );
+		return worked;
+	} )() );
+check( 'with no choice stored the appearance follows the system: the system button is the one that is on, and neither the page nor its body says light or dark',
+	pressedNow() === 'false,false,true' && pageRoot.getAttribute('data-theme') === null && pageBody.className === '' && storage['nino-admin-theme'] === undefined );
+press( darkButton );
+check( 'the dark button makes the page dark - the root and the body say it -, keeps the choice in the browser and is the only one that is on',
+	pageRoot.getAttribute('data-theme') === 'dark' && pageBody.className === 'theme-dark' && storage['nino-admin-theme'] === 'dark' && pressedNow() === 'false,true,false' );
+press( lightButton );
+check( 'the light button makes it light, and the choice before it is gone', pageRoot.getAttribute('data-theme') === 'light' && pageBody.className === 'theme-light' && storage['nino-admin-theme'] === 'light' && pressedNow() === 'true,false,false' );
+press( systemButton );
+check( 'the system button takes the choice away: nothing stored, nothing said on the page, and it is the one that is on',
+	pageRoot.getAttribute('data-theme') === null && pageBody.className === '' && storage['nino-admin-theme'] === undefined && pressedNow() === 'false,false,true' );
+storage['nino-admin-theme'] = 'dark';
+initAppearance();
+check( 'a choice that was stored - by the switch of the workbench before, the key is the same - is the choice of a page that loads: dark, and the dark button is on',
+	pageRoot.getAttribute('data-theme') === 'dark' && pageBody.className === 'theme-dark' && pressedNow() === 'false,true,false' );
+storage['nino-admin-theme'] = 'blue';
+initAppearance();
+check( '...and a value that is neither light nor dark is no choice: the page follows the system', pageRoot.getAttribute('data-theme') === null && pressedNow() === 'false,false,true' );
 title.focus();
 
 check( 'a pane strip starts with exactly one tab selected and one tab stop', rolesTab.getAttribute('aria-selected') === 'true'

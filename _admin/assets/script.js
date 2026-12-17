@@ -842,8 +842,8 @@
 
 			/**
 			 *	Read what the shell rendered (the data of #admin-page-wrap) and wire the
-			 *	choice in the rail: one select in the account area and one in the
-			 *	settings menu, of which the stylesheet shows the one that fits the
+			 *	choice in the rail: one select at its foot and one in the
+			 *	account menu, of which the stylesheet shows the one that fits the
 			 *	rail's state. The server renders them only for a project of more
 			 *	than one language
 			 *
@@ -2183,26 +2183,42 @@
 		 *	of the device's OS-level dark mode setting - some admins prefer
 		 *	dark everywhere except here. Purely a local browser preference
 		 *	(localStorage), not site data, so it never touches the server.
-		 *	Defaults to following the OS setting (no override stored).
+		 *	Defaults to following the OS setting (no override stored). The
+		 *	account menu offers the three states as one group of buttons, and
+		 *	the one that is on says so with aria-pressed.
+		 *
+		 *	The block is not called theme: a panel attaches itself to
+		 *	Nino.admin.<its name>, and the Theme feature's panel is
+		 *	Nino.admin.theme - it replaced a block of that name, and with it
+		 *	the choice, which the panel never reads, on every project that has
+		 *	the feature (measured: three clicks changed neither the page nor
+		 *	localStorage). Nothing else is named appearance. The key of
+		 *	localStorage and its values are the ones the block of the old name
+		 *	kept, so a choice made before is still the choice
 		 */
-		theme : {
+		appearance : {
 
 			STORAGE_KEY : 'nino-admin-theme',
 
 			/**
-			 *	Apply whatever's stored (if anything) and wire up the toggle
-			 *	button's click handler
+			 *	Apply whatever's stored (if anything) and wire up the buttons
+			 *	of the group
 			 *
 			 *	@return		void
 			 */
 			init : function() {
 
-				const btn = dc.getElementById('admin-theme-toggle');
-				if( btn === null )
+				const group = dc.getElementById('admin-appearance');
+				if( group === null )
 					return;
 
-				Nino.admin.theme._apply( Nino.admin.theme._stored() );
-				btn.addEventListener( 'click', Nino.admin.theme._toggle );
+				Nino.admin.appearance._apply( Nino.admin.appearance._stored() );
+
+				Nino.admin.appearance._buttons().forEach( function( btn ) {
+					btn.addEventListener( 'click', function() {
+						Nino.admin.appearance.choose( Nino.admin.appearance._valueOf( btn ) );
+					} );
+				} );
 			},
 
 			/**
@@ -2212,15 +2228,33 @@
 			 */
 			_stored : function() {
 				try {
-					return wn.localStorage.getItem( Nino.admin.theme.STORAGE_KEY ) || '';
+					const value = wn.localStorage.getItem( Nino.admin.appearance.STORAGE_KEY ) || '';
+					return value === 'light' || value === 'dark' ? value : '';
 				} catch(e) {
 					return '';
 				}
 			},
 
 			/**
-			 *	Set (or clear) the override and reflect it on <html> and the
-			 *	toggle button's label
+			 *	@return		{Array}		The buttons of the group: light, dark, system
+			 */
+			_buttons : function() {
+
+				const group = dc.getElementById('admin-appearance');
+				return group === null ? [] : Array.from( group.querySelectorAll('button[data-appearance]') );
+			},
+
+			/**
+			 *	@param		{Element}	btn		A button of the group
+			 *
+			 *	@return		{string}	'light' | 'dark' | '' for the button of the system
+			 */
+			_valueOf : function( btn ) {
+				return btn.dataset.appearance === 'light' || btn.dataset.appearance === 'dark' ? btn.dataset.appearance : '';
+			},
+
+			/**
+			 *	Reflect a value on <html>, the body and the buttons of the group
 			 *
 			 *	@param		{string}	value		'light' | 'dark' | ''
 			 *
@@ -2231,47 +2265,55 @@
 				if( value === '' ) {
 					dE.removeAttribute('data-theme');
 					bd.className = '';
-					return;
+				}
+				else {
+					dE.setAttribute( 'data-theme', value );
+					bd.className = 'theme-'+ value;
 				}
 
-				dE.setAttribute( 'data-theme', value );
-				bd.className = 'theme-'+ value;
+				Nino.admin.appearance._buttons().forEach( function( btn ) {
+					btn.setAttribute( 'aria-pressed', Nino.admin.appearance._valueOf( btn ) === value ? 'true' : 'false' );
+				} );
 			},
 
 			/**
-			 *	Cycle: follow OS -> light -> dark -> follow OS
+			 *	Keep a choice and show it
+			 *
+			 *	@param		{string}	value		'light' | 'dark' | '' (follow OS setting)
 			 *
 			 *	@return		void
 			 */
-			_toggle : function() {
+			choose : function( value ) {
 
-				const current = Nino.admin.theme._stored();
-				const next = ( current === '' ) ? 'light' : ( current === 'light' ? 'dark' : '' );
+				value = value === 'light' || value === 'dark' ? value : '';
 
 				try {
-					if( next === '' )
-						wn.localStorage.removeItem( Nino.admin.theme.STORAGE_KEY );
+					if( value === '' )
+						wn.localStorage.removeItem( Nino.admin.appearance.STORAGE_KEY );
 					else
-						wn.localStorage.setItem( Nino.admin.theme.STORAGE_KEY, next );
+						wn.localStorage.setItem( Nino.admin.appearance.STORAGE_KEY, value );
 				} catch(e) {}
 
-				Nino.admin.theme._apply( next );
+				Nino.admin.appearance._apply( value );
 			},
 		},
 
 		/**
-		 *	The bar's theme settings menu (theme toggle + locale picker) -
+		 *	The menu of the account at the foot of the rail (appearance, the
+		 *	language of the interface, the language of the content, log out) -
 		 *	click/tap-toggled, not :hover: touch devices have no real hover
 		 *	state (only inconsistent tap-simulated ones, with no equivalent
 		 *	"un-hover" gesture to close it again), and a :hover-only menu
 		 *	build from a plain <div> is also unreachable by keyboard on any
 		 *	device. Open/closed state is the .admin-hidden utility class
-		 *	every other panel's drill-down levels already use.
+		 *	every other panel's drill-down levels already use. It closes with
+		 *	Escape, with a click beside it and when the focus leaves it.
 		 */
 		navUi : {
 
 			/**
-			 *	Wire up the toggle button, click-outside, and Escape
+			 *	Wire up the toggle button, click-outside, Escape and the focus
+			 *	leaving the menu
 			 *
 			 *	@return		void
 			 */
@@ -2295,18 +2337,42 @@
 						Nino.admin.navUi.close();
 				} );
 
+				// Escape inside a dialog of the workbench is the dialog's own: it cancels the question a
+				// row of the menu asked, and the dialog gives the focus back to that row - closing the menu
+				// here as well would hide the row first and leave the focus on the body
 				dc.addEventListener( 'keydown', function( ev ) {
-					if( ev.key === 'Escape' )
-						Nino.admin.navUi.close();
+					if( ev.key !== 'Escape' )
+						return;
+					if( ev.target !== null && ev.target !== undefined && typeof ev.target.closest === 'function' && ev.target.closest('dialog') !== null )
+						return;
+					Nino.admin.navUi.close();
+				} );
+
+				// The focus went on to something outside of the account: the menu is closed and the
+				// focus stays where it went. No related target - the window lost the focus, or a click
+				// landed on something that takes none - is no way out of the menu: the click closes it
+				// where it is one. A dialog of the workbench takes the focus when a choice of the menu asks a
+				// question (log out, another language of the interface with unsaved input): the menu stays
+				// as it is, since the question gives the focus back to the row that asked, and that row must
+				// still be there to take it
+				wrap.addEventListener( 'focusout', function( ev ) {
+					const to = ev.relatedTarget;
+					if( to === null || to === undefined || wrap.contains( to ) === true )
+						return;
+					if( typeof to.closest === 'function' && to.closest('dialog') !== null )
+						return;
+					Nino.admin.navUi.close( false );
 				} );
 			},
 
 			/**
 			 *	Close the menu (safe to call whether it's open or not)
 			 *
+			 *	@param		{boolean}	[restore]		false where the focus has already gone elsewhere and is to stay there; the focus goes back to the button otherwise
+			 *
 			 *	@return		void
 			 */
-			close : function() {
+			close : function( restore ) {
 				const toggle	= dc.getElementById('admin-nav-ui-toggle');
 				const menu 		= dc.getElementById('admin-nav-ui-menu');
 				if( menu === null || toggle === null )
@@ -2316,7 +2382,7 @@
 				// the menu: a hidden element keeps no focus, and the Tab key would start
 				// again at the top of the page. Not when it is elsewhere - a click on
 				// another control closed the menu and took the focus there
-				const held = menu.contains( dc.activeElement );
+				const held = restore !== false && menu.contains( dc.activeElement );
 
 				menu.classList.add('admin-hidden');
 				toggle.setAttribute( 'aria-expanded', 'false' );
@@ -2755,7 +2821,7 @@
 			},
 
 			/**
-			 *	Write the mode into the chip, the last thing of the account block: in
+			 *	Write the mode into the chip, under the head of the rail: in
 			 *	development its word, the sentence that is its title, its colour and, for
 			 *	a folded rail, the letter it is reduced to; in production nothing, and
 			 *	the chip, empty, is not drawn
@@ -2950,7 +3016,7 @@
 		 */
 		onReady : function() {
 
-			Nino.admin.theme.init();
+			Nino.admin.appearance.init();
 			Nino.admin.navUi.init();
 			Nino.admin.workLocale.init();
 			Nino.admin.rail.init();

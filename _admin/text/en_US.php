@@ -16,7 +16,10 @@ return [
 	'[[/_admin/login/msg/pending]]'	=> 'Checking your input.',
 
 	'[[/_admin/user/logout]]'				=> 'Log out',
-	'[[/_admin/user/theme]]'					=> 'Toggle light/dark',
+	'[[/_admin/user/appearance]]'			=> 'Appearance',
+	'[[/_admin/user/appearance/light]]'	=> 'Light',
+	'[[/_admin/user/appearance/dark]]'	=> 'Dark',
+	'[[/_admin/user/appearance/system]]'	=> 'System',
 	'[[/_admin/user/settings]]'			=> 'Settings',
 	'[[/_admin/user/rail]]'					=> 'Collapse or expand navigation',
 
@@ -25,7 +28,7 @@ return [
 	'[[/_admin/follow/label/reload]]'	=> 'Reload',
 	'[[/_admin/follow/label/switch]]'	=> 'Follow edited page',
 	'[[/_admin/follow/label/frame]]'	=> 'Website',
-	'[[/_admin/follow/label/open]]'	=> 'Open website in a separate window',
+	'[[/_admin/follow/label/view]]'	=> 'View website',
 	'[[/_admin/follow/hint/switch]]'	=> 'On: after you save, the window shows the page you just edited. Off: the window reloads the page it shows.',
 	'[[/_admin/follow/hint/open]]'	=> 'Opens the website in a separate window you can place next to the workbench. It reloads after every save.',
 
