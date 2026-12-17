@@ -33,23 +33,31 @@ const { check, done, fills, load, documentOf, findAll, element, shellRouter } = 
 // The links the panel draws are written by the router's own codec
 const codec = shellRouter();
 
-/** The text a notice shows: its own, and the label of its link */
+/** The rows of the card of what is to do that are a notice of the answer, in their order */
 function notices() {
-	return findAll( mount, function( el ) { return el.className === 'nino-admin-notice' } );
+	return findAll( mount, function( el ) { return el.dataset !== undefined && el.dataset.kind === 'notice' } );
 }
 
 function links( notice ) {
 	return findAll( notice, function( el ) { return el.tagName === 'A' } );
 }
 
+/** The sentence of a row of a notice: the paragraph under its title */
 function ownText( notice ) {
-	return notice.textContent;
+	return findAll( notice, function( el ) { return el.classList.contains( 'admin-dashboard-todo-text' ) } )[0].textContent;
+}
+
+/** The short title of a row of a notice, null where it has none */
+function titleOf( notice ) {
+	const found = findAll( notice, function( el ) { return el.classList.contains( 'admin-dashboard-todo-title' ) } )[0];
+	return found === undefined ? null : found.textContent;
 }
 
 
 // --- the words -------------------------------------------------------------
 
 const moduleEn = fills('_admin/Nino/Modules/Dashboard/text/en_US.php');
+const moduleDe = fills('_admin/Nino/Modules/Dashboard/text/de_DE.php');
 
 const askedKeys = [];
 
@@ -140,7 +148,7 @@ check( '...nor for a link that is no object', links( Nino.adminUi.notice( 'x', n
 
 // --- the panel -------------------------------------------------------------
 
-show( { tiles : [ { panel : 'users', value : '3', label : 'Users' } ], lastBackup : '2024-05-03',
+show( { tiles : [ { panel : 'users', value : '3', label : 'Users', kind : 'stock' } ],
 	notices : [
 		{ text : '/_admin/dashboard/notice/mail', values : [ '2024-05-03 10:15', '3' ], link : '' },
 		{ text : 'A text the server wrote itself, 100%', values : [], link : '#text' },
@@ -153,9 +161,11 @@ check( '...a notice with no link has none', links( drawn[0] ).length === 0 );
 check( '...a text that is no key is shown as it is', ownText( drawn[1] ).startsWith( 'A text the server wrote itself, 100%' ) );
 check( '...and a link is drawn for a #panel, labelled with the dashboard\'s own word', links( drawn[1] ).length === 1 && links( drawn[1] )[0].href === '#text'
 	&& links( drawn[1] )[0].textContent === text('/_admin/dashboard/notice/open') && text('/_admin/dashboard/notice/open').trim() !== '' );
-check( 'the notices stand above the tiles', wrap.children[0].className === 'nino-admin-notice' && wrap.children[1].className === 'nino-admin-notice'
-	&& wrap.children[2].id === 'admin-dashboard-tiles' );
-check( '...and the tiles carry the Dashboard\'s own class, not the one of the tiles of a directory', wrap.children[2].className === 'nino-admin-stats' );
+check( 'the notices are rows of one card, what is to do, and the stock is another card after it', wrap.children[0].id === 'admin-dashboard-todo' && wrap.children[0].classList.contains( 'nino-admin-card' )
+	&& drawn[0].parentNode.parentNode === wrap.children[0] && drawn[1].parentNode === drawn[0].parentNode && wrap.children[1].id === 'admin-dashboard-stock' );
+check( '...a notice is a row with its short title and its whole sentence under it, in the interface language', titleOf( drawn[0] ) === text('/_admin/dashboard/notice/title/mail') && titleOf( drawn[0] ) !== ''
+	&& drawn[0].children[0].classList.contains( 'admin-dashboard-todo-title' ) && drawn[0].children[1].classList.contains( 'admin-dashboard-todo-text' ) );
+check( '...a text the server wrote itself has no title, only its sentence', titleOf( drawn[1] ) === null && drawn[1].children[0].classList.contains( 'admin-dashboard-todo-text' ) );
 
 // The values are what a person or a file produced
 show( { tiles : [], notices : [ { text : '/_admin/dashboard/notice/mail', values : [ '<b>x</b>', '$&' ], link : '' } ] } );
@@ -176,8 +186,8 @@ check( 'a notice of the legal texts fills its three values in as text, whatever 
 check( '...with a link into the section it is about', links( notices()[0] ).length === 1 && links( notices()[0] )[0].href === '#elements/elements/privacy/hosting' );
 check( '...and the line that counts the rest has no link and its number in it', links( notices()[1] ).length === 0 && ownText( notices()[1] ) === text('/_admin/dashboard/notice/legal-more').replace( '%s', '3' ) && text('/_admin/dashboard/notice/legal-more').indexOf( '%s' ) !== -1 );
 
-show( { tiles : [ { panel : 'users', value : '3', label : 'Users' } ] } );
-check( 'an answer without notices draws none, and the tiles as before', notices().length === 0 && wrap.children[0].id === 'admin-dashboard-tiles' );
+show( { tiles : [ { panel : 'users', value : '3', label : 'Users', kind : 'stock' } ] } );
+check( 'an answer without notices draws none, and the card of what is to do all the same', notices().length === 0 && wrap.children[0].id === 'admin-dashboard-todo' );
 
 show( { tiles : [], notices : [] } );
 check( '...an empty list the same', notices().length === 0 );
@@ -185,13 +195,10 @@ check( '...an empty list the same', notices().length === 0 );
 show( { tiles : [], notices : 'broken' } );
 check( '...and a notices that is no list is ignored rather than thrown at', notices().length === 0 );
 
-// --- the tile and the activity: a date is written in the one form of the workbench ----------------
+// --- the activity: a date is written in the one form of the workbench ----------------
 
-show( { tiles : [], notices : [], lastBackup : '2024-05-03', recentActivity : [ '2024-05-03 10:15  admin@example.com  Upload Image /logo', 'a line that is no line of the log' ] } );
-const backupTile = findAll( wrap, el => el.classList.contains('nino-admin-tile--backups') )[0];
-check( 'the date of the last backup is written as the workbench writes a day, not as it is stored', backupTile !== undefined && backupTile.children[0].textContent === Nino.adminUi.dateText('2024-05-03') && backupTile.children[0].textContent !== '2024-05-03' );
-show( { tiles : [], notices : [], lastBackup : null } );
-check( '...and a project that has none shows a dash', findAll( wrap, el => el.classList.contains('nino-admin-tile--backups') )[0].children[0].textContent === '–' );
+show( { tiles : [], notices : [], lastBackup : '2024-05-03' } );
+check( 'the last backup is no tile of Operations: the state row says it, an answer that still carries it draws no card for it', findAll( wrap, el => el.classList.contains('nino-admin-tile--backups') || el.id === 'admin-dashboard-stock' ).length === 0 );
 
 show( { tiles : [], notices : [], recentActivity : [ '2024-05-03 10:15  admin@example.com  Upload Image /logo', 'a line that is no line of the log' ] } );
 const activity = findAll( wrap, el => el.id === 'admin-dashboard-activity' )[0];
@@ -207,6 +214,7 @@ pinHeadAreas();
 pinTile();
 pinViews();
 pinState();
+pinOperations();
 
 check( 'every address the panel drew - a tile, a type, the log - is written by the router and read back by it as the same screen', codec.written.length > 2 && codec.mismatches.length === 0 );
 
@@ -229,28 +237,28 @@ function area( name ) {
 function pinHeadAreas() {
 
 	show( { tiles : [], notices : [ { text : '/_admin/dashboard/notice/mail', values : [ 'x', '1' ], link : '' } ] } );
-	check( 'with no area registered the dashboard opens on its notices', wrap.children[0].className === 'nino-admin-notice' && wrap.children.length === 2 );
+	check( 'with no area registered the dashboard opens on its card of what is to do', wrap.children[0].id === 'admin-dashboard-todo' && wrap.children.length === 1 );
 
 	show( { tiles : [], notices : [], head : { first : { text : 'no one asked' } } } );
-	check( '...and a head in the answer that no script registered is not drawn', wrap.children.length === 1 && wrap.children[0].id === 'admin-dashboard-tiles' );
+	check( '...and a head in the answer that no script registered is not drawn', wrap.children.length === 1 && wrap.children[0].id === 'admin-dashboard-todo' );
 
 	panel.head.add( 'first', area( 'first' ) );
 	panel.head.add( 'second', area( 'second' ) );
 	const answer = { tiles : [], notices : [ { text : '/_admin/dashboard/notice/mail', values : [ 'x', '1' ], link : '' } ], head : { second : { text : 'Two <b>x</b>' }, first : { text : 'One' } } };
 	show( answer );
-	check( 'the areas stand first, before the notices and the tiles, in the order they were registered whatever the answer\'s order', wrap.children[0].id === 'area-first' && wrap.children[1].id === 'area-second'
-		&& wrap.children[2].className === 'nino-admin-notice' && wrap.children[3].id === 'admin-dashboard-tiles' );
+	check( 'the areas stand first, before what is to do, in the order they were registered whatever the answer\'s order', wrap.children[0].id === 'area-first' && wrap.children[1].id === 'area-second'
+		&& wrap.children[2].id === 'admin-dashboard-todo' && wrap.children.length === 3 );
 	check( '...what the server sent is text', wrap.children[1].textContent === 'Two <b>x</b>' && wrap.children[1].children.length === 0 );
 
 	show( Object.assign( {}, answer, { head : { second : { text : 'Only' } } } ) );
 	check( 'an area the answer does not carry is not drawn', wrap.children[0].id === 'area-second' && findAll( wrap, el => el.id === 'area-first' ).length === 0 );
 
 	show( Object.assign( {}, answer, { head : 'broken' } ) );
-	check( '...and a head that is no object draws none', findAll( wrap, el => /^area-/.test( el.id ) ).length === 0 && wrap.children[0].className === 'nino-admin-notice' );
+	check( '...and a head that is no object draws none', findAll( wrap, el => /^area-/.test( el.id ) ).length === 0 && wrap.children[0].id === 'admin-dashboard-todo' );
 
 	panel.head.add( 'null', function() { return null } );
 	show( Object.assign( {}, answer, { head : { 'null' : { text : 'x' }, first : { text : 'One' } } } ) );
-	check( 'an area that draws nothing leaves no gap', wrap.children[0].id === 'area-first' && wrap.children[1].className === 'nino-admin-notice' );
+	check( 'an area that draws nothing leaves no gap', wrap.children[0].id === 'area-first' && wrap.children[1].id === 'admin-dashboard-todo' );
 
 	panel.head.add( 'first', area( 'again' ) );
 	show( Object.assign( {}, answer, { head : { second : { text : 'Two' }, first : { text : 'One' } } } ) );
@@ -267,7 +275,7 @@ function pinHeadAreas() {
 /** An area that throws or draws what is no element is named in the console and left out; the other areas and the rest of the Dashboard are drawn */
 function pinHeadAreaThatFails() {
 
-	const answer = { tiles : [ { panel : 'users', value : '3', label : 'Users' } ], notices : [], head : { fine : { text : 'Fine' }, bad : { text : 'x' }, 'also-fine' : { text : 'Also' } } };
+	const answer = { tiles : [ { panel : 'users', value : '3', label : 'Users', kind : 'stock' } ], notices : [], head : { fine : { text : 'Fine' }, bad : { text : 'x' }, 'also-fine' : { text : 'Also' } } };
 	const failing = {
 		'throws' : function() { throw new Error('boom') },
 		'a string' : function() { return '<b>text</b>' },
@@ -286,7 +294,7 @@ function pinHeadAreaThatFails() {
 		warned.length = 0;
 		show( answer );
 		const ids = Array.from( wrap.children ).map( c => c.id );
-		check( 'an area that '+ kind+ ' leaves the others and the tiles drawn', ids.join() === 'area-fine,area-also-fine,admin-dashboard-tiles' );
+		check( 'an area that '+ kind+ ' leaves the others and the cards drawn', ids.join() === 'area-fine,area-also-fine,admin-dashboard-todo,admin-dashboard-stock' );
 		check( '...'+ ( kind === 'null' ? 'and says nothing, an area may draw none' : 'and is named in the console, by its name' ), kind === 'null' ? warned.length === 0 : warned.length === 1 && warned[0].indexOf('"bad"') !== -1 );
 	} );
 }
@@ -538,7 +546,7 @@ function pinViews() {
 	mount.appendChild( around.pane );
 	const outside = function() { return findAll( around.pane, el => el.attributes !== undefined && el.attributes.role === 'tablist' ) };
 
-	const shown = { tiles : [ { panel : 'users', value : '3', label : 'Users' } ], notices : [], lastBackup : '2024-05-03', recentActivity : [], elements : [] };
+	const shown = { tiles : [ { panel : 'users', value : '3', label : 'Users', kind : 'stock' } ], notices : [], recentActivity : [], elements : [] };
 	const both = Object.assign( {}, shown, { views : [ { name : 'hello', label : 'Hello' }, { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ], viewData : { hello : { text : 'Hi <b>x</b>' } },
 		head : { first : { text : 'One' } } } );
 
@@ -550,11 +558,11 @@ function pinViews() {
 	bar.hash = '';
 	show( Object.assign( {}, shown, { views : [ { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ] } ) );
 	check( 'one view has no tab', outside().length === 0 && tabsOf( around.pane ).length === 0 );
-	check( '...it is Operations, drawn as the dashboard is: the tiles', findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 );
+	check( '...it is Operations, drawn as the dashboard is: the card of what is to do', findAll( wrap, el => el.id === 'admin-dashboard-todo' ).length === 1 );
 	check( '...and the address is the one of the panel', bar.hash === '#dashboard' );
 
 	show( Object.assign( {}, shown, { views : [ { name : 'hello', label : 'Hello' } ], viewData : { hello : { text : 'Only' } } } ) );
-	check( 'one view of a feature has no tab either, and Operations is not drawn', tabsOf( around.pane ).length === 0 && wrap.children.length === 1 && wrap.children[0].id === 'view-hello' && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 0 );
+	check( 'one view of a feature has no tab either, and Operations is not drawn', tabsOf( around.pane ).length === 0 && wrap.children.length === 1 && wrap.children[0].id === 'view-hello' && findAll( wrap, el => el.id === 'admin-dashboard-todo' ).length === 0 );
 
 	// Two views: a strip in the head, after the name, in the order of the answer
 	bar.hash = '';
@@ -564,7 +572,7 @@ function pinViews() {
 	check( '...the strip stands after the name of the panel', around.head.children.length === 2 && around.head.children[0].className.indexOf('admin-panel-title') !== -1 && around.head.children[1].classList.contains('admin-panel-tabs') );
 	check( '...the list does not hold it', findAll( wrap, el => el.attributes !== undefined && el.attributes.role === 'tablist' ).length === 0 );
 	check( '#dashboard opens the first view, and the address says so, in the one form: #dashboard/dashboard/<name>', selectedTab( around.head ) === 'Hello' && bar.hash === '#dashboard/dashboard/hello' );
-	check( '...the view of the feature is drawn from its data, as text, and Operations is not', findAll( wrap, el => el.id === 'view-hello' )[0].textContent === 'Hi <b>x</b>' && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 0 );
+	check( '...the view of the feature is drawn from its data, as text, and Operations is not', findAll( wrap, el => el.id === 'view-hello' )[0].textContent === 'Hi <b>x</b>' && findAll( wrap, el => el.id === 'admin-dashboard-todo' ).length === 0 );
 	check( '...the areas of the head stand over the view', wrap.children[0].id === 'area-first' && wrap.children[1].id === 'view-hello' );
 
 	// A tab chosen: no new request, the address and the memory of the session are written, the areas are the ones that were drawn
@@ -574,7 +582,7 @@ function pinViews() {
 	tabs[0].click();
 	check( 'the tab that is on, chosen, writes nothing and draws nothing', bar.goes === goes && wrap.children[1] === findAll( wrap, el => el.id === 'view-hello' )[0] );
 	tabs[1].click();
-	check( 'a tab chosen draws that view and asks the server for nothing', requests.length === asked && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 && findAll( wrap, el => el.id === 'view-hello' ).length === 0 );
+	check( 'a tab chosen draws that view and asks the server for nothing', requests.length === asked && findAll( wrap, el => el.id === 'admin-dashboard-todo' ).length === 1 && findAll( wrap, el => el.id === 'view-hello' ).length === 0 );
 	check( '...it writes the address as a step of the person, #dashboard/dashboard/betrieb', bar.goes === goes + 1 && bar.hash === '#dashboard/dashboard/betrieb' );
 	check( '...the strip shows it and stays where it was', selectedTab( around.head ) === operations && tabsOf( around.head )[0] === tabs[0] );
 	check( '...the areas of the head stay the elements they were, over every view', wrap.children[0] === areaBefore && wrap.children[0].id === 'area-first' );
@@ -586,7 +594,7 @@ function pinViews() {
 	tabs[1].click();
 	bar.hash = '#dashboard';
 	show( both );
-	check( '#dashboard opens the view the session remembers, and writes it', selectedTab( around.head ) === operations && bar.hash === '#dashboard/dashboard/betrieb' && findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 );
+	check( '#dashboard opens the view the session remembers, and writes it', selectedTab( around.head ) === operations && bar.hash === '#dashboard/dashboard/betrieb' && findAll( wrap, el => el.id === 'admin-dashboard-todo' ).length === 1 );
 	bar.hash = '#dashboard/dashboard/hello';
 	show( both );
 	check( 'an address with a view goes before the memory', selectedTab( around.head ) === 'Hello' && bar.hash === '#dashboard/dashboard/hello' && findAll( wrap, el => el.id === 'view-hello' ).length === 1 );
@@ -629,7 +637,7 @@ function pinViews() {
 		threw = error;
 	}
 	check( 'a tab chosen where the browser denies the sessionStorage throws nothing', threw === null );
-	check( '...it is drawn and written all the same', findAll( wrap, el => el.id === 'admin-dashboard-tiles' ).length === 1 && bar.hash === '#dashboard/dashboard/betrieb' );
+	check( '...it is drawn and written all the same', findAll( wrap, el => el.id === 'admin-dashboard-todo' ).length === 1 && bar.hash === '#dashboard/dashboard/betrieb' );
 	bar.hash = '#dashboard';
 	show( both );
 	check( '...and the choice is kept in the page', selectedTab( around.head ) === operations );
@@ -686,7 +694,7 @@ function pinViews() {
 	show( loose );
 	check( 'with no head of a pane the strip is the first row of the list, and a tab chosen keeps it there', wrap.children[0].attributes.role === 'tablist' && wrap.children[1].id === 'view-hello' );
 	tabsOf( wrap )[1].click();
-	check( '...the view is drawn under it', wrap.children[0].attributes.role === 'tablist' && wrap.children[1].id === 'admin-dashboard-tiles' && tabsOf( wrap ).length === 2 );
+	check( '...the view is drawn under it', wrap.children[0].attributes.role === 'tablist' && wrap.children[1].id === 'admin-dashboard-todo' && tabsOf( wrap ).length === 2 );
 	bar.hash = '';
 
 	bar.hash = '';
@@ -721,9 +729,9 @@ function pinState() {
 	const stateRow = findAll( wrap, el => el.id === 'admin-dashboard-state' )[0];
 	const cells = cellsOf( wrap );
 
-	check( 'the row of the state is the first thing of Operations, above the notices and the tiles, and holds one cell per entry of the answer in its order',
-		stateRow !== undefined && wrap.children[0] === stateRow && wrap.children[1].id === 'admin-dashboard-tiles' && cells.length === 4 && cells.map( cell => cell.dataset.cell ).join() === 'backup,mail,maintenance,updates' );
-	check( '...it is made of the tiles of the design system, in the grid of the Dashboard', stateRow.className === 'nino-admin-stats' && cells.every( cell => cell.classList.contains( 'nino-admin-tile' ) ) );
+	check( 'the row of the state is the first thing of Operations, above what is to do, and holds one cell per entry of the answer in its order',
+		stateRow !== undefined && wrap.children[0] === stateRow && wrap.children[1].id === 'admin-dashboard-todo' && cells.length === 4 && cells.map( cell => cell.dataset.cell ).join() === 'backup,mail,maintenance,updates' );
+	check( '...it is made of the tiles of the design system, in the one grid of the workbench that lays them side by side', stateRow.className === 'nino-admin-stats' && cells.every( cell => cell.classList.contains( 'nino-admin-tile' ) ) );
 	check( '...every cell is a link to the screen the answer names, as the router writes it', cells.every( cell => cell.tagName === 'A' ) && cells.map( cell => cell.href ).join() === '#backups,#config,#maintenance,#features' );
 
 	const part = ( cell, name ) => findAll( cell, el => el.classList.contains( name ) )[0].textContent;
@@ -750,7 +758,7 @@ function pinState() {
 
 	[ [], null, 'broken', undefined, [ null ] ].forEach( function( empty ) {
 		show( { tiles : [], notices : [], state : empty } );
-		check( 'a state of '+ JSON.stringify( empty ) + ' draws no row at all, not an empty one', findAll( wrap, el => el.id === 'admin-dashboard-state' ).length === 0 && wrap.children[0].id === 'admin-dashboard-tiles' );
+		check( 'a state of '+ JSON.stringify( empty ) + ' draws no row at all, not an empty one', findAll( wrap, el => el.id === 'admin-dashboard-state' ).length === 0 && wrap.children[0].id === 'admin-dashboard-todo' );
 	} );
 
 	// The row belongs to Operations: another view is drawn without it
@@ -759,4 +767,174 @@ function pinState() {
 	show( { views : [ { name : 'hello', label : 'Hello' } ], viewData : { hello : {} } } );
 	check( 'a view that is no Operations has no row', findAll( wrap, el => el.id === 'admin-dashboard-state' ).length === 0 );
 	panel.views._renders = {};
+}
+
+
+// --- Operations: what is to do, the activity, the stock ---------------------------------------------------------
+
+/** The lines of a list inside an element */
+function lines( root ) {
+	return findAll( root, node => node.tagName === 'LI' );
+}
+
+/** The lines of the card of the stock as drawn, none where the card is not */
+function stockLines() {
+	const card = findAll( wrap, el => el.id === 'admin-dashboard-stock' )[0];
+	return card === undefined ? [] : lines( card );
+}
+
+/** The cards of Operations as the answer of the server fills them: the state, what is to do, the activity, the stock and a card for each series */
+function pinOperations() {
+
+	const ids = () => Array.from( wrap.children ).map( child => child.id );
+	const rows = ( root, kind ) => findAll( root, el => el.dataset !== undefined && el.dataset.kind === kind );
+	const sentence = ( key, ...values ) => values.reduce( ( said, value ) => said.replace( '%s', String( value ) ), text( key ) );
+
+	const cell = { key : 'backup', label : '/_admin/dashboard/state/backup', value : '/_admin/dashboard/state/date', state : 'ok', address : '#backups', values : [ '2026-12-10' ], moments : true };
+	const answer = {
+		state : [ cell ],
+		notices : [ { text : '/_admin/dashboard/notice/untranslated', values : [ '4', 'en_US' ], link : '#text' } ],
+		tiles : [
+			{ panel : 'text', value : '4', label : '/_admin/dashboard/label/activity', kind : 'todo' },
+			{ panel : 'images', value : '0', label : '/_admin/dashboard/label/all', kind : 'todo' },
+			{ panel : 'submissions', value : '', label : '/_admin/dashboard/view/operations', kind : 'todo' },
+			{ panel : 'users', value : '3', label : '/_admin/dashboard/empty/view', kind : 'stock' },
+			{ panel : 'maintenance', value : '', label : '/_admin/dashboard/label/todo', kind : 'stock' },
+		],
+		recentActivity : [ '2024-05-03 10:15  admin@example.com  Upload Image /logo' ],
+		elements : [ { type : 'posts', title : 'Posts', count : 12 }, { type : 'pages', title : 'Pages', count : 3 } ],
+	};
+
+	panel.head._areas = [];
+	panel.head.add( 'first', area( 'first' ) );
+	panel.views._renders = {};
+	bar.hash = '';
+	show( Object.assign( {}, answer, { views : [ { name : 'betrieb', label : '/_admin/dashboard/view/operations' } ], head : { first : { text : 'Hello' } } } ) );
+
+	check( 'Operations is the head, the state, what is to do, the activity and the stock, in this order, one card each', ids().join() === 'area-first,admin-dashboard-state,admin-dashboard-todo,admin-dashboard-activity-card,admin-dashboard-stock'
+		&& [ 2, 3, 4 ].every( at => wrap.children[at].classList.contains( 'nino-admin-card' ) ) );
+	check( '...and no grid of tiles of one size: the row of the state is the one place that lays tiles side by side, and no tile of the answer is one', findAll( wrap, el => el.classList.contains( 'nino-admin-stats' ) ).length === 1
+		&& findAll( wrap, el => el.id === 'admin-dashboard-tiles' || el.classList.contains( 'nino-admin-tile--users' ) ).length === 0 && findAll( wrap, el => el.classList.contains( 'nino-admin-tile' ) ).length === cellsOf( wrap ).length );
+	const heading = card => findAll( card, el => el.tagName === 'H2' )[0].textContent;
+	check( '...each card has a title of the interface language, and the three are three words', [ 2, 3, 4 ].every( at => heading( wrap.children[at] ) !== '' ) && heading( wrap.children[2] ) === text('/_admin/dashboard/label/todo')
+		&& heading( wrap.children[3] ) === text('/_admin/dashboard/label/activity') && heading( wrap.children[4] ) === text('/_admin/dashboard/label/stock')
+		&& new Set( [ 2, 3, 4 ].map( at => heading( wrap.children[at] ) ) ).size === 3 && text('/_admin/dashboard/label/todo') !== '/_admin/dashboard/label/todo' );
+
+	// What is to do
+	const todo = wrap.children[2];
+	const items = lines( todo );
+	check( 'what is to do is a list: first the notices, then each tile of the kind todo with a count that is not 0', items.length === 2 && items[0].dataset.kind === 'notice' && items[1].dataset.kind === 'tile' && items[1].dataset.tile === 'text' );
+	check( '...a notice has its short title, its whole sentence under it and a link into the panel it names, labelled with the word of the Dashboard', titleOf( items[0] ) === text('/_admin/dashboard/notice/title/untranslated')
+		&& ownText( items[0] ) === sentence( '/_admin/dashboard/notice/untranslated', 4, 'en_US' ) && links( items[0] ).length === 1 && links( items[0] )[0].href === '#text' && links( items[0] )[0].textContent === text('/_admin/dashboard/notice/open') );
+	const head = findAll( items[1], el => el.classList.contains( 'admin-dashboard-todo-head' ) )[0];
+	const count = findAll( items[1], el => el.classList.contains( 'admin-dashboard-todo-count' ) )[0];
+	const words = { keys : text('/_admin/dashboard/label/activity'), slots : text('/_admin/dashboard/label/all'), requests : text('/_admin/dashboard/view/operations'), users : text('/_admin/dashboard/empty/view'), maintenance : text('/_admin/dashboard/label/todo') };
+	check( 'the labels of the fixture are five different fill keys with a word each, so a label drawn raw is no word', Object.values( words ).every( word => word !== '' && word.charAt(0) !== '/' ) && new Set( Object.values( words ) ).size === 5 );
+	check( '...a tile with something to do has its label, a fill key resolved, for a title, its count in a pill of a warning and a link to its panel', titleOf( items[1] ) === words.keys && count.textContent === '4' && count.classList.contains( 'nino-admin-badge' ) && count.dataset.state === 'warn'
+		&& head.children[0].textContent === words.keys && head.children[1] === count && links( items[1] ).length === 1 && links( items[1] )[0].href === '#text' );
+	const none = findAll( todo, el => el.classList.contains( 'admin-dashboard-todo-none' ) );
+	check( 'every tile of the kind todo with no count or 0 is one line of the labels, with commas, and has no row', none.length === 1 && none[0].textContent === sentence( '/_admin/dashboard/todo/nothing', words.slots+ ', '+ words.requests )
+		&& text('/_admin/dashboard/todo/nothing').indexOf( '%s' ) !== -1 && findAll( todo, el => el.dataset !== undefined && [ 'images', 'submissions' ].indexOf( el.dataset.tile ) !== -1 ).length === 0 );
+	check( '...it stands under the rows', todo.children[todo.children.length - 1] === none[0] && findAll( todo, el => el.className.indexOf( 'nino-admin-empty' ) !== -1 ).length === 0 );
+	check( '...and a tile of the kind stock is no row of it', findAll( todo, el => el.dataset !== undefined && el.dataset.tile === 'users' ).length === 0 );
+
+	// What there is
+	const stock = wrap.children[4];
+	const entries = lines( stock );
+	// What a line of the stock says, null where it has no such part: a line that is not as expected is a FAIL, never a crash
+	const stockLink = entry => entry === undefined ? undefined : findAll( entry, el => el.tagName === 'A' )[0];
+	const part = ( entry, at ) => { const link = stockLink( entry ); return link === undefined || link.children[at] === undefined ? null : link.children[at].textContent };
+	const target = entry => { const link = stockLink( entry ); return link === undefined ? null : link.href };
+	check( 'the stock is a list of lines, one for each tile of the kind stock, a word (a fill key resolved) and a number, each a link into the panel it counts', entries.length === 3 && target( entries[0] ) === '#users'
+		&& part( entries[0], 0 ) === words.users && part( entries[0], 1 ) === '3' && target( entries[1] ) === '#maintenance' );
+	check( '...a tile with no number is the word alone', entries.length > 1 && stockLink( entries[1] ) !== undefined && stockLink( entries[1] ).children.length === 1 && part( entries[1], 0 ) === words.maintenance );
+	check( '...a tile of the kind todo is in no line of it', entries.every( ( entry, at ) => [ words.keys, words.slots, words.requests ].indexOf( part( entries[at], 0 ) ) === -1 ) );
+	check( '...the elements are one line, how many in how many types, a link to the Elements', entries.length > 2 && target( entries[2] ) === '#elements' && stockLink( entries[2] ).children.length === 1
+		&& part( entries[2], 0 ) === sentence( '/_admin/dashboard/stock/elements', 15, 2 ) && findAll( stock, el => el.id === 'admin-dashboard-elements' || el.classList.contains( 'nino-admin-meter-track' ) ).length === 0 );
+
+	// One element, one type: the sentence in the singular
+	const forms = [ [ 1, 1, 'elements-one-type' ], [ 1, 2, 'elements-one' ], [ 5, 1, 'elements-type' ], [ 0, 0, 'elements' ], [ 9, 2, 'elements' ] ];
+	forms.forEach( function( [ total, types, key ] ) {
+		const list = Array.from( { length : types }, ( unused, at ) => ( { type : 't'+ at, title : 'T'+ at, count : at === 0 ? total : 0 } ) );
+		show( { tiles : [], notices : [], elements : list } );
+		check( 'the elements line for '+ total+ ' in '+ types+ ' is the sentence of the key '+ key, stockLines().length === 1 && part( stockLines()[0], 0 ) === sentence( '/_admin/dashboard/stock/'+ key, total, types ) && text('/_admin/dashboard/stock/'+ key) !== '' );
+	} );
+	check( '...and the four sentences are four texts, each with its two places', [ 'elements', 'elements-one', 'elements-type', 'elements-one-type' ].map( key => text('/_admin/dashboard/stock/'+ key) ).every( said => said.split('%s').length === 3 )
+		&& new Set( [ 'elements', 'elements-one', 'elements-type', 'elements-one-type' ].map( key => text('/_admin/dashboard/stock/'+ key) ) ).size === 4 );
+
+	show( { tiles : [], notices : [] } );
+	check( 'where there is neither a tile of the stock nor a type there is no card of it', findAll( wrap, el => el.id === 'admin-dashboard-stock' ).length === 0 );
+	show( { tiles : [ { panel : 'users', value : '3', label : 'Users', kind : 'stock' } ], notices : [] } );
+	check( 'an answer with no list of types has the tiles of the stock alone', stockLines().length === 1 );
+	show( { tiles : [ { panel : 'users', value : '3', label : 'Users' } ], notices : [] } );
+	check( 'a tile with no kind is a stock', stockLines().length === 1 && rows( wrap, 'tile' ).length === 0 );
+
+	// Nothing to do: a calm sentence in a card that is there, and the tiles with nothing open under it
+	const calm = text('/_admin/dashboard/empty/todo');
+	show( { tiles : [], notices : [] } );
+	const quiet = findAll( wrap, el => el.id === 'admin-dashboard-todo' )[0];
+	const calmBox = findAll( quiet, el => el.className.indexOf( 'nino-admin-empty' ) !== -1 );
+	check( 'with no notice and no tile at all the card holds the sentence of an empty state, no list and no line of the tiles', calm !== '' && calm !== '/_admin/dashboard/empty/todo' && calmBox.length === 1 && calmBox[0].textContent.indexOf( calm ) !== -1
+		&& lines( quiet ).length === 0 && findAll( quiet, el => el.classList.contains( 'admin-dashboard-todo-none' ) ).length === 0 && findAll( quiet, el => el.tagName === 'H2' ).length === 1 );
+	show( { tiles : [ { panel : 'text', value : '0', label : 'Missing keys', kind : 'todo' }, { panel : 'images', value : '0', label : 'Missing slots', kind : 'todo' } ], notices : [] } );
+	const allZero = findAll( wrap, el => el.id === 'admin-dashboard-todo' )[0];
+	check( 'with every tile of the kind todo at 0 the card says so and the one line names them all: no row, no empty list', findAll( allZero, el => el.className.indexOf( 'nino-admin-empty' ) !== -1 ).length === 1 && lines( allZero ).length === 0
+		&& findAll( allZero, el => el.classList.contains( 'admin-dashboard-todo-none' ) )[0].textContent === sentence( '/_admin/dashboard/todo/nothing', 'Missing keys, Missing slots' ) );
+	show( { tiles : [ { panel : 'text', value : '2', label : 'Missing keys', kind : 'todo' } ], notices : [] } );
+	const onlyTile = findAll( wrap, el => el.id === 'admin-dashboard-todo' )[0];
+	check( 'one tile with something to do is enough for a list, and then there is no sentence of an empty state and no line of the ones with nothing', lines( onlyTile ).length === 1 && findAll( onlyTile, el => el.className.indexOf( 'nino-admin-empty' ) !== -1 ).length === 0
+		&& findAll( onlyTile, el => el.classList.contains( 'admin-dashboard-todo-none' ) ).length === 0 );
+
+	pinNoticeTitles();
+	pinSeriesCards();
+}
+
+/** Every sentence of a notice has the short title of its kind: the kinds the server tells are five, the sentences of the legal texts are one */
+function pinNoticeTitles() {
+
+	const sentences = Object.keys( moduleEn ).filter( key => key.startsWith( '/_admin/dashboard/notice/' ) && key.startsWith( '/_admin/dashboard/notice/title/' ) === false && key !== '/_admin/dashboard/notice/open' );
+	check( 'the module has the sentences of the notices the server tells: the failing mail, the outbox, the missing feature, the texts and the legal texts', sentences.length >= 10 );
+
+	const kinds = {};
+	sentences.forEach( function( key ) {
+		show( { tiles : [], notices : [ { text : key, values : [], link : '' } ] } );
+		const row = notices()[0];
+		kinds[key] = row === undefined ? null : titleOf( row );
+	} );
+	check( 'every sentence of a notice is drawn with a title, and the title is a word of the interface language, not its key', sentences.every( key => kinds[key] !== null && kinds[key] !== '' && kinds[key].indexOf( '/_admin/' ) === -1 ) );
+	check( '...the title says the kind: the five kinds have five titles, and every sentence of the legal texts has the same one', new Set( Object.values( kinds ) ).size === 5
+		&& sentences.filter( key => key.indexOf( '/notice/legal-' ) !== -1 ).every( key => kinds[key] === text('/_admin/dashboard/notice/title/legal') )
+		&& kinds['/_admin/dashboard/notice/mail-cron'] === kinds['/_admin/dashboard/notice/mail-cron-never'] && kinds['/_admin/dashboard/notice/mail'] !== kinds['/_admin/dashboard/notice/mail-cron'] );
+
+	const titles = Object.keys( moduleEn ).filter( key => key.startsWith( '/_admin/dashboard/notice/title/' ) );
+	check( 'a title is a word in both interface languages', titles.length === 5 && titles.every( key => moduleEn[key] !== '' && moduleDe[key] !== undefined && moduleDe[key] !== '' && moduleDe[key] !== moduleEn[key] ) );
+
+	show( { tiles : [], notices : [ { text : '/_admin/dashboard/notice/mail', values : [ 'x', '1' ], link : '' }, { text : 'A text of the server', values : [], link : '' } ] } );
+	check( 'a text that is no key of the module has its sentence and no title', titleOf( notices()[1] ) === null && ownText( notices()[1] ) === 'A text of the server' );
+}
+
+/** A tile that has a series is a card of its own, with its number and a line of its course, and is in no list */
+function pinSeriesCards() {
+
+	const charted = { panel : 'submissions', value : '120', label : 'Visits', kind : 'stock', series : [ 1, 3, 2, 5 ] };
+	const answer = { tiles : [ charted, { panel : 'users', value : '3', label : 'Users', kind : 'stock' } ], notices : [] };
+	show( answer );
+
+	const cards = findAll( wrap, el => el.id === 'admin-dashboard-series-submissions' );
+	check( 'a tile with a series is a card of its own, after the stock, with its label for a title and its number beside it', cards.length === 1 && wrap.children[wrap.children.length - 1] === cards[0] && cards[0].classList.contains( 'nino-admin-card' )
+		&& findAll( cards[0], el => el.tagName === 'H2' )[0].textContent === 'Visits' && findAll( cards[0], el => el.classList.contains( 'admin-dashboard-tile-count' ) )[0].textContent === '120' );
+	check( '...it draws the course as a line that only decorates, and leads to its panel', findAll( cards[0], el => el.tagName === 'SVG' ).length === 1 && findAll( cards[0], el => el.tagName === 'POLYLINE' )[0].attributes.points.split(' ').length === 4
+		&& findAll( cards[0], el => el.tagName === 'A' ).length === 1 && findAll( cards[0], el => el.tagName === 'A' )[0].href === '#submissions' );
+	check( '...and it is in no list: the stock holds the other tile alone', stockLines().length === 1 && findAll( wrap, el => el.id === 'admin-dashboard-stock' )[0].textContent.indexOf( 'Visits' ) === -1 );
+
+	show( { tiles : [ Object.assign( {}, charted, { kind : 'todo', value : '5' } ) ], notices : [] } );
+	check( 'a tile of the kind todo that has a series is the card too, not a row of what is to do, and the card marks it as the tile does', lines( findAll( wrap, el => el.id === 'admin-dashboard-todo' )[0] ).length === 0
+		&& findAll( wrap, el => el.id === 'admin-dashboard-series-submissions' )[0].classList.contains( 'is-todo' ) );
+
+	show( { tiles : [ Object.assign( {}, charted, { series : [] } ) ], notices : [] } );
+	check( 'an empty series is none: the tile is a line of the stock', findAll( wrap, el => el.id === 'admin-dashboard-series-submissions' ).length === 0 && stockLines().length === 1 );
+
+	show( { tiles : [ Object.assign( {}, charted, { series : [ 1, 'x', 3 ] } ) ], notices : [] } );
+	const broken = findAll( wrap, el => el.id === 'admin-dashboard-series-submissions' );
+	check( 'a series that holds no number is a card with the number and without a line', broken.length === 1 && findAll( broken[0], el => el.tagName === 'SVG' ).length === 0 && findAll( broken[0], el => el.classList.contains( 'admin-dashboard-tile-count' ) )[0].textContent === '120' );
 }

@@ -4,9 +4,9 @@
  *	Nino										A compact filesystembased php framework
  *	Modules\Dashboard		The overview, one number per panel
  *	admin.css								What the module's /_admin panel needs beyond the design
- *													system in _admin/assets/style.css: the two lists the panel
- *													draws itself - elements by type, recent activity - and
- *													the "show all" link under the second of them. Bundled while
+ *													system in _admin/assets/style.css: the lists of the cards
+ *													it draws itself - what is to do, the stock, the recent
+ *													activity - and the "show all" link under the last of them. Bundled while
  *													the module is there (see the panel's assets()), so the
  *													same layer rules apply - the shell's stylesheet fixes the
  *													layer order, this one only ever adds to nino.tool, scoped
@@ -26,27 +26,74 @@
 
 /* --------------------------------------------------------------- Dashboard */
 
-#admin-dashboard-elements, #admin-dashboard-activity {
+/* The lists of the cards: what is to do, the stock and the activity. A list is a column of lines with no bullets */
+#admin-content-dashboard .admin-dashboard-list, #admin-dashboard-activity {
 	display: flex;
 	flex-direction: column;
-	gap: var(--nino-admin-space-3);
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
-#admin-dashboard-elements a {
-	display: flex;
-	align-items: center;
-	min-height: var(--nino-admin-control-icon-small);
-	color: inherit;
-}
 #admin-dashboard-activity {
+	gap: var(--nino-admin-space-3);
 	color: var(--editor-text-secondary);
 	font-size: var(--nino-admin-text-sm);
 }
 #admin-dashboard-activity li {
 	padding-bottom: var(--nino-admin-space-2);
 	border-bottom: 1px solid var(--editor-separator);
+}
+
+/* A line of what is to do: the short title - with the count in a pill where a tile counts - over the whole sentence, over the way on. The
+   sentence breaks where it must: it may hold a line of a crontab */
+#admin-content-dashboard .admin-dashboard-todo {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--nino-admin-space-2);
+	padding: var(--nino-admin-space-4) 0;
+}
+#admin-content-dashboard .admin-dashboard-todo + .admin-dashboard-todo {
+	border-top: 1px solid var(--editor-separator);
+}
+#admin-content-dashboard .admin-dashboard-todo-head {
+	display: flex;
+	align-items: baseline;
+	gap: var(--nino-admin-space-4);
+}
+#admin-content-dashboard .admin-dashboard-todo-text {
+	margin: 0;
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-sm);
+	overflow-wrap: anywhere;
+}
+#admin-content-dashboard .admin-dashboard-todo-link {
+	display: inline-flex;
+	align-items: center;
+	min-height: var(--nino-admin-control-icon-small);
+	font-size: var(--nino-admin-text-sm);
+}
+#admin-content-dashboard .admin-dashboard-todo-none {
+	margin: var(--nino-admin-space-4) 0 0;
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-sm);
+}
+
+/* A line of the stock: the word and the number on the two ends, the whole line a link to the panel it counts */
+#admin-content-dashboard .admin-dashboard-stock-link {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--nino-admin-space-6);
+	min-height: var(--nino-admin-control-icon-small);
+	padding: var(--nino-admin-space-2) 0;
+	color: inherit;
+	font-size: var(--nino-admin-text-sm);
+	text-decoration: none;
+}
+#admin-content-dashboard .admin-dashboard-stock-link .nino-admin-meter-label {
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 /* The row of the state of the website: the cells are the tiles of the design system. A value is a word or a short sentence ("Failing since 2026-12-01, 06:02"),
@@ -64,12 +111,6 @@
 }
 #admin-dashboard-state .nino-admin-badge {
 	align-self: center;
-}
-
-/* The date of the last backup is read as one word: in the form of an English
-   interface it would break at its hyphens in a tile of this width */
-#admin-dashboard-tiles .nino-admin-tile--backups .nino-admin-tile-value {
-	white-space: nowrap;
 }
 
 /* The "show all" link-button under the activity list, appended as its next

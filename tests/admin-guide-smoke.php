@@ -728,7 +728,8 @@ $targets = [
 	'the tick of a field'								=> [ $style, '.nino-admin-field-check', '--nino-admin-control-icon-small' ],
 	'the cell of a tick of a row'				=> [ $style, '.nino-admin-table-selectcell', '--nino-admin-control-icon-small' ],
 	'a row of a list of ticks'					=> [ $style, '.nino-admin-checklist label', '--nino-admin-control-height' ],
-	'a link of the Dashboard'						=> [ $dashboard, '#admin-dashboard-elements a', '--nino-admin-control-icon-small' ],
+	'a line of the stock of the Dashboard'	=> [ $dashboard, '.admin-dashboard-stock-link', '--nino-admin-control-icon-small' ],
+	'the way on of a line to do'					=> [ $dashboard, '.admin-dashboard-todo-link', '--nino-admin-control-icon-small' ],
 	'the way on of the Dashboard'				=> [ $dashboard, '.admin-dashboard-more', '--nino-admin-control-icon-small' ],
 ];
 $small = array_keys( array_filter( $targets, static fn( array $target ): bool => $reads( $target[0], $target[1], $target[2] ) === false || $px( $target[2] ) < 24 ) );

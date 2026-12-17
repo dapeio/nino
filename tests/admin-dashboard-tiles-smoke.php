@@ -53,12 +53,30 @@ class TilesSmokeCountlessPanel {
 	public static function summary( array &$appData ): ?array { return [ 'tiles' => [ [ 'key' => 'only', 'label' => 'Only' ] ] ]; }
 }
 
-/** A panel that answers a label and tiles: the plain form is what is sent */
+/** A panel whose first tile has a series */
+class TilesSmokeChartPanel {
+	public static function actions(): array { return [ 'tileschart/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tileschart', 'Chart panel' ]; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array {
+		return [ 'tiles' => [ [ 'key' => 'visits', 'label' => 'Visits', 'count' => 120, 'series' => [ 1, 3, 2, 5 ] ], [ 'key' => 'other', 'label' => 'Other', 'series' => [ 9, 9 ] ] ] ];
+	}
+}
+
+/** A panel that answers both forms, a label with a value and a list of tiles: the tile of the Dashboard is the first of the list */
 class TilesSmokeBothPanel {
 	public static function actions(): array { return [ 'tilesboth/list' => [ self::class, 'apiList' ] ]; }
 	public static function nav(): array { return [ 'tilesboth', 'Both panel' ]; }
 	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
-	public static function summary( array &$appData ): ?array { return [ 'label' => 'Both', 'tiles' => [ [ 'key' => 'rich', 'label' => 'Rich', 'count' => 3 ] ] ]; }
+	public static function summary( array &$appData ): ?array { return [ 'label' => 'Both', 'value' => 99, 'tiles' => [ [ 'key' => 'rich', 'label' => 'Rich', 'count' => 3, 'kind' => 'todo' ] ] ]; }
+}
+
+/** A panel that answers both forms, its tile with a series */
+class TilesSmokeBothChartPanel {
+	public static function actions(): array { return [ 'tilesbothchart/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilesbothchart', 'Both chart panel' ]; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array { return [ 'label' => 'Plain', 'value' => 5, 'tiles' => [ [ 'key' => 'course', 'label' => 'Course', 'count' => 30, 'series' => [ 4, 8 ] ] ] ]; }
 }
 
 /** A panel every account may use whose first tile needs a right of its own, then one that does not */
@@ -86,7 +104,7 @@ class TilesSmokeSealedPanel {
 
 /** The module that brings them */
 class TilesSmokeModule {
-	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeBarePanel', 'TilesSmokeRichPanel', 'TilesSmokeCountlessPanel', 'TilesSmokeBothPanel', 'TilesSmokeSecretPanel', 'TilesSmokeSealedPanel' ]; }
+	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeBarePanel', 'TilesSmokeRichPanel', 'TilesSmokeCountlessPanel', 'TilesSmokeChartPanel', 'TilesSmokeBothPanel', 'TilesSmokeBothChartPanel', 'TilesSmokeSecretPanel', 'TilesSmokeSealedPanel' ]; }
 }
 
 /** A panel with a right of its own, that counts how often its summary() is asked and offers two tiles, one with a perm */
@@ -399,14 +417,20 @@ check( 'dashboard/summary answers 200', $status === 200 );
 
 // Byte pin of the plain form: the wire bytes of the tiles of the two panels that answer the plain form, written out by hand
 $plain = array_values( array_filter( $tiles, static fn( array $tile ): bool => in_array( $tile['panel'], [ 'tilesplain', 'tilesbare' ], true ) ) );
-check( 'the plain answer is sent as { panel, value as text, label }, in this order of keys; a plain answer without value or label gets the label of the panel and an empty value',
-	json_encode( $plain ) === '[{"panel":"tilesplain","value":"7","label":"\/_admin\/nav\/dashboard"},{"panel":"tilesbare","value":"","label":"Bare panel"}]' );
+check( 'the plain answer is sent as { panel, value as text, label, kind stock }, in this order of keys; a plain answer without value or label gets the label of the panel and an empty value',
+	json_encode( $plain ) === '[{"panel":"tilesplain","value":"7","label":"\/_admin\/nav\/dashboard","kind":"stock"},{"panel":"tilesbare","value":"","label":"Bare panel","kind":"stock"}]' );
 
 $rich = array_values( array_filter( $tiles, static fn( array $tile ): bool => in_array( $tile['panel'], [ 'tilesrich', 'tilescountless' ], true ) ) );
-check( 'a panel that answers only tiles is sent once, as its first tile: { panel, value: its count, label }', json_encode( $rich ) === '[{"panel":"tilesrich","value":"12","label":"First"},{"panel":"tilescountless","value":"","label":"Only"}]' );
+check( 'a panel that answers only tiles is sent once, as its first tile: { panel, value: its count, label, kind }, the kind the tile declares and stock where it declares none', json_encode( $rich ) === '[{"panel":"tilesrich","value":"12","label":"First","kind":"todo"},{"panel":"tilescountless","value":"","label":"Only","kind":"stock"}]' );
 $both = array_values( array_filter( $tiles, static fn( array $tile ): bool => $tile['panel'] === 'tilesboth' ) );
-check( 'an answer with a label and tiles is sent as the plain form: the label, an empty value', json_encode( $both ) === '[{"panel":"tilesboth","value":"","label":"Both"}]' );
-check( 'every tile of the panels has exactly the keys panel, value and label', array_reduce( $tiles, static fn( bool $all, array $tile ): bool => $all && array_keys( $tile ) === [ 'panel', 'value', 'label' ], true ) );
+check( 'an answer with a label, a value and tiles is sent as its first tile, not as the plain form: the count, the label and the kind of the tile', json_encode( $both ) === '[{"panel":"tilesboth","value":"3","label":"Rich","kind":"todo"}]' );
+$bothChart = array_values( array_filter( $tiles, static fn( array $tile ): bool => $tile['panel'] === 'tilesbothchart' ) );
+check( '...and the series of that tile goes with it', json_encode( $bothChart ) === '[{"panel":"tilesbothchart","value":"30","label":"Course","kind":"stock","series":[4,8]}]' );
+check( 'every tile of the panels has exactly the keys panel, value, label and kind, and a series where it has one', array_reduce( $tiles, static fn( bool $all, array $tile ): bool => $all && in_array( array_keys( $tile ), [ [ 'panel', 'value', 'label', 'kind' ], [ 'panel', 'value', 'label', 'kind', 'series' ] ], true ), true )
+	&& in_array( 'tileschart', array_column( $tiles, 'panel' ), true ) );
+$chart = array_values( array_filter( $tiles, static fn( array $tile ): bool => $tile['panel'] === 'tileschart' ) );
+check( 'a tile with a series is sent with it, after its kind: the numbers as the tile keeps them', json_encode( $chart ) === '[{"panel":"tileschart","value":"120","label":"Visits","kind":"stock","series":[1,3,2,5]}]' );
+check( '...and a tile with none carries no series, not an empty one', array_values( array_column( array_filter( $tiles, static fn( array $tile ): bool => array_key_exists( 'series', $tile ) ), 'panel' ) ) === [ 'tileschart', 'tilesbothchart' ] );
 
 // A panel answering only tiles is sent as its first tile the account may see; one with none it may see has no entry
 ninoUser( $withPanels, 'holder@example.com', [ '/*' ] );
@@ -416,8 +440,8 @@ $sentFor = static function( string $mail ) use ( &$withPanels ): array {
 	[ , $body ] = ninoCall( $withPanels, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'dashboard/summary' );
 	return array_values( array_filter( $body['tiles'] ?? [], static fn( array $tile ): bool => str_starts_with( $tile['panel'], 'tilessecret' ) || str_starts_with( $tile['panel'], 'tilessealed' ) ) );
 };
-check( 'an account that holds the right of the first tile is sent that tile', json_encode( $sentFor( 'holder@example.com' ) ) === '[{"panel":"tilessecret","value":"4242","label":"SECRET"},{"panel":"tilessealed","value":"1","label":"SEALED"}]' );
-check( 'an account that lacks it is sent the first tile it may see, and no entry for a panel whose tiles it may see none of', json_encode( $sentFor( 'lacking@example.com' ) ) === '[{"panel":"tilessecret","value":"7","label":"Open"}]' );
+check( 'an account that holds the right of the first tile is sent that tile', json_encode( $sentFor( 'holder@example.com' ) ) === '[{"panel":"tilessecret","value":"4242","label":"SECRET","kind":"stock"},{"panel":"tilessealed","value":"1","label":"SEALED","kind":"stock"}]' );
+check( 'an account that lacks it is sent the first tile it may see, and no entry for a panel whose tiles it may see none of', json_encode( $sentFor( 'lacking@example.com' ) ) === '[{"panel":"tilessecret","value":"7","label":"Open","kind":"stock"}]' );
 
 echo "\nThe collector - the hook, the right before the data, offer() and tiles()\n";
 
@@ -1269,8 +1293,11 @@ echo "\ndashboard/summary - the tiles of the kernel add nothing to it\n";
 [ $status, $body ] = ninoCall( $kernel, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'dashboard/summary' );
 $panels = array_column( $body['tiles'] ?? [], 'panel' );
 check( 'dashboard/summary answers 200 and the tile of every panel with a summary(), as before: no panel is added for a tile of the kernel, and none of its tiles is in the list', $status === 200
-	&& in_array( 'elements', $panels, true ) === false && count( array_filter( $body['tiles'], static fn( array $tile ): bool => array_keys( $tile ) !== [ 'panel', 'value', 'label' ] ) ) === 0
-	&& json_encode( array_values( array_filter( $body['tiles'], static fn( array $tile ): bool => $tile['panel'] === 'submissions' ) ) ) === json_encode( [ [ 'panel' => 'submissions', 'value' => '7', 'label' => '/_admin/dashboard/label/submissions' ] ] ) );
+	&& in_array( 'elements', $panels, true ) === false && count( array_filter( $body['tiles'], static fn( array $tile ): bool => array_keys( $tile ) !== [ 'panel', 'value', 'label', 'kind' ] ) ) === 0
+	&& json_encode( array_values( array_filter( $body['tiles'], static fn( array $tile ): bool => $tile['panel'] === 'submissions' ) ) ) === json_encode( [ [ 'panel' => 'submissions', 'value' => '7', 'label' => '/_admin/dashboard/label/submissions', 'kind' => 'stock' ] ] ) );
+$kinds = array_column( $body['tiles'], 'kind', 'panel' );
+check( '...the missing text keys and the missing image slots are sent as things to do, every other panel of the kernel as stock', ( $kinds['keys'] ?? '' ) === 'todo' && ( $kinds['slots'] ?? '' ) === 'todo'
+	&& array_keys( array_filter( $kinds, static fn( string $kind ): bool => $kind === 'todo' ) ) === [ 'keys', 'slots' ] && count( $kinds ) === count( $body['tiles'] ) );
 check( '...and the answer carries nothing of the new tiles: no row, no name of a tile, no sender anywhere', str_contains( json_encode( $body ), 'Ann' ) === false && str_contains( json_encode( $body ), 'submissions:latest' ) === false && str_contains( json_encode( $body ), 'elements:posts' ) === false );
 
 echo "\nthe tiles of the kernel through the actions\n";

@@ -313,7 +313,7 @@ methods on a feature's classes:
 | `adminPanels( array &$appData ): array` | by `\Nino\Modules::collect()` whenever the workbench builds its registry | merges the panel classes into it ([The panel](#the-panel)) |
 | `upgrade( array &$appData, string $fromVersion ): bool` | by `\Nino\Features::activate()` ([Updates](#updates-and-the-upgrade-hook)) | `false` refuses the update, anything else goes on |
 | `component<Name>()` | by the register of components when the component is drawn | draws it ([Components in folders](#components-in-folders)) |
-| a callback of `'/nino/admin/dashboard/head'` | by the Dashboard, once for each answer of its summary, with the areas so far, `name => data` | the areas it answers, which the script of a panel draws above the notices ([The head of the Dashboard](_admin.md#the-head-of-the-dashboard)) |
+| a callback of `'/nino/admin/dashboard/head'` | by the Dashboard, once for each answer of its summary, with the areas so far, `name => data` | the areas it answers, which the script of a panel draws over the views ([The head of the Dashboard](_admin.md#the-head-of-the-dashboard)) |
 | a callback of `'/nino/admin/dashboard/views'` | by the Dashboard, once for each answer of its summary, with the views so far, `name => { label, data }` | the one view it gives, `name => { label, data }`, which the script of a panel draws as a tab before Operations, for the accounts that have it ([The views of the Dashboard](_admin.md#the-views-of-the-dashboard)) |
 | a callback of `'/nino/admin/dashboard/state'` | by the Dashboard, once for each answer of its summary to an account that has Operations, with the cells so far, `key => { label, value, state, address, perm }` | the cells it answers, which the row of the state at the top of Operations shows to an account that holds each `perm` ([The state row of Operations](_admin.md#the-state-row-of-operations)) |
 | a callback of `'/nino/admin/dashboard/tiles'` | by the Dashboard, when it offers its tiles and when it reads the ones asked for, with the declarations so far, `'<source>:<key>' => declaration` | the declarations it adds: tiles of a feature that has no panel, each with the permission its data needs, and optionally a `replaces` naming a tile of the kernel it stands in for ([Tiles without a panel](_admin.md#tiles-without-a-panel)); the kernel offers its own the same way ([The tiles of the kernel](_admin.md#the-tiles-of-the-kernel)) |
@@ -699,8 +699,9 @@ namespace Nino\Modules\Hello {
 - `summary( &$appData )` answers the Dashboard a tile: `{ value, label }`, or `{ tiles: [ … ] }` with
   rich tiles - each a `key` (a lower-case slug, which with the panel names the tile), a `label`, a
   `count` and, as it needs them, a `kind`, an `action`, `figures`, `rows`, a `series`, `options` and a
-  `perm`. Only the labels of a tile, its action, its more, its figures and its options may be fill keys; the
-  values, counts and fields of a row are always literal text. The shape and its limits are in
+  `perm`. A `todo` tile is a row of "To do" on the Dashboard while its count is not 0, a `stock` tile is a line of
+  its inventory, and a tile with a `series` is a card of its own. Only the labels of a tile, its action, its more, its
+  figures and its options may be fill keys; the values, counts and fields of a row are always literal text. The shape and its limits are in
   [the tiles of a panel](_admin.md#the-tiles-of-a-panel).
 
 The script runs on `Nino.adminUi.panel()`: it asks for `hello/list` when the pane is

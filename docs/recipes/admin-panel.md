@@ -1760,7 +1760,7 @@ Reach for an existing class first; only invent one when no role fits.
 | Many rows of the same record, with search/sort/paging | `Nino.adminUi.table()` — see below |
 | List of rows that are read, not opened | `.nino-admin-list-dense` |
 | List whose rows are `button`s | `.nino-admin-list-buttons` |
-| Dashboard tiles | `.nino-admin-stats`, `.nino-admin-tile` |
+| A row of small tiles, each a word and a value that links on | `.nino-admin-stats`, `.nino-admin-tile` (the state row of the Dashboard) |
 | The card a screen opens with, in lines of different weight | `.nino-admin-card` with a rule of the panel's own stylesheet for each line, scoped to the id of the card, in the shell's text colours so that both themes keep their contrast |
 | Share-of-total bar under a label | `.nino-admin-meter-row` + `-label`/`-count`, `.nino-admin-meter-track` + `-fill` |
 | Labelled form field | `.nino-admin-field` (`.nino-admin-field-wide` opts out of the two-column desktop grid; a `form` in the column ends at 62 rem, a control is short, medium or as wide as the form by `.nino-admin-input--short` and `--medium`), built with `Nino.adminUi.textField()`, `selectField()`, `switchField()`, `numberField()`, `textareaField()`, `checkField()` or `codeField()` |

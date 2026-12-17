@@ -5,11 +5,14 @@
  *	admin.js    						Admin "Dashboard" panel - the landing tab: a handful
  *													of read-only numbers already available from the other
  *													panels (see Admin/Admin.php beside it), pulled
- *													into one overview. Doesn't write anything, and the tiles
- *													are just #hash links into the panel they summarize -
+ *													into one overview. Doesn't write anything, and what
+ *													it lists - what is to do, the stock - are just #hash
+ *													links into the panel they summarize -
  *													Nino.admin.onReady()'s own hashchange listener does the
  *													actual tab switch, nothing dashboard-specific needed there.
- *													Above the notices stand the areas a feature has registered
+ *													Operations holds the state of the website, what is to
+ *													do, the activity and the stock, one card each.
+ *													Above them stand the areas a feature has registered
  *													(see head): the kernel draws none of its own. The panel has
  *													views, shown as tabs in the head of the pane where there is
  *													more than one: Operations is the kernel's (what the panel
@@ -160,7 +163,7 @@
 		 *	Render the panel from the answer: the areas of the features (over every view), the strip of
 		 *	tabs where there is more than one view, and the view on show
 		 *
-		 *	@param		{Object}	data					{ head?, views?, viewData?, notices?, elements, lastBackup, tiles, recentActivity? } - an answer with no views has the one, Operations
+		 *	@param		{Object}	data					{ head?, views?, viewData?, notices?, elements?, tiles, recentActivity? } - an answer with no views has the one, Operations
 		 *
 		 *	@return		void
 		 */
@@ -297,58 +300,52 @@
 		},
 
 		/**
-		 *	The view Operations: the notices, a row of stat tiles, an element-per-type breakdown, then recent activity
+		 *	The view Operations, in this order: the row of the state, what is to do, the recent activity, the stock, and a card for each
+		 *	tile that has a series. Without a grid of tiles of one size
 		 *
 		 *	@param		{Element}	wrap
-		 *	@param		{Object}	data					The answer: { state?, notices?, elements, lastBackup, tiles, recentActivity? }
+		 *	@param		{Object}	data					The answer: { state?, notices?, elements?, tiles, recentActivity? }
 		 *
 		 *	@return		void
 		 */
 		_operations : function( wrap, data ) {
 
+			const dash = Nino.admin.dashboard;
+
 			// The state of the website stands first: a row of cells that the server sends only to an account that may open what each leads to
-			const state = Nino.admin.dashboard._stateRow( data.state );
+			const state = dash._stateRow( data.state );
 
 			if( state !== null )
 				wrap.appendChild( state );
 
-			// What needs attention comes first (see the panel's apiSummary()):
-			// a fill key with its values, and the #panel where it is dealt
-			// with, '' for none
-			( Array.isArray( data.notices ) ? data.notices : [] ).forEach( function( notice ) {
-				wrap.appendChild( Nino.admin.dashboard._notice( notice ) );
-			} );
+			// One tile per panel that reports a number (see the panel contract's summary() and Dashboard::apiSummary()) - only in the
+			// response at all if this admin holds that panel's permission, omitted rather than empty, so nothing here has to know which
+			// panels exist. recentActivity is gated the same way. A tile with a series is a card of its own and is in no list
+			const tiles = ( Array.isArray( data.tiles ) ? data.tiles : [] ).filter( function( tile ) { return tile !== null && typeof tile === 'object' } );
+			const charted = tiles.filter( function( tile ) { return Array.isArray( tile.series ) === true && tile.series.length > 0 } );
+			const plain = tiles.filter( function( tile ) { return charted.indexOf( tile ) === -1 } );
 
-			const tiles = dc.createElement('div');
-			tiles.id = 'admin-dashboard-tiles';
-			tiles.className = 'nino-admin-stats';
-			// One tile per panel that reports a number (see the panel
-			// contract's summary() and Dashboard::apiSummary()) - only in the
-			// response at all if this admin holds that panel's permission,
-			// omitted rather than empty, so nothing here has to know which
-			// panels exist. recentActivity is gated the same way.
-			( Array.isArray( data.tiles ) ? data.tiles : [] ).forEach( function( tile ) {
-				tiles.appendChild( Nino.admin.dashboard._tile( String( tile.panel ), String( tile.value ), Nino.adminUi.text( tile.label ) ) );
-			} );
-			// Both of these come from another module (see the panel's
-			// apiSummary()), so both are drawn only when the answer carried
-			// them: a workbench without Backups has no last backup to show,
-			// one without Elements has no types to chart
-			// Named after the panel whose number it is, like every other tile:
-			// that is what gives it the #backups link and the class
-			// nino-admin-tile--backups (see _tile()). An account that cannot
-			// open that panel still sees the date - basic operational info,
-			// deliberately ungated (see the panel's apiSummary()) - and its
-			// link lands on the first panel it does have, the same as any
-			// hash that names no visible pane
-			if( data.lastBackup !== undefined )
-				tiles.appendChild( Nino.admin.dashboard._tile( 'backups', Nino.adminUi.dateText( String( data.lastBackup ?? '' ) ) || '–', Nino.content.getText('/_admin/dashboard/label/lastbackup') ) );
-			wrap.appendChild( tiles );
+			// What needs attention comes first (see the panel's apiSummary()): a fill key with its values, and the #panel where it is
+			// dealt with, '' for none
+			wrap.appendChild( dash._todoCard( Array.isArray( data.notices ) ? data.notices : [], plain.filter( function( tile ) { return tile.kind === 'todo' } ) ) );
 
-			if( Array.isArray( data.elements ) )
-				wrap.appendChild( Nino.admin.dashboard._elementsSection( data.elements ) );
+			// Recent activity comes from another module and the Log's right (see the panel's apiSummary()), so it is drawn only when
+			// the answer carried it. The stock follows it, and it is drawn where it holds a line: a workbench without Elements has no
+			// types to count
 			if( data.recentActivity !== undefined )
-				wrap.appendChild( Nino.admin.dashboard._activitySection( data.recentActivity ) );
+				wrap.appendChild( dash._activitySection( data.recentActivity ) );
+
+			const stock = dash._stockCard( plain.filter( function( tile ) { return tile.kind !== 'todo' } ), data.elements );
+
+			if( stock !== null )
+				wrap.appendChild( stock );
+
+			charted.forEach( function( tile ) {
+				const card = dash.tile( { name : 'dashboard:'+ String( tile.panel ), label : tile.label, count : tile.value, kind : tile.kind, series : tile.series,
+					more : { label : '/_admin/dashboard/notice/open', address : '#'+ String( tile.panel ) } } );
+				card.id = 'admin-dashboard-series-'+ String( tile.panel );
+				wrap.appendChild( card );
+			} );
 		},
 
 		/**
@@ -418,7 +415,7 @@
 		},
 
 		/**
-		 *	The areas above the notices. A feature registers one by name in its
+		 *	The areas over the views. A feature registers one by name in its
 		 *	own script - Nino.admin.dashboard.head.add( name, render ) - and
 		 *	supplies its data under the same name in a callback of the server
 		 *	(Dashboard\Admin::HEAD); render( data ) answers the element to draw
@@ -757,121 +754,169 @@
 		},
 
 		/**
-		 *	One notice: its text with every %s filled, in order, from the
-		 *	values - the values are text, never markup - and a link into the
-		 *	panel it names
+		 *	The word that heads a notice, by the kind of finding its sentence says: the key of the sentence is the kind. A sentence
+		 *	of the legal texts has many keys and one title. '' for a text the server wrote itself
 		 *
-		 *	@param		{Object}	notice				{ text, values, link }
+		 *	@param		{*}					text					The notice's text, a fill key or a text
 		 *
-		 *	@return		{Element}
+		 *	@return		{string}
 		 */
-		_notice : function( notice ) {
+		_noticeTitle : function( text ) {
 
-			const values = ( Array.isArray( notice.values ) ? notice.values : [] ).map( String );
-			const link = typeof notice.link === 'string' && notice.link !== ''
-				? { href : notice.link, label : Nino.content.getText('/_admin/dashboard/notice/open') }
-				: null;
+			const titles = {
+				'/_admin/dashboard/notice/feature-missing' : '/_admin/dashboard/notice/title/feature-missing',
+				'/_admin/dashboard/notice/mail' : '/_admin/dashboard/notice/title/mail',
+				'/_admin/dashboard/notice/mail-cron' : '/_admin/dashboard/notice/title/cron',
+				'/_admin/dashboard/notice/mail-cron-never' : '/_admin/dashboard/notice/title/cron',
+				'/_admin/dashboard/notice/untranslated' : '/_admin/dashboard/notice/title/untranslated',
+			};
 
-			return Nino.adminUi.notice( Nino.adminUi.format( Nino.adminUi.text( String( notice.text ) ), ...values ), link );
+			const key = String( text );
+			const title = Object.hasOwn( titles, key ) === true ? titles[key] : ( key.startsWith('/_admin/dashboard/notice/legal-') === true ? '/_admin/dashboard/notice/title/legal' : '' );
+
+			return title === '' ? '' : Nino.adminUi.text( title );
 		},
 
 		/**
-		 *	One clickable stat tile - #hash link into the panel it
-		 *	summarizes, same tab switch the nav bar itself uses. The class
-		 *	nino-admin-tile--<panel> is there for a project's own stylesheet
-		 *	(layer nino.local) to set one tile apart; the workbench's own
-		 *	stylesheets do not use it
+		 *	"To do": one card with a row for each notice - its short title, its whole sentence with every %s filled, in order, from the
+		 *	values (text, never markup), and a link into the panel it names - and a row for each tile of the kind 'todo' whose count is not
+		 *	0, with the panel as its link. The tiles that have nothing to do are one line under the rows. Where there is neither a notice
+		 *	nor an open tile, a sentence says so: the card is never empty
 		 *
-		 *	@param		{string}	panel					Target panel name (eg. "elements")
-		 *	@param		{string}	value					Big figure
-		 *	@param		{string}	label					Caption below it
+		 *	@param		{Object[]}	notices				[ { text, values, link } ]
+		 *	@param		{Object[]}	tiles					The tiles of the kind 'todo' of the answer, [ { panel, value, label } ]
 		 *
 		 *	@return		{Element}
 		 */
-		_tile : function( panel, value, label ) {
+		_todoCard : function( notices, tiles ) {
 
-			const a = dc.createElement('a');
-			a.href = Nino.admin.router.href( panel, [] );
-			a.className = 'nino-admin-tile nino-admin-tile--'+ panel;
+			const dash = Nino.admin.dashboard;
+			const open = Nino.content.getText('/_admin/dashboard/notice/open');
 
-			const val = dc.createElement('span');
-			val.className = 'nino-admin-tile-value';
-			val.textContent = value;
-			a.appendChild( val );
+			const card = Nino.adminUi.el( 'div', 'nino-admin-card' );
+			card.id = 'admin-dashboard-todo';
+			card.appendChild( Nino.adminUi.el( 'h2', '', Nino.content.getText('/_admin/dashboard/label/todo') ) );
 
-			const lbl = dc.createElement('span');
-			lbl.className = 'nino-admin-tile-label';
-			lbl.textContent = label;
-			a.appendChild( lbl );
+			const list = Nino.adminUi.el( 'ul', 'admin-dashboard-list' );
 
-			return a;
-		},
+			notices.forEach( function( notice ) {
 
-		/**
-		 *	"Elements by type": one meter bar per type, width relative to
-		 *	whichever type has the most entries, clicking a row jumps to
-		 *	that type in the Elements panel
-		 *
-		 *	@param		{Array}		elements			[ { type, title, count }, ... ]
-		 *
-		 *	@return		{Element}
-		 */
-		_elementsSection : function( elements ) {
+				if( notice === null || typeof notice !== 'object' )
+					return;
 
-			const section = dc.createElement('div');
-			section.className = 'nino-admin-card';
+				const values = ( Array.isArray( notice.values ) ? notice.values : [] ).map( String );
+				const title = dash._noticeTitle( notice.text );
+				const item = Nino.adminUi.el( 'li', 'admin-dashboard-todo' );
+				item.dataset.kind = 'notice';
 
-			const title = dc.createElement('h2');
-			title.textContent = Nino.content.getText('/_admin/dashboard/label/elements');
-			section.appendChild( title );
+				if( title !== '' )
+					item.appendChild( Nino.adminUi.el( 'strong', 'admin-dashboard-todo-title', title ) );
 
-			if( elements.length === 0 ) {
-				section.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/dashboard/empty/elements') ) );
-				return section;
-			}
+				item.appendChild( Nino.adminUi.el( 'p', 'admin-dashboard-todo-text', Nino.adminUi.format( Nino.adminUi.text( String( notice.text ) ), ...values ) ) );
 
-			const max = Math.max.apply( null, elements.map( function( e ) { return e.count } ).concat( [1] ) );
+				const link = Nino.adminUi._workbenchLink( typeof notice.link === 'string' && notice.link !== '' ? { href : notice.link, label : open } : null );
 
-			const ul = dc.createElement('ul');
-			ul.id = 'admin-dashboard-elements';
+				if( link !== null ) {
+					link.className = 'nino-admin-linkbutton admin-dashboard-todo-link';
+					item.appendChild( link );
+				}
 
-			elements.forEach( function( e ) {
-
-				const li = dc.createElement('li');
-
-				const a = dc.createElement('a');
-				a.href = Nino.admin.router.href( 'elements', [ e.type ] );
-
-				const row = dc.createElement('span');
-				row.className = 'nino-admin-meter-row';
-
-				const label = dc.createElement('span');
-				label.className = 'nino-admin-meter-label';
-				label.textContent = e.title;
-				row.appendChild( label );
-
-				const count = dc.createElement('span');
-				count.className = 'nino-admin-meter-count';
-				count.textContent = e.count;
-				row.appendChild( count );
-
-				a.appendChild( row );
-
-				const track = dc.createElement('span');
-				track.className = 'nino-admin-meter-track';
-				const fill = dc.createElement('span');
-				fill.className = 'nino-admin-meter-fill';
-				fill.style.width = ( e.count / max * 100 )+ '%';
-				track.appendChild( fill );
-				a.appendChild( track );
-
-				li.appendChild( a );
-				ul.appendChild( li );
+				list.appendChild( item );
 			} );
 
-			section.appendChild( ul );
+			const done = [];
 
-			return section;
+			tiles.forEach( function( tile ) {
+
+				const count = tile.value === null || tile.value === undefined ? '' : String( tile.value );
+				const label = Nino.adminUi.text( tile.label );
+
+				if( count === '' || count === '0' ) {
+					done.push( label );
+					return;
+				}
+
+				const item = Nino.adminUi.el( 'li', 'admin-dashboard-todo' );
+				item.dataset.kind = 'tile';
+				item.dataset.tile = String( tile.panel );
+
+				const head = Nino.adminUi.el( 'div', 'admin-dashboard-todo-head' );
+				head.appendChild( Nino.adminUi.el( 'strong', 'admin-dashboard-todo-title', label ) );
+
+				const number = Nino.adminUi.el( 'span', 'admin-dashboard-todo-count nino-admin-badge', count );
+				number.dataset.state = 'warn';
+				head.appendChild( number );
+				item.appendChild( head );
+
+				const link = Nino.adminUi.el( 'a', 'nino-admin-linkbutton admin-dashboard-todo-link', open );
+				link.href = Nino.admin.router.href( String( tile.panel ), [] );
+				item.appendChild( link );
+
+				list.appendChild( item );
+			} );
+
+			if( list.children.length > 0 )
+				card.appendChild( list );
+			else
+				card.appendChild( Nino.adminUi.emptyState( Nino.content.getText('/_admin/dashboard/empty/todo') ) );
+
+			if( done.length > 0 )
+				card.appendChild( Nino.adminUi.el( 'p', 'admin-dashboard-todo-none', Nino.adminUi.format( Nino.content.getText('/_admin/dashboard/todo/nothing'), done.join(', ') ) ) );
+
+			return card;
+		},
+
+		/**
+		 *	"Stock": one card of lines, each a word and a number that lead to the panel they count, and the line of the elements - how many
+		 *	there are in how many types - that leads to the Elements panel. A tile with no number is a word alone. Null where there is no line
+		 *
+		 *	@param		{Object[]}	tiles					The tiles of the kind 'stock' of the answer, [ { panel, value, label } ]
+		 *	@param		{*}					elements			[ { type, title, count } ], undefined where the workbench has no Elements
+		 *
+		 *	@return		{Element|null}
+		 */
+		_stockCard : function( tiles, elements ) {
+
+			const list = Nino.adminUi.el( 'ul', 'admin-dashboard-list' );
+
+			const line = function( href, label, count ) {
+
+				const link = Nino.adminUi.el( 'a', 'admin-dashboard-stock-link' );
+				link.href = href;
+				link.appendChild( Nino.adminUi.el( 'span', 'nino-admin-meter-label', label ) );
+
+				if( count !== '' )
+					link.appendChild( Nino.adminUi.el( 'span', 'nino-admin-meter-count', count ) );
+
+				const item = Nino.adminUi.el( 'li' );
+				item.appendChild( link );
+				list.appendChild( item );
+			};
+
+			tiles.forEach( function( tile ) {
+				line( Nino.admin.router.href( String( tile.panel ), [] ), Nino.adminUi.text( tile.label ), tile.value === null || tile.value === undefined ? '' : String( tile.value ) );
+			} );
+
+			if( Array.isArray( elements ) === true ) {
+
+				const total = elements.reduce( function( sum, type ) { return sum + ( Number( type.count ) || 0 ) }, 0 );
+				// One element or one type is said in the singular: four sentences, as the language has them
+				const key = total === 1
+					? ( elements.length === 1 ? '/_admin/dashboard/stock/elements-one-type' : '/_admin/dashboard/stock/elements-one' )
+					: ( elements.length === 1 ? '/_admin/dashboard/stock/elements-type' : '/_admin/dashboard/stock/elements' );
+
+				line( Nino.admin.router.href( 'elements', [] ), Nino.adminUi.format( Nino.content.getText( key ), total, elements.length ), '' );
+			}
+
+			if( list.children.length === 0 )
+				return null;
+
+			const card = Nino.adminUi.el( 'div', 'nino-admin-card' );
+			card.id = 'admin-dashboard-stock';
+			card.appendChild( Nino.adminUi.el( 'h2', '', Nino.content.getText('/_admin/dashboard/label/stock') ) );
+			card.appendChild( list );
+
+			return card;
 		},
 
 		/**
@@ -904,6 +949,7 @@
 
 			const section = dc.createElement('div');
 			section.className = 'nino-admin-card';
+			section.id = 'admin-dashboard-activity-card';
 
 			const title = dc.createElement('h2');
 			title.textContent = Nino.content.getText('/_admin/dashboard/label/activity');

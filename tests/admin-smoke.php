@@ -2353,7 +2353,7 @@ check( '...nor text/fills, nor keys/fills', callAdminPost( $appData, 'text/fills
 // Elements::MANAGE_PERM here
 [ $status, $body ] = callAdminPost( $appData, 'dashboard/summary' );
 check( 'dashboard/summary needs no specific perm, just to be logged in', $status === 200 );
-check( 'elements/lastBackup are not module-specific and stay in the body regardless', array_key_exists( 'elements', $body ) === true && array_key_exists( 'lastBackup', $body ) === true );
+check( 'the element counts are not module-specific and stay in the body regardless', array_key_exists( 'elements', $body ) === true );
 // A panel's tile is contributed by the panel itself (summary() in the
 // panel contract) and only for an admin holding that panel's perm - so the
 // tile list is where a withheld number shows as absent
@@ -2789,8 +2789,9 @@ check( 'a tile carries the fill key its panel labels it with', ( $tilesByPanel['
 $imagedemo = array_values( array_filter( $body['elements'], fn( $e ) => $e['type'] === 'imagedemo' ) )[0] ?? null;
 check( 'elements includes imagedemo with its final count (item1 remains, item2 was deleted above)', $imagedemo !== null && $imagedemo['count'] === 1 );
 
-check( 'lastBackup is today\'s date (Backup::maybeRun already ran via Admin::guard() many times above)', $body['lastBackup'] === $suiteDay );
+check( 'the answer has no lastBackup: the state row of Operations says when the last backup was', array_key_exists( 'lastBackup', $body ) === false );
 check( 'recentActivity is non-empty (at least the Login line from earlier)', is_array( $body['recentActivity'] ) && count( $body['recentActivity'] ) > 0 );
+check( '...and holds six lines where the log holds more, the newest', count( \Nino\Modules\Logs\Admin::recentLines( $appData, 500 ) ) > 6 && count( $body['recentActivity'] ) === 6 && $body['recentActivity'] === \Nino\Modules\Logs\Admin::recentLines( $appData, 6 ) );
 
 unset( $appData['./nino/auth/current'] );
 [ $status ] = callAdminPost( $appData, 'dashboard/summary' );
@@ -3069,7 +3070,7 @@ function pinDashboardHead( array &$appData ): void {
 
 /** What of Operations an answer holds: the keys the views Operations draws from */
 function operationsKeys( array $body ): array {
-	return array_values( array_intersect( [ 'tiles', 'notices', 'lastBackup', 'elements', 'recentActivity' ], array_keys( $body ) ) );
+	return array_values( array_intersect( [ 'tiles', 'notices', 'elements', 'recentActivity' ], array_keys( $body ) ) );
 }
 
 /** The names of the views an answer lists, in the order of its tabs */
@@ -3123,7 +3124,7 @@ function pinDashboardViews( array &$appData ): void {
 		$body = $ask( $who );
 		check( 'with no view of a feature '. $who. ' has Operations alone, under the name betrieb', viewNames( $body ) === [ 'betrieb' ] && array_key_exists( 'viewData', $body ) === false
 			&& ( $body['views'][0]['label'] ?? '' ) === '/_admin/dashboard/view/operations' );
-		check( '...and the data of it: tiles, notices, the last backup, the types and the activity as the account may see them', array_diff( [ 'tiles', 'notices', 'lastBackup', 'elements' ], operationsKeys( $body ) ) === [] );
+		check( '...and the data of it: tiles, notices, the types and the activity as the account may see them', array_diff( [ 'tiles', 'notices', 'elements' ], operationsKeys( $body ) ) === [] );
 	}
 	check( '...the Editor sees the tiles it may see, not those of the structure', in_array( 'routes', array_column( $ask( 'vplain' )['tiles'] ?? [], 'panel' ), true ) === false && in_array( 'routes', array_column( $ask( 'vall' )['tiles'] ?? [], 'panel' ), true ) === true );
 
@@ -3131,17 +3132,17 @@ function pinDashboardViews( array &$appData ): void {
 
 	$body = $ask( 'vall' );
 	check( 'an account that runs the website has the view of the feature first and Operations after it', viewNames( $body ) === [ 'hello', 'betrieb' ] && $body['views'][0]['label'] === '/hello/view'
-		&& array_diff( [ 'tiles', 'notices', 'lastBackup', 'elements', 'recentActivity' ], operationsKeys( $body ) ) === [] );
+		&& array_diff( [ 'tiles', 'notices', 'elements', 'recentActivity' ], operationsKeys( $body ) ) === [] );
 	check( '...the data of the feature\'s view is sent under its name', ( $body['viewData'] ?? null ) === [ 'hello' => [ 'for' => 'vall' ] ] );
 
 	$body = $ask( 'vfeature' );
 	check( 'an Editor with a view of a feature has that view alone', viewNames( $body ) === [ 'hello' ] && ( $body['viewData'] ?? null ) === [ 'hello' => [ 'for' => 'vfeature' ] ] );
-	check( '...and is sent no data of Operations at all - no tiles, notices, last backup, types or activity', operationsKeys( $body ) === [] );
+	check( '...and is sent no data of Operations at all - no tiles, notices, types or activity', operationsKeys( $body ) === [] );
 	check( '...the answer holds its views, the data of its view and the head, nothing else', array_diff( array_keys( $body ), [ 'views', 'viewData', 'head' ] ) === [] );
 
 	$body = $ask( 'vplain' );
 	check( 'an Editor the callback gives nothing has Operations, filtered by its rights, as the dashboard of an Editor is', viewNames( $body ) === [ 'betrieb' ] && array_key_exists( 'viewData', $body ) === false
-		&& array_diff( [ 'tiles', 'notices', 'lastBackup', 'elements' ], operationsKeys( $body ) ) === [] );
+		&& array_diff( [ 'tiles', 'notices', 'elements' ], operationsKeys( $body ) ) === [] );
 
 	$body = $ask( 'vstructure' );
 	check( 'an Editor that holds the right of a screen of the structure has Operations behind its view', viewNames( $body ) === [ 'hello', 'betrieb' ] && array_diff( [ 'tiles', 'notices', 'elements' ], operationsKeys( $body ) ) === [] );

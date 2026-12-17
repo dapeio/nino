@@ -2,12 +2,12 @@
 
 [Übersicht](README.md) · zurück: [11. CSS und JavaScript einbinden](11-assets.md) · weiter: [13. Testen und veröffentlichen](13-test-publish.md)
 
-**Ziel:** Das Dashboard der Workbench zeigt eine Kachel mit der Zahl der Anmeldungen und oben eine Zeile mit dem nächsten Treffen.
+**Ziel:** Das Dashboard der Workbench zeigt eine Zeile mit der Zahl der Anmeldungen unter „Bestand“ und oben eine Zeile mit dem nächsten Treffen.
 
 Das **Dashboard** ist die Startseite der Workbench. Ein Feature kann dort an zwei Stellen erscheinen:
 
-- Eine **Kachel** zeigt eine Zahl mit einer Beschriftung. Sie braucht eine Methode in der Klasse des Bereichs.
-- Der **Kopf** ist der Platz über den Hinweisen. Ein Feature zeichnet dort eine eigene Fläche. Das braucht einen Callback auf dem Server und eine Anmeldung im Skript.
+- Eine **Kachel** zeigt eine Zahl mit einer Beschriftung. Auf dem Dashboard ist sie eine Zeile der Karte „Bestand“. Sie braucht eine Methode in der Klasse des Bereichs.
+- Der **Kopf** ist der Platz ganz oben, über den Karten. Ein Feature zeichnet dort eine eigene Fläche. Das braucht einen Callback auf dem Server und eine Anmeldung im Skript.
 
 ## Schritte
 
@@ -29,7 +29,7 @@ Füge in `features/Meetups/Admin/Admin.php` in die Klasse ein, direkt vor `apiLi
 Füge in `features/Meetups/Meetups.php` am Ende von `init()` ein, nach einer Leerzeile:
 
 ```php features/Meetups/Meetups.php
-			// The area above the notices of the Dashboard
+			// The area at the head of the Dashboard
 			\Nino\Callbacks::registerCallback( $appData, '/nino/admin/dashboard/head', [ self::class, 'callbackDashboardHead' ] );
 ```
 
@@ -103,9 +103,9 @@ Und in `text/de_DE.php`:
 
 Lade `/_admin` neu und öffne das **Dashboard**.
 
-- Über den Hinweisen steht das nächste Treffen, zum Beispiel: „Nächstes Treffen: Christmas party am 24.12.2026.“ In der englischen Workbench steht „12/24/2026“. Dahinter steht der Link „Treffen“. Er öffnet den Bereich.
-- Eine der Kacheln heißt „Anmeldungen zu Treffen“ und zeigt die Zahl der Anmeldungen.
-- Melde Dich mit einem Konto ohne das Recht `/_admin/meetups/manage` an. Kachel und Zeile fehlen.
+- Ganz oben steht das nächste Treffen, zum Beispiel: „Nächstes Treffen: Christmas party am 24.12.2026.“ In der englischen Workbench steht „12/24/2026“. Dahinter steht der Link „Treffen“. Er öffnet den Bereich.
+- In der Karte „Bestand“ steht eine Zeile „Anmeldungen zu Treffen“ mit der Zahl der Anmeldungen.
+- Melde Dich mit einem Konto ohne das Recht `/_admin/meetups/manage` an. Zeile und Kopf fehlen.
 
 ## Häufige Fehler
 

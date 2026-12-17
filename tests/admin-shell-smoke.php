@@ -1121,7 +1121,7 @@ check( 'every pane starts hidden, names its layout, opens with the head that nam
 
 [ , $body ] = ninoCall( $withProject, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'dashboard/summary' );
 $projectTile = array_values( array_filter( $body['tiles'] ?? [], fn( array $tile ): bool => $tile['panel'] === 'project' ) )[0] ?? null;
-check( 'the panel\'s summary() becomes a dashboard tile', $projectTile === [ 'panel' => 'project', 'value' => '7', 'label' => 'Projects' ] );
+check( 'the panel\'s summary() becomes a dashboard tile', $projectTile === [ 'panel' => 'project', 'value' => '7', 'label' => 'Projects', 'kind' => 'stock' ] );
 
 $permOptions = \Nino\Modules\Users\Admin::permOptions( $withProject );
 check( 'the panel\'s perm() is assignable to a role, under its nav label and in its group', in_array( [ 'perm' => AdminSmokeProjectPanel::PERM, 'label' => 'Project <Panel>', 'group' => 'content', 'offered' => true ], $permOptions, true ) === true );

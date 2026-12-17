@@ -15,12 +15,12 @@ namespace Nino\Modules\Dashboard {
 	 *	Modules						The workbench's own screens
 	 *	Dashboard					Landing panel: a handful of read-only numbers
 	 *											already available from the other panels (element
-	 *											counts, the last backup, recent activity, and one
-	 *											tile per panel that reports a number through its
-	 *											summary() - see \Nino\Admin\Panels), pulled together into
-	 *											one overview instead of having to open each tab in
-	 *											turn, under whatever areas a feature puts at its head
-	 *											(see HEAD). Doesn't add any storage of its own
+	 *											counts, recent activity, and one tile per panel that
+	 *											reports a number through its summary() - see
+	 *											\Nino\Admin\Panels), pulled together into one overview
+	 *											that spares opening each tab in turn, under whatever
+	 *											areas a feature puts at its head (see HEAD).
+	 *											Doesn't add any storage of its own
 	 *
 	 *	@package					Dape/Nino
 	 *	@author						David Perchermeier <mail@dape.io>
@@ -29,7 +29,7 @@ namespace Nino\Modules\Dashboard {
 	class Admin {
 
 		// The callback a feature answers to put an area at the head of the
-		// dashboard, above the notices (see apiSummary())
+		// dashboard, over its views (see apiSummary())
 		public const string HEAD = '/nino/admin/dashboard/head';
 
 		// The callback a feature answers to give the dashboard a first view of its own, shown before Operations (see _views()): it is handed
@@ -48,6 +48,8 @@ namespace Nino\Modules\Dashboard {
 		// The days after which the last backup counts as out of date
 		public const int BACKUP_DAYS = 7;
 		public const array STATES = [ 'ok', 'warn', 'none' ];
+		// The lines of the recent activity that Operations holds
+		public const int ACTIVITY = 6;
 		private const array CELL_KEYS = [ 'backup', 'mail', 'outbox', 'maintenance', 'mode', 'updates' ];
 
 		// The callback a feature without a panel answers to offer tiles of its own, in the shape of declarations (see offer()
@@ -91,7 +93,7 @@ namespace Nino\Modules\Dashboard {
 
 		// The entries of the manual its "?" opens, in the order they are shown (see \Nino\Admin\Admin::manual())
 		public static function manual(): array {
-			return [ 'intro', 'website', 'notice', 'tile', 'element', 'activity' ];
+			return [ 'intro', 'website', 'notice', 'activity', 'summary' ];
 		}
 
 		public static function icon(): string {
@@ -114,24 +116,24 @@ namespace Nino\Modules\Dashboard {
 		/**
 		 *	Gather the overview numbers. Being reachable by any authenticated
 		 *	admin (\Nino\Admin\Admin::guard(), not guardPerm()) only covers the panel
-		 *	itself - elements/lastBackup are basic operational info nobody's
+		 *	itself - the element counts are basic operational info nobody's
 		 *	gated behind a specific permission, but every tile a panel
 		 *	contributes (see summary() in the panel contract) surfaces that
 		 *	panel's own data and is included only for an admin who actually
 		 *	holds its permission, same as opening the panel directly would
 		 *	require.
 		 *
-		 *	'notices' are what needs somebody's attention, shown above the
-		 *	tiles (worked out by notices(), which a caller without an account asks as
+		 *	'notices' are what needs somebody's attention, shown as what is
+		 *	to do (worked out by notices(), which a caller without an account asks as
 		 *	well): each is { text, values, link } - a fill key, what fills its
 		 *	%s in order, and the #panel it leads to ('' for none). Mail that
-		 *	fails is one for everybody who opens the dashboard, like
-		 *	lastBackup: the record holds no address and no word a transport
-		 *	said. Texts still to translate are the Text panel's business and
-		 *	only an account allowed to open it is told. What is wrong with the
+		 *	fails is one for everybody who opens the dashboard: the record
+		 *	holds no address and no word a transport said. Texts still to
+		 *	translate are the Text panel's business and only an account
+		 *	allowed to open it is told. What is wrong with the
 		 *	legal texts is told to one that may edit elements.
 		 *
-		 *	'head' is what the areas above the notices are drawn from: name =>
+		 *	'head' is what the areas over the views are drawn from: name =>
 		 *	data, each name registered by a script of the same feature (see
 		 *	assets/admin.js, head). The kernel knows none of them: a feature
 		 *	adds its entry in a callback of HEAD, which is handed the entries
@@ -141,12 +143,17 @@ namespace Nino\Modules\Dashboard {
 		 *
 		 *	'views' are the tabs of the dashboard, [ { name, label } ] in their order: the view a feature gives
 		 *	first (a callback of VIEWS, see _views()), then Operations ('betrieb', see operations()), which is
-		 *	all of the data above - tiles, notices, lastBackup, elements, recentActivity. An account that does
+		 *	all of the data above - tiles, notices, elements, recentActivity. An account that does
 		 *	not have Operations is sent none of them, so its answer holds 'head', 'views' and 'viewData'
 		 *	only. 'state' is the row at the top of Operations, [ { key, label, value, state, address } ] (see _state()), in the answer
 		 *	of an account that has Operations and may open the target of at least one cell. 'viewData' is name => data of the view a feature gave, and is not in the answer where the
 		 *	account has none; a label is a fill key or a text, as the label of a tile is. There is always one
 		 *	view at least
+		 *
+		 *	'tiles' are [ { panel, value, label, kind[, series] } ], one for each panel that offers a tile the account may see: the
+		 *	plain tile of a panel, or the first of its rich tiles the account may see. 'kind' is 'stock' or 'todo' (see tile()), which the
+		 *	script of Operations tells the list of what is to do from the list of what there is by; 'series' is there only where the tile
+		 *	has one, and is drawn as a card of its own. Operations holds six lines of the recent activity
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		&$request			(reference) Current server request
@@ -181,9 +188,6 @@ namespace Nino\Modules\Dashboard {
 
 				if( $state !== [] )
 					$body['state'] = $state;
-
-				if( class_exists( '\\Nino\\Modules\\Backups' ) === true )
-					$body['lastBackup'] = \Nino\Modules\Backups::lastDate( $appData );
 			}
 
 			// Before the types are counted: what a callback puts in place - a
@@ -220,10 +224,11 @@ namespace Nino\Modules\Dashboard {
 				if( is_array( $tile ) === false )
 					continue;
 
-				// An answer with value or label is the plain tile, as it has always been sent. One with only tiles
-				// offers its first the account may see (a tile with a perm needs that right, as offer() checks it), which
-				// holds the count as text and the label (a fill key or text); with none it may see the panel has no entry
-				if( array_key_exists( 'value', $tile ) === false && array_key_exists( 'label', $tile ) === false && array_key_exists( 'tiles', $tile ) === true ) {
+				// An answer that holds a list of tiles offers those, whether or not it also holds value or label (a panel may answer both
+				// forms): the tile of the Dashboard is the first of them the account may see (a tile with a perm needs that right, as offer()
+				// checks it), which holds the count as text, the label (a fill key or text), the kind and the series; with none it may see the
+				// panel has no entry. An answer with no list is the plain tile, which is a stock
+				if( is_array( $tile['tiles'] ?? null ) === true ) {
 
 					$first = null;
 
@@ -234,17 +239,17 @@ namespace Nino\Modules\Dashboard {
 						}
 
 					if( $first !== null )
-						$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => $first['count'] ?? '', 'label' => $first['label'] ];
+						$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => $first['count'] ?? '', 'label' => $first['label'], 'kind' => $first['kind'] ] + ( $first['series'] === [] ? [] : [ 'series' => $first['series'] ] );
 
 					continue;
 				}
 
-				$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => (string) ( $tile['value'] ?? '' ), 'label' => (string) ( $tile['label'] ?? $panel['label'] ) ];
+				$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => (string) ( $tile['value'] ?? '' ), 'label' => (string) ( $tile['label'] ?? $panel['label'] ), 'kind' => 'stock' ];
 			}
 
 			if( $operations === true && class_exists( '\\Nino\\Modules\\Logs\\Admin' ) === true
 				&& \Nino\Auth::checkPermission( $appData, \Nino\Modules\Logs\Admin::VIEW_PERM ) === true )
-				$body['recentActivity'] = \Nino\Modules\Logs\Admin::recentLines( $appData, 8 );
+				$body['recentActivity'] = \Nino\Modules\Logs\Admin::recentLines( $appData, self::ACTIVITY );
 
 			$request['/nino/http/response']['body'] = $body;
 		}
@@ -882,7 +887,7 @@ namespace Nino\Modules\Dashboard {
 		}
 
 		/**
-		 *	What needs attention, as data: the notices the Dashboard draws above its tiles, in
+		 *	What needs attention, as data: the notices the Dashboard draws as what is to do, in
 		 *	their order, each { key, text, values, link } - the fill key of its sentence, what
 		 *	fills its %s in order, the #panel it leads to ('' for none) and a key that names it
 		 *	for as long as it is the same finding ('mail', 'untranslated:<locale>', 'legal-<kind>:<hash of its values>'):
