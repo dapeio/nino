@@ -1319,6 +1319,56 @@ const TWO = () => [ entry('hammer', { locales : { de_DE : fixture.stored.locales
 	check( 'a deletion that failed is said over the list, and the row stays', w.ids().join() === 'saw' && byClass( w.list, 'nino-admin-notice' ).length === 1 );
 }
 
+// --- a veto says what the server said ------------------------------------------------------------------------------
+
+{
+	// A refused create: the sentence of a callback stands in the line of the bar as it is; the kernel's own notice and a veto
+	// that said nothing are the fixed text of the code
+	const refused = ( status, body ) => {
+		const w = world().start( 'roundtrip', TWO() );
+		fire( w.newButton(), 'click' );
+		const d = w.dialog();
+		w.type( w.field( d, '.uri' ), '3d-druck' );
+		w.type( w.field( d, 'title' ), '3D-Druck' );
+		w.type( w.field( d, 'price' ), '1' );
+		w.forget();
+		w.save( d );
+		w.answer( status, body );
+		return w.lineOf( d );
+	};
+	const sentence = 'Der Schlüssel 3d-druck ist ungültig.';
+	check( 'a create that a callback vetoed with a sentence says that sentence in the line of the bar, with no status before it', refused( 400, { error : sentence, code : 'elements_vetoed', params : [] } ).textContent === sentence
+		&& refused( 400, { error : sentence, code : 'elements_vetoed', params : [] } ).dataset.state === 'error' );
+	check( '...a veto that is the kernel\'s own notice says the fixed text of the code', [ 'save failed', 'Callback \'/probe/guard\' returns an error.', 'Element \'/roundtrip/x\' could not be written.', 'Invalid element php file \'x.php\'' ].every( notice => refused( 400, { error : notice, code : 'elements_vetoed', params : [] } ).textContent === text('/_admin/error/elements_vetoed') ) );
+	check( '...and a veto with no sentence does too', refused( 400, { code : 'elements_vetoed', params : [] } ).textContent === text('/_admin/error/elements_vetoed') && refused( 400, { error : '', code : 'elements_vetoed', params : [] } ).textContent === text('/_admin/error/elements_vetoed') );
+	check( '...the sentence is only taken from a veto: another code keeps its own text', refused( 400, { error : sentence, code : 'types_referenced', params : [ 'price' ] } ).textContent === text('/_admin/error/types_referenced').replace( '%s', 'price' ) );
+
+	// every notice the kernel writes for a write is one of its own: a new one that is not would reach the person as a sentence
+	const source = fs.readFileSync( path.join( __dirname, '../_nino/Nino/Elements/Elements.php' ), 'utf8' );
+	const literal = text => text.replace( /\\'/g, '\'' );
+	const notices = [ ...source.matchAll( /trigger_error\( '((?:[^'\\]|\\.)*)'/g ) ].map( found => literal( found[1] ) )
+		.concat( [ ...source.matchAll( /_refusal\( \d+, '((?:[^'\\]|\\.)*)', 'elements_vetoed'/g ) ].map( found => literal( found[1] ) ) )
+		.concat( [ ...source.slice( source.indexOf('function valueError(') ).split( /\n\t\t(?:public |static |private )/ )[0].matchAll( /return '((?:[^'\\]|\\.)*)'/g ) ].map( found => literal( found[1] ) ).filter( one => one.length > 1 ) );
+	const w = world().start( 'roundtrip', TWO() );
+	check( 'every notice of Elements.php that a write can end on is one the panel counts as the kernel\'s, not a sentence for the person ('+ notices.length+ ' read)', notices.length > 20
+		&& typeof w.panel._kernelNotice === 'function' && notices.filter( notice => w.panel._kernelNotice( notice ) === false ).length === 0 && w.panel._kernelNotice( 'The key 3d-druck is not valid.' ) === false && w.panel._kernelNotice( sentence ) === false );
+}
+
+{
+	// a refused delete: the sentence of the veto, or the words of a delete
+	const failed = ( status, body ) => {
+		const w = world().start( 'roundtrip', TWO() );
+		w.forget();
+		fire( w.buttons('hammer')[2], 'click', { currentTarget : w.buttons('hammer')[2] } );
+		w.answerAsk('/_admin/elements/confirm/delete-title');
+		w.answer( status, body );
+		return byClass( w.list, 'nino-admin-notice' )[0]?.textContent;
+	};
+	check( 'a delete that a callback vetoed with a sentence says that sentence over the list', failed( 409, { error : 'Die Sparte hat noch Projekte.', code : 'elements_vetoed', params : [] } ) === 'Die Sparte hat noch Projekte.' );
+	check( '...the kernel\'s \'delete vetoed\' is the fixed text of the veto', failed( 409, { error : 'delete vetoed', code : 'elements_vetoed', params : [] } ) === text('/_admin/error/elements_vetoed') );
+	check( '...and a delete that failed with no code says it was a delete that failed, not a save', failed( 500, null ) === '(500) '+ text('/_admin/elements/error/delete') && text('/_admin/elements/error/delete') !== text('/_admin/elements/error/save') );
+}
+
 // --- delete several -------------------------------------------------------------------------------------------
 
 /** n elements e01.. of the type "roundtrip" */

@@ -1127,6 +1127,21 @@
 		},
 
 		/**
+		 *	Whether a notice is one of the kernel's own (\Nino\Elements words them in English: 'save failed', 'delete vetoed',
+		 *	"Callback '...' returns an error.", "Element ...", "Invalid element php file ...", the refusals of a value). The
+		 *	notice of a callback is not: it is a sentence for the person. A notice the kernel gains must begin like one of
+		 *	these, or it would be shown as a sentence - the suite holds every notice of Elements.php to this rule
+		 *
+		 *	@param		{string}		notice
+		 *
+		 *	@return		{boolean}
+		 */
+		_kernelNotice : function( notice ) {
+
+			return /^(?:save failed$|delete vetoed$|Callback |Element |Invalid element php file |Missing required element key |Wrong var type )/.test( notice );
+		},
+
+		/**
 		 *	The sentence of a failed request, in the words of the form: Nino.adminUi.api.errorText() on an answer whose
 		 *	params that are field keys are the labels of those fields (_fieldLabel(), what the form shows). The server's
 		 *	params are keys and stay keys in the answer, which other places read (field, fields, stored): the labels are
@@ -1141,6 +1156,11 @@
 		_errorText : function( status, response, fallbackKey ) {
 
 			const elements = Nino.admin.elements;
+
+			// A veto carries the last notice of the write: the sentence a callback wrote for the person (already in the
+			// language of the session), or one of the kernel's own English notices, which the fixed text of the code replaces
+			if( response !== null && typeof response === 'object' && response.code === 'elements_vetoed' && typeof response.error === 'string' && response.error !== '' && elements._kernelNotice( response.error ) === false )
+				return response.error;
 
 			if( response === null || typeof response !== 'object' || typeof response.code !== 'string' || Array.isArray( response.params ) === false )
 				return Nino.adminUi.api.errorText( status, response, fallbackKey );
@@ -4312,7 +4332,7 @@
 
 				if( status !== 200 ) {
 
-					const error = Nino.admin.elements._errorText( status, response, '/_admin/elements/error/save' );
+					const error = Nino.admin.elements._errorText( status, response, '/_admin/elements/error/delete' );
 
 					// Another window changed the element: what the person decides is the question's to ask
 					if( status === 409 && response !== null && typeof response === 'object' && response.code === 'elements_delete_changed' && response.stored !== null && typeof response.stored === 'object' ) {
