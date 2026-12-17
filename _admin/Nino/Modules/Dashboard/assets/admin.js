@@ -300,11 +300,17 @@
 		 *	The view Operations: the notices, a row of stat tiles, an element-per-type breakdown, then recent activity
 		 *
 		 *	@param		{Element}	wrap
-		 *	@param		{Object}	data					The answer: { notices?, elements, lastBackup, tiles, recentActivity? }
+		 *	@param		{Object}	data					The answer: { state?, notices?, elements, lastBackup, tiles, recentActivity? }
 		 *
 		 *	@return		void
 		 */
 		_operations : function( wrap, data ) {
+
+			// The state of the website stands first: a row of cells that the server sends only to an account that may open what each leads to
+			const state = Nino.admin.dashboard._stateRow( data.state );
+
+			if( state !== null )
+				wrap.appendChild( state );
 
 			// What needs attention comes first (see the panel's apiSummary()):
 			// a fill key with its values, and the #panel where it is dealt
@@ -343,6 +349,72 @@
 				wrap.appendChild( Nino.admin.dashboard._elementsSection( data.elements ) );
 			if( data.recentActivity !== undefined )
 				wrap.appendChild( Nino.admin.dashboard._activitySection( data.recentActivity ) );
+		},
+
+		/**
+		 *	The row of the state of the website: one cell per entry of the answer's state, in its order, each a link to the screen that
+		 *	deals with it (an address the router does not read draws no cell). A cell is the value, the word of the cell and - where the
+		 *	state is 'warn' - the word of the attention, so that the colour is never the only sign; 'ok' and 'none' are calm. The words are
+		 *	fill keys or text and everything is set as text. A row with no cell is no row
+		 *
+		 *	@param		{*}					cells					[ { key, label, value, state, address, values?, moments? } ]
+		 *
+		 *	@return		{Element|null}
+		 */
+		_stateRow : function( cells ) {
+
+			const dash = Nino.admin.dashboard;
+
+			if( Array.isArray( cells ) === false )
+				return null;
+
+			const row = dc.createElement('div');
+			row.id = 'admin-dashboard-state';
+			row.className = 'nino-admin-stats';
+
+			cells.forEach( function( cell ) {
+
+				if( cell === null || typeof cell !== 'object' || typeof cell.key !== 'string' )
+					return;
+
+				const href = dash._href( cell.address );
+
+				if( href === null )
+					return;
+
+				const state = [ 'ok', 'warn', 'none' ].indexOf( cell.state ) === -1 ? 'none' : cell.state;
+				const values = ( Array.isArray( cell.values ) ? cell.values : [] ).map( function( value ) {
+					return cell.moments === true ? ( Nino.adminUi.dateText( String( value ) ) || String( value ) ) : String( value );
+				} );
+				const value = Nino.adminUi.text( cell.value );
+
+				const a = dc.createElement('a');
+				a.href = href;
+				a.className = 'nino-admin-tile admin-dashboard-state-cell is-'+ state;
+				a.dataset.cell = cell.key;
+
+				const val = dc.createElement('span');
+				val.className = 'nino-admin-tile-value';
+				val.textContent = values.length > 0 ? Nino.adminUi.format( value, ...values ) : value;
+				a.appendChild( val );
+
+				const lbl = dc.createElement('span');
+				lbl.className = 'nino-admin-tile-label';
+				lbl.textContent = Nino.adminUi.text( cell.label );
+				a.appendChild( lbl );
+
+				if( state === 'warn' ) {
+					const badge = dc.createElement('span');
+					badge.className = 'nino-admin-badge';
+					badge.dataset.state = 'warn';
+					badge.textContent = Nino.adminUi.text( '/_admin/dashboard/state/warn' );
+					a.appendChild( badge );
+				}
+
+				row.appendChild( a );
+			} );
+
+			return row.children.length === 0 ? null : row;
 		},
 
 		/**

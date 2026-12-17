@@ -49,6 +49,23 @@
 	border-bottom: 1px solid var(--editor-separator);
 }
 
+/* The row of the state of the website: the cells are the tiles of the design system. A value is a word or a short sentence ("Failing since 2026-12-01, 06:02"),
+   so it is set smaller than the figure of a tile and breaks where it must; a cell that asks for attention has its value in the colour of the badge beside it, and
+   the badge says the word */
+#admin-dashboard-state .nino-admin-tile {
+	padding-inline: var(--nino-admin-space-3);
+}
+#admin-dashboard-state .nino-admin-tile-value {
+	font-size: var(--nino-admin-text-lg);
+	overflow-wrap: anywhere;
+}
+#admin-dashboard-state .nino-admin-tile.is-warn .nino-admin-tile-value {
+	color: var(--editor-orange-ink);
+}
+#admin-dashboard-state .nino-admin-badge {
+	align-self: center;
+}
+
 /* The date of the last backup is read as one word: in the form of an English
    interface it would break at its hyphens in a tile of this width */
 #admin-dashboard-tiles .nino-admin-tile--backups .nino-admin-tile-value {

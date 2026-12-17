@@ -206,6 +206,7 @@ check( '...and stands after the list it belongs to', activity.parentNode.childre
 pinHeadAreas();
 pinTile();
 pinViews();
+pinState();
 
 check( 'every address the panel drew - a tile, a type, the log - is written by the router and read back by it as the same screen', codec.written.length > 2 && codec.mismatches.length === 0 );
 
@@ -691,4 +692,71 @@ function pinViews() {
 	bar.hash = '';
 	panel.head._areas = [];
 	panel._data = null;
+}
+
+// --- the row of the state of the website --------------------------------------
+
+/** The cells of the row, in the order they stand */
+function cellsOf( root ) {
+	return findAll( root, el => el.classList.contains( 'admin-dashboard-state-cell' ) );
+}
+
+/** The row of the state: one link per cell of the answer, in its order, with the word, the value and the state as the answer gives them */
+function pinState() {
+
+	const row = ( key, value, state, address, more ) => Object.assign( { key : key, label : '/_admin/dashboard/state/'+ key, value : value, state : state, address : address }, more || {} );
+	const word = key => text( '/_admin/dashboard/state/'+ key );
+	const stated = ( cell ) => [ 'is-ok', 'is-warn', 'is-none' ].filter( name => cell.classList.contains( name ) );
+	const badgeOf = ( cell ) => findAll( cell, el => el.classList.contains( 'nino-admin-badge' ) );
+
+	const answer = [
+		row( 'backup', '/_admin/dashboard/state/date', 'ok', '#backups', { values : [ '2026-12-10' ], moments : true } ),
+		row( 'mail', '/_admin/dashboard/state/mail-failing', 'warn', '#config', { values : [ '2026-12-01 06:02' ], moments : true } ),
+		row( 'maintenance', '/_admin/dashboard/state/off', 'none', '#maintenance' ),
+		row( 'updates', '/_admin/dashboard/state/upgrades', 'warn', '#features', { values : [ '3' ] } ),
+	];
+
+	show( { tiles : [], notices : [], state : answer } );
+
+	const stateRow = findAll( wrap, el => el.id === 'admin-dashboard-state' )[0];
+	const cells = cellsOf( wrap );
+
+	check( 'the row of the state is the first thing of Operations, above the notices and the tiles, and holds one cell per entry of the answer in its order',
+		stateRow !== undefined && wrap.children[0] === stateRow && wrap.children[1].id === 'admin-dashboard-tiles' && cells.length === 4 && cells.map( cell => cell.dataset.cell ).join() === 'backup,mail,maintenance,updates' );
+	check( '...it is made of the tiles of the design system, in the grid of the Dashboard', stateRow.className === 'nino-admin-stats' && cells.every( cell => cell.classList.contains( 'nino-admin-tile' ) ) );
+	check( '...every cell is a link to the screen the answer names, as the router writes it', cells.every( cell => cell.tagName === 'A' ) && cells.map( cell => cell.href ).join() === '#backups,#config,#maintenance,#features' );
+
+	const part = ( cell, name ) => findAll( cell, el => el.classList.contains( name ) )[0].textContent;
+	check( 'a cell says its word and its value: the label and the value are fill keys of the interface language', part( cells[2], 'nino-admin-tile-label' ) === word( 'maintenance' ) && part( cells[2], 'nino-admin-tile-value' ) === word( 'off' ) && word( 'off' ) !== '' );
+	check( '...the places of a value are filled with its values, in order, as text', part( cells[3], 'nino-admin-tile-value' ) === word( 'upgrades' ).replace( '%s', '3' ) && word( 'upgrades' ).indexOf( '%s' ) !== -1 );
+	check( '...a value that is a moment is written as the workbench writes it, the minute too', part( cells[0], 'nino-admin-tile-value' ) === Nino.adminUi.dateText( '2026-12-10' ) && part( cells[1], 'nino-admin-tile-value' ) === word( 'mail-failing' ).replace( '%s', Nino.adminUi.dateText( '2026-12-01 06:02' ) ) );
+	check( '...so the word of a state of attention and the one of a state that is calm are two texts', word( 'mail-failing' ) !== word( 'running' ) && word( 'backup-missed' ) !== word( 'date' ) && word( 'on' ) !== word( 'off' ) );
+
+	check( 'the state is a class of the cell, one of three', stated( cells[0] ).join() === 'is-ok' && stated( cells[1] ).join() === 'is-warn' && stated( cells[2] ).join() === 'is-none' && stated( cells[3] ).join() === 'is-warn' );
+	check( 'a cell that asks for attention says so in a word as well as in a class, one that is calm or is no judgement has no such word',
+		badgeOf( cells[1] ).length === 1 && badgeOf( cells[1] )[0].textContent === word( 'warn' ) && word( 'warn' ) !== '' && badgeOf( cells[3] ).length === 1 && badgeOf( cells[0] ).length === 0 && badgeOf( cells[2] ).length === 0 );
+
+	// What the server sent is text, and a state the script does not know is no judgement
+	show( { tiles : [], notices : [], state : [ { key : 'feature', label : '<b>Errors</b>', value : '<i>$& 3</i>', state : 'error', address : '#logs' }, { key : 'keyed', label : slashed, value : slashed, state : 'ok', address : '#logs' } ] } );
+	const own = cellsOf( wrap );
+	check( 'the label and the value of a feature are set as text, whatever they hold', own.length === 2 && findAll( own[0], el => el.tagName !== 'A' && el.children.length === 0 && el.textContent === '<b>Errors</b>' ).length === 1
+		&& part( own[0], 'nino-admin-tile-value' ) === '<i>$& 3</i>' && findAll( own[0], el => el.tagName === 'B' || el.tagName === 'I' ).length === 0 );
+	check( '...a state that is none of the three is no judgement, with no word of attention', stated( own[0] ).join() === 'is-none' && badgeOf( own[0] ).length === 0 );
+	check( '...and a text that starts with a slash but is no key of the interface is shown as it is', part( own[1], 'nino-admin-tile-label' ) === slashed + '' || part( own[1], 'nino-admin-tile-label' ) === moduleEn[slashed] );
+
+	// What the row leaves out
+	show( { tiles : [], notices : [], state : [ row( 'gone', '/_admin/dashboard/state/off', 'none', '#nowhere' ), row( 'bad', '/_admin/dashboard/state/off', 'none', 'javascript:alert(1)' ), null, 'x', { label : 'No key', value : 'v', state : 'ok', address : '#logs' }, row( 'fine', '/_admin/dashboard/state/off', 'none', '#logs' ) ] } );
+	check( 'an entry that is no cell, and one whose address the router does not read, is no cell of the row; the others stay', cellsOf( wrap ).map( cell => cell.dataset.cell ).join() === 'fine' );
+
+	[ [], null, 'broken', undefined, [ null ] ].forEach( function( empty ) {
+		show( { tiles : [], notices : [], state : empty } );
+		check( 'a state of '+ JSON.stringify( empty ) + ' draws no row at all, not an empty one', findAll( wrap, el => el.id === 'admin-dashboard-state' ).length === 0 && wrap.children[0].id === 'admin-dashboard-tiles' );
+	} );
+
+	// The row belongs to Operations: another view is drawn without it
+	show( { tiles : [], notices : [], state : answer } );
+	panel.views.add( 'hello', () => element( 'div' ) );
+	show( { views : [ { name : 'hello', label : 'Hello' } ], viewData : { hello : {} } } );
+	check( 'a view that is no Operations has no row', findAll( wrap, el => el.id === 'admin-dashboard-state' ).length === 0 );
+	panel.views._renders = {};
 }

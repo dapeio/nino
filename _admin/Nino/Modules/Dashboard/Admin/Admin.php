@@ -39,6 +39,17 @@ namespace Nino\Modules\Dashboard {
 		// The name of the view the kernel brings, which holds what the dashboard shows an account that runs the website (see operations())
 		public const string OPERATIONS = 'betrieb';
 
+		// The callback a feature answers to put a cell in the row of the state of the website, at the top of Operations (see _state()): it is
+		// handed the cells so far and answers them with its own, key => { label, value, state, address, perm }
+		public const string STATE = '/nino/admin/dashboard/state';
+
+		// The cells of the row: at most CELLS of them come from features. The keys of the kernel's own cells are taken (see _state())
+		public const int CELLS = 8;
+		// The days after which the last backup counts as out of date
+		public const int BACKUP_DAYS = 7;
+		public const array STATES = [ 'ok', 'warn', 'none' ];
+		private const array CELL_KEYS = [ 'backup', 'mail', 'outbox', 'maintenance', 'mode', 'updates' ];
+
 		// The callback a feature without a panel answers to offer tiles of its own, in the shape of declarations (see offer()
 		// and tiles()): it is handed the declarations so far and answers them with its own
 		public const string TILES = '/nino/admin/dashboard/tiles';
@@ -80,7 +91,7 @@ namespace Nino\Modules\Dashboard {
 
 		// The entries of the manual its "?" opens, in the order they are shown (see \Nino\Admin\Admin::manual())
 		public static function manual(): array {
-			return [ 'intro', 'notice', 'tile', 'element', 'activity' ];
+			return [ 'intro', 'website', 'notice', 'tile', 'element', 'activity' ];
 		}
 
 		public static function icon(): string {
@@ -132,7 +143,8 @@ namespace Nino\Modules\Dashboard {
 		 *	first (a callback of VIEWS, see _views()), then Operations ('betrieb', see operations()), which is
 		 *	all of the data above - tiles, notices, lastBackup, elements, recentActivity. An account that does
 		 *	not have Operations is sent none of them, so its answer holds 'head', 'views' and 'viewData'
-		 *	only. 'viewData' is name => data of the view a feature gave, and is not in the answer where the
+		 *	only. 'state' is the row at the top of Operations, [ { key, label, value, state, address } ] (see _state()), in the answer
+		 *	of an account that has Operations and may open the target of at least one cell. 'viewData' is name => data of the view a feature gave, and is not in the answer where the
 		 *	account has none; a label is a fill key or a text, as the label of a tile is. There is always one
 		 *	view at least
 		 *
@@ -164,6 +176,11 @@ namespace Nino\Modules\Dashboard {
 
 			if( $operations === true ) {
 				$body = [ 'tiles' => [], 'notices' => array_map( static fn( array $notice ): array => array_diff_key( $notice, [ 'key' => true ] ), self::notices( $appData ) ) ];
+
+				$state = self::_state( $appData );
+
+				if( $state !== [] )
+					$body['state'] = $state;
 
 				if( class_exists( '\\Nino\\Modules\\Backups' ) === true )
 					$body['lastBackup'] = \Nino\Modules\Backups::lastDate( $appData );
@@ -1011,6 +1028,269 @@ namespace Nino\Modules\Dashboard {
 			}
 
 			return $sentence;
+		}
+
+		/**
+		 *	The row of the state of the website at the top of Operations: a cell is { key, label, value, state, address } - a word, what it is
+		 *	at present, one of STATES ('ok' is calm, 'warn' asks for attention, 'none' is no judgement) and the #address of the screen that deals with
+		 *	it. A cell is for an account that may open its target only: the right is the one of the screen, and an account with none of them is
+		 *	sent no row. The kernel brings six, in this order: backup, mail (the delivery of mail), outbox (the cron job of the outbox, where the
+		 *	outbox is used), maintenance, mode and updates. A cell of a module that is not there is left out. Reads only what is on the disk: the
+		 *	updates are what the catalogue last fetched left (\Nino\Catalogue::cached()), and nothing is fetched here
+		 *
+		 *	Every callback of STATE is handed the cells so far - the ones this account may see, with the 'perm' of each - and asked on its own;
+		 *	what it answers is taken cell by cell. A cell of a feature is key => { label, value, state, address, perm }: the key a lower-case slug
+		 *	that no cell of the kernel has, a label and a value (a fill key or text, at most LABEL and VALUE characters), a state of STATES, an
+		 *	address that starts with '#' and a perm - the right the account needs to see the cell, which is checked here. A cell that is not so is
+		 *	named in a warning and left out, so is a callback that throws or answers no list; the cells of a feature beyond CELLS (counting those the account may see) are cut. A key
+		 *	that is taken stays with the one that had it first
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										[ { key, label, value, state, address[, values, moments] }, ... ]; 'values' fill the %s of the value, in order, and are moments (a date, a time) where 'moments' is true
+		 */
+		private static function _state( array &$appData ): array {
+
+			$cells = [];
+
+			foreach( [ '_backupCell', '_mailCell', '_outboxCell', '_maintenanceCell', '_modeCell', '_updatesCell' ] as $make ) {
+
+				$cell = self::$make( $appData );
+
+				if( $cell !== null )
+					$cells[$cell['key']] = $cell;
+			}
+
+			$offered = 0;
+			$cut = false;
+
+			foreach( \Nino\Callbacks::registered( $appData, self::STATE ) as $callback ) {
+
+				$handed = $cells;
+
+				try {
+					$answer = call_user_func_array( $callback, [ &$appData, &$handed ] ) ?? $handed;
+				}
+				// What ends a request ends this one: a callback that drops its cells is no callback that ends it
+				catch( \Nino\Failure $failure ) {
+					throw $failure;
+				}
+				catch( \Throwable $error ) {
+					trigger_error( 'Dashboard state: a callback threw '. get_class( $error ). ' and its cells are dropped', E_USER_WARNING );
+					continue;
+				}
+
+				if( is_array( $answer ) === false ) {
+					trigger_error( 'Dashboard state: a callback answered '. gettype( $answer ). ', not a list of cells, and its answer is dropped', E_USER_WARNING );
+					continue;
+				}
+
+				foreach( $answer as $key => $raw ) {
+
+					if( array_key_exists( $key, $cells ) === true ) {
+
+						if( $cells[$key] !== $raw )
+							trigger_error( 'Dashboard state: the cell \''. $key. '\' is taken, the first one stays', E_USER_WARNING );
+
+						continue;
+					}
+
+					if( in_array( $key, self::CELL_KEYS, true ) === true ) {
+						trigger_error( 'Dashboard state: the cell \''. $key. '\' is the kernel\'s, the cell of a feature is left out', E_USER_WARNING );
+						continue;
+					}
+
+					$cell = self::_featureCell( $key, $raw );
+
+					if( $cell === null )
+						continue;
+
+					// Only the cells the account may see count: one it cannot see takes no place from one it can
+					if( \Nino\Admin\Admin::permitted( $appData, $cell['perm'] ) === false )
+						continue;
+
+					if( $offered >= self::CELLS ) {
+
+						if( $cut === false )
+							trigger_error( 'Dashboard state: features offer more than '. self::CELLS. ' cells and the rest is cut', E_USER_WARNING );
+
+						$cut = true;
+						continue;
+					}
+
+					$offered++;
+					$cells[$key] = $cell;
+				}
+			}
+
+			return array_values( array_map( static fn( array $cell ): array => array_diff_key( $cell, [ 'perm' => true ] ), $cells ) );
+		}
+
+		/**
+		 *	The cell a feature offers, as _state() keeps it, or null where it is none (named in a warning)
+		 *
+		 *	@param		mixed			$key					The key the callback answered it under
+		 *	@param		mixed			$raw					What it answered
+		 *
+		 *	@return 	array|null								{ key, label, value, state, address, perm }
+		 */
+		private static function _featureCell( mixed $key, mixed $raw ): ?array {
+
+			if( is_string( $key ) === false || preg_match( '/^[a-z][a-z0-9-]*$/D', $key ) !== 1 ) {
+				trigger_error( 'Dashboard state: a cell needs a lower-case slug for a key, \''. ( is_string( $key ) === true ? $key : gettype( $key ) ). '\' is left out', E_USER_WARNING );
+				return null;
+			}
+
+			$label		= is_array( $raw ) === true ? self::_text( $raw['label'] ?? null, self::LABEL ) : null;
+			$value		= is_array( $raw ) === true ? self::_number( $raw['value'] ?? null ) : null;
+			$state		= is_array( $raw ) === true && in_array( $raw['state'] ?? null, self::STATES, true ) === true ? $raw['state'] : null;
+			$address	= is_array( $raw ) === true ? self::_address( $raw['address'] ?? null ) : null;
+			$perm			= is_array( $raw ) === true ? self::_text( $raw['perm'] ?? null, self::PERM ) : null;
+
+			if( $label === null || $value === null || $state === null || $address === null || $perm === null ) {
+				trigger_error( 'Dashboard state: the cell \''. $key. '\' needs a label, a value, a state (one of '. implode( ', ', self::STATES ). '), an address that starts with # and a perm, and is left out', E_USER_WARNING );
+				return null;
+			}
+
+			return [ 'key' => $key, 'label' => $label, 'value' => $value, 'state' => $state, 'address' => $address, 'perm' => $perm ];
+		}
+
+		/** One cell of the kernel: its words are fill keys of this module, put together from the word under the state words of its text files */
+		private static function _cell( string $key, string $value, string $state, string $address, string $perm, array $values = [], bool $moments = false ): array {
+
+			$words = '/_admin/dashboard/';
+
+			return [ 'key' => $key, 'label' => $words. 'state/'. $key, 'value' => $words. 'state/'. $value, 'state' => $state, 'address' => $address, 'perm' => $perm ]
+				+ ( $values !== [] ? [ 'values' => $values, 'moments' => $moments ] : [] );
+		}
+
+		/**
+		 *	The screen a kernel cell leads to, where the account has it: one of the panels of the project (a module that is off has none) that the account may use.
+		 *	The right of the cell is the right of that screen
+		 *
+		 *	@return 	array|null								The panel, or null
+		 */
+		private static function _screen( array &$appData, string $uri ): ?array {
+
+			$panel = \Nino\Admin\Admin::allPanels( $appData )[$uri] ?? null;
+
+			return $panel !== null && \Nino\Admin\Admin::mayUse( $appData, $panel ) === true ? $panel : null;
+		}
+
+		/** The last backup, or what is wrong with the one of today: a run that was cut short, a day with no backup, one that lacks files - or no backup at all, or none for BACKUP_DAYS days */
+		private static function _backupCell( array &$appData ): ?array {
+
+			$panel = self::_screen( $appData, 'backups' );
+
+			if( $panel === null || class_exists( '\\Nino\\Modules\\Backups' ) === false )
+				return null;
+
+			$perm		= $panel['perm'];
+			$to			= \Nino\AdminAddress::of( 'backups' );
+			$date		= \Nino\Modules\Backups::lastDate( $appData );
+
+			if( \Nino\Modules\Backups::stopped( $appData ) !== null )
+				return self::_cell( 'backup', 'backup-stopped', 'warn', $to, $perm );
+
+			if( \Nino\Modules\Backups::missed( $appData ) !== null )
+				return self::_cell( 'backup', 'backup-missed', 'warn', $to, $perm );
+
+			if( \Nino\Modules\Backups::lacking( $appData ) !== null )
+				return self::_cell( 'backup', 'backup-lacking', 'warn', $to, $perm );
+
+			if( $date === null )
+				return self::_cell( 'backup', 'backup-none', 'warn', $to, $perm );
+
+			// The day is the one the Backups module works with, which a test may fix
+			$today = (string) ( $appData['./nino/backups/today'] ?? date( 'Y-m-d' ) );
+
+			if( ( strtotime( $today ) - strtotime( $date ) ) / 86400 > self::BACKUP_DAYS )
+				return self::_cell( 'backup', 'backup-old', 'warn', $to, $perm, [ $date ], true );
+
+			return self::_cell( 'backup', 'date', 'ok', $to, $perm, [ $date ], true );
+		}
+
+		/** Whether mail goes out: the record of the failed calls the notice 'mail' is made from */
+		private static function _mailCell( array &$appData ): ?array {
+
+			$panel = self::_screen( $appData, 'config' );
+
+			if( $panel === null )
+				return null;
+
+			$perm			= $panel['perm'];
+			$to				= \Nino\AdminAddress::of( 'config' );
+			$failure	= \Nino\Mail::failure( $appData );
+
+			return $failure === null ? self::_cell( 'mail', 'running', 'ok', $to, $perm ) : self::_cell( 'mail', 'mail-failing', 'warn', $to, $perm, [ $failure['since'] ], true );
+		}
+
+		/** The cron job of the outbox, where the outbox is used: the rule of the notice 'mail-cron' - the secret it makes with its first mail is there - and the same two states */
+		private static function _outboxCell( array &$appData ): ?array {
+
+			$panel = self::_screen( $appData, 'config' );
+
+			if( $panel === null || is_file( \Nino\Filesystem::path( $appData, \Nino\MailQueue::SECRET ) ) === false )
+				return null;
+
+			$perm	= $panel['perm'];
+			$to		= \Nino\AdminAddress::of( 'config' );
+			$last	= \Nino\Mail::cron( $appData );
+
+			if( $last === null )
+				return self::_cell( 'outbox', 'outbox-never', 'warn', $to, $perm );
+
+			if( \Nino\MailQueue::now( $appData ) - $last > \Nino\Mail::CRON_STALE )
+				return self::_cell( 'outbox', 'outbox-stale', 'warn', $to, $perm, [ date( 'Y-m-d H:i', $last ) ], true );
+
+			return self::_cell( 'outbox', 'running', 'ok', $to, $perm );
+		}
+
+		/** Whether the website shows its maintenance page: nothing to judge while it is off */
+		private static function _maintenanceCell( array &$appData ): ?array {
+
+			$panel = self::_screen( $appData, 'maintenance' );
+
+			if( $panel === null )
+				return null;
+
+			$on = ( $appData['/nino/maintenance/status'] ?? false ) === true;
+
+			return self::_cell( 'maintenance', $on === true ? 'on' : 'off', $on === true ? 'warn' : 'none', \Nino\AdminAddress::of( 'maintenance' ), $panel['perm'] );
+		}
+
+		/** The mode of the website, as the shell tells it (data-mode): one of the two, whatever a hand-edited config holds */
+		private static function _modeCell( array &$appData ): ?array {
+
+			$panel = self::_screen( $appData, 'config' );
+
+			if( $panel === null )
+				return null;
+
+			return self::_cell( 'mode', ( $appData['/nino/mode'] ?? '' ) === 'development' ? 'development' : 'production', 'none', \Nino\AdminAddress::of( 'config' ), $panel['perm'] );
+		}
+
+		/**
+		 *	The updates of the features the catalogue offers, from the copy the Features panel last fetched - never fetched from here, so a
+		 *	website that has not asked for the catalogue yet is 'not checked' and no state
+		 */
+		private static function _updatesCell( array &$appData ): ?array {
+
+			$panel = self::_screen( $appData, 'features' );
+
+			if( $panel === null || class_exists( '\\Nino\\Catalogue' ) === false )
+				return null;
+
+			$perm			= $panel['perm'];
+			$to				= \Nino\AdminAddress::of( 'features' );
+			$catalogue = \Nino\Catalogue::cached( $appData );
+
+			if( $catalogue === null )
+				return self::_cell( 'updates', 'unchecked', 'none', $to, $perm );
+
+			$upgrades = count( array_filter( \Nino\Catalogue::offers( $appData, $catalogue, \Nino\Packages::FEATURE ), static fn( array $offer ): bool => $offer['state'] === 'upgrade' ) );
+
+			return $upgrades === 0 ? self::_cell( 'updates', 'current', 'ok', $to, $perm ) : self::_cell( 'updates', 'upgrades', 'warn', $to, $perm, [ (string) $upgrades ] );
 		}
 
 		/**
