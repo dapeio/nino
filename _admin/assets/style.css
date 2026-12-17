@@ -915,6 +915,14 @@ a {
 	color: var(--editor-orange-ink);
 }
 
+/* The mark of a language that has its value (the cell `locales` of a table): the label as quiet text, in the colour of the secondary text, with no frame - what is
+   missing is the one that keeps its frame and its dash, so the two differ by the frame and the dash and not by the colour alone */
+:where(.nino-admin) .nino-admin-localestates > .nino-admin-badge[data-state="ok"] {
+	padding-inline: 0;
+	border: 0;
+	color: var(--editor-text-secondary);
+}
+
 :where(.nino-admin) .nino-admin-badge[data-state="error"] {
 	color: var(--editor-red-ink);
 }
@@ -6529,6 +6537,7 @@ a {
 :where(.nino-admin) .nino-admin-localestates {
 	display: inline-flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: var(--nino-admin-space-2);
 	max-width: 14rem;
 }

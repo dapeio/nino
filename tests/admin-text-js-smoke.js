@@ -818,10 +818,13 @@ const inRow = ( id, response, options ) => { const w = shown( response, options 
 	check( '...a text over its limit says the word, as a badge that warns - the number is the characters it holds', ( () => { const cell = byClass( w.cells( LONG )[3], 'nino-admin-table-limit' )[0]; const badge = byClass( cell, 'nino-admin-badge' )[0];
 		return cell.textContent.startsWith( '45 / 30' ) && cell.dataset.over === 'true' && badge.textContent === W('/_admin/text/col/long') && badge.dataset.state === 'warn' } )() && byClass( title[3], 'nino-admin-badge' ).length === 0 );
 	// P6
-	const states = key => byClass( w.cells( key )[4], 'nino-admin-badge' ).map( b => b.textContent+ ':'+ b.dataset.state );
-	check( 'a badge for each language of the texts - a tick where it has a text, a dash where not, the sign and not the colour alone', states( TITLE ).join() === 'DE ✓:ok,EN ✓:ok' && states( INTRO ).join() === 'DE ✓:ok,EN –:warn' && states( LONG ).join() === 'DE ✓:ok,EN –:warn' );
+	const markOf = badge => [ badge.children.filter( c => c.tagName === '#TEXT' ).map( c => c.textContent ).join(''), badge.dataset.state, badge.children.filter( c => c.attributes['aria-hidden'] === 'true' ).map( c => c.textContent.trim() ).join(''), byClass( badge, 'nino-admin-sr-only' ).map( c => c.textContent.trim() ).join() ].join(':');
+	const states = key => byClass( w.cells( key )[4], 'nino-admin-badge' ).map( markOf );
+	const LANG_OK = W('/_admin/text/col/lang-ok'), LANG_MISSING = W('/_admin/text/col/lang-missing');
+	check( 'a mark for each language of the texts - the label alone where it has a text, a dash where not, and the state as a word for a reader in both: the frame and the dash say it, not the colour alone',
+		states( TITLE ).join() === 'DE:ok::'+ LANG_OK+ ',EN:ok::'+ LANG_OK && states( INTRO ).join() === 'DE:ok::'+ LANG_OK+ ',EN:warn:–:'+ LANG_MISSING && states( LONG ).join() === 'DE:ok::'+ LANG_OK+ ',EN:warn:–:'+ LANG_MISSING && LANG_OK !== '' && LANG_MISSING !== '' && LANG_OK !== LANG_MISSING );
 	check( '...each named by its language in the tooltip, and a text that is the same in every language has the one badge that says so', byClass( w.cells( INTRO )[4], 'nino-admin-badge' ).map( b => b.title ).join() === 'Deutsch: '+ W('/_admin/text/col/lang-ok')+ ',English: '+ W('/_admin/text/col/lang-missing')
-		&& states( BADGE ).join() === W('/_admin/text/label/all-languages')+ ' ✓:ok' );
+		&& states( BADGE ).join() === W('/_admin/text/label/all-languages')+ ':ok::'+ LANG_OK );
 	check( 'a markup-only text is empty in the language, as the panel says it: the badge', ( () => { const e = w.panel._model.rows[ROW].entries.find( x => x.key === INTRO ); const before = e.values.en_US; e.values.en_US = '<p>&nbsp;</p>'; const dash = w.panel._rows( ROW ).find( r => r.key === INTRO ).states.map( s => s.ok ).join(); e.values.en_US = before; return dash === 'true,false' } )() );
 
 	// the pencil

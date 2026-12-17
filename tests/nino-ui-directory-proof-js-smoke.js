@@ -132,7 +132,7 @@ console.log('The directory and the record carry a panel of images\n');
 	const p = proof( 5 );
 	const states = byClass( p.rowEls()[0], 'nino-admin-localestates' )[0];
 
-	check( 'five languages are five badges, each with its sign and its name for a tooltip, in a cell that wraps', states.children.length === 5 && states.children.every( b => /✓|–/.test( b.textContent ) && b.title !== '' ) && hasClass( p.rowEls()[0].children.find( td => hasClass( td, 'nino-admin-table-cell-locales' ) ), 'nino-admin-table-cell-locales' ) );
+	check( 'five languages are five badges, each with its label, its state and its name for a tooltip, in a cell that wraps', states.children.length === 5 && states.children.every( b => [ 'ok', 'warn' ].includes( b.dataset.state ) && b.children.some( c => c.tagName === '#TEXT' && c.textContent !== '' ) && b.title !== '' ) && hasClass( p.rowEls()[0].children.find( td => hasClass( td, 'nino-admin-table-cell-locales' ) ), 'nino-admin-table-cell-locales' ) );
 	fire( p.rowEls()[0], 'click', { target : p.rowEls()[0] } );
 	check( 'and the record has a row for each language', byClass( p.dialog(), 'nino-admin-localerow' ).length === 5 );
 }

@@ -382,4 +382,83 @@ console.log( '\nNino.adminUi.cards - things whose look is the content\n' );
 		&& /grid-auto-rows:\s*1fr/.test( rule(':where(.nino-admin) .nino-admin-cards') ) );
 }
 
+// --- the pencil: a row that has one needs no "›" --------------------------------------------------------
+
+{
+	const pencil = () => adminUi.iconButton( 'pencil', 'Edit', () => {}, { small : true } );
+	const bin = () => adminUi.iconButton( 'trash-2', 'Remove', () => {}, { small : true, danger : true } );
+	const chevs = root => all( root, 'span', 'nino-admin-row-chev' ).length;
+
+	check( 'an icon button carries the name of its icon as data-icon, whatever the icon is - it is what a row reads to find the pencil, the name of the action being a sentence of the page',
+		pencil().getAttribute('data-icon') === 'pencil' && bin().getAttribute('data-icon') === 'trash-2' && adminUi.iconButton( 'x', 'Close' ).getAttribute('data-icon') === 'x'
+		&& adminUi.button( 'Edit' ).getAttribute('data-icon') === null );
+
+	const one = adminUi.list( [
+		{ key : 'with', title : 'With', onOpen : () => {}, actions : [ pencil(), bin() ] },
+		{ key : 'link', title : 'Link', href : '#x', actions : [ pencil() ] },
+		{ key : 'without', title : 'Without', onOpen : () => {}, actions : [ bin() ] },
+		{ key : 'word', title : 'Word', onOpen : () => {}, actions : [ adminUi.button( 'Edit', () => {}, { small : true } ) ] },
+		{ key : 'bare', title : 'Bare', onOpen : () => {} },
+		{ key : 'shut', title : 'Shut', actions : [ pencil() ] },
+	] );
+	const at = key => rowsOf( one ).find( li => li.dataset.row === key );
+
+	check( 'list(): a row that opens and has the pencil among its actions has no "›" - by a button or by a link alike - and the row is still opened by its whole width',
+		chevs( at('with') ) === 0 && chevs( at('link') ) === 0 && all( at('with'), 'button', 'nino-admin-row-open' ).length === 1 && all( at('link'), 'a', 'nino-admin-row-open' ).length === 1 );
+	check( 'list(): a row that opens keeps its "›" where it has no pencil - the trash alone, a button with a word, no actions - and a row that does not open has none, pencil or not',
+		chevs( at('without') ) === 1 && chevs( at('word') ) === 1 && chevs( at('bare') ) === 1 && chevs( at('shut') ) === 0 );
+
+	const make = ( cards, rows ) => {
+		const into = element('div');
+		adminUi.table( { mount : into, rowKey : 'key', cards : cards, columns : [ { key : 'name', label : 'Name', type : 'string' } ], rows : rows, labels : { empty : 'None' }, onRowClick : () => {},
+			actions : row => row.set === 'pencil' ? [ pencil(), bin() ] : row.set === 'menu' ? [ adminUi.iconButton( 'eye', 'View', () => {}, { small : true } ), adminUi.iconButton( 'copy', 'Copy', () => {}, { small : true } ), pencil(), bin() ] : row.set === 'bin' ? [ bin() ] : [] } );
+		return into;
+	};
+	const ROWS = [ { key : 'a', name : 'A', set : 'pencil' }, { key : 'b', name : 'B', set : 'bin' }, { key : 'c', name : 'C', set : 'menu' }, { key : 'd', name : 'D', set : 'none' } ];
+
+	[ false, true ].forEach( cards => {
+		const into = make( cards, ROWS );
+		const row = key => findAll( into, el => el.tagName === 'TR' && el.dataset.row === key )[0];
+
+		check( 'table()'+ ( cards ? ' with cards' : '' )+ ': a row that opens has no "›" where its actions stand the pencil, and keeps it with the trash alone, with no actions, and where the pencil is behind the menu of the row (it does not stand in the row)',
+			chevs( row('a') ) === 0 && chevs( row('b') ) === 1 && chevs( row('c') ) === 1 && chevs( row('d') ) === 1 );
+	} );
+
+	const quiet = element('div');
+	adminUi.table( { mount : quiet, rowKey : 'key', columns : [ { key : 'name', label : 'Name', type : 'string' } ], rows : [ { key : 'a', name : 'A' } ], labels : { empty : 'None' }, actions : () => [ pencil() ] } );
+	check( 'table(): a row that does not open has no "›", pencil or not', chevs( quiet ) === 0 );
+}
+
+// --- the cell of the states of the languages ---------------------------------------------------------------
+
+{
+	const into = element('div');
+	const columns = [ { key : 'name', label : 'Name', type : 'string' }, { key : 'states', label : 'States', cell : 'locales' } ];
+	const states = [ { locale : 'de_DE', label : 'DE', name : 'Deutsch', ok : true }, { locale : 'en_US', label : 'EN', name : 'English', ok : false } ];
+
+	adminUi.table( { mount : into, rowKey : 'key', columns : columns, rows : [ { key : 'a', name : 'A', states : states } ], labels : { empty : 'None' } } );
+
+	const marks = all( into, 'span', 'nino-admin-badge' );
+
+	check( 'a mark of the states of the languages says its state by data-state and its dash, which a reader skips - and where the column gives no word, it says none for the reader',
+		marks.map( b => b.dataset.state ).join() === 'ok,warn' && marks[0].children.map( c => c.tagName ).join() === '#TEXT' && marks[0].children[0].textContent === 'DE' && marks[1].children[0].textContent === 'EN' && marks[1].children.map( c => c.tagName ).join() === '#TEXT,SPAN' && marks[1].children[1].getAttribute('aria-hidden') === 'true' && all( into, 'span', 'nino-admin-sr-only' ).length === 0 );
+
+	// What a search reads of the cell is the name of the language and the sign of its state: a search for the dash finds the rows that miss a language, as it did when the sign was drawn
+	const found = element('div');
+	const all2 = [ { key : 'a', name : 'A', states : states }, { key : 'b', name : 'B', states : [ { locale : 'de_DE', label : 'DE', name : 'Deutsch', ok : true } ] } ];
+
+	adminUi.table( { mount : found, rowKey : 'key', search : true, columns : columns, rows : all2, labels : { search : 'Search', empty : 'None', noMatch : 'No hit' } } );
+
+	const field = all( found, 'input' )[0];
+	const shown = () => all( found, 'tbody' )[0].children.map( tr => tr.dataset.row ).join();
+
+	field.value = 'English –';
+	fire( field, 'input' );
+	const missing = shown();
+	field.value = 'Deutsch ✓';
+	fire( field, 'input' );
+
+	check( 'a search reads the cell of the states by the name of each language and the sign of its state: the dash finds the row that misses one, the tick the rows that have one', missing === 'a' && shown() === 'a,b' );
+}
+
 done();

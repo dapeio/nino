@@ -169,9 +169,13 @@ const COLUMNS = [
 	check( 'an address that is no picture - a script, a document - is none; the web and an image given as data are pictures',
 		tag( m2, 'img' ).map( el => el.src ).join('|') === 'https://example.org/x.png|data:image/png;base64,AAAA' && byClass( m2, 'is-none' ).length === 2 );
 
+	// A mark of the cell `locales`: its label, its state, whether it carries the dash, and the word it says for a reader
+	const markOf = badge => badge.children.filter( c => c.tagName === '#TEXT' ).map( c => c.textContent ).join('')+ '|'+ badge.dataset.state+ '|'+ ( badge.children.some( c => c.attributes['aria-hidden'] === 'true' ) ? 'dash' : '' )+ '|'+ byClass( badge, 'nino-admin-sr-only' ).map( c => c.textContent.trim() ).join();
 	const states = byClass( cells[2], 'nino-admin-badge' );
-	check( 'the state in each language is one badge for each, "DE ✓" and "EN –": a sign and not the colour says which; the name of the language is its tooltip, and what it says',
-		states.map( el => el.textContent ).join('|') === 'DE –|EN ✓' && states[0].title === 'Deutsch: is missing' && states[1].title === 'English (US): has one' && states[0].dataset.state === 'warn' && states[1].dataset.state === 'ok' );
+	check( 'the state in each language is one badge for each: the language that has its value is its label alone, the one that has none carries a dash, and each says its state as a word for a reader; the name of the language is its tooltip, and what it says',
+		states.map( markOf ).join('~') === 'DE|warn|dash|is missing~EN|ok||has one' && states[0].title === 'Deutsch: is missing' && states[1].title === 'English (US): has one' );
+	check( '...the dash is a picture to a reader and the word for the reader is a text of its own, in the class that hides it from the eye alone',
+		states[0].children.filter( c => c.attributes['aria-hidden'] === 'true' ).map( c => c.textContent.trim() ).join() === '–' && byClass( states[0], 'nino-admin-sr-only' ).length === 1 && byClass( states[0], 'nino-admin-sr-only' )[0].attributes['aria-hidden'] === undefined );
 	check( '...and wraps where there are many languages, so that nothing is cut', hasClass( byClass( cells[2], 'nino-admin-localestates' )[0], 'nino-admin-localestates' ) && hasClass( cells[2], 'nino-admin-table-cell-locales' ) );
 
 	check( 'a number column has its cells and its head at the right', hasClass( cells[3], 'nino-admin-table-num' ) && hasClass( sorter( mount, 'size' ), 'nino-admin-table-num' ) );

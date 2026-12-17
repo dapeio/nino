@@ -244,8 +244,11 @@ console.log('Admin Routes');
 	check( '...and the status column is headed "Status"', w.head('statusText').textContent === text('/_admin/routes/col/status') && text('/_admin/routes/col/status') !== '' );
 
 	// The description: the state one would otherwise see only after opening the page, language by language, as a sign and not the colour alone
-	const states = cells => byClass( cells[5], 'nino-admin-badge' ).map( badge => badge.textContent+ ':'+ badge.dataset.state );
-	check( 'the description is one badge for each language - a tick where the page has a description in it, a dash where not', states( home ).join() === 'DE ✓:ok,EN ✓:ok' && states( w.cells('/about') ).join() === 'DE ✓:ok,EN –:warn' && states( w.cells('/missing') ).join() === 'DE –:warn,EN –:warn' );
+	const markOf = badge => [ badge.children.filter( c => c.tagName === '#TEXT' ).map( c => c.textContent ).join(''), badge.dataset.state, badge.children.filter( c => c.attributes['aria-hidden'] === 'true' ).map( c => c.textContent.trim() ).join(''), byClass( badge, 'nino-admin-sr-only' ).map( c => c.textContent.trim() ).join() ].join(':');
+	const states = cells => byClass( cells[5], 'nino-admin-badge' ).map( markOf );
+	const DESC_OK = text('/_admin/routes/col/description-ok'), DESC_MISSING = text('/_admin/routes/col/description-missing');
+	check( 'the description is one mark for each language - the label alone where the page has a description in it, a dash where not, and the state as a word for a reader in both',
+		states( home ).join() === 'DE:ok::'+ DESC_OK+ ',EN:ok::'+ DESC_OK && states( w.cells('/about') ).join() === 'DE:ok::'+ DESC_OK+ ',EN:warn:–:'+ DESC_MISSING && states( w.cells('/missing') ).join() === 'DE:warn:–:'+ DESC_MISSING+ ',EN:warn:–:'+ DESC_MISSING && DESC_OK !== '' && DESC_MISSING !== '' && DESC_OK !== DESC_MISSING );
 	check( '...each named by its language in the tooltip and by the word that says what it states', byClass( w.cells('/about')[5], 'nino-admin-badge' ).map( b => b.title ).join() === 'Deutsch: '+ text('/_admin/routes/col/description-ok')+ ',English: '+ text('/_admin/routes/col/description-missing') );
 
 	// The address is the column that gives way: its text is clamped to a width of its own, so that the name keeps the room (the name cell has its own minimum in the stylesheet)

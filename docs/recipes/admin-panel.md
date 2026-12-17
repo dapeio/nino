@@ -1073,7 +1073,8 @@ button that shows an icon and no word: for the rows and tools of an ordered list
 reload. The `name` is the `aria-label` and the title and is not optional - a call
 without a non-empty text throws a `TypeError`. It is a square target of 28 pixels (24
 when `small`) with the focus ring of every button, and `danger` gives it the colour of
-`.nino-admin-btn-danger`. In a row of a table or a list, also in a dialog (`.nino-admin-table td`,
+`.nino-admin-btn-danger`. It writes the name of its icon as `data-icon`: a table and a list read
+`data-icon="pencil"` to know that a row has the pencil (see below). In a row of a table or a list, also in a dialog (`.nino-admin-table td`,
 `.nino-admin-list-row .nino-admin-row-actions`, the ordered rows of a draft `.nino-admin-list-row .nino-admin-move`) it is drawn quiet - the symbol in the colour of
 the secondary text (red for `danger`), no frame, no shadow, no ground - until the pointer or the
 focus reaches the row; the head of a dialog, a toolbar, a card of a table, a tile, a `.nino-admin-move` outside a list row
@@ -1907,7 +1908,7 @@ mount.appendChild( Nino.adminUi.list( [
 ], { title : 'Pages' } ) );
 ```
 
-A row with an `href` is a link, one without a button; the press of either is `onOpen( row, event )`, and a row that has neither is read only. The row is as high as `--nino-admin-row-height` where it has a `detail` and as `--nino-admin-row-dense` where it has none. `sub : true` sets a row in under the one above it. An action that takes something away is a button of the kind `danger`; `rowActions()` puts it last, and refuses a fourth button with a `RangeError`. The icon buttons of a row are quiet until the pointer or the focus reaches the row.
+A row with an `href` is a link, one without a button; the press of either is `onOpen( row, event )`, and a row that has neither is read only. The row is as high as `--nino-admin-row-height` where it has a `detail` and as `--nino-admin-row-dense` where it has none. `sub : true` sets a row in under the one above it. An action that takes something away is a button of the kind `danger`; `rowActions()` puts it last, and refuses a fourth button with a `RangeError`. The icon buttons of a row are quiet until the pointer or the focus reaches the row. A row that opens has a "›" at its end, unless one of its actions is the pencil (`iconButton( 'pencil', ... )`): the pencil opens the row as the whole row does, and the sign would say it twice.
 
 ```js
 // A directory: the search over the full width, sortable columns, the small buttons of a row at its end
@@ -1920,7 +1921,7 @@ Nino.adminUi.table( {
 } );
 ```
 
-`search : true` is the search of a directory; the field filters the rows that are drawn, over the values of the columns and, where `searchText( row )` answers one, over more text of a row (a key, a description), and a search that finds nothing shows `labels.noMatch` in the empty state of the table. A panel that draws the table again gives the search back with `query` and hears it with `onQuery( query )`. A select that picks a kind stands left of the search, in the same line, as `filter : { options : [ { value, label } ], value, label, onChange( value ) }`: the table does NOT filter by it - it draws and tells, and the panel loads or filters and draws the table again - and under 30 rem the select stands over the search, both of the full width. A row that opens (`onRowClick`) draws a "›" at its end, in the column of the actions. A column that holds a sentence says `wrap : true`. A press on a button of a row does not open the row.
+`search : true` is the search of a directory; the field filters the rows that are drawn, over the values of the columns and, where `searchText( row )` answers one, over more text of a row (a key, a description), and a search that finds nothing shows `labels.noMatch` in the empty state of the table. A panel that draws the table again gives the search back with `query` and hears it with `onQuery( query )`. A select that picks a kind stands left of the search, in the same line, as `filter : { options : [ { value, label } ], value, label, onChange( value ) }`: the table does NOT filter by it - it draws and tells, and the panel loads or filters and draws the table again - and under 30 rem the select stands over the search, both of the full width. A row that opens (`onRowClick`) draws a "›" at its end, in the column of the actions - not where the actions stand the pencil (`iconButton( 'pencil', ... )`), which opens it as well. A column that holds a sentence says `wrap : true`. A press on a button of a row does not open the row.
 
 ```js
 // What narrows a list: one bar with a search and chips

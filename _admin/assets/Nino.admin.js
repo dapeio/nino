@@ -974,6 +974,22 @@
 			return actions;
 		},
 
+		/**
+		 *	Whether the buttons that stand in a row hold the pencil - an icon button
+		 *	of the icon "pencil", the sign of "edit" in every panel. A row that has
+		 *	one is opened by it and by the whole row, and the "›" that says "this row
+		 *	opens" would say it twice, so list() and table() leave it out. A button the
+		 *	menu of the row holds does not stand in the row, so it does not count. Owns
+		 *	no strings
+		 *
+		 *	@param		{Element}		actions					What rowActions() or rowActionsMenu() gave
+		 *
+		 *	@return		{boolean}
+		 */
+		rowHasPencil : function( actions ) {
+			return Array.from( actions.children ).some( function( button ) { return button.getAttribute('data-icon') === 'pencil' } );
+		},
+
 		// The close of the menu that is open: one at a time, a second one opening closes the first
 		_menuClose : null,
 
@@ -1335,7 +1351,8 @@
 		 *	a second line and --nino-admin-row-dense where it has none; it shows a
 		 *	title in the strong weight, a quiet second line and a badge after the
 		 *	title, at the right at most three small actions (see rowActions()) and a
-		 *	"›" where the row opens. A row that opens is opened by its whole width: the
+		 *	"›" where the row opens, unless one of its actions is the pencil, which
+		 *	opens it as well. A row that opens is opened by its whole width: the
 		 *	target is a real link (with an `href`) or button, so the keyboard reaches it
 		 *	and Enter or Space press it, and the actions stand above it, each with
 		 *	a press of its own. Owns no strings
@@ -1429,10 +1446,17 @@
 				else
 					line.appendChild( copy );
 
-				if( Array.isArray( row.actions ) === true && row.actions.length > 0 )
-					line.appendChild( Nino.adminUi.rowActions( row.actions ) );
+				let pencil = false;
 
-				if( opens === true ) {
+				if( Array.isArray( row.actions ) === true && row.actions.length > 0 ) {
+					const actions = Nino.adminUi.rowActions( row.actions );
+
+					pencil = Nino.adminUi.rowHasPencil( actions );
+					line.appendChild( actions );
+				}
+
+				// A row with a pencil is opened by the pencil as well: the sign would say it twice
+				if( opens === true && pencil === false ) {
 					const chev = Nino.adminUi.el( 'span', 'nino-admin-row-chev', '\u203a' );
 					chev.setAttribute( 'aria-hidden', 'true' );
 					line.appendChild( chev );
@@ -4798,7 +4822,10 @@
 		 *	A button that shows an icon and no word: the row's up, down and remove,
 		 *	the toolbar's reload. An icon is no name, so the name is not optional -
 		 *	it becomes the title and the aria-label - and a call without one throws
-		 *	a TypeError. 28 pixels square, 24 when it is small
+		 *	a TypeError. 28 pixels square, 24 when it is small. The name of the icon
+		 *	is written on the button as data-icon, for every icon: it is what a row
+		 *	reads to tell the pencil from the other buttons (see rowHasPencil()), the
+		 *	name of the action being a sentence in the language of the page
 		 *
 		 *	@param		{string}		icon						The name of an icon() to show
 		 *	@param		{string}		name						What the button does, as a person reads it
@@ -4826,6 +4853,7 @@
 				classes.push( options.className );
 
 			const button = Nino.adminUi.button( '', onClick, { className : classes.join(' '), name : name, disabled : options.disabled, id : options.id } );
+			button.setAttribute( 'data-icon', String( icon ) );
 			button.appendChild( Nino.adminUi.icon( icon ) );
 
 			return button;
@@ -7895,11 +7923,17 @@
 						const td = dc.createElement('td');
 						td.className = 'nino-admin-table-actions';
 
-						if( typeof options.actions === 'function' )
-							td.appendChild( Nino.adminUi.rowActionsMenu( options.actions( row ), options.actionsInline ) );
+						let pencil = false;
 
-						// A row that opens says so
-						if( typeof options.onRowClick === 'function' ) {
+						if( typeof options.actions === 'function' ) {
+							const actions = Nino.adminUi.rowActionsMenu( options.actions( row ), options.actionsInline );
+
+							pencil = Nino.adminUi.rowHasPencil( actions );
+							td.appendChild( actions );
+						}
+
+						// A row that opens says so - but not where its pencil does: the sign would say it twice
+						if( typeof options.onRowClick === 'function' && pencil === false ) {
 							const chev = Nino.adminUi.el( 'span', 'nino-admin-row-chev', '\u203a' );
 							chev.setAttribute( 'aria-hidden', 'true' );
 
@@ -8348,13 +8382,26 @@
 					list.forEach( function( entry ) {
 
 						const ok = entry.ok === true;
-						const badge = Nino.adminUi.el( 'span', 'nino-admin-badge', String( entry.label ?? entry.locale ?? '' )+ ' '+ ( ok === true ? '✓' : '–' ) );
+						const badge = Nino.adminUi.el( 'span', 'nino-admin-badge' );
+						const said = ok === true ? words.ok : words.missing;
 
 						badge.dataset.state = ok === true ? 'ok' : 'warn';
 						badge.title = String( entry.name ?? entry.label ?? '' )+ ( words.ok !== undefined ? ': '+ ( ok === true ? words.ok : ( words.missing ?? '' ) ) : '' );
+
+						badge.appendChild( dc.createTextNode( String( entry.label ?? entry.locale ?? '' ) ) );
+
+						// A language that has a value is its label alone, as quiet text (the rule of the stylesheet); one that has none carries a dash in its frame. The dash is a picture
+						// to a reader, so each mark says its state as a word for the reader, where the panel gave one
+						if( ok === false )
+							badge.appendChild( Nino.adminUi.el( 'span', '', ' –' ) ).setAttribute( 'aria-hidden', 'true' );
+
+						if( typeof said === 'string' && said !== '' )
+							badge.appendChild( Nino.adminUi.el( 'span', 'nino-admin-sr-only', ' '+ said ) );
+
 						holder.appendChild( badge );
 					} );
 
+					// What a search reads is the name of the language and the sign of its state, whatever is drawn: a search for the dash finds the rows that miss a language
 					return { node : holder, text : list.map( function( entry ) { return String( entry.name ?? entry.label ?? '' )+ ' '+ ( entry.ok === true ? '✓' : '–' ) } ).join(' ') };
 				}
 

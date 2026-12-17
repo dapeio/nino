@@ -67,6 +67,8 @@ const errorsOf = function( root ) { return byClass( root, 'nino-admin-field-erro
 const hasClass = ( el, name ) => String( el.className ).split(/\s+/).indexOf( name ) !== -1;
 const tag = ( root, name ) => findAll( root, el => el.tagName === name.toUpperCase() );
 const labelOf = el => el.textContent;
+// A mark of the states of the languages: its label, its state, the dash it carries and the word it says for a reader
+const markOf = badge => [ badge.children.filter( c => c.tagName === '#TEXT' ).map( c => c.textContent ).join(''), badge.dataset.state, badge.children.filter( c => c.attributes['aria-hidden'] === 'true' ).map( c => c.textContent.trim() ).join(''), byClass( badge, 'nino-admin-sr-only' ).map( c => c.textContent.trim() ).join() ].join(':');
 
 // What the server answers for the slots: 40 of them in several groups, some without a picture, some without a page, some with alt texts
 const MARKUP = '<img src=x onerror=alert(1)>';
@@ -221,7 +223,7 @@ console.log('Admin Images');
 	check( 'a row is the picture of the slot, its name strong with its key under it, the group by name, the target size, where it is used and a badge for the alt text of each language',
 		byClass( cells[0], 'nino-admin-thumb' ).length === 1 && byClass( cells[1], 'images-name-label' )[0].textContent === 'Logo' && byClass( cells[1], 'images-name-key' )[0].textContent === '/logo'
 		&& cells[2].textContent === text('/_admin/images/group/general') && cells[3].textContent === '500 × 100 px' && byClass( cells[4], 'images-used' )[0].textContent === text('/_admin/images/label/everywhere')
-		&& byClass( cells[5], 'nino-admin-badge' ).map( labelOf ).join() === 'DE ✓,EN ✓' );
+		&& byClass( cells[5], 'nino-admin-badge' ).map( markOf ).join() === 'DE:ok::'+ text('/_admin/images/col/alt-ok')+ ',EN:ok::'+ text('/_admin/images/col/alt-ok') && text('/_admin/images/col/alt-ok') !== '' );
 	check( '...a slot that every page shows is said so, and the cell keeps the pages in its tooltip by their names - a page of two languages once, the address where a page has no name', byClass( cells[4], 'images-used' )[0].title === 'Startseite, Kontakt, /about' );
 	const two = w.rows().find( el => el.dataset.row === KEY ).children.filter( el => el.tagName === 'TD' );
 	check( 'a slot that some pages show names them: the page by its name', byClass( two[4], 'images-used' )[0].textContent === 'Startseite' && two[2].textContent === 'Startseite' );

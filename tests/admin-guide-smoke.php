@@ -537,12 +537,15 @@ check( 'the table of cards that is a table is quiet from the width the cards end
 	with an alpha is laid over the ground first and the contrast is the one of what is drawn	*/
 $quietInk		= $quietPlain === [] ? '' : $tokenOf( $quietPlain[0]['body'], 'color' );
 $quietRedInk	= $quietRed === [] ? '' : $tokenOf( $quietRed[0]['body'], 'color' );
+$markRule		= $sortRule( ':where(.nino-admin) .nino-admin-localestates > .nino-admin-badge[data-state="ok"]' );
+$markInk		= $tokenOf( $markRule, 'color' );
 $cellGround	= $tokenOf( $sortRule( ':where(.nino-admin) .nino-admin-table :is(th, td).nino-admin-table-actions' ), 'background' );
 preg_match( '/tbody tr:is\(:hover, :focus-visible\) td\.nino-admin-table-actions \{[^}]*background:\s*linear-gradient\(\s*var\((--[a-z0-9-]+)\)/', $style, $rowTintToken );
 $rowTint		= $rowTintToken[1] ?? '';
 
 check( 'the quiet rules name a token for the symbol, the cell of the actions one for its ground and the row under the pointer one for its tint', $quietInk !== '' && $quietRedInk !== '' && $cellGround !== '' && $rowTint !== '' );
 check( 'the symbol of a quiet delete icon is another token than the symbol of a quiet icon', $quietInk !== '' && $quietRedInk !== '' && $quietInk !== $quietRedInk );
+check( 'the mark of a language that has its value is plain text: a rule for it names a token for its ink and takes the frame away', $markInk !== '' && preg_match( '/(?:^|[;\s])border:\s*0\s*(?:;|$)/', $markRule ) === 1 );
 
 foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $system, $light ] ], 'dark (chosen)' => [ $chosen, [ $chosen, $light ] ] ] as $name => [ $own, $schemes ] ) {
 
@@ -551,10 +554,11 @@ foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $s
 	$tint		= $colour( $value( $rowTint ), $schemes );
 	$ink		= $colour( $value( $quietInk ), $schemes );
 	$red		= $colour( $value( $quietRedInk ), $schemes );
+	$mark		= $colour( $value( $markInk ), $schemes );
 
-	check( "$name: the ground of the cell, the tint of the row and the two inks of a quiet icon are colours", $ground !== null && $tint !== null && $ink !== null && $red !== null );
+	check( "$name: the ground of the cell, the tint of the row and the inks of a quiet icon and of a plain mark are colours", $ground !== null && $tint !== null && $ink !== null && $red !== null && $mark !== null );
 
-	if( $ground === null || $tint === null || $ink === null || $red === null )
+	if( $ground === null || $tint === null || $ink === null || $red === null || $mark === null )
 		continue;
 
 	check( "$name: a quiet delete icon is not the colour of a quiet icon (a delete that looks like an edit)", $red !== $ink );
@@ -562,7 +566,7 @@ foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $s
 	$ground	= array_slice( $ground, 0, 3 );
 	$tinted	= $over( $tint, $ground );
 
-	foreach( [ 'a quiet icon' => $ink, 'a quiet delete icon' => $red ] as $what => $rgb ) {
+	foreach( [ 'a quiet icon' => $ink, 'a quiet delete icon' => $red, 'a plain mark of a language' => $mark ] as $what => $rgb ) {
 
 		$onCell	= $over( $rgb, $ground );
 		$onTint	= $over( $rgb, $tinted );
