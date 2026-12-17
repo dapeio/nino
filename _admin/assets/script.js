@@ -3247,6 +3247,14 @@
 				Nino.admin.rail.layout( target[0].dataset.layout === 'workspace' );
 				// ...and its group is open, whatever was folded
 				Nino.admin.navGroups.show( panel );
+				// ...and its link is in sight. Opened from the address, from
+				// Back or on load the link may sit below the fold of a long
+				// rail (39 links measured 1464 px in a rail 496 px high).
+				// 'nearest' rolls only the rail, the one box between the link
+				// and the page that scrolls; with no behavior it jumps, so
+				// there is no motion to spare a person who asks for less of it.
+				// Under 64 rem the link is hidden and the call does nothing
+				target[0].scrollIntoView( { block : 'nearest' } );
 
 				const pane 			= target[1];
 				const tabPanes	= pane === null ? [] : Array.from( pane.querySelectorAll(':scope > div[data-tab]') );

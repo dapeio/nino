@@ -431,6 +431,11 @@ function navLink( panel, label ) {
 	const text = node( '', {} );
 	text.textContent = label;
 	link.querySelector = function( selector ) { return selector === '.nino-admin-nav-label' ? text : null };
+	// What the shell asks of the link to bring it into sight: each call's options, in order
+	link.rolled = [];
+	// ...and whether its group was still folded then: a link in a folded group has no place in the rail to roll to
+	link.rolledFolded = [];
+	link.scrollIntoView = function( options ) { link.rolled.push( options ); link.rolledFolded.push( link.classList.contains('nino-admin-nav-collapsed') ) };
 	return link;
 }
 
@@ -604,8 +609,11 @@ check( 'the shell asks the shared block to keep the room of its rail, once: the 
 check( 'the page load selects the panel the hash names without adding an entry - the address is only made true to the screen', browser.entries.join() === '#users' && browser.at === 0 );
 check( 'the rail says which panel is open rather than only painting it', railLinks.users.getAttribute('aria-current') === 'page' );
 check( '...and no other link claims to be the current page', railLinks.dashboard.getAttribute('aria-current') === null );
+check( 'the page load brings the open panel\'s link into sight by rolling the nearest box - the rail, never the page - and without motion', railLinks.users.rolled.length === 1 && railLinks.users.rolled[0].block === 'nearest' && railLinks.users.rolled[0].behavior === undefined );
+check( '...and leaves the other links where they are', railLinks.dashboard.rolled.length === 0 );
 railLinks.dashboard.listeners.click( { preventDefault : function() {} } );
 check( 'the mark moves with the panel', railLinks.dashboard.getAttribute('aria-current') === 'page' && railLinks.users.getAttribute('aria-current') === null );
+check( 'the link of the panel that opens is brought into sight with it', railLinks.dashboard.rolled.length === 1 && railLinks.users.rolled.length === 1 );
 check( 'a panel without a head to name it leaves the focus where the click put it', title.focused === false );
 
 /*	And the address moves with it. A panel that keeps drill-down state writes
@@ -719,6 +727,7 @@ check( 'what the browser kept is what is folded', railLinks.dashboard.classList.
 railLinks.dashboard.listeners.click( { preventDefault : function() {} } );
 check( 'selecting a panel opens its group - and only that one', railLinks.dashboard.classList.contains('nino-admin-nav-collapsed') === false
 	&& railHeadings.content.getAttribute('aria-expanded') === 'true' && railLinks.users.classList.contains('nino-admin-nav-collapsed') === true && storage[GROUPS_KEY] === '["system"]' );
+check( '...before its link is brought into sight, so the rail rolls to where the link stands once the group is open', railLinks.dashboard.rolledFolded.length > 0 && railLinks.dashboard.rolledFolded[railLinks.dashboard.rolledFolded.length - 1] === false );
 
 navSelect.value = 'users';
 navSelect.listeners.change();

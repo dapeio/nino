@@ -344,7 +344,7 @@ A save that empties an image field deletes its file by the rule above.
 
 ## With the Keyboard
 
-The first Tab stop of the workbench is a link that skips the rail and lands on the pane. A panel opened from the rail starts at its name; a row that opens a form takes the focus into it, and *Back* returns the focus to the row that was opened. The action bar at the foot of the screen never covers the field that has the focus. The settings menu of the rail - the theme, the language of the interface - closes with Escape and gives the focus back to its button. **Ctrl+S**, or **Cmd+S**, saves the open form (see [Unsaved Input](#unsaved-input)); it does nothing while a save is running or a question is open, and nothing where the screen holds nothing unsaved.
+The first Tab stop of the workbench is a link that skips the rail and lands on the pane. The rail keeps the link of the open panel in sight, however the panel was opened - from the rail, the address, Back or a reload. A panel opened from the rail starts at its name; a row that opens a form takes the focus into it, and *Back* returns the focus to the row that was opened. The action bar at the foot of the screen never covers the field that has the focus. The settings menu of the rail - the theme, the language of the interface - closes with Escape and gives the focus back to its button. **Ctrl+S**, or **Cmd+S**, saves the open form (see [Unsaved Input](#unsaved-input)); it does nothing while a save is running or a question is open, and nothing where the screen holds nothing unsaved.
 
 ## Recommended Workflow
 
