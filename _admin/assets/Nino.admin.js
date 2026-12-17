@@ -10418,6 +10418,14 @@
 		 *	longest edge", which is 275 pixels short in height. Without a
 		 *	target the longest edge is cut to 3000 pixels.
 		 *
+		 *	want.edge is the longest side a place accepts, in pixels (a server
+		 *	may refuse a photo of 4032 x 3024 that is within its bytes and
+		 *	pixels). It is no target. The original goes out only where its
+		 *	longest side is within it, and every size of the ladder has a
+		 *	longest side of at most edge, also after rounding (which then goes
+		 *	down): edge goes before the covering size, as the pixels of the
+		 *	server do, and of edge and the pixels the smaller wins.
+		 *
 		 *	The format of the copy follows what the source can hold: a picture
 		 *	that may be see-through (PNG, GIF, WebP with an alpha channel) becomes a PNG, since a JPEG
 		 *	would turn the clear parts black; any other becomes a JPEG. No
@@ -10435,7 +10443,8 @@
 		 *
 		 *	@param		{Object}			source		{ type, width, height, bytes, alpha } - the size as it is shown, turned upright; alpha is
 		 *																		webpAlpha() of a WebP, and false is the only answer that makes a JPEG of it
-		 *	@param		{Object|null}	want			{ width, height } the target, or nothing
+		 *	@param		{Object|null}	want			{ width, height } the target, or nothing; edge, a number of at least 1, is the longest
+		 *																		side a copy and the original may have, alone or with the target
 		 *	@param		{Object}			limits		As limits() answers: { bytes, pixels }, 0 for one that is not known
 		 *
 		 *	@return		{Object}									{ original, type, extension, bytes, steps: [ { width, height, quality } ] }
@@ -10465,12 +10474,18 @@
 			const target = want && want.width >= 1 && want.height >= 1 ? want : null;
 			const edge = Math.max( width, height );
 
-			let first = target !== null ? Math.min( 1, Math.max( 2 * target.width / width, 2 * target.height / height ) ) : Math.min( 1, longest / edge );
-			const floor = target !== null ? Math.min( 1, Math.max( target.width / width, target.height / height ) ) : Math.min( 1, shortest / edge );
+			// The longest side a place accepts: no size of the ladder goes over it, whatever the covering size says.
+			// It is a scale like the others, so the rounding below cannot pass it (round() takes the noise of the product: 4282 * ( 4000 / 4282 )
+			// is 4000.0000000000005). An edge that is no whole number is floored: rounded up, a copy would be a pixel over it
+			const most = want && want.edge >= 1 ? Math.floor( want.edge ) : 0;
+			const reach = most > 0 ? Math.min( 1, most / edge ) : 1;
+
+			let first = Math.min( reach, target !== null ? Math.min( 1, Math.max( 2 * target.width / width, 2 * target.height / height ) ) : Math.min( 1, longest / edge ) );
+			const floor = Math.min( reach, target !== null ? Math.min( 1, Math.max( target.width / width, target.height / height ) ) : Math.min( 1, shortest / edge ) );
 
 			// What fits goes out as it is, however large it is: a copy of a small file is larger than
 			// the file (measured: a JPEG of 4000 x 3000 and 332 KB became 1.1 MB, a PNG of 53 KB 164 KB)
-			if( ( bytes === 0 || source.bytes <= bytes ) && ( limits.pixels === 0 || width * height <= limits.pixels ) )
+			if( ( bytes === 0 || source.bytes <= bytes ) && ( limits.pixels === 0 || width * height <= limits.pixels ) && ( most === 0 || edge <= most ) )
 				return plan;
 
 			plan.original = false;
@@ -10590,7 +10605,9 @@
 		 *	say its 'error' as it stands
 		 *
 		 *	@param		{File}				file
-		 *	@param		{Object|null}	want			{ width, height } of the place, or nothing
+		 *	@param		{Object|null}	want			{ width, height } of the place, or nothing; edge, the longest side the place accepts,
+		 *																		may stand alone or with them - the original goes out only within it, a copy
+		 *																		never has a longer side (see fitPlan())
 		 *	@param		{Function}		done			Called once with ( file, null ), or ( null, { code, params } )
 		 *
 		 *	@return		void

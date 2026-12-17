@@ -559,6 +559,30 @@ check( '...and down to the target with one: never below it', wide.steps[wide.ste
 const noisy = plan( { type : 'image/png', width : 3000, height : 3000, bytes : 24 * MB }, { width : 1200, height : 675 } );
 check( 'the ladder of a PNG is the sizes alone', noisy.steps.length === 5 && noisy.steps[0].width === 2400 && noisy.steps[4].width === 1200 && noisy.steps[4].height === 1200 );
 
+// --- the longest edge a place accepts
+
+// within edge, and still the shape of the photo (a clamp of one side alone would bend it)
+const edgeOk = ( made, edge, w, h ) => made.steps.length > 0 && made.steps.every( step => Math.max( step.width, step.height ) <= edge && Math.abs( step.height - step.width * h / w ) <= 1 );
+const phone = plan( { width : 4032, height : 3024, bytes : 1.9 * MB }, { edge : 4000 } );
+check( 'a phone photo within the bytes and pixels but over edge is a copy, every size of its ladder within edge', phone.original === false && edgeOk( phone, 4000, 4032, 3024 ) );
+check( '...within edge it goes out as it is', plan( { width : 4032, height : 3024, bytes : 1.9 * MB }, { edge : 4100 } ).original === true && plan( { width : 4000, height : 3000, bytes : 1.9 * MB }, { edge : 4000 } ).original === true );
+const edgeFree = plan( { width : 6000, height : 4000, bytes : 6 * MB }, { edge : 3000 } );
+check( 'edge is no target: alone, the first size is the 3000 of no want, and no size is over edge', edgeFree.steps[0].width === 3000 && edgeFree.steps[0].height === 2000 && edgeOk( edgeFree, 3000, 6000, 4000 ) && JSON.stringify( edgeFree.steps ) === JSON.stringify( plan( { width : 6000, height : 4000, bytes : 6 * MB }, null ).steps ) );
+const edgeLow = plan( { width : 4000, height : 3000, bytes : 6 * MB }, { edge : 1000 } );
+check( 'edge below the floor goes before it: no size is over edge', edgeLow.steps[0].width === 1000 && edgeOk( edgeLow, 1000, 4000, 3000 ) );
+const edgeCover = plan( { width : 4000, height : 3000, bytes : 6 * MB }, { width : 1920, height : 1080, edge : 1500 } );
+check( '...also before the covering size of a target', edgeCover.steps[0].width === 1500 && edgeOk( edgeCover, 1500, 4000, 3000 ) );
+const edgeRound = plan( { width : 4033, height : 3025, bytes : 6 * MB }, { width : 2100, height : 1575, edge : 4000 } );
+const edgeRoundTarget = plan( { width : 4033, height : 3025, bytes : 6 * MB }, { width : 4000, height : 3000, edge : 4000 } );
+const edgeNoise = plan( { width : 4282, height : 3211, bytes : 6 * MB }, { width : 2200, height : 1650, edge : 4000 } );
+check( 'a size that rounds up over edge is rounded down: 4033 x 3025 for 4000', edgeRound.steps[0].width === 4000 && edgeOk( edgeRound, 4000, 4033, 3025 ) && edgeRoundTarget.steps[0].width === 4000 && edgeOk( edgeRoundTarget, 4000, 4033, 3025 ) && edgeNoise.steps[0].width === 4000 && edgeOk( edgeNoise, 4000, 4282, 3211 ) );
+const edgeHalf = plan( { width : 6000, height : 4000, bytes : 6 * MB }, { edge : 2999.5 } );
+const edgeHalfPhone = plan( { width : 3000, height : 2000, bytes : 1 * MB }, { edge : 2999.5 } );
+check( 'an edge that is no whole number is floored: no size over it, and an original as long as its next whole number is a copy', edgeHalf.steps[0].width === 2999 && edgeOk( edgeHalf, 2999.5, 6000, 4000 ) && edgeHalfPhone.original === false && edgeOk( edgeHalfPhone, 2999.5, 3000, 2000 ) );
+const edgePixels = plan( { width : 6000, height : 4000, bytes : 6 * MB }, { edge : 5000 }, { bytes : lim.bytes, pixels : 12000000 } );
+const pixelsEdge = plan( { width : 6000, height : 4000, bytes : 6 * MB }, { edge : 3000 }, { bytes : lim.bytes, pixels : 12000000 } );
+check( 'edge and the pixel limit together: the smaller wins', edgePixels.steps[0].width * edgePixels.steps[0].height <= 12000000 && edgePixels.steps[0].width < 4000 && pixelsEdge.steps[0].width === 3000 && edgeOk( pixelsEdge, 3000, 6000, 4000 ) && edgeOk( edgePixels, 5000, 6000, 4000 ) );
+
 // --- the HEIC of a phone
 
 check( 'a HEIC is known by its type', ui.heic( 'a.bin', 'image/heic', null ) === true && ui.heic( 'a.bin', 'image/heif', null ) === true && ui.heic( 'a.bin', 'image/jpeg', null ) === false );
