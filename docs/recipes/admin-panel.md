@@ -1073,7 +1073,12 @@ button that shows an icon and no word: for the rows and tools of an ordered list
 reload. The `name` is the `aria-label` and the title and is not optional - a call
 without a non-empty text throws a `TypeError`. It is a square target of 28 pixels (24
 when `small`) with the focus ring of every button, and `danger` gives it the colour of
-`.nino-admin-btn-danger`.
+`.nino-admin-btn-danger`. In a row of a table or a list, also in a dialog (`.nino-admin-table td`,
+`.nino-admin-list-row .nino-admin-row-actions`, the ordered rows of a draft `.nino-admin-list-row .nino-admin-move`) it is drawn quiet - the symbol in the colour of
+the secondary text (red for `danger`), no frame, no shadow, no ground - until the pointer or the
+focus reaches the row; the head of a dialog, a toolbar, a card of a table, a tile, a `.nino-admin-move` outside a list row
+(a form field) and a coarse pointer show it as a button always.
+A panel sets no colour of its own on it.
 
 ```js
 const up = Nino.adminUi.iconButton( 'arrow-up', Nino.content.getText('/_admin/catalog/label/up'), function() { move( index, -1 ) }, { disabled : index === 0 } );
@@ -1902,7 +1907,7 @@ mount.appendChild( Nino.adminUi.list( [
 ], { title : 'Pages' } ) );
 ```
 
-A row with an `href` is a link, one without a button; the press of either is `onOpen( row, event )`, and a row that has neither is read only. The row is as high as `--nino-admin-row-height` where it has a `detail` and as `--nino-admin-row-dense` where it has none. `sub : true` sets a row in under the one above it. An action that takes something away is a button of the kind `danger`; `rowActions()` puts it last, and refuses a fourth button with a `RangeError`.
+A row with an `href` is a link, one without a button; the press of either is `onOpen( row, event )`, and a row that has neither is read only. The row is as high as `--nino-admin-row-height` where it has a `detail` and as `--nino-admin-row-dense` where it has none. `sub : true` sets a row in under the one above it. An action that takes something away is a button of the kind `danger`; `rowActions()` puts it last, and refuses a fourth button with a `RangeError`. The icon buttons of a row are quiet until the pointer or the focus reaches the row.
 
 ```js
 // A directory: the search over the full width, sortable columns, the small buttons of a row at its end

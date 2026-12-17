@@ -3032,6 +3032,46 @@ a {
 	display: none;
 }
 
+/* The icons in a row are quiet until the pointer or the focus reaches the row: a symbol in the colour of the secondary text, with no frame, no shadow and no ground, so that
+   a table of twenty rows is not twenty rows of boxes. They are quiet only while nothing of the row is under the pointer or holds the focus (`:not( :hover, :focus-within )` on the
+   row, `:not( :hover, :focus-visible )` on the button): the row under the pointer, the row with the focus in it and the button itself have the button of the base rule, and this
+   rule repeats none of its values. The focus ring is the base rule's and stays on a quiet button. Where nothing hovers - a coarse pointer, a touch screen - the rule is not there
+   at all, and a button is a button, as it is in a card. The cards of a table (`.nino-admin-table--cards` under 40 rem, `.is-cards` where the table does not fit its frame) keep their
+   buttons, so the second block is for a table of cards that is a table. The ordered rows of a draft (`.nino-admin-move` in a list row: up, down, delete) are quiet like the actions of a row; the same cluster in a form field (outside a list row) is not. The tiles of a directory are no rows (they stand in `.nino-admin-tiles`, not in a table or a list row) and
+   keep theirs, as do the helpers beside a label. The delete button of a row says what it does by its colour: a red symbol, in the ink that holds 4.5 : 1 on the tinted ground
+   of the row under the pointer */
+@media (hover: hover) and (pointer: fine) {
+	:where(.nino-admin) :is(
+		.nino-admin-table:not( .nino-admin-table--cards ) tr:not( :hover, :focus-within ) td,
+		.nino-admin-list-row:not( :hover, :focus-within ) :is( .nino-admin-row-actions, .nino-admin-move )
+	) .nino-admin-btn-icon:not( .nino-admin-reset, .nino-admin-help-button, .nino-admin-fills-button, :hover, :focus-visible ) {
+		border-color: transparent;
+		background: transparent;
+		box-shadow: none;
+		color: var(--editor-text-secondary);
+	}
+
+	:where(.nino-admin) :is(
+		.nino-admin-table:not( .nino-admin-table--cards ) tr:not( :hover, :focus-within ) td,
+		.nino-admin-list-row:not( :hover, :focus-within ) :is( .nino-admin-row-actions, .nino-admin-move )
+	) .nino-admin-btn-icon.nino-admin-btn-danger:not( :hover, :focus-visible ) {
+		color: var(--editor-red-ink);
+	}
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 40.01rem) {
+	:where(.nino-admin) .nino-admin-table-wrap:not( .is-cards ) .nino-admin-table--cards tr:not( :hover, :focus-within ) td .nino-admin-btn-icon:not( .nino-admin-reset, .nino-admin-help-button, .nino-admin-fills-button, :hover, :focus-visible ) {
+		border-color: transparent;
+		background: transparent;
+		box-shadow: none;
+		color: var(--editor-text-secondary);
+	}
+
+	:where(.nino-admin) .nino-admin-table-wrap:not( .is-cards ) .nino-admin-table--cards tr:not( :hover, :focus-within ) td .nino-admin-btn-icon.nino-admin-btn-danger:not( :hover, :focus-visible ) {
+		color: var(--editor-red-ink);
+	}
+}
+
 /* The menu of Nino.adminUi.menuButton(): the trigger is an icon button, the list stands fixed at it - the frame of a table, which scrolls, does not cut it - over everything
    that is in the page; a cell that holds an open one is raised over the sticky cells of the rows under it. An item is a row of 32 px, what takes something away is red */
 :where(.nino-admin) .nino-admin-menu {

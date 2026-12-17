@@ -415,6 +415,163 @@ foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $s
 	check( "$name: and one under the pointer, on what the pointer lays over the surface (". round( $contrast( $words['under the pointer'], $over( $tint, $ground ) ), 2 ). ")", $contrast( $words['under the pointer'], $over( $tint, $ground ) ) >= 4.5 );
 }
 
+// --- the icons of a row are quiet where a pointer can hover, and they hold their contrast in every scheme --------------
+
+/*	A selector or a condition without its white space: the pins below read the structure, so that a line broken or a space added is no change to them	*/
+$squeeze = static fn( string $text ): string => (string) preg_replace( '/\s+/', '', $text );
+
+/*	Every rule of the stylesheet as [ selector, body ], one level deep: the rule inside an at-rule is a rule of its own with the selector it names, so that the media
+	conditions of a rule are found by the position of the rule in the sheet	*/
+preg_match_all( '/([^{}]+)\{([^{}]*)\}/', $style, $ruleMatches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE );
+
+$quietRules = [];
+
+foreach( $ruleMatches as $found ) {
+
+	$selector = $squeeze( $found[1][0] );
+
+	/*	The quiet rules are the ones that name an icon button, the row it stands in and the state of that row in one selector	*/
+	if( str_contains( $selector, '.nino-admin-btn-icon' ) === true && str_contains( $selector, ':focus-within' ) === true && str_contains( $selector, ':hover' ) === true )
+		$quietRules[] = [ 'selector' => $selector, 'body' => $found[2][0], 'at' => $found[1][1] ];
+}
+
+/*	The extent of every block of the sheet that a media query opens, with the condition it names	*/
+$mediaBlocks = [];
+
+preg_match_all( '/@media([^{]+)\{/', $style, $mediaOpens, PREG_OFFSET_CAPTURE );
+
+foreach( $mediaOpens[0] as $index => $open ) {
+
+	$depth	= 1;
+	$at		= $open[1] + strlen( $open[0] );
+
+	while( $depth > 0 && $at < strlen( $style ) ) {
+		$depth += $style[$at] === '{' ? 1 : ( $style[$at] === '}' ? -1 : 0 );
+		$at++;
+	}
+
+	$mediaBlocks[] = [ 'condition' => $squeeze( $mediaOpens[1][$index][0] ), 'from' => $open[1], 'to' => $at ];
+}
+
+$conditionOf = static function( int $position ) use ( $mediaBlocks ): string {
+
+	$all = [];
+
+	foreach( $mediaBlocks as $block ) {
+		if( $position > $block['from'] && $position < $block['to'] )
+			$all[] = $block['condition'];
+	}
+
+	return implode( '|', $all );
+};
+
+$quietPlain	= array_values( array_filter( $quietRules, static fn( array $rule ): bool => str_contains( $rule['selector'], '.nino-admin-btn-danger' ) === false ) );
+$quietRed		= array_values( array_filter( $quietRules, static fn( array $rule ): bool => str_contains( $rule['selector'], '.nino-admin-btn-danger' ) === true ) );
+$everyOf		= static fn( array $rules, callable $test ): bool => $rules !== [] && count( array_filter( $rules, $test ) ) === count( $rules );
+
+check( 'the icons of a row have a quiet rule for the button and one for the dangerous button', $quietPlain !== [] && $quietRed !== [] );
+check( 'every quiet rule stands under a pointer that hovers and is fine, so that a touch screen has the buttons of the base rule', $everyOf( $quietRules, static fn( array $rule ): bool => str_contains( $conditionOf( $rule['at'] ), '(hover:hover)' ) === true && str_contains( $conditionOf( $rule['at'] ), '(pointer:fine)' ) === true ) );
+
+foreach( [ '.nino-admin-reset', '.nino-admin-help-button', '.nino-admin-fills-button', ':hover,:focus-visible' ] as $left )
+	check( "every quiet rule of the button leaves out $left", $everyOf( $quietPlain, static fn( array $rule ): bool => str_contains( $rule['selector'], $left ) === true ) );
+
+check( 'a quiet rule never takes the focus ring away', array_filter( $quietRules, static fn( array $rule ): bool => preg_match( '/(?:^|[;\s])outline/', $rule['body'] ) === 1 ) === [] );
+check( 'a quiet rule of a table is for the row that is neither hovered nor holds the focus', $everyOf( $quietPlain, static fn( array $rule ): bool => str_contains( $rule['selector'], 'tr:not(:hover,:focus-within)td' ) === true ) );
+check( 'the quiet rule of a list is for the list row that is neither hovered nor holds the focus', count( array_filter( $quietPlain, static fn( array $rule ): bool => str_contains( $rule['selector'], '.nino-admin-list-row:not(:hover,:focus-within)' ) === true ) ) >= 1 );
+
+/*	The ordered rows of a draft: the cluster of up, down and delete is quiet in a list row and nowhere else, so that the same cluster in a field of a form stays as it is	*/
+$clusterIn	= 0;
+$clusterAny	= 0;
+
+foreach( $quietPlain as $rule ) {
+	$clusterIn	+= preg_match_all( '/\.nino-admin-list-row:not\(:hover,:focus-within\):is\([^)]*\.nino-admin-move[^)]*\)/', $rule['selector'] );
+	$clusterAny	+= substr_count( $rule['selector'], '.nino-admin-move' );
+}
+
+check( 'the cluster of an ordered row is quiet in a list row', $clusterIn >= 1 );
+check( 'the cluster of an ordered row is named nowhere but under a list row that is not hovered', $clusterAny === $clusterIn );
+
+foreach( [ 'the dangerous button' => $quietRed ] as $what => $rules )
+	check( "$what: the quiet rule has the same selector as the quiet rule of the button, state for state", $rules !== [] && $quietPlain !== [] && $rules[0]['selector'] === str_replace( ':not(.nino-admin-reset,.nino-admin-help-button,.nino-admin-fills-button,:hover,:focus-visible)', '.nino-admin-btn-danger:not(:hover,:focus-visible)', $quietPlain[0]['selector'] ) );
+
+/*	A quiet rule says every property the base rule of a button says for its frame, its ground and its shadow, whatever those are: the properties are read from the base rule, and a
+	rule that left one out would show the frame of the base rule on a quiet icon. The button of a danger kind says its own, as the red one has its own rule	*/
+$propertiesOf = static function( string $body, string $match ): array {
+	preg_match_all( '/(?:^|[;\s])((?:'. $match. ')[a-z-]*)\s*:/', $body, $names );
+	return array_values( array_unique( $names[1] ) );
+};
+$framed		= '(?:border(?!-radius)|background|box-shadow)';
+$baseWants	= $propertiesOf( $sortRule( ':where(.nino-admin) button' ), $framed );
+$redWants		= $propertiesOf( $sortRule( ':where(.nino-admin) .nino-admin-btn-danger' ), $framed );
+$says			= static function( array $rule, string $property ): bool {
+
+	preg_match_all( '/(?:^|[;\s])([a-z-]+)\s*:/', $rule['body'], $set );
+
+	foreach( $set[1] as $name ) {
+		if( $name === $property || str_starts_with( $name, $property. '-' ) === true )
+			return true;
+	}
+
+	return false;
+};
+
+check( 'the base rule of a button says a frame, a ground and a shadow, and so does the rule of a danger button', $baseWants !== [] && $redWants !== [] );
+check( 'the quiet rule says every property of frame, ground and shadow the base rule of a button says', $quietPlain !== [] && $baseWants !== [] && count( array_filter( $baseWants, static fn( string $name ): bool => $says( $quietPlain[0], $name ) === true ) ) === count( $baseWants ) );
+check( 'so does it for every property the rule of a danger button says', $quietPlain !== [] && $redWants !== [] && count( array_filter( $redWants, static fn( string $name ): bool => $says( $quietPlain[0], $name ) === true ) ) === count( $redWants ) );
+
+/*	The cards keep their buttons: a table that draws cards is left out of the rule that has no media condition on the width, and the rule that is for a table of cards that is a table stands in
+	the media condition of the cards, mirrored, and leaves out the mount that has switched to cards	*/
+$cardFree		= array_filter( $quietPlain, static fn( array $rule ): bool => str_contains( $conditionOf( $rule['at'] ), 'min-width' ) === false );
+$cardTables	= array_filter( $quietPlain, static fn( array $rule ): bool => str_contains( $conditionOf( $rule['at'] ), 'min-width' ) === true );
+
+check( 'the quiet rule of the rows that are never cards leaves out the table that can be cards', $everyOf( $cardFree, static fn( array $rule ): bool => str_contains( $rule['selector'], ':not(.nino-admin-table--cards)' ) === true ) );
+check( 'the quiet rule of a table that can be cards stands only above the width the cards begin at and leaves out the mount that is cards', $everyOf( $cardTables, static fn( array $rule ): bool => str_contains( $rule['selector'], '.nino-admin-table--cards' ) === true && str_contains( $rule['selector'], ':not(.is-cards)' ) === true ) );
+
+/*	The width the cards begin at is the one the stylesheet draws them under: the quiet rule of a table of cards that is a table begins where the max-width of the cards ends	*/
+preg_match( '/@media\s*\(max-width:\s*([\d.]+)rem\)\s*\{\s*:where\(\.nino-admin\) \.nino-admin-table-scroll--cards/', $style, $cardsUnder );
+preg_match( '/min-width:([\d.]+)rem/', implode( '|', array_map( static fn( array $rule ): string => $conditionOf( $rule['at'] ), array_values( $cardTables ) ) ), $quietFrom );
+
+check( 'the table of cards that is a table is quiet from the width the cards end at', isset( $cardsUnder[1], $quietFrom[1] ) === true && (float) $quietFrom[1] > (float) $cardsUnder[1] && (float) $quietFrom[1] - (float) $cardsUnder[1] < .1 );
+
+/*	The symbol of a quiet icon holds 4.5 : 1 on the ground of the cell of the actions and on the tint a row takes under the pointer, in every scheme: the colours the rules name. An ink
+	with an alpha is laid over the ground first and the contrast is the one of what is drawn	*/
+$quietInk		= $quietPlain === [] ? '' : $tokenOf( $quietPlain[0]['body'], 'color' );
+$quietRedInk	= $quietRed === [] ? '' : $tokenOf( $quietRed[0]['body'], 'color' );
+$cellGround	= $tokenOf( $sortRule( ':where(.nino-admin) .nino-admin-table :is(th, td).nino-admin-table-actions' ), 'background' );
+preg_match( '/tbody tr:is\(:hover, :focus-visible\) td\.nino-admin-table-actions \{[^}]*background:\s*linear-gradient\(\s*var\((--[a-z0-9-]+)\)/', $style, $rowTintToken );
+$rowTint		= $rowTintToken[1] ?? '';
+
+check( 'the quiet rules name a token for the symbol, the cell of the actions one for its ground and the row under the pointer one for its tint', $quietInk !== '' && $quietRedInk !== '' && $cellGround !== '' && $rowTint !== '' );
+check( 'the symbol of a quiet delete icon is another token than the symbol of a quiet icon', $quietInk !== '' && $quietRedInk !== '' && $quietInk !== $quietRedInk );
+
+foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $system, $light ] ], 'dark (chosen)' => [ $chosen, [ $chosen, $light ] ] ] as $name => [ $own, $schemes ] ) {
+
+	$value	= static fn( string $token ): string => (string) ( $own[$token] ?? $light[$token] ?? '' );
+	$ground	= $colour( $value( $cellGround ), $schemes );
+	$tint		= $colour( $value( $rowTint ), $schemes );
+	$ink		= $colour( $value( $quietInk ), $schemes );
+	$red		= $colour( $value( $quietRedInk ), $schemes );
+
+	check( "$name: the ground of the cell, the tint of the row and the two inks of a quiet icon are colours", $ground !== null && $tint !== null && $ink !== null && $red !== null );
+
+	if( $ground === null || $tint === null || $ink === null || $red === null )
+		continue;
+
+	check( "$name: a quiet delete icon is not the colour of a quiet icon (a delete that looks like an edit)", $red !== $ink );
+
+	$ground	= array_slice( $ground, 0, 3 );
+	$tinted	= $over( $tint, $ground );
+
+	foreach( [ 'a quiet icon' => $ink, 'a quiet delete icon' => $red ] as $what => $rgb ) {
+
+		$onCell	= $over( $rgb, $ground );
+		$onTint	= $over( $rgb, $tinted );
+
+		check( "$name: $what holds 4.5 : 1 on the cell (". round( $contrast( $onCell, $ground ), 2 ). ")", $contrast( $onCell, $ground ) >= 4.5 );
+		check( "$name: $what holds 4.5 : 1 on the tint of the row under the pointer (". round( $contrast( $onTint, $tinted ), 2 ). ")", $contrast( $onTint, $tinted ) >= 4.5 );
+	}
+}
+
 // --- the tree: the row that is pointed at, the chosen row and the sentence of a hint hold their contrast ------------
 
 $hintRule = $sortRule( ':where(.nino-admin) .nino-admin-tree-hint' );
