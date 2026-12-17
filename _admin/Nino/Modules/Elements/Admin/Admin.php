@@ -161,6 +161,87 @@ namespace Nino\Modules\Elements {
 		}
 
 		/**
+		 *	The tiles this panel offers the Dashboard, one for each type of elements: 'elements:<type>', as the callback of
+		 *	\Nino\Modules\Dashboard\Admin::TILES answers them (the Dashboard asks this method itself, see its KERNEL). The
+		 *	right of every tile is the door of the panel, MANAGE_PERM, the right of the list of that type: the list of no type has
+		 *	a right of its own to read (see apiList()). A type whose name is no slug (types() lets an underscore in) has no
+		 *	name a tile can have and offers none. The label is the title of the type in the interface language, as the panel shows it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$handed				The declarations so far
+		 *
+		 *	@return 	array										$handed and 'elements:<type>' => { label, perm, options, data }
+		 */
+		public static function dashboardTiles( array &$appData, array $handed ): array {
+
+			$locale	= \Nino\Admin\Admin::sessionLocale( $appData );
+			$tiles	= [];
+
+			foreach( self::types( $appData ) as $type ) {
+
+				if( preg_match( '/^[a-z][a-z0-9-]*$/D', $type ) !== 1 )
+					continue;
+
+				$tiles['elements:'. $type] = [
+					'label'		=> \Nino\Elements::typeTitle( $appData, $type, $locale ),
+					'perm'		=> self::MANAGE_PERM,
+					'options'	=> [ 'rows' => [ 'label' => '/_admin/dashboard/option/rows', 'kind' => 'int', 'default' => \Nino\Modules\Dashboard\Admin::ROWS, 'min' => 0, 'max' => \Nino\Modules\Dashboard\Admin::ROWS ] ],
+					'data'		=> static fn( array &$appData, array $options ): ?array => self::_tileData( $appData, $type, is_int( $options['rows'] ?? null ) === true ? $options['rows'] : \Nino\Modules\Dashboard\Admin::ROWS ),
+				];
+			}
+
+			return $handed + $tiles;
+		}
+
+		/**
+		 *	The data of the tile of a type: how many elements it holds, the last $rows that were made - newest first - and the
+		 *	links to the list of the type and, for an account that may add one, to the blank form. Read from the buckets
+		 *	of the type file alone, the uris in the order queryElements() finds them (the bucket of no language, then each
+		 *	language of the site) - 1 ms for 700 elements where elements/list reads 16, because only the $rows titles are
+		 *	resolved. No element carries a time of its own, so "the last" is the end of that order: an element that is
+		 *	changed keeps its place, one that is made comes last. A row is the title as the list shows it - the text of
+		 *	'title' in the working language (the languages the element lacks are read as the list reads them), else its uri
+		 *	with a slash in front - and is no fill key whatever it starts with; the Dashboard sets it as text
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$type					The bare name of the type
+		 *	@param		int				$rows					How many rows, 0 for none
+		 *
+		 *	@return 	array|null								count, rows, action, more - null for a type that is gone
+		 */
+		private static function _tileData( array &$appData, string $type, int $rows ): ?array {
+
+			if( in_array( $type, \Nino\Elements::types( $appData ), true ) === false )
+				return null;
+
+			$typeData	= \Nino\Elements::typeData( $appData, $type );
+			$uris			= array_keys( is_array( $typeData['*'] ?? null ) === true ? $typeData['*'] : [] );
+
+			foreach( \Nino\Locales::getAvailableLocales( $appData ) as $locale )
+				$uris = array_merge( $uris, array_keys( is_array( $typeData[$locale] ?? null ) === true ? $typeData[$locale] : [] ) );
+
+			$uris = array_values( array_diff( array_map( 'strval', array_unique( $uris ) ), [ '*' ] ) );
+
+			$tile = [ 'count' => count( $uris ), 'rows' => [], 'more' => [ 'label' => '/_admin/dashboard/label/all', 'address' => \Nino\AdminAddress::of( 'elements', [ $type ] ) ] ];
+
+			// The door is the collector's check; it is made here as well, since mayInsert() alone is true for an account that has no door
+			if( self::mayInsert( $appData, $type ) === true && \Nino\Admin\Admin::permitted( $appData, self::MANAGE_PERM ) === true )
+				$tile['action'] = [ 'label' => '/_admin/elements/label/add', 'address' => \Nino\AdminAddress::of( 'elements', [ $type, \Nino\AdminAddress::word( 'new' ) ] ) ];
+
+			$locale = \Nino\Admin\Admin::contentLocale( $appData, true );
+
+			foreach( $rows > 0 ? array_reverse( array_slice( $uris, -$rows ) ) : [] as $uri ) {
+
+				$element	= \Nino\Elements::getElementWithFallback( $appData, '/'. $type. '/'. $uri, $locale );
+				$title		= is_array( $element ) === true ? ( $element['title'] ?? null ) : null;
+
+				$tile['rows'][] = [ 'label' => is_scalar( $title ) === true && (string) $title !== '' ? (string) $title : '/'. $uri, 'address' => \Nino\AdminAddress::of( 'elements', [ $type, $uri ] ) ];
+			}
+
+			return $tile;
+		}
+
+		/**
 		 *	List all elements of a type
 		 *
 		 *	The option 'full' (true) gives every row the values elements/get answers for its element as well - 'global' and

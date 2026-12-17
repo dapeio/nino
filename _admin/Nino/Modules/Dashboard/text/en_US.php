@@ -9,6 +9,8 @@ return [
 	'[[/_admin/dashboard/label/elements]]'	=> 'Elements by type',
 	'[[/_admin/dashboard/label/activity]]'	=> 'Recent activity',
 	'[[/_admin/dashboard/label/all]]'				=> 'Show all',
+	'[[/_admin/dashboard/option/rows]]'			=> 'Number of entries',
+	'[[/_admin/dashboard/option/names]]'		=> 'Show senders and text',
 	'[[/_admin/dashboard/empty/elements]]'	=> 'No element types yet.',
 	'[[/_admin/dashboard/empty/activity]]'	=> 'No entries yet.',
 	'[[/_admin/dashboard/notice/feature-missing]]'	=> '"%s" is switched on but not installed. The feature is in the catalogue; install it there. Until then, its components aren\'t shown.',

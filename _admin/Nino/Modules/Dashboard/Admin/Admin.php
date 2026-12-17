@@ -49,6 +49,11 @@ namespace Nino\Modules\Dashboard {
 		public const int VALUE				= 40;
 		public const int PERM					= 200;
 
+		// The panels of the kernel that offer tiles of their own, uri => class. The class answers dashboardTiles( &$appData, $handed ) as
+		// a callback of TILES does and is asked first, only where the panel is there (a module may be off, a delivery may lack it); asking
+		// here rather than through a registered callback costs a page request nothing. The uri is the source of its tiles (see _declared())
+		private const array KERNEL = [ 'elements' => 'Nino\\Modules\\Elements\\Admin', 'submissions' => 'Nino\\Modules\\Form\\Admin' ];
+
 		// What one call of tiles() takes: the names it reads and the seconds it may spend reading them
 		public const int ASKED				= 24;
 		public const int NAME					= 200;
@@ -163,10 +168,17 @@ namespace Nino\Modules\Dashboard {
 					continue;
 
 				// An answer with value or label is the plain tile, as it has always been sent. One with only tiles
-				// offers its first, which holds the count as text and the label (a fill key or text)
+				// offers its first the account may see (a tile with a perm needs that right, as offer() checks it), which
+				// holds the count as text and the label (a fill key or text); with none it may see the panel has no entry
 				if( array_key_exists( 'value', $tile ) === false && array_key_exists( 'label', $tile ) === false && array_key_exists( 'tiles', $tile ) === true ) {
 
-					$first = self::answerTiles( $tile, $panel['uri'] )[0] ?? null;
+					$first = null;
+
+					foreach( self::answerTiles( $tile, $panel['uri'] ) as $candidate )
+						if( $candidate['perm'] === '' || \Nino\Admin\Admin::permitted( $appData, $candidate['perm'] ) === true ) {
+							$first = $candidate;
+							break;
+						}
 
 					if( $first !== null )
 						$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => $first['count'] ?? '', 'label' => $first['label'] ];
@@ -230,7 +242,7 @@ namespace Nino\Modules\Dashboard {
 		 *	The rich tiles a summary() answer offers, in order, each as tile() makes it. An answer that holds
 		 *	'tiles' (a list) offers those and nothing else; one without 'tiles' that holds 'value' or 'label' is the plain
 		 *	tile of old, { key: 'summary', label, count: value, kind: 'stock' }; any other answer offers none.
-		 *	A tile that is left out, a key that is taken (the first stays) and tiles beyond PER_SOURCE (cut) are
+		 *	The options of a tile are kept as declared; the collector offers none for a panel's tiles. A tile that is left out, a key that is taken (the first stays) and tiles beyond PER_SOURCE (cut) are
 		 *	named in a warning. Pure: reads nothing, checks no permission - what a tile may show is the
 		 *	collector's business
 		 *
@@ -298,6 +310,7 @@ namespace Nino\Modules\Dashboard {
 		 *	  series    at most SERIES numbers; one entry that is no finite number drops the series
 		 *	  options   { <slug>: { label, kind: 'bool'|'int', default, min, max } } - what the admin may set; min and max
 		 *	            only with 'int'; a default that does not fit kind and range drops the option
+		 *	            (for declared tiles only: summary() is handed no options, so the collector leaves out those of a panel's tile)
 		 *	  perm      the permission its list requires (the collector checks it)
 		 *
 		 *	Text and key are told apart by field. Only the label of the tile, of 'action', of 'more', of a figure
@@ -494,8 +507,11 @@ namespace Nino\Modules\Dashboard {
 						if( $tile['perm'] === '' || \Nino\Admin\Admin::permitted( $appData, $tile['perm'] ) === true )
 							$offered[] = [ 'name' => $panel['uri']. ':'. $tile['key'], 'label' => $tile['label'], 'kind' => $tile['kind'], 'options' => $tile['options'] ];
 
-			foreach( self::_declared( $appData, $panels ) as $name => $declaration )
-				if( \Nino\Admin\Admin::permitted( $appData, $declaration['perm'] ) === true )
+			$declared	= self::_declared( $appData, $panels );
+			$replaced	= self::_replaced( $appData, $declared );
+
+			foreach( $declared as $name => $declaration )
+				if( array_key_exists( $name, $replaced ) === false && \Nino\Admin\Admin::permitted( $appData, $declaration['perm'] ) === true )
 					$offered[] = [ 'name' => $name, 'label' => $declaration['label'], 'kind' => $declaration['kind'], 'options' => $declaration['options'] ];
 
 			return $offered;
@@ -543,6 +559,7 @@ namespace Nino\Modules\Dashboard {
 			}
 
 			$declared	= self::_declared( $appData, $panels );
+			$replaced	= self::_replaced( $appData, $declared );
 			$cache		= [];
 			$opens		= [];
 			$answer		= [];
@@ -568,7 +585,9 @@ namespace Nino\Modules\Dashboard {
 
 				$tile = null;
 
-				if( array_key_exists( $name, $declared ) === true ) {
+				if( array_key_exists( $name, $replaced ) === true )
+					$tile = null;
+				elseif( array_key_exists( $name, $declared ) === true ) {
 
 					if( \Nino\Admin\Admin::permitted( $appData, $declared[$name]['perm'] ) === true )
 						$tile = self::_data( $appData, $name, $declared[$name], $given );
@@ -617,7 +636,8 @@ namespace Nino\Modules\Dashboard {
 
 		/**
 		 *	The tiles one panel offers, as answerTiles() makes them; its summary() is called once for each call of the collector
-		 *	($cache holds the answer). One that throws (not a \Nino\Failure) offers none, named in a warning
+		 *	($cache holds the answer), with no options: summary() takes none. One that throws (not a \Nino\Failure) offers none,
+		 *	named in a warning
 		 */
 		private static function _panelTiles( array &$appData, array $panel, array &$cache ): array {
 
@@ -637,7 +657,24 @@ namespace Nino\Modules\Dashboard {
 				return [];
 			}
 
-			return $cache[$panel['uri']] = is_array( $answer ) === true ? self::answerTiles( $answer, $panel['uri'] ) : [];
+			// summary() is handed no options, so the ones a panel's tile declares can never reach it: they are left out here
+			return $cache[$panel['uri']] = is_array( $answer ) === true
+				? array_map( static fn( array $tile ): array => array_merge( $tile, [ 'options' => [] ] ), self::answerTiles( $answer, $panel['uri'] ) ) : [];
+		}
+
+		/**
+		 *	The tiles of the kernel the account does not see because a declared tile stands in for them: the ones whose replacing tile
+		 *	it holds the right of. An account without that right keeps the tile of the kernel
+		 */
+		private static function _replaced( array &$appData, array $declared ): array {
+
+			$replaced = [];
+
+			foreach( $declared as $declaration )
+				if( $declaration['replaces'] !== '' && \Nino\Admin\Admin::permitted( $appData, $declaration['perm'] ) === true )
+					$replaced[$declaration['replaces']] = true;
+
+			return $replaced;
 		}
 
 		/**
@@ -683,12 +720,16 @@ namespace Nino\Modules\Dashboard {
 		}
 
 		/**
-		 *	The tiles the callbacks of TILES declare, name => tile as tile() keeps it, with the 'source' and the 'data'.
-		 *	Every callback is handed the declarations so far and asked on its own, as _head() does: one that throws (a
-		 *	\Nino\Failure passes) or answers no list is named in a warning and its answer dropped. A declaration is left out,
-		 *	named in a warning, where its name is no '<source>:<key>' of two lower-case slugs, its source is a panel's uri, it is
-		 *	no array, its perm is no string or empty, its data is no callable or tile() refuses it. A name that is taken
-		 *	stays with the first
+		 *	The tiles the modules of the kernel (KERNEL) and the callbacks of TILES declare, name => tile as tile() keeps it, with
+		 *	the 'source' and the 'data', the kernel's first. Every one is handed the declarations so far and asked on its own, as
+		 *	_head() does: one that throws (a \Nino\Failure passes) or answers no list is named in a warning and its answer dropped.
+		 *	A declaration is left out, named in a warning, where its name is no '<source>:<key>' of two lower-case slugs, its source
+		 *	is a panel's uri (the tiles of a panel are the panel's; only the panel of a KERNEL module names its own uri as the
+		 *	source of its tiles, 'elements:posts'), it is no array, its perm is no string or
+		 *	empty, its data is no callable or tile() refuses it. A name that is taken stays with the first. The optional 'replaces' of
+		 *	a declaration is kept (as a name, '' for none) only where it is a tile a KERNEL module declared and no earlier declaration
+		 *	replaces; any other is named in a warning and ignored, the declaration stays. offer() and tiles() leave the replaced tile out
+		 *	for an account that holds the perm of the replacer (see _replaced())
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		$panels				allPanels()
@@ -697,9 +738,18 @@ namespace Nino\Modules\Dashboard {
 		 */
 		private static function _declared( array &$appData, array $panels ): array {
 
-			$declared = [];
+			$declared		= [];
+			$callbacks	= [];
+			$kernel			= [];
 
-			foreach( \Nino\Callbacks::registered( $appData, self::TILES ) as $callback ) {
+			foreach( self::KERNEL as $uri => $class )
+				if( ( $panels[$uri]['class'] ?? '' ) === $class && method_exists( $class, 'dashboardTiles' ) === true )
+					$callbacks[] = [ [ $class, 'dashboardTiles' ], $uri ];
+
+			foreach( \Nino\Callbacks::registered( $appData, self::TILES ) as $callback )
+				$callbacks[] = [ $callback, '' ];
+
+			foreach( $callbacks as [ $callback, $own ] ) {
 
 				$handed = $declared;
 
@@ -734,7 +784,7 @@ namespace Nino\Modules\Dashboard {
 						continue;
 					}
 
-					if( array_key_exists( $parts[1], $panels ) === true ) {
+					if( $parts[1] !== $own && array_key_exists( $parts[1], $panels ) === true ) {
 						trigger_error( 'Dashboard tiles: the source of \''. $name. '\' is the uri of a panel, whose tiles the panel offers, and the tile is left out', E_USER_WARNING );
 						continue;
 					}
@@ -751,8 +801,27 @@ namespace Nino\Modules\Dashboard {
 
 					$tile = self::tile( [ 'key' => $parts[2] ] + $declaration, $parts[1] );
 
-					if( $tile !== null )
-						$declared[$name] = $tile + [ 'source' => $parts[1], 'data' => $declaration['data'] ];
+					if( $tile === null )
+						continue;
+
+					// 'replaces' names a tile of the kernel (one a KERNEL panel declared, so one that is in $declared already) that
+					// this tile stands in for; the first declaration to name it keeps it. Anything else is named and ignored
+					$replaces = '';
+
+					if( array_key_exists( 'replaces', $declaration ) === true ) {
+
+						if( is_string( $declaration['replaces'] ) === false || in_array( $declaration['replaces'], $kernel, true ) === false )
+							trigger_error( 'Dashboard tiles: \''. $name. '\' replaces a tile that is no tile of the kernel and the field is ignored', E_USER_WARNING );
+						elseif( in_array( $declaration['replaces'], array_column( $declared, 'replaces' ), true ) === true )
+							trigger_error( 'Dashboard tiles: \''. $declaration['replaces']. '\' is replaced by another tile already and the field of \''. $name. '\' is ignored', E_USER_WARNING );
+						else
+							$replaces = $declaration['replaces'];
+					}
+
+					$declared[$name] = $tile + [ 'source' => $parts[1], 'data' => $declaration['data'], 'replaces' => $replaces ];
+
+					if( $own !== '' )
+						$kernel[] = $name;
 				}
 			}
 

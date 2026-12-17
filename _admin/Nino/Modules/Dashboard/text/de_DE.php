@@ -9,6 +9,8 @@ return [
 	'[[/_admin/dashboard/label/elements]]'	=> 'Elemente nach Typ',
 	'[[/_admin/dashboard/label/activity]]'	=> 'Letzte Aktivität',
 	'[[/_admin/dashboard/label/all]]'				=> 'Alle anzeigen',
+	'[[/_admin/dashboard/option/rows]]'			=> 'Anzahl der Einträge',
+	'[[/_admin/dashboard/option/names]]'		=> 'Absender und Text anzeigen',
 	'[[/_admin/dashboard/empty/elements]]'	=> 'Noch keine Elementtypen.',
 	'[[/_admin/dashboard/empty/activity]]'	=> 'Noch keine Einträge.',
 	'[[/_admin/dashboard/notice/feature-missing]]'	=> '„%s“ ist eingeschaltet, aber nicht installiert. Das Feature liegt im Katalog; installiere es dort. Solange es fehlt, werden seine Komponenten nicht angezeigt.',

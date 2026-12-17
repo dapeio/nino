@@ -61,9 +61,32 @@ class TilesSmokeBothPanel {
 	public static function summary( array &$appData ): ?array { return [ 'label' => 'Both', 'tiles' => [ [ 'key' => 'rich', 'label' => 'Rich', 'count' => 3 ] ] ]; }
 }
 
+/** A panel every account may use whose first tile needs a right of its own, then one that does not */
+class TilesSmokeSecretPanel {
+	public static function actions(): array { return [ 'tilessecret/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilessecret', 'Secret panel', 41 ]; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array {
+		return [ 'tiles' => [
+			[ 'key' => 'inner', 'label' => 'SECRET', 'count' => 4242, 'perm' => '/_admin/tilessecret/inner' ],
+			[ 'key' => 'open', 'label' => 'Open', 'count' => 7 ],
+		] ];
+	}
+}
+
+/** A panel whose only tile needs a right */
+class TilesSmokeSealedPanel {
+	public static function actions(): array { return [ 'tilessealed/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilessealed', 'Sealed panel', 42 ]; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array {
+		return [ 'tiles' => [ [ 'key' => 'inner', 'label' => 'SEALED', 'count' => 1, 'perm' => '/_admin/tilessecret/inner' ] ] ];
+	}
+}
+
 /** The module that brings them */
 class TilesSmokeModule {
-	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeBarePanel', 'TilesSmokeRichPanel', 'TilesSmokeCountlessPanel', 'TilesSmokeBothPanel' ]; }
+	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeBarePanel', 'TilesSmokeRichPanel', 'TilesSmokeCountlessPanel', 'TilesSmokeBothPanel', 'TilesSmokeSecretPanel', 'TilesSmokeSealedPanel' ]; }
 }
 
 /** A panel with a right of its own, that counts how often its summary() is asked and offers two tiles, one with a perm */
@@ -96,6 +119,16 @@ class TilesSmokeCountedPanel {
 				'rows' => [ [ 'label' => 'closed', 'address' => '#tilesguarded/x' ], [ 'label' => 'open', 'address' => '#tilescounted/x' ] ] ],
 			[ 'key' => 'c', 'label' => 'C' ],
 		] ];
+	}
+}
+
+/** A panel whose tile declares an option, which summary() has no way to be handed */
+class TilesSmokeOptionPanel {
+	public static function actions(): array { return [ 'tilesoption/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ 'tilesoption', 'Option panel', 43 ]; }
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+	public static function summary( array &$appData ): ?array {
+		return [ 'tiles' => [ [ 'key' => 'opt', 'label' => 'Opt', 'count' => 3, 'options' => [ 'names' => [ 'label' => 'Names', 'kind' => 'bool', 'default' => true ] ] ] ] ];
 	}
 }
 
@@ -142,7 +175,7 @@ class TilesSmokeFailModule {
 
 /** The module that brings the panels the collector is probed with */
 class TilesSmokeOfferModule {
-	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeCountedPanel', 'TilesSmokeGuardedPanel', 'TilesSmokeThrowingPanel', 'TilesSmokeDoorHost' ]; }
+	public static function adminPanels( array &$appData ): array { return [ 'TilesSmokePlainPanel', 'TilesSmokeCountedPanel', 'TilesSmokeGuardedPanel', 'TilesSmokeOptionPanel', 'TilesSmokeThrowingPanel', 'TilesSmokeDoorHost' ]; }
 }
 
 /** The tile of $raw, and the warnings it raised */
@@ -375,6 +408,17 @@ $both = array_values( array_filter( $tiles, static fn( array $tile ): bool => $t
 check( 'an answer with a label and tiles is sent as the plain form: the label, an empty value', json_encode( $both ) === '[{"panel":"tilesboth","value":"","label":"Both"}]' );
 check( 'every tile of the panels has exactly the keys panel, value and label', array_reduce( $tiles, static fn( bool $all, array $tile ): bool => $all && array_keys( $tile ) === [ 'panel', 'value', 'label' ], true ) );
 
+// A panel answering only tiles is sent as its first tile the account may see; one with none it may see has no entry
+ninoUser( $withPanels, 'holder@example.com', [ '/*' ] );
+ninoUser( $withPanels, 'lacking@example.com', [ '/_admin/something/else' ] );
+$sentFor = static function( string $mail ) use ( &$withPanels ): array {
+	\Nino\Auth::loginUser( $withPanels, $mail, 'correct horse battery staple' );
+	[ , $body ] = ninoCall( $withPanels, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'dashboard/summary' );
+	return array_values( array_filter( $body['tiles'] ?? [], static fn( array $tile ): bool => str_starts_with( $tile['panel'], 'tilessecret' ) || str_starts_with( $tile['panel'], 'tilessealed' ) ) );
+};
+check( 'an account that holds the right of the first tile is sent that tile', json_encode( $sentFor( 'holder@example.com' ) ) === '[{"panel":"tilessecret","value":"4242","label":"SECRET"},{"panel":"tilessealed","value":"1","label":"SEALED"}]' );
+check( 'an account that lacks it is sent the first tile it may see, and no entry for a panel whose tiles it may see none of', json_encode( $sentFor( 'lacking@example.com' ) ) === '[{"panel":"tilessecret","value":"7","label":"Open"}]' );
+
 echo "\nThe collector - the hook, the right before the data, offer() and tiles()\n";
 
 check( 'the callback features answer to is named /nino/admin/dashboard/tiles', Dashboard::TILES === '/nino/admin/dashboard/tiles' );
@@ -470,6 +514,13 @@ check( 'tiles() answers name => the tile as tile() keeps it, with its name first
 check( '...the declaration wins for key, label, kind, options and perm; the data gives the count and the rows and nothing it was not asked for', $answer['hook:seen']['key'] === 'seen' && $answer['hook:seen']['label'] === 'Seen' && $answer['hook:seen']['kind'] === 'todo'
 	&& $answer['hook:seen']['perm'] === '/_admin/hook/seen' && array_keys( $answer['hook:seen']['options'] ) === [ 'rows', 'names' ] && $answer['hook:seen']['count'] === '4' && count( $answer['hook:seen']['rows'] ) === 1 );
 check( '...a panel tile is the tile its summary() offers', $answer['tilescounted:a']['count'] === '1' && $answer['tilescounted:a']['label'] === 'A' );
+
+// summary() takes no options, so the options a panel's tile declares can never reach it: they are not offered and not read
+$optionTile = array_values( array_filter( Dashboard::offer( $work ), static fn( array $entry ): bool => $entry['name'] === 'tilesoption:opt' ) );
+check( 'a panel tile is offered with no options, whatever its summary() declares', count( $optionTile ) === 1 && $optionTile[0]['options'] === [] );
+[ $answer ] = tilesAs( $work, 'full@example.com', [ [ 'name' => 'tilesoption:opt', 'options' => [ 'names' => false ] ] ] );
+check( '...and tiles() answers it with no options, the ones asked ignored', array_keys( $answer ) === [ 'tilesoption:opt' ] && $answer['tilesoption:opt']['options'] === [] && $answer['tilesoption:opt']['count'] === '3' );
+check( '...answerTiles() keeps what the answer declares: the collector leaves them out', count( Dashboard::answerTiles( TilesSmokeOptionPanel::summary( $work ), 'tilesoption' )[0]['options'] ) === 1 );
 
 $calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
 $asked = [ 'hook:seen', 'hook:secret', 'hook:links', 'hook:door', 'hook:empty', 'tilesguarded:inner', 'tilesguarded:open' ];
@@ -904,6 +955,384 @@ foreach( [ 'apiOffer', 'apiTiles' ] as $method ) {
 	[ $status, $body ] = ninoCall( $work, [ Dashboard::class, $method ], [ 'tiles' => [ [ 'name' => 'tilescounted:a' ] ] ] );
 	check( $method. '() called with no session is refused with the answer of summary(), and sends no tile', $status !== 200 && ( $body['tiles'] ?? null ) === null );
 }
+
+echo "\nThe tiles of the kernel - one for each type of elements, and the latest submissions\n";
+
+// The kernel's own panels: the Elements panel is one of the workbench, the Submissions panel is there while the Form module is on
+$kernel = $appData;
+$kernel['/nino/modules'] = [ '\\Nino\\Modules\\Form' ];
+$sandbox = ninoSandboxDir( $kernel );
+
+@mkdir( $sandbox. '/private/elements', 0777, true );
+@mkdir( $sandbox. '/private/data', 0777, true );
+
+/** A type file of the shape the Types tab writes: its title, a model with one field that has a text per language, the uris of the elements and the title each has in de_DE */
+$typeFile = static function( string $title, array $titles ): string {
+
+	$uris = [ '*' => [] ];
+	foreach( array_keys( $titles ) as $uri )
+		$uris[(string) $uri] = [];
+
+	$de = [];
+	foreach( $titles as $uri => $text )
+		if( $text !== null )
+			$de[(string) $uri] = [ 'title' => $text ];
+
+	return '<?php return '. var_export( [ 'title' => $title, 'model' => [ 'title' => [ 'type' => 'string', 'locale' => true ] ], '*' => $uris, 'de_DE' => $de ], true ). ';';
+};
+
+// p6 has no title (the list shows its uri), p7 spells markup and an entity, p8 starts with a slash: all of it is text
+$posts = [ 'p1' => 'Post 1', 'p2' => 'Post 2', 'p3' => 'Post 3', 'p4' => 'Post 4', 'p5' => 'Post 5', 'p6' => null, 'p7' => '<b>Bold</b> &amp; "Co"', 'p8' => '/not/a/key' ];
+file_put_contents( $sandbox. '/private/elements/posts.php', $typeFile( 'Posts stored', $posts ) );
+// events holds one element that only the German bucket knows (an element needs data in one language to exist), blank holds none
+file_put_contents( $sandbox. '/private/elements/events.php', '<?php return '. var_export( [ 'title' => 'Events stored', 'model' => [ 'title' => [ 'type' => 'string', 'locale' => true ] ], '*' => [ '*' => [] ], 'de_DE' => [ 'e1' => [ 'title' => 'Only German' ] ] ], true ). ';' );
+file_put_contents( $sandbox. '/private/elements/blank.php', $typeFile( 'Blank stored', [] ) );
+file_put_contents( $sandbox. '/private/elements/under_score.php', $typeFile( 'Under', [ 'u1' => 'U' ] ) );
+
+// The title of a type in the interface language is a fill of the workbench: posts has one (so its file is not opened for the title), events has none and shows its stored title
+\Nino\Html::addFills( $kernel, [ '[[/_admin/elements/type/posts/title]]' => 'Posts (fill)' ], 'de_DE' );
+
+// The submissions of the contact form, as \Nino\Form::record() stores them: every value escaped, the oldest first. s5 is an entry from before ids
+$escape = static fn( string $text ): string => htmlspecialchars( $text, ENT_QUOTES | ENT_SUBSTITUTE );
+$long = str_repeat( 'äöü ', 120 );
+$entry = static fn( string $id, string $date, array $values ): array => [ 'id' => $id, 'date' => $date, 'form' => 'contact' ] + array_map( $escape, $values ) + [ 'ip' => '203.0.113.9' ];
+$submissions = [
+	$entry( '1000000000000001', '2026-11-20 09:00:00', [ 'name' => 'Old Olga', 'email' => 'olga@example.com', 'cat' => 'General', 'message' => 'Oldest' ] ),
+	$entry( '1000000000000002', '2026-12-01 09:00:00', [ 'name' => 'Second', 'email' => 'second@example.com', 'cat' => 'General', 'message' => 'Second text' ] ),
+	$entry( '1000000000000003', '2026-12-05 09:00:00', [ 'name' => 'Third', 'email' => 'third@example.com', 'cat' => 'General', 'message' => 'Third text' ] ),
+	$entry( '1000000000000004', '2026-12-09 09:00:00', [ 'name' => 'Fourth', 'email' => 'fourth@example.com', 'cat' => 'General', 'message' => $long ] ),
+	[ 'date' => '2026-12-10 09:00:00', 'name' => $escape( '/slash sender' ), 'email' => $escape( 'fifth@example.com' ), 'cat' => 'General', 'message' => $escape( 'Fifth text' ), 'ip' => '203.0.113.9' ],
+	$entry( '1000000000000006', '2026-12-11 09:00:00', [ 'name' => '', 'email' => 'only-mail@example.com', 'cat' => '', 'message' => 'Sixth text' ] ),
+	$entry( '1000000000000007', '2026-12-12 09:00:00', [ 'name' => 'Ann <b>Bold</b> & Co', 'email' => 'ann@example.com', 'cat' => 'General', 'message' => "Line one\n\n  Line  <i>two</i> &amp; more\t<script>alert(1)</script>end" ] ),
+];
+file_put_contents( $sandbox. '/private/data/forms.2026-11.php', '<?php return '. var_export( [ $submissions[0] ], true ). ';' );
+file_put_contents( $sandbox. '/private/data/forms.2026-12.php', '<?php return '. var_export( array_slice( $submissions, 1 ), true ). ';' );
+
+$accounts = [
+	'full'			=> [ '/*' ],
+	'door'			=> [ \Nino\Modules\Elements\Admin::MANAGE_PERM ],
+	'updater'		=> [ \Nino\Modules\Elements\Admin::MANAGE_PERM, '/_admin/elements/posts/update/*' ],
+	'poster'		=> [ \Nino\Modules\Elements\Admin::MANAGE_PERM, '/_admin/elements/posts/*' ],
+	'nodoor'		=> [ '/_admin/elements/posts/*' ],
+	'viewer'		=> [ \Nino\Modules\Form\Admin::VIEW_PERM ],
+	'nobody'		=> [ '/_admin/something/else' ],
+];
+foreach( $accounts as $mail => $perms )
+	ninoUser( $kernel, $mail. '@kernel.example.com', $perms );
+
+/** Signs in as $mail and answers the data of $asked ( name => options ), the previous login as given (null for a session that holds none) */
+function kernelTiles( array &$kernel, string $mail, array $asked, int|null $previous = null ): array {
+
+	global $password;
+	\Nino\Auth::loginUser( $kernel, $mail. '@kernel.example.com', $password );
+	\Nino\Runtime::setSessionValue( $kernel, './nino/auth/previous', $previous );
+	unset( $kernel['./nino/filesystem/cache'], $kernel['./nino/elements/cache'] );
+	ninoWarnings();
+
+	$answer = Dashboard::tiles( $kernel, array_map( static fn( string $name, array $options ): array => [ 'name' => $name, 'options' => $options ], array_keys( $asked ), $asked ) );
+
+	return [ $answer, ninoWarnings() ];
+}
+
+/** The names the account is offered of the kernel's own tiles */
+function kernelOffer( array &$kernel, string $mail ): array {
+
+	global $password;
+	\Nino\Auth::loginUser( $kernel, $mail. '@kernel.example.com', $password );
+	ninoWarnings();
+
+	return array_values( array_filter( array_column( Dashboard::offer( $kernel ), 'name' ), static fn( string $name ): bool => str_starts_with( $name, 'elements:' ) || $name === 'submissions:latest' ) );
+}
+
+$allKernel = [ 'elements:blank', 'elements:events', 'elements:posts', 'submissions:latest' ];
+
+echo "\nthe right of each tile is the right of its list - the smallest right sees exactly its tiles\n";
+
+foreach( [
+	'full'		=> $allKernel,
+	'door'		=> [ 'elements:blank', 'elements:events', 'elements:posts' ],
+	'updater'	=> [ 'elements:blank', 'elements:events', 'elements:posts' ],
+	'poster'	=> [ 'elements:blank', 'elements:events', 'elements:posts' ],
+	'viewer'	=> [ 'submissions:latest' ],
+	'nodoor'	=> [],
+	'nobody'	=> [],
+] as $mail => $expected ) {
+	$offered = kernelOffer( $kernel, $mail );
+	sort( $offered );
+	check( $mail. ': is offered '. ( $expected === [] ? 'none of the kernel\'s tiles' : implode( ', ', $expected ) ), $offered === $expected );
+}
+check( 'the title of a type is the offer\'s label, in the language of the interface: the fill where a type has one, the title it stores where it has none, and never a key', ( function() use ( &$kernel ): bool {
+	\Nino\Auth::loginUser( $kernel, 'full@kernel.example.com', $GLOBALS['password'] );
+	$labels = array_column( array_filter( Dashboard::offer( $kernel ), static fn( array $entry ): bool => str_starts_with( $entry['name'], 'elements:' ) ), 'label', 'name' );
+	return $labels === [ 'elements:blank' => 'Blank stored', 'elements:events' => 'Events stored', 'elements:posts' => 'Posts (fill)' ];
+} )() );
+check( 'a type whose name is no slug (an underscore) is offered no tile, and the offer raises no warning for it', ( function() use ( &$kernel ): bool {
+	\Nino\Auth::loginUser( $kernel, 'full@kernel.example.com', $GLOBALS['password'] );
+	ninoWarnings();
+	$names = array_column( Dashboard::offer( $kernel ), 'name' );
+	return in_array( 'elements:under_score', $names, true ) === false && in_array( 'elements:under-score', $names, true ) === false && ninoWarnings() === [];
+} )() );
+
+$offer = ( function() use ( &$kernel ): array {
+	\Nino\Auth::loginUser( $kernel, 'full@kernel.example.com', $GLOBALS['password'] );
+	return array_column( Dashboard::offer( $kernel ), null, 'name' );
+} )();
+check( 'a tile of a type offers the option rows, an int from 0 to the most a tile shows, that shows the most by default', ( $offer['elements:posts']['options']['rows'] ?? [] )['kind'] === 'int' && $offer['elements:posts']['options']['rows']['min'] === 0
+	&& $offer['elements:posts']['options']['rows']['max'] === Dashboard::ROWS && $offer['elements:posts']['options']['rows']['default'] === Dashboard::ROWS && $offer['elements:posts']['kind'] === 'stock' );
+check( '...the latest submissions are a todo tile with the option names, a bool that is on by default', $offer['submissions:latest']['kind'] === 'todo' && array_keys( $offer['submissions:latest']['options'] ) === [ 'names' ]
+	&& $offer['submissions:latest']['options']['names']['kind'] === 'bool' && $offer['submissions:latest']['options']['names']['default'] === true );
+
+// A tile that is not allowed answers as a name that does not exist, and its data is not read: the files of the data are not opened (the cache of the
+// filesystem holds each file a request read)
+foreach( [ 'nodoor', 'nobody', 'viewer' ] as $mail ) {
+	[ $answer, $warnings ] = kernelTiles( $kernel, $mail, [ 'elements:posts' => [], 'elements:events' => [] ] );
+	[ $unknown ] = kernelTiles( $kernel, $mail, [ 'elements:nosuch' => [] ] );
+	check( $mail. ': the tiles of the types are left out of tiles(), like a name that does not exist, with no warning, and their files are not read', $answer === [] && $unknown === [] && $warnings === []
+		&& isset( $kernel['./nino/filesystem/cache']['/elements/posts.php'] ) === false );
+}
+foreach( [ 'nodoor', 'nobody', 'door' ] as $mail ) {
+	[ $answer, $warnings ] = kernelTiles( $kernel, $mail, [ 'submissions:latest' => [] ], 1 );
+	check( $mail. ': the latest submissions are left out of tiles() with no warning, and no month file is read', $answer === [] && $warnings === [] && array_filter( array_keys( $kernel['./nino/filesystem/cache'] ?? [] ), static fn( string $file ): bool => str_starts_with( $file, '/data/forms.' ) ) === [] );
+}
+[ $answer ] = kernelTiles( $kernel, 'door', [ 'elements:posts' => [] ] );
+check( 'with the right the files are read: the same probe sees the type file in the cache', isset( $kernel['./nino/filesystem/cache']['/elements/posts.php'] ) === true && array_keys( $answer ) === [ 'elements:posts' ] );
+
+echo "\nelements:<type> - the number, the last five, the links\n";
+
+[ $answer, $warnings ] = kernelTiles( $kernel, 'full', [ 'elements:posts' => [], 'elements:events' => [], 'elements:blank' => [] ] );
+$posts = $answer['elements:posts'] ?? [];
+check( 'the tile of a type answers its key, its label, the count and the rows, in the shape of tile(), and raises no warning', $warnings === [] && ( $posts['key'] ?? '' ) === 'posts' && ( $posts['perm'] ?? '' ) === \Nino\Modules\Elements\Admin::MANAGE_PERM
+	&& array_keys( $posts ) === [ 'name', 'key', 'label', 'count', 'kind', 'action', 'more', 'figures', 'rows', 'series', 'options', 'perm' ] );
+check( '...the count is the number of elements of the type, 0 for a type with none, and an element that only a language holds counts and is a row', $posts['count'] === '8' && $answer['elements:blank']['count'] === '0' && $answer['elements:blank']['rows'] === []
+	&& $answer['elements:events']['count'] === '1' && array_column( $answer['elements:events']['rows'], 'label' ) === [ 'Only German' ] );
+check( '...the rows are the last made, the newest first, at most as many as the tile shows: the end of the file in reverse', array_column( $posts['rows'], 'address' ) === array_map( static fn( string $uri ): string => \Nino\AdminAddress::of( 'elements', [ 'posts', $uri ] ), [ 'p8', 'p7', 'p6', 'p5', 'p4' ] ) );
+check( '...each row is a title as the list shows it - a title that spells markup, an entity or a slash is that text, an element with no title shows its uri with a slash first', array_column( $posts['rows'], 'label' ) === [ '/not/a/key', '<b>Bold</b> &amp; "Co"', '/p6', 'Post 5', 'Post 4' ] );
+check( '...the row has no hint, tail or mark', array_reduce( $posts['rows'], static fn( bool $all, array $row ): bool => $all && $row['hint'] === '' && $row['tail'] === '' && $row['mark'] === '', true ) );
+check( '...more is the list of the type, new the blank form of it - addresses AdminAddress builds', $posts['more']['address'] === \Nino\AdminAddress::of( 'elements', [ 'posts' ] ) && $posts['action']['address'] === \Nino\AdminAddress::of( 'elements', [ 'posts', \Nino\AdminAddress::word( 'new' ) ] )
+	&& str_ends_with( $posts['action']['address'], '/@new' ) );
+check( '...a label of the tile\'s links is a key of the workbench that has a text', ( function() use ( $posts ): bool {
+	$fills = array_merge( include __DIR__. '/../_admin/Nino/Modules/Elements/text/de_DE.php', include __DIR__. '/../_admin/Nino/Modules/Dashboard/text/de_DE.php' );
+	foreach( [ $posts['action']['label'], $posts['more']['label'], $posts['options']['rows']['label'] ] as $key )
+		if( str_starts_with( $key, '/' ) === false || trim( (string) ( $fills['[['. $key. ']]'] ?? '' ) ) === '' )
+			return false;
+	return true;
+} )() );
+
+foreach( [ 0 => [], 1 => [ 'p8' ], 3 => [ 'p8', 'p7', 'p6' ], 5 => [ 'p8', 'p7', 'p6', 'p5', 'p4' ] ] as $rows => $uris ) {
+	[ $answer ] = kernelTiles( $kernel, 'full', [ 'elements:posts' => [ 'rows' => $rows ] ] );
+	check( 'the option rows = '. $rows. ' shows '. $rows. ' rows, the newest first', count( $answer['elements:posts']['rows'] ) === $rows && array_map( static fn( array $row ): string => basename( $row['address'] ), $answer['elements:posts']['rows'] ) === $uris
+		&& $answer['elements:posts']['count'] === '8' );
+}
+foreach( [ 'over the most' => 9, 'under zero' => -1, 'a string' => '2', 'a float' => 2.0, 'a bool' => true, 'null' => null, 'an array' => [ 2 ] ] as $kind => $value ) {
+	[ $answer ] = kernelTiles( $kernel, 'full', [ 'elements:posts' => [ 'rows' => $value ] ] );
+	check( 'the option rows as '. $kind. ' is the default: the most a tile shows', count( $answer['elements:posts']['rows'] ) === Dashboard::ROWS );
+}
+
+echo "\nelements:<type> - the link to a new element only where the account may add one\n";
+
+foreach( [ 'full' => [ true, true ], 'door' => [ true, true ], 'poster' => [ true, false ], 'updater' => [ false, false ] ] as $mail => [ $mayPosts, $mayEvents ] ) {
+	[ $answer ] = kernelTiles( $kernel, $mail, [ 'elements:posts' => [], 'elements:events' => [] ] );
+	check( $mail. ': new is there for posts '. ( $mayPosts ? 'and' : 'not' ). ' for events '. ( $mayEvents ? 'and' : 'not' ), ( $answer['elements:posts']['action'] !== null ) === $mayPosts && ( $answer['elements:events']['action'] !== null ) === $mayEvents
+		&& $answer['elements:posts']['more'] !== null );
+}
+[ $answer ] = kernelTiles( $kernel, 'nodoor', [ 'elements:posts' => [] ] );
+check( 'an account that may add elements of a type and has no door has no tile of it: the right to add is no right to read', $answer === [] && \Nino\Elements::mayInsert( $kernel, 'posts' ) === true );
+// The collector checks the door before it calls data(); data() asks it once more, since mayInsert() alone is true for an account that has no door
+$direct = \Nino\Modules\Elements\Admin::dashboardTiles( $kernel, [] )['elements:posts']['data']( $kernel, [ 'rows' => 1 ] );
+check( '...and the data of the tile, asked for by that account directly, offers no link to a new element', is_array( $direct ) === true && array_key_exists( 'action', $direct ) === false );
+
+echo "\nsubmissions:latest - the count since the login before, the rows, the names\n";
+
+$since = static fn( string $date ): int => (int) strtotime( $date );
+
+[ $answer, $warnings ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [] ], $since( '2026-12-09 12:00:00' ) );
+$latest = $answer['submissions:latest'] ?? [];
+check( 'the tile answers its key, label, kind todo, perm, a count and rows, and raises no warning', $warnings === [] && ( $latest['key'] ?? '' ) === 'latest' && $latest['kind'] === 'todo' && $latest['perm'] === \Nino\Modules\Form\Admin::VIEW_PERM && $latest['action'] === null
+	&& array_keys( $latest ) === [ 'name', 'key', 'label', 'count', 'kind', 'action', 'more', 'figures', 'rows', 'series', 'options', 'perm' ] );
+check( '...the count is the submissions that came in after the login before this one', $latest['count'] === '3' );
+check( '...the rows are the five newest, the newest first, each with an address to the submission the panel opens', array_column( $latest['rows'], 'address' ) === [
+	\Nino\AdminAddress::of( 'submissions', [ '1000000000000007' ] ), \Nino\AdminAddress::of( 'submissions', [ '1000000000000006' ] ), '', \Nino\AdminAddress::of( 'submissions', [ '1000000000000004' ] ), \Nino\AdminAddress::of( 'submissions', [ '1000000000000003' ] ) ] );
+check( '...more is the submissions panel', $latest['more']['address'] === \Nino\AdminAddress::of( 'submissions' ) );
+
+[ $answer ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [] ], $since( '2026-12-10 09:00:00' ) );
+check( 'a submission of the very second of the login before is not new', $answer['submissions:latest']['count'] === '2' );
+[ $answer ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [] ], $since( '2027-01-01 00:00:00' ) );
+check( 'a login after every submission counts none: "0", still a count', $answer['submissions:latest']['count'] === '0' );
+[ $answer ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [] ], 1 );
+check( 'a login long before counts them all', $answer['submissions:latest']['count'] === (string) count( $submissions ) );
+foreach( [ 'the first login of an account (0)' => 0, 'a session that holds none (null)' => null ] as $kind => $previous ) {
+	[ $answer ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [] ], $previous );
+	check( 'with '. $kind. ' the tile has no count at all - not "all of them" - and still its rows', $answer['submissions:latest']['count'] === null && count( $answer['submissions:latest']['rows'] ) === 5 );
+}
+
+[ $answer ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [] ], 1 );
+$rows = $answer['submissions:latest']['rows'];
+check( 'a sender is the first field with a value that is neither the mail nor the text: the text as typed - markup is that text, an entity is read once (a text that spells &amp; says it) - with the white space collapsed', $rows[0]['label'] === 'Ann <b>Bold</b> & Co'
+	&& $rows[0]['hint'] === 'Line one Line <i>two</i> &amp; more <script>alert(1)</script>end' );
+check( '...one that has none shows the mail (the table takes the next field with a value, here none)', $rows[1]['label'] === 'only-mail@example.com' && $rows[1]['hint'] === 'Sixth text' );
+check( '...a sender that starts with a slash is that text, an entry before ids has no address', $rows[2]['label'] === '/slash sender' && $rows[2]['hint'] === 'Fifth text' && $rows[2]['address'] === '' );
+check( '...no row holds a line break, a tab or a run of white space', array_reduce( $rows, static fn( bool $all, array $row ): bool => $all && preg_match( '/[\r\n\t]|  /', $row['label']. $row['hint'] ) !== 1, true ) );
+check( '...a text longer than a hint is cut at a character and stays valid text', mb_strlen( $rows[3]['hint'] ) <= Dashboard::HINT && mb_strlen( $rows[3]['hint'] ) > Dashboard::HINT - 4 && mb_check_encoding( $rows[3]['hint'], 'UTF-8' ) === true
+	&& str_starts_with( $rows[3]['hint'], 'äöü äöü' ) );
+check( '...the tail is the moment as the workbench writes it, in the language of the interface', $rows[0]['tail'] === \Nino\Format::datetime( $kernel, '2026-12-12 09:00:00' ) && $rows[0]['tail'] !== '' && $rows[0]['tail'] !== '2026-12-12 09:00:00' );
+$english = $kernel;
+$english['./nino/locales/current'] = 'en_US';
+\Nino\Auth::loginUser( $english, 'viewer@kernel.example.com', $password );
+$englishRows = Dashboard::tiles( $english, [ [ 'name' => 'submissions:latest' ] ] )['submissions:latest']['rows'];
+check( '...and that language is the one of the session: English gives another text than German', $englishRows[0]['tail'] === \Nino\Format::datetime( $english, '2026-12-12 09:00:00' ) && $englishRows[0]['tail'] !== $rows[0]['tail'] );
+
+echo "\nsubmissions:latest - the option names is decided by the server\n";
+
+foreach( [ 'false' => false ] as $kind => $value ) {
+	[ $answer, $warnings ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [ 'names' => $value ] ], $since( '2026-12-09 12:00:00' ) );
+	$body = json_encode( $answer );
+	check( 'names '. $kind. ': no row, and the count and the link to the panel are there', $answer['submissions:latest']['rows'] === [] && $answer['submissions:latest']['count'] === '3' && $answer['submissions:latest']['more'] !== null && $warnings === [] );
+	check( '...nothing a person wrote is anywhere in the answer: no sender, no mail, no text, no id', array_reduce( [ 'Ann', 'Bold', 'only-mail', 'example.com', 'Line', 'slash', 'Fifth', 'Sixth', 'äöü', '100000000000000' ], static fn( bool $all, string $needle ): bool => $all && str_contains( $body, $needle ) === false, true ) );
+}
+foreach( [ 'a string' => 'no', 'a number' => 0, 'null' => null, 'an array' => [ false ] ] as $kind => $value ) {
+	[ $answer ] = kernelTiles( $kernel, 'viewer', [ 'submissions:latest' => [ 'names' => $value ] ], null );
+	check( 'names as '. $kind. ' is the default, which shows the rows', count( $answer['submissions:latest']['rows'] ) === 5 );
+}
+
+echo "\nthe tiles of the kernel and the other ways to a tile\n";
+
+$withoutForm = $kernel;
+$withoutForm['/nino/modules'] = [];
+\Nino\Auth::loginUser( $withoutForm, 'full@kernel.example.com', $password );
+$offeredWithout = array_column( Dashboard::offer( $withoutForm ), 'name' );
+check( 'with the Form module off its panel is gone and so is its tile, the tiles of the types stay', in_array( 'submissions:latest', $offeredWithout, true ) === false && in_array( 'elements:posts', $offeredWithout, true ) === true
+	&& array_key_exists( 'submissions', \Nino\Admin\Admin::allPanels( $withoutForm ) ) === false );
+[ $gone ] = ( function() use ( &$withoutForm ): array { ninoWarnings(); return [ Dashboard::tiles( $withoutForm, [ [ 'name' => 'submissions:latest' ] ] ) ]; } )();
+check( '...and asking for it answers as for a name that does not exist', $gone === [] );
+
+// A feature's callback may not name a panel as its source, a panel of the kernel included: the tiles of a panel are the panel's. The kernel's own are the one exception, and
+// a name of the kernel's own stays with the kernel where a callback declares it after
+\Nino\Callbacks::removeCallbacks( $kernel, Dashboard::TILES );
+\Nino\Callbacks::registerCallback( $kernel, Dashboard::TILES, static fn( array &$appData, array $offered ): array => array_replace( $offered, [
+	'elements:fake' => [ 'label' => 'Fake', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [ 'count' => 1 ] ],
+	'submissions:fake' => [ 'label' => 'Fake', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [ 'count' => 1 ] ],
+	'elements:posts' => [ 'label' => 'Taken', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [ 'count' => 99 ] ],
+	'feature:own' => [ 'label' => 'Own', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [ 'count' => 5 ] ],
+] ) );
+ninoUser( $kernel, 'seer@kernel.example.com', [ '/_admin/hook/seen', \Nino\Modules\Elements\Admin::MANAGE_PERM ] );
+\Nino\Auth::loginUser( $kernel, 'seer@kernel.example.com', $password );
+ninoWarnings();
+$names = array_column( Dashboard::offer( $kernel ), 'name' );
+$warnings = ninoWarnings();
+check( 'a callback of a feature that names the panel of the kernel as its source is left out, named in a warning each; one of another source stays', in_array( 'elements:fake', $names, true ) === false && in_array( 'submissions:fake', $names, true ) === false
+	&& in_array( 'feature:own', $names, true ) === true && count( array_filter( $warnings, static fn( string $line ): bool => str_contains( $line, 'fake' ) ) ) === 2 );
+[ $answer, $warnings ] = kernelTiles( $kernel, 'seer', [ 'elements:posts' => [] ] );
+check( '...the name of a tile of the kernel is the kernel\'s: a callback that declares it too is named in a warning, and the tile is the one it was', $answer['elements:posts']['label'] === 'Posts (fill)' && $answer['elements:posts']['count'] === '8'
+	&& count( array_filter( $warnings, static fn( string $line ): bool => str_contains( $line, "'elements:posts'" ) ) ) === 1 );
+\Nino\Callbacks::removeCallbacks( $kernel, Dashboard::TILES );
+
+echo "\nsubmissions:latest - who wrote it, for any order of fields and for fields a form does not declare\n";
+
+// A form that asks the mail first, and one entry of the contact form that holds a field the form does not declare (an entry of an older form)
+$ordered = $kernel;
+$ordered[ \Nino\Form::FORMS ] = [ \Nino\Form::DEFAULT_FORM, [ 'key' => 'ordered', 'name' => 'Ordered', 'to' => '', 'subject' => '', 'confirm' => false, 'ownerTemplate' => '/templates/mail-owner', 'userTemplate' => '/templates/mail-user',
+	'fields' => [ [ 'name' => 'email', 'label' => 'Mail', 'type' => 'email', 'required' => true, 'options' => [] ], [ 'name' => 'name', 'label' => 'Name', 'type' => 'text', 'required' => true, 'options' => [] ],
+	[ 'name' => 'message', 'label' => 'Message', 'type' => 'textarea', 'required' => true, 'options' => [] ] ] ] ];
+$extra = [
+	[ 'id' => '3000000000000001', 'date' => '2030-01-01 09:00:00', 'form' => 'ordered' ] + array_map( $escape, [ 'email' => 'order@example.com', 'name' => 'Orla', 'message' => 'Preis <100 Euro, wir sind 12 Leute' ] ) + [ 'ip' => '203.0.113.9' ],
+	[ 'id' => '3000000000000002', 'date' => '2030-01-02 09:00:00', 'form' => 'contact' ] + array_map( $escape, [ 'name' => '', 'email' => 'x@example.com', 'cat' => '', 'message' => 'I <3 it', 'nick' => 'Nick' ] ) + [ 'ip' => '203.0.113.9' ],
+	[ 'id' => '3000000000000003', 'date' => '2030-01-03 09:00:00', 'form' => 'contact' ] + array_map( $escape, [ 'name' => '<b>Bold</b>', 'email' => 'y@example.com', 'cat' => '', 'message' => '&lt;i&gt; typed as it is' ] ) + [ 'ip' => '203.0.113.9' ],
+];
+file_put_contents( $sandbox. '/private/data/forms.2030-01.php', '<?php return '. var_export( $extra, true ). ';' );
+[ $answer ] = kernelTiles( $ordered, 'viewer', [ 'submissions:latest' => [] ], null );
+$rows = $answer['submissions:latest']['rows'];
+check( 'a form that asks for the mail first: the sender is the name, never the mail, and the text is the text', $rows[2]['label'] === 'Orla' && $rows[2]['hint'] === 'Preis <100 Euro, wir sind 12 Leute' );
+check( 'a field that the form does not declare is read too: where every declared field is empty it is the sender', $rows[1]['label'] === 'Nick' && $rows[1]['hint'] === 'I <3 it' );
+check( 'a text that spells markup or an entity is that text: nothing is cut at a <, nothing is read twice', $rows[0]['label'] === '<b>Bold</b>' && $rows[0]['hint'] === '&lt;i&gt; typed as it is' );
+unlink( $sandbox. '/private/data/forms.2030-01.php' );
+unset( $kernel['./nino/filesystem/cache'] );
+
+echo "\nthe tiles of the kernel are declared before the callbacks of features\n";
+
+\Nino\Callbacks::removeCallbacks( $kernel, Dashboard::TILES );
+\Nino\Callbacks::registerCallback( $kernel, Dashboard::TILES, static fn( array &$appData, array $offered ): array => $offered + [ 'early:one' => [ 'label' => 'Early', 'perm' => '/_admin/hook/seen', 'data' => static fn(): array => [ 'count' => 1 ] ] ] );
+\Nino\Auth::loginUser( $kernel, 'full@kernel.example.com', $password );
+$names = array_column( Dashboard::offer( $kernel ), 'name' );
+check( 'in the offer the declarations of the kernel stand in front of those of a feature, whichever way they sort', array_search( 'elements:posts', $names, true ) !== false && array_search( 'submissions:latest', $names, true ) !== false
+	&& array_search( 'early:one', $names, true ) !== false && max( array_search( 'elements:posts', $names, true ), array_search( 'submissions:latest', $names, true ) ) < array_search( 'early:one', $names, true ) );
+\Nino\Callbacks::removeCallbacks( $kernel, Dashboard::TILES );
+
+echo "\ndashboard/summary - the tiles of the kernel add nothing to it\n";
+
+\Nino\Auth::loginUser( $kernel, 'full@kernel.example.com', $password );
+[ $status, $body ] = ninoCall( $kernel, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'dashboard/summary' );
+$panels = array_column( $body['tiles'] ?? [], 'panel' );
+check( 'dashboard/summary answers 200 and the tile of every panel with a summary(), as before: no panel is added for a tile of the kernel, and none of its tiles is in the list', $status === 200
+	&& in_array( 'elements', $panels, true ) === false && count( array_filter( $body['tiles'], static fn( array $tile ): bool => array_keys( $tile ) !== [ 'panel', 'value', 'label' ] ) ) === 0
+	&& json_encode( array_values( array_filter( $body['tiles'], static fn( array $tile ): bool => $tile['panel'] === 'submissions' ) ) ) === json_encode( [ [ 'panel' => 'submissions', 'value' => '7', 'label' => '/_admin/dashboard/label/submissions' ] ] ) );
+check( '...and the answer carries nothing of the new tiles: no row, no name of a tile, no sender anywhere', str_contains( json_encode( $body ), 'Ann' ) === false && str_contains( json_encode( $body ), 'submissions:latest' ) === false && str_contains( json_encode( $body ), 'elements:posts' ) === false );
+
+echo "\nthe tiles of the kernel through the actions\n";
+
+\Nino\Auth::loginUser( $kernel, 'viewer@kernel.example.com', $password );
+\Nino\Runtime::setSessionValue( $kernel, './nino/auth/previous', $since( '2026-12-09 12:00:00' ) );
+ninoWarnings();
+[ $status, $body ] = ninoCall( $kernel, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'tiles' => [ [ 'name' => 'submissions:latest', 'options' => [ 'names' => false ] ], [ 'name' => 'elements:posts' ] ] ], 'dashboard/tiles' );
+check( 'dashboard/tiles for the account that holds only the right to read submissions answers the one tile, with no sender in the body, and not the tile of the type', $status === 200 && array_column( $body['tiles'], 'name' ) === [ 'submissions:latest' ]
+	&& $body['tiles'][0]['rows'] === [] && $body['tiles'][0]['count'] === '3' && str_contains( json_encode( $body ), 'Ann' ) === false && ninoWarnings() === [] );
+[ $status, $body ] = ninoCall( $kernel, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'tiles' => [ [ 'name' => 'submissions:latest' ] ] ], 'dashboard/tiles' );
+check( '...and with the option on the sender is the one the table shows', $status === 200 && $body['tiles'][0]['rows'][0]['label'] === 'Ann <b>Bold</b> & Co' );
+
+\Nino\Auth::loginUser( $kernel, 'door@kernel.example.com', $password );
+[ $status, $body ] = ninoCall( $kernel, [ \Nino\Admin\Admin::class, 'handlePost' ], [], 'dashboard/offer' );
+check( 'dashboard/offer for the account that holds only the door lists the tiles of the types and not the submissions', $status === 200 && in_array( 'elements:posts', array_column( $body['tiles'], 'name' ), true ) === true && in_array( 'submissions:latest', array_column( $body['tiles'], 'name' ), true ) === false );
+
+echo "\na declared tile may replace a tile of the kernel, for the accounts that see it\n";
+
+$replacerPerm = '/_admin/hook/replacer';
+ninoUser( $kernel, 'both@kernel.example.com', [ \Nino\Modules\Elements\Admin::MANAGE_PERM, $replacerPerm ] );
+ninoUser( $kernel, 'rep@kernel.example.com', [ $replacerPerm ] );
+$reads = new ArrayObject( [ 'rep' => 0, 'second' => 0 ] );
+$replacing = static function( array $declarations ) use ( &$kernel ): void {
+	\Nino\Callbacks::removeCallbacks( $kernel, Dashboard::TILES );
+	foreach( $declarations as $declare )
+		\Nino\Callbacks::registerCallback( $kernel, Dashboard::TILES, static function( array &$appData, array $offered ) use ( $declare ): array { return $offered + $declare; } );
+};
+$declaration = fn( string $count, mixed $replaces = 'elements:events', string $perm = '/_admin/hook/replacer' ): array => [ 'label' => 'Replacer', 'perm' => $perm ] + ( $replaces === null ? [] : [ 'replaces' => $replaces ] ) + [
+	'data' => static function( array &$appData, array $options ) use ( $count, $reads ): array { $reads[$count]++; return [ 'count' => 9 ]; } ];
+
+$replacing( [ [ 'rep:events' => $declaration( 'rep' ) ] ] );
+$offered = kernelOffer( $kernel, 'both' );
+check( 'an account that sees both the replacing tile and the tile of the kernel is offered the replacing one and not the tile it replaces', in_array( 'elements:events', $offered, true ) === false && in_array( 'elements:posts', $offered, true ) === true
+	&& in_array( 'rep:events', array_column( Dashboard::offer( $kernel ), 'name' ), true ) === true );
+check( '...and its offer entries keep the keys name, label, kind and options', array_reduce( Dashboard::offer( $kernel ), static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options' ], true ) );
+$reads['rep'] = 0;
+[ $answer, $warnings ] = kernelTiles( $kernel, 'both', [ 'elements:events' => [], 'rep:events' => [], 'elements:posts' => [] ] );
+check( 'tiles() answers the replacing tile, the name that is replaced as one that does not exist, and the rest', array_keys( $answer ) === [ 'rep:events', 'elements:posts' ] && $reads['rep'] === 1 && $warnings === [] );
+[ $unknown ] = kernelTiles( $kernel, 'both', [ 'elements:nothing' => [] ] );
+[ $replacedOnly ] = kernelTiles( $kernel, 'both', [ 'elements:events' => [] ] );
+check( '...a replaced name answers as an unknown one', json_encode( $replacedOnly ) === json_encode( $unknown ) );
+
+check( 'an account that holds the right of the tile of the kernel and not of the replacing one keeps the tile of the kernel', in_array( 'elements:events', kernelOffer( $kernel, 'door' ), true ) === true && in_array( 'rep:events', array_column( Dashboard::offer( $kernel ), 'name' ), true ) === false );
+$reads['rep'] = 0;
+[ $answer ] = kernelTiles( $kernel, 'door', [ 'elements:events' => [], 'rep:events' => [] ] );
+check( '...its tiles() has the tile of the kernel only, and the data of the replacing tile is never read for it', array_keys( $answer ) === [ 'elements:events' ] && $reads['rep'] === 0 );
+[ $answer ] = kernelTiles( $kernel, 'rep', [ 'elements:events' => [], 'rep:events' => [] ] );
+check( 'an account that holds only the right of the replacing tile has it and not the tile of the kernel', array_keys( $answer ) === [ 'rep:events' ] );
+
+foreach( [ 'a tile of a feature' => 'other:thing', 'a tile of a panel' => 'tilescounted:a', 'a name that is unknown' => 'nothing:here', 'a name that is no text' => 5 ] as $what => $target ) {
+
+	$replacing( [ [ 'other:thing' => $declaration( 'second', null ) ], [ 'rep:events' => $declaration( 'rep', $target ) ] ] );
+	ninoWarnings();
+	\Nino\Auth::loginUser( $kernel, 'both@kernel.example.com', $password );
+	$names = array_column( Dashboard::offer( $kernel ), 'name' );
+	$warnings = ninoWarnings();
+	check( 'a tile that replaces '. $what. ' is named in a warning, the field is ignored and the tile stays', in_array( 'rep:events', $names, true ) === true && in_array( 'elements:events', $names, true ) === true && count( array_filter( $warnings, static fn( string $line ): bool => str_contains( $line, 'rep:events' ) ) ) === 1 );
+}
+
+$replacing( [ [ 'rep:events' => $declaration( 'rep' ) ], [ 'second:events' => $declaration( 'second' ) ] ] );
+ninoWarnings();
+\Nino\Auth::loginUser( $kernel, 'both@kernel.example.com', $password );
+$names = array_column( Dashboard::offer( $kernel ), 'name' );
+$warnings = ninoWarnings();
+check( 'two tiles that replace the same tile: the first wins, the second is named in a warning and stays as a tile of its own', in_array( 'elements:events', $names, true ) === false && in_array( 'rep:events', $names, true ) === true && in_array( 'second:events', $names, true ) === true
+	&& count( $warnings ) === 1 && str_contains( $warnings[0], 'second:events' ) );
+$replacing( [] );
 
 echo "\n";
 ninoDone( $appData );
