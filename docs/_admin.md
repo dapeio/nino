@@ -144,6 +144,29 @@ Above its notices the Dashboard has room for areas a feature brings - a card tha
 
 A feature takes the place in two halves. Its script registers the area by a name, `Nino.admin.dashboard.head.add( name, render )`, where `render( data )` answers the element to draw, or `null` for none; the script of a panel of the feature does it, since the scripts of the panels are the ones the workbench loads, and it asks first whether `Nino.admin.dashboard.head` is there. The server half is a callback of `/nino/admin/dashboard/head` registered in the feature's `init()`: it is handed the areas so far, `name => data`, and answers them with its own. The Dashboard fires it once for each answer of its summary, for every account that opens the Dashboard, so a callback decides by itself what an account may see; an entry whose name is no lower-case slug (`/^[a-z][a-z0-9-]*$/`) or whose data is no array is named in a warning and left out, a callback that throws or answers no list is named and its answer dropped without taking the areas of the others, a name that is taken stays with the first, and the answer carries a `head` only where an entry is left. The areas stand in the order they were registered, above the notices, and an area whose name the answer does not carry is not drawn. What the server sent is the area's to set as text, never as markup. An area whose `render()` throws or answers something other than an element or `null` is named in the console and left out; the Dashboard is drawn without it.
 
+## The Tiles of a Panel
+
+A panel offers the Dashboard a tile through `summary( &$appData )`, which answers `{ value, label }` - the number and the word of the tile - or `{ tiles: [ … ] }`, a list of rich tiles. The first form is the tile `{ key: 'summary', label, count: value, kind: 'stock' }`; an answer that holds `tiles` offers those and not the first form. With the panel's uri a tile is named `<panel>:<key>`.
+
+A rich tile is an array of these fields; a field that is not named is dropped:
+
+| Field | Holds |
+| --- | --- |
+| `key` | the lower-case slug (`/^[a-z][a-z0-9-]*$/`) that names the tile within its panel - required |
+| `label` | the title - required |
+| `count` | the one number at the title, as text; an int or a float is cast to text, anything else is dropped |
+| `kind` | `stock` (the default) for what there is, `todo` for what is to be done while the count is not 0; anything else is `stock` |
+| `action`, `more` | `{ label, address }`, a link; one without an address is dropped |
+| `figures` | up to 3 of `{ value, label }` |
+| `rows` | up to 5 of `{ label, hint, tail, mark, address }`; the label is required, the rest are text |
+| `series` | up to 31 numbers for a course; one entry that is no number drops the series |
+| `options` | `{ <slug>: { label, kind, default, min, max } }`, what the admin can set: `kind` is `bool` or `int`, `min` and `max` belong to `int`, and an option whose default does not fit is dropped |
+| `perm` | the permission its list requires |
+
+Text and key are told apart by the field. Only the `label` of a tile, of its `action`, of its `more` and of a figure may be a fill key, a string that starts with `/`, which the script resolves as the workbench resolves a nav label. The `rows`, every `value` and the `count` are always literal text: the title of an element that starts with `/` stays that text. An address is kept only where it starts with `#`, as `\Nino\AdminAddress::of()` builds it. A string is cut at a character - 120 for the label of a row, 160 for its hint, 40 for its tail and for a count or a value, 24 for its mark, 80 for any other label - and more entries than a list holds are cut without a word.
+
+`\Nino\Modules\Dashboard\Admin::answerTiles()` makes the tiles of one answer, at most 8 for a panel. A tile without a valid `key` or `label`, a key that a panel names twice (the first stays) and the tiles beyond the eighth are named in a warning. The list the Dashboard sends under `tiles` is as it was: a panel that answers `{ value, label }` is sent as it answered, and one that answers only `tiles` is sent as its first tile, with its count as the value.
+
 ## Unsaved Input
 
 A form that holds input nobody has saved asks before it is left, and every way out asks the same question - **Save**, **Discard** or **Cancel**: the back link of the form, a move through the rail (its links, and the select that stands in for it on a phone), the interface language, a log out. **Cancel** stays where you are and puts the rail back as it was - the open link, the select and the address - and **Discard** forgets the input and leaves the form: one with a Back link is left the way that link leaves it, and is drawn again from what is stored when it is opened next; one that is the whole screen of its panel shows what is stored again. What was left behind is a clean form and not one with input nobody will find again. A move from one tab of a pane to another leaves nothing and asks nothing. The one exit that is not the workbench's is a reload or a closed tab: the browser asks that itself. **Ctrl+S** (**Cmd+S** on a Mac) saves what is on screen where it holds unsaved input, as the Save button of the form does; the browser's own answer to the key, saving the page to disk, is taken away in the workbench.

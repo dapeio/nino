@@ -1600,10 +1600,22 @@ namespace Nino\Admin {
 	 *											                            without one the label's initial stands in
 	 *											  assets(): array           its own .js/.css files, project-relative
 	 *											  text(): string            directory of its <locale>.php fills
-	 *											  summary( &$appData ): ?array   a dashboard tile { value, label }
+	 *											  summary( &$appData ): ?array   a dashboard tile { value, label }, or
+	 *											                            { tiles: [ rich tile, ... ] } (see below)
 	 *											  log( $action, $data ): string  the activity-log line, '' for none
 	 *											  scopes( &$appData ): array  the scoped permissions the roles tab offers,
 	 *											                            [ { scope, door, label, areas } ]
+	 *
+	 *											A rich tile of summary() is { key, label, count, kind, action, more,
+	 *											figures, rows, series, options, perm }, and an answer may offer
+	 *											several, each with a key of its own (a lower-case slug): with the
+	 *											panel it names the tile, '<panel>:<key>'. The answer { value, label }
+	 *											is the tile { key: 'summary', label, count: value }. Only the label of
+	 *											a tile, of its action, of its more and of a figure may be a fill key
+	 *											(a string starting with '/'); every value, count and field of a row
+	 *											is literal text, whatever it starts with. An address is one that
+	 *											\Nino\AdminAddress::of() builds. The limits and the shape the
+	 *											Dashboard keeps are those of \Nino\Modules\Dashboard\Admin::tile()
 	 *
 	 *											The navigation has four groups, in this order: 'content'
 	 *											(what editors work in), 'structure' (the shape of the

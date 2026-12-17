@@ -32,6 +32,19 @@ namespace Nino\Modules\Dashboard {
 		// dashboard, above the notices (see apiSummary())
 		public const string HEAD = '/nino/admin/dashboard/head';
 
+		// What a rich tile may hold (see tile()): the entries of each list and the characters of each text. What is more is cut
+		public const int PER_SOURCE		= 8;
+		public const int FIGURES			= 3;
+		public const int ROWS					= 5;
+		public const int SERIES				= 31;
+		public const int ROW_LABEL		= 120;
+		public const int HINT					= 160;
+		public const int TAIL					= 40;
+		public const int MARK					= 24;
+		public const int LABEL				= 80;
+		public const int VALUE				= 40;
+		public const int PERM					= 200;
+
 		public static function actions(): array {
 			return [ 'dashboard/summary' => [ self::class, 'apiSummary' ] ];
 		}
@@ -133,8 +146,22 @@ namespace Nino\Modules\Dashboard {
 
 				$tile = $panel['class']::summary( $appData );
 
-				if( is_array( $tile ) === true )
-					$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => (string) ( $tile['value'] ?? '' ), 'label' => (string) ( $tile['label'] ?? $panel['label'] ) ];
+				if( is_array( $tile ) === false )
+					continue;
+
+				// An answer with value or label is the plain tile, as it has always been sent. One with only tiles
+				// offers its first, which holds the count as text and the label (a fill key or text)
+				if( array_key_exists( 'value', $tile ) === false && array_key_exists( 'label', $tile ) === false && array_key_exists( 'tiles', $tile ) === true ) {
+
+					$first = self::answerTiles( $tile, $panel['uri'] )[0] ?? null;
+
+					if( $first !== null )
+						$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => $first['count'] ?? '', 'label' => $first['label'] ];
+
+					continue;
+				}
+
+				$body['tiles'][] = [ 'panel' => $panel['uri'], 'value' => (string) ( $tile['value'] ?? '' ), 'label' => (string) ( $tile['label'] ?? $panel['label'] ) ];
 			}
 
 			if( class_exists( '\\Nino\\Modules\\Logs\\Admin' ) === true
@@ -142,6 +169,251 @@ namespace Nino\Modules\Dashboard {
 				$body['recentActivity'] = \Nino\Modules\Logs\Admin::recentLines( $appData, 8 );
 
 			$request['/nino/http/response']['body'] = $body;
+		}
+
+		/**
+		 *	The rich tiles a summary() answer offers, in order, each as tile() makes it. An answer that holds
+		 *	'tiles' (a list) offers those and nothing else; one without 'tiles' that holds 'value' or 'label' is the plain
+		 *	tile of old, { key: 'summary', label, count: value, kind: 'stock' }; any other answer offers none.
+		 *	A tile that is left out, a key that is taken (the first stays) and tiles beyond PER_SOURCE (cut) are
+		 *	named in a warning. Pure: reads nothing, checks no permission - what a tile may show is the
+		 *	collector's business
+		 *
+		 *	@param		array 		$answer				What summary() of a panel answered
+		 *	@param		string		$source				Whom the tiles are of, eg. the uri of the panel - with the key it names the tile
+		 *
+		 *	@return 	array										[ canonical tile, ... ]
+		 */
+		public static function answerTiles( array $answer, string $source ): array {
+
+			if( array_key_exists( 'tiles', $answer ) === true && is_array( $answer['tiles'] ) === false )
+				trigger_error( 'Dashboard tiles: '. $source. ' answered tiles that are no list and they are dropped', E_USER_WARNING );
+
+			if( is_array( $answer['tiles'] ?? null ) === false ) {
+
+				if( array_key_exists( 'value', $answer ) === false && array_key_exists( 'label', $answer ) === false )
+					return [];
+
+				$tile = self::tile( [ 'key' => 'summary', 'label' => $answer['label'] ?? null, 'count' => $answer['value'] ?? null, 'kind' => 'stock' ], $source );
+
+				return $tile === null ? [] : [ $tile ];
+			}
+
+			$tiles = [];
+
+			foreach( $answer['tiles'] as $raw ) {
+
+				if( count( $tiles ) >= self::PER_SOURCE ) {
+					trigger_error( 'Dashboard tiles: '. $source. ' offers more than '. self::PER_SOURCE. ' tiles and the rest is cut', E_USER_WARNING );
+					break;
+				}
+
+				$tile = is_array( $raw ) === true ? self::tile( $raw, $source ) : null;
+
+				if( $tile === null ) {
+
+					if( is_array( $raw ) === false )
+						trigger_error( 'Dashboard tiles: '. $source. ' offers a tile that is no array and it is left out', E_USER_WARNING );
+
+					continue;
+				}
+
+				if( array_key_exists( $tile['key'], $tiles ) === true ) {
+					trigger_error( 'Dashboard tiles: '. $source. ' names the key \''. $tile['key']. '\' twice, the first one stays', E_USER_WARNING );
+					continue;
+				}
+
+				$tiles[$tile['key']] = $tile;
+			}
+
+			return array_values( $tiles );
+		}
+
+		/**
+		 *	One rich tile, as the Dashboard keeps it, or null where it has no valid key or label (named in a warning).
+		 *	What a panel or a feature offers is a plain array:
+		 *
+		 *	  key       lower-case slug (/^[a-z][a-z0-9-]*$/), with the source the name of the tile, '<source>:<key>'
+		 *	  label     the title
+		 *	  count     the one number at the title, text (an int or float is cast, anything else dropped)
+		 *	  kind      'stock' (the default) or 'todo' - something to do when the count is not 0
+		 *	  action    { label, address }   more   { label, address }   - dropped whole without an address
+		 *	  figures   at most FIGURES of { value, label }
+		 *	  rows      at most ROWS of { label, hint, tail, mark, address }, a row has a label
+		 *	  series    at most SERIES numbers; one entry that is no finite number drops the series
+		 *	  options   { <slug>: { label, kind: 'bool'|'int', default, min, max } } - what the admin may set; min and max
+		 *	            only with 'int'; a default that does not fit kind and range drops the option
+		 *	  perm      the permission its list requires (the collector checks it)
+		 *
+		 *	Text and key are told apart by field. Only the label of the tile, of 'action', of 'more' and of a figure
+		 *	may be a fill key - a string starting with '/', which the script resolves as Nino.adminUi.text() does. Every
+		 *	value, count and field of 'rows' (and the label of an option) is literal text, whatever it starts with.
+		 *	A string is kept only as valid UTF-8 and cut at a character: a row's label ROW_LABEL, its hint HINT, tail TAIL
+		 *	and mark MARK, a figure's value and the count VALUE, any other label LABEL. A value that is no string
+		 *	(a number for a count or a value excepted) is dropped. An address is kept only where it starts with '#', as
+		 *	\Nino\AdminAddress::of() builds it. What is more than a limit is cut quietly, and what is not named is dropped.
+		 *	The answer always has the same keys: count and action and more are null, the lists are empty, perm is ''
+		 *	where there is none. Pure: no permission is checked here
+		 *
+		 *	@param		array 		$raw					What the panel or feature offers
+		 *	@param		string		$source				Whom the tile is of, named in a warning
+		 *
+		 *	@return 	array|null								{ key, label, count, kind, action, more, figures, rows, series, options, perm }
+		 */
+		public static function tile( array $raw, string $source ): ?array {
+
+			$key = $raw['key'] ?? null;
+
+			if( is_string( $key ) === false || preg_match( '/^[a-z][a-z0-9-]*$/D', $key ) !== 1 ) {
+				trigger_error( 'Dashboard tiles: '. $source. ' offers a tile whose key is no lower-case slug and it is left out', E_USER_WARNING );
+				return null;
+			}
+
+			$label = self::_text( $raw['label'] ?? null, self::LABEL );
+
+			if( $label === null ) {
+				trigger_error( 'Dashboard tiles: '. $source. ' offers the tile \''. $key. '\' without a label and it is left out', E_USER_WARNING );
+				return null;
+			}
+
+			$figures = [];
+
+			foreach( is_array( $raw['figures'] ?? null ) === true ? $raw['figures'] : [] as $figure ) {
+
+				if( count( $figures ) >= self::FIGURES )
+					break;
+
+				$value = is_array( $figure ) === true ? self::_number( $figure['value'] ?? null ) : null;
+				$name	 = is_array( $figure ) === true ? self::_text( $figure['label'] ?? null, self::LABEL ) : null;
+
+				if( $value !== null && $name !== null )
+					$figures[] = [ 'value' => $value, 'label' => $name ];
+			}
+
+			$rows = [];
+
+			foreach( is_array( $raw['rows'] ?? null ) === true ? $raw['rows'] : [] as $row ) {
+
+				if( count( $rows ) >= self::ROWS )
+					break;
+
+				$name = is_array( $row ) === true ? self::_text( $row['label'] ?? null, self::ROW_LABEL ) : null;
+
+				if( $name === null )
+					continue;
+
+				$rows[] = [
+					'label'		=> $name,
+					'hint'		=> self::_text( $row['hint'] ?? null, self::HINT ) ?? '',
+					'tail'		=> self::_text( $row['tail'] ?? null, self::TAIL ) ?? '',
+					'mark'		=> self::_text( $row['mark'] ?? null, self::MARK ) ?? '',
+					'address'	=> self::_address( $row['address'] ?? null ) ?? '',
+				];
+			}
+
+			$series = [];
+
+			if( is_array( $raw['series'] ?? null ) === true ) {
+
+				$series = array_values( array_slice( $raw['series'], 0, self::SERIES ) );
+
+				foreach( $series as $number )
+					if( ( is_int( $number ) === false && is_float( $number ) === false ) || ( is_float( $number ) === true && is_finite( $number ) === false ) ) {
+						$series = [];
+						break;
+					}
+			}
+
+			$perm = self::_text( $raw['perm'] ?? null, self::PERM );
+
+			return [
+				'key'			=> $key,
+				'label'		=> $label,
+				'count'		=> self::_number( $raw['count'] ?? null ),
+				'kind'		=> ( $raw['kind'] ?? null ) === 'todo' ? 'todo' : 'stock',
+				'action'	=> self::_link( $raw['action'] ?? null ),
+				'more'		=> self::_link( $raw['more'] ?? null ),
+				'figures'	=> $figures,
+				'rows'		=> $rows,
+				'series'	=> $series,
+				'options'	=> self::_options( $raw['options'] ?? null ),
+				'perm'		=> $perm ?? '',
+			];
+		}
+
+		/**
+		 *	A string as the tile keeps it: valid UTF-8, cut at a character, null where it is no string or is empty.
+		 *	Nothing but a string passes - a number is cast by _number() alone
+		 */
+		private static function _text( mixed $value, int $length ): ?string {
+
+			if( is_string( $value ) === false || $value === '' || mb_check_encoding( $value, 'UTF-8' ) === false )
+				return null;
+
+			return mb_substr( $value, 0, $length, 'UTF-8' );
+		}
+
+		/** A count or a value: text, from a string or a finite int or float; null for anything else */
+		private static function _number( mixed $value ): ?string {
+
+			if( ( is_int( $value ) === true ) || ( is_float( $value ) === true && is_finite( $value ) === true ) )
+				return (string) $value;
+
+			return self::_text( $value, self::VALUE );
+		}
+
+		/** An address the tile keeps: a string starting with '#' (what \Nino\AdminAddress::of() builds), else null */
+		private static function _address( mixed $value ): ?string {
+			return is_string( $value ) === true && str_starts_with( $value, '#' ) === true && mb_check_encoding( $value, 'UTF-8' ) === true ? $value : null;
+		}
+
+		/** An action or a more: { label, address }, null where either is missing */
+		private static function _link( mixed $value ): ?array {
+
+			if( is_array( $value ) === false )
+				return null;
+
+			$label		= self::_text( $value['label'] ?? null, self::LABEL );
+			$address	= self::_address( $value['address'] ?? null );
+
+			return $label === null || $address === null ? null : [ 'label' => $label, 'address' => $address ];
+		}
+
+		/** The options of a tile: slug => { label, kind, default[, min, max] }; one that does not fit is left out */
+		private static function _options( mixed $value ): array {
+
+			$options = [];
+
+			foreach( is_array( $value ) === true ? $value : [] as $name => $option ) {
+
+				$label = is_array( $option ) === true ? self::_text( $option['label'] ?? null, self::LABEL ) : null;
+
+				if( is_string( $name ) === false || preg_match( '/^[a-z][a-z0-9-]*$/D', $name ) !== 1 || $label === null )
+					continue;
+
+				$kind		 = $option['kind'] ?? null;
+				$default = $option['default'] ?? null;
+
+				if( $kind === 'bool' && is_bool( $default ) === true ) {
+					$options[$name] = [ 'label' => $label, 'kind' => 'bool', 'default' => $default ];
+					continue;
+				}
+
+				if( $kind !== 'int' || is_int( $default ) === false )
+					continue;
+
+				// A min above the max has no default that fits both, and is dropped by the range check
+				$min = $option['min'] ?? null;
+				$max = $option['max'] ?? null;
+
+				if( ( $min !== null && is_int( $min ) === false ) || ( $max !== null && is_int( $max ) === false )
+					|| ( $min !== null && $default < $min ) || ( $max !== null && $default > $max ) )
+					continue;
+
+				$options[$name] = [ 'label' => $label, 'kind' => 'int', 'default' => $default ] + ( $min === null ? [] : [ 'min' => $min ] ) + ( $max === null ? [] : [ 'max' => $max ] );
+			}
+
+			return $options;
 		}
 
 		/**
