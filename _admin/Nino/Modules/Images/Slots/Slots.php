@@ -53,14 +53,16 @@ namespace Nino\Modules\Images {
 		}
 
 		/**
-		 *	A Dashboard tile: slots the templates use that are not defined yet
+		 *	A Dashboard tile: slots the templates use that are not defined yet - something to do while the
+		 *	count is not 0, so its kind is 'todo' (see \Nino\Modules\Dashboard\Admin::tile()). The key
+		 *	'summary' keeps the name the plain tile of this panel has, '<panel>:summary'
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
 		 *	@return 	array
 		 */
 		public static function summary( array &$appData ): array {
-			return [ 'value' => self::missingCount( $appData ), 'label' => '/_admin/dashboard/label/slots' ];
+			return [ 'tiles' => [ [ 'key' => 'summary', 'label' => '/_admin/dashboard/label/slots', 'count' => self::missingCount( $appData ), 'kind' => 'todo' ] ] ];
 		}
 
 		/**

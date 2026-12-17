@@ -1081,6 +1081,12 @@ check( 'a tile of a type offers the option rows, an int from 0 to the most a til
 	&& $offer['elements:posts']['options']['rows']['max'] === Dashboard::ROWS && $offer['elements:posts']['options']['rows']['default'] === Dashboard::ROWS && $offer['elements:posts']['kind'] === 'stock' );
 check( '...the latest submissions are a todo tile with the option names, a bool that is on by default', $offer['submissions:latest']['kind'] === 'todo' && array_keys( $offer['submissions:latest']['options'] ) === [ 'names' ]
 	&& $offer['submissions:latest']['options']['names']['kind'] === 'bool' && $offer['submissions:latest']['options']['names']['default'] === true );
+check( '...the missing text keys and the missing image slots are todo tiles, under the name their plain tile had', ( $offer['keys:summary']['kind'] ?? '' ) === 'todo' && ( $offer['slots:summary']['kind'] ?? '' ) === 'todo' );
+check( '...and the summary of the dashboard still draws each of them as the tile of its panel, with the count', ( function() use ( &$kernel ): bool {
+	\Nino\Auth::loginUser( $kernel, 'full@kernel.example.com', $GLOBALS['password'] );
+	$tiles = array_column( Dashboard::tiles( $kernel, [ [ 'name' => 'keys:summary' ], [ 'name' => 'slots:summary' ] ] ), null, 'name' );
+	return ( $tiles['keys:summary']['count'] ?? null ) !== null && ( $tiles['slots:summary']['count'] ?? null ) !== null && $tiles['keys:summary']['kind'] === 'todo';
+} )() );
 
 // A tile that is not allowed answers as a name that does not exist, and its data is not read: the files of the data are not opened (the cache of the
 // filesystem holds each file a request read)
