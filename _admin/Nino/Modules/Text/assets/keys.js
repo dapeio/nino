@@ -51,6 +51,9 @@
 		// are unlocked on purpose
 		NAMESPACES			: [ 'project', 'template', 'feature', 'module' ],
 
+		// How many names the question to delete several keys lists; the rest is one line that says how many more
+		NAMES_LISTED		: 10,
+
 		// The languages that have a text file, the ones of them the website does not serve yet
 		_locales				: [],
 		_inactive				: [],
@@ -108,6 +111,8 @@
 		_moved					: false,
 		_loading				: false,
 		_ready					: false,
+		// Whether the keys that are chosen in the table are being deleted: the run is one after the other, and a second one must not start while the first is on its way
+		_removing				: false,
 		// What the templates and the texts were when the keys were read (see Nino.admin.touch())
 		_stamp					: '',
 
@@ -1001,6 +1006,11 @@
 				// What a person looks for: the name, the key, the section and the text in every language
 				searchText : function( one ) { return [ one.name, one.key, one.place, one.found ].join(' ') },
 				actions : keys._actions,
+				select : {
+					label : word('/_admin/keys/select/page'),
+					rowLabel : function( one ) { return Nino.adminUi.format( word('/_admin/keys/select/row'), one.title ) },
+					actions : [ { key : 'delete', label : word('/_admin/keys/bulk/delete'), danger : true, run : function( chosen, opener ) { keys._removeMany( chosen, opener ) } } ],
+				},
 				onOpen : function( one ) {
 					keys._directory.notice('');
 					keys._record.open( one.key, {} );
@@ -2212,6 +2222,195 @@
 							done( true );
 						} );
 					} );
+				},
+			} );
+		},
+
+		/**
+		 *	Delete the keys that are chosen in the table: one question that says how many and names the first ten, then the delete of the server for each, one
+		 *	after the other. A key of the system is not deleted by the server (400, keys_system) and is left out of the question and of the run, with a line that
+		 *	says how many stay; where only keys of the system are chosen nothing is asked. A key the server will not delete (400 keys_system, 403) stays chosen and
+		 *	the run goes on; a key that is gone already (404 with no code) counts as deleted, as it is gone; anything else (no network, a session that ended, a 500,
+		 *	an answer that is none) ends the run and the rest stays chosen. What still names the keys is collected from every answer and said once. The keys are read
+		 *	once, at the end - the table is what the server holds, and exactly what is left of the choice stays chosen. With one key to delete the question is the
+		 *	one of the key and the run is the same
+		 *
+		 *	@param		{Array}				chosen				The keys of the chosen rows, in the order of the rows
+		 *	@param		{Element}			[opener]			The button of the bar, which the question gives the focus back to
+		 *
+		 *	@return		void
+		 */
+		_removeMany : function( chosen, opener ) {
+
+			const keys = Nino.admin.keys;
+
+			if( keys._removing === true || keys._directory === null || keys._group === null )
+				return;
+
+			const group = keys._group;
+			const directory = keys._directory;
+			const rows = keys._rows( group ).filter( function( row ) { return chosen.indexOf( row.key ) !== -1 } );
+			const todo = rows.filter( function( row ) { return keys._isSystem( row.key ) === false } );
+			const system = rows.length - todo.length;
+			const total = todo.length;
+
+			// The keys of the system are what the code asks for: they stay, and a line says how many (the singular has a word of its own)
+			const stay = system === 0 ? '' : Nino.adminUi.format( word( system === 1 ? '/_admin/keys/bulk/system-one' : '/_admin/keys/bulk/system' ), system );
+
+			directory.notice( total === 0 ? stay : '' );
+
+			if( total === 0 )
+				return;
+
+			// "1 text keys" has no sentence: for one key the question is the one of the key, and the run is the same as for many
+			const one = total === 1;
+			const names = one === true ? [] : todo.slice( 0, keys.NAMES_LISTED ).map( function( row ) { return row.key } );
+
+			if( total > keys.NAMES_LISTED )
+				names.push( Nino.adminUi.format( word('/_admin/keys/confirm/delete-many-more'), total - keys.NAMES_LISTED ) );
+
+			if( stay !== '' )
+				names.push( stay );
+
+			Nino.adminUi.confirm( 'destructive', {
+				title			: word( one === true ? '/_admin/keys/confirm/delete-title' : '/_admin/keys/confirm/delete-many-title' ),
+				message		: one === false ? Nino.adminUi.format( Nino.content.getText('/_admin/keys/confirm/delete-many'), total ) : Nino.adminUi.format( Nino.content.getText('/_admin/keys/confirm/delete'), todo[0].key ),
+				details		: names,
+				yes				: word( one === true ? '/_admin/keys/confirm/delete-title' : '/_admin/keys/confirm/delete-many-title' ),
+				no				: word('/_admin/common/label/cancel'),
+				opener		: opener,
+				onChoose	: function( ok ) {
+
+					if( ok === false )
+						return;
+
+					const before = directory.rows().map( function( row ) { return row.key } );
+					const gone = [];
+					const references = [];
+					let wrote = false;
+					let why = null;
+
+					// The buttons of the bar stand still while the run is on its way: a second press would start a second run over the same keys
+					const bar = opener !== undefined && opener !== null && opener.parentNode !== null && opener.parentNode !== undefined ? Array.from( opener.parentNode.querySelectorAll('button') ) : [];
+					keys._removing = true;
+					bar.forEach( function( button ) { button.disabled = true } );
+
+					// What the delete of every key left that still names it: each place once, however many of the keys it names
+					const still = function() {
+
+						const seen = [];
+						const once = references.filter( function( reference ) {
+
+							const id = reference.kind+ ' '+ reference.name;
+
+							if( seen.indexOf( id ) !== -1 )
+								return false;
+
+							seen.push( id );
+							return true;
+						} );
+
+						return keys._referenceNotice( once, one === true ? 'deleted' : 'deleted-many' );
+					};
+
+					const finish = function() {
+
+						// The files were written before the keys are read: the shell is told once, not for each key
+						if( wrote === true )
+							keys._wrote( [ 'texts' ] );
+
+						// Read once: what the server holds is what the table shows
+						keys._load( function( loadStatus, loadResponse ) {
+
+							keys._removing = false;
+							bar.forEach( function( button ) { button.disabled = false } );
+
+							// Where the keys cannot be read after the run the model is made without the ones that went
+							if( loadStatus !== 200 || loadResponse === null ) {
+								keys._data.keys = keys._data.keys.filter( function( entry ) { return gone.indexOf( entry.key ) === -1 } );
+								keys._buildModel();
+							}
+
+							const every = gone.length === total;
+							const sentence = every === true
+								? ( one === true ? word('/_admin/common/msg/deleted') : Nino.adminUi.format( word('/_admin/keys/msg/deleted-many'), total ) )
+								: Nino.adminUi.format( word('/_admin/keys/msg/deleted-some'), gone.length, total, why ?? '' ).trim();
+							const left = still();
+							const said = every === true ? left : [ sentence, left ].filter( function( part ) { return part !== '' } ).join(' ');
+
+							// Another row or another screen is on show: its table is not this one's to draw
+							if( keys._directory !== directory || keys._group !== group ) {
+								Nino.adminUi.say( sentence );
+								return;
+							}
+
+							if( every === true )
+								Nino.adminUi.say( sentence );
+
+							// The last key of the row: the list is what is behind the table, and its address is the one that is written
+							if( keys._model.rows[group] === undefined ) {
+								Nino.admin.router.set( 'keys', [] );
+								keys._level( null );
+								keys._listNotice( said );
+								return;
+							}
+
+							// What is left of the choice stays chosen: setRows() keeps the keys the new rows still hold
+							directory.setRows( keys._rows( group ), { keep : true } );
+
+							// The row after the first that went, else the last that is left, else the search
+							const rest = before.filter( function( key ) { return gone.indexOf( key ) === -1 } );
+							const at = before.findIndex( function( key ) { return gone.indexOf( key ) !== -1 } );
+							const near = rest[ Math.min( at, rest.length - 1 ) ];
+
+							if( near === undefined || directory.focusRow( near ) === false )
+								directory.focusSearch();
+
+							directory.notice( said );
+						} );
+					};
+
+					const next = function( at ) {
+
+						if( at >= total )
+							return finish();
+
+						keys._apiCall( 'delete', { key : todo[at].key }, function( status, response ) {
+
+							if( status === 200 && response !== null ) {
+
+								gone.push( todo[at].key );
+								wrote = true;
+
+								if( Array.isArray( response.references ) === true )
+									response.references.forEach( function( reference ) { references.push( reference ) } );
+
+								return next( at + 1 );
+							}
+
+							// A key that is not there is gone, whoever deleted it: the server has no code for it
+							if( status === 404 && ( response === null || typeof response !== 'object' || response.code === undefined ) ) {
+								gone.push( todo[at].key );
+								return next( at + 1 );
+							}
+
+							// A request that failed after it wrote part of it: the files hold that part
+							if( response !== null && typeof response === 'object' && response.code === 'keys_unrestored' )
+								wrote = true;
+
+							// The first sentence is the one that says why the rest is left
+							if( why === null )
+								why = Nino.adminUi.api.errorText( status, response, '/_admin/keys/error/delete' );
+
+							// What the server will not delete as things are goes on to the next; anything else is not about this key
+							if( status === 403 || ( status === 400 && response !== null && typeof response === 'object' && response.code === 'keys_system' ) )
+								return next( at + 1 );
+
+							finish();
+						} );
+					};
+
+					next( 0 );
 				},
 			} );
 		},

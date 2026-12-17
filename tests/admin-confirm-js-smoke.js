@@ -361,6 +361,7 @@ console.log('Nino.adminUi.confirm');
 		'/_admin/elements/confirm/image-remove' : 'destructive',
 		'/_admin/elements/confirm/delete' : 'destructive',
 		'/_admin/elements/confirm/delete-many' : 'destructive',
+		'/_admin/keys/confirm/delete-many' : 'destructive',
 		'/_admin/backups/confirm/restore' : 'destructive',
 		'/_admin/routes/confirm/delete-left' : 'destructive',
 		'/_admin/routes/confirm/leaves' : 'destructive',

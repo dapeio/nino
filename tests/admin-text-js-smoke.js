@@ -1774,7 +1774,7 @@ function keysPage( response, options ) {
 	const words = workbenchWords( options.words ?? 'de_DE' );
 	const list = element('div'), form = element('div');
 	const sent = [], told = [], touches = [], editors = [];
-	const handle = { refuse : {}, down : false, hold : false, held : [], listed : 0, scan : { missing : [], alsoUsed : [] }, stored : {} };
+	const handle = { refuse : {}, down : false, hold : false, held : [], queued : [], stepped : undefined, listed : 0, scan : { missing : [], alsoUsed : [] }, stored : {} };
 
 	list.id = 'keys-list';
 	form.id = 'keys-form';
@@ -1847,8 +1847,15 @@ function keysPage( response, options ) {
 
 		// What still names the key, where a test says so: the answer of a server that has nothing to say has no such field
 		if( name === 'delete' ) {
+			// A key of the system is not deleted, and a key that is not there is a 404 with no code, as the real server answers
+			if( payload.key.indexOf('/_nino/') === 0 || payload.key.indexOf('/_admin/') === 0 )
+				return [ 400, { error : 'a key of the system is not deleted', code : 'keys_system', params : [ payload.key ], field : 'key' } ];
+			if( entry( payload.key ) === undefined )
+				return [ 404, { error : 'unknown key' } ];
 			response.keys = response.keys.filter( e => e.key !== payload.key );
-			return [ 200, handle.references === undefined ? {} : { ok : true, references : handle.references } ];
+			// What names the key: one list for every key, or the list a function makes of the key
+			const left = typeof handle.references === 'function' ? handle.references( payload.key ) : handle.references;
+			return [ 200, left === undefined ? {} : { ok : true, references : left } ];
 		}
 
 		if( name === 'create' ) {
@@ -1871,7 +1878,10 @@ function keysPage( response, options ) {
 		const payload = JSON.parse( data.data );
 		sent.push( { endpoint : data.action.replace( 'keys/', '' ), payload : payload } );
 		const answer = () => { const [ status, body ] = serve( data.action, payload ); callback( { status : status, responseJSON : body } ) };
-		if( handle.hold === true && data.action === 'keys/save' )
+		// An endpoint that is stepped answers when the test says so, one request at a time
+		if( handle.stepped !== undefined && handle.stepped === data.action.replace( 'keys/', '' ) )
+			handle.queued.push( answer );
+		else if( handle.hold === true && data.action === 'keys/save' )
 			handle.held.push( () => { handle.hold = false; answer() } );
 		else
 			answer();
@@ -1929,7 +1939,8 @@ function keysPage( response, options ) {
 		lineOf : id => tag( w.listRow( id ), 'small' )[0].textContent,
 		ids : () => rows().map( el => el.dataset.row ),
 		row : key => rows().find( el => el.dataset.row === key ),
-		cells : key => w.row( key ).children.filter( el => el.tagName === 'TD' ),
+		// The box that chooses the row is a cell of its own in front of the cells of the keys
+		cells : key => w.row( key ).children.filter( el => el.tagName === 'TD' && has( el, 'nino-admin-table-select' ) === false ),
 		heads : () => findAll( form, el => el.tagName === 'TH' && el.dataset.key !== undefined ),
 		selects : () => tag( form, 'select' ).filter( el => has( el, 'nino-admin-filterbar-select' ) && has( el, 'nino-admin-table-sortby' ) === false ),
 		search : () => tag( form, 'input' ).find( el => el.type === 'search' ),
@@ -2070,7 +2081,8 @@ const K1 = '/template/page-services/intro/title', K2 = '/template/page-services/
 
 	check( 'a row opens as its own view at its address, under the way back and the name of the row - one link, to the tab by its name', k.hash() === keyAddress('template/page-services') && has( k.form, 'admin-hidden' ) === false && has( k.list, 'admin-hidden' ) === true
 		&& byClass( k.form, 'nino-admin-back-link' ).length === 1 && byClass( k.form, 'nino-admin-back-link' )[0].textContent === F('/_admin/common/label/back-to',W('/_admin/text/label/back-name')) && byClass( k.form, 'nino-admin-contextbar-title' )[0].textContent === 'Leistungen' );
-	check( '...and under it the standard directory - no box to choose rows by - and under the table the bar of the list: the scan beside the main button that makes a key', byClass( k.form, 'nino-admin-directory' ).length === 1 && tag( k.form, 'input' ).filter( el => el.type === 'checkbox' ).length === 0
+	check( '...and under it the standard directory - a box in front of every row to choose it by, named for its key - and under the table the bar of the list: the scan beside the main button that makes a key', byClass( k.form, 'nino-admin-directory' ).length === 1 && k.rows().every( row => tag( row, 'input' )[0]?.type === 'checkbox' )
+		&& tag( k.row( K1 ), 'input' )[0].attributes['aria-label'] === F('/_admin/keys/select/row',placed( vocab('intro'), vocab('title') ))
 		&& byClass( k.form, 'nino-admin-list-actions' ).length === 1 && byClass( k.form, 'nino-admin-btn-primary' ).map( b => b.textContent ).join() === W('/_admin/keys/label/new') && byClass( byClass( k.form, 'nino-admin-list-actions' )[0], 'nino-admin-btn-secondary' )[0].textContent === W('/_admin/keys/label/scan') );
 	check( 'the rows are the keys of the row in the order of its sections - the details of the page first - and of the templates', k.ids().join() === KEYS.join() );
 	check( '...the columns are the name, the section, the text, the format, the limit and the state', k.heads().map( el => el.dataset.key ).join() === 'name,place,text,format,limit,states' );
@@ -3171,6 +3183,288 @@ const DELETE = () => W('/_admin/keys/confirm/delete-title');
 	check( 'after a delete the keys are read again, so that the list says how many are left', lastList( k ) === listed + 1 );
 	fire( byClass( k.form, 'nino-admin-back-link' )[0], 'click' );
 	check( '...the list says one key less on the row that held it', k.lineOf( PAGE ) === F('/_admin/keys/count/keys',9)+ ' · '+ F('/_admin/keys/count/hidden',1) );
+}
+
+// --- delete several: the keys of a table are chosen by their boxes and deleted with one question ---------------------------------------------------------------------
+
+{
+	// the choice of the rows of a table: what a person does with the boxes, the bar and the question
+	const sentence = ( key, ...numbers ) => numbers.reduce( ( said, number ) => said.replace( '%n', () => String( number ) ), W( key ) );
+	const bulk = k => {
+		const box = key => tag( k.row( key ), 'input' )[0];
+		const bar = () => byClass( k.form, 'nino-admin-table-selection' )[0];
+		const button = () => tag( bar(), 'button' )[0];
+		const w = {
+			box : box,
+			bar : bar,
+			button : button,
+			choose : keys => keys.forEach( key => { box( key ).checked = true; fire( box( key ), 'click' ) } ),
+			chosen : () => k.rows().filter( row => tag( row, 'input' )[0].checked === true ).map( row => row.dataset.row ),
+			press : () => fire( button(), 'click', { currentTarget : button() } ),
+			lines : d => findAll( d, el => el.tagName === 'LI' ).map( el => el.textContent ),
+			notices : () => byClass( k.form, 'nino-admin-notice' ).map( n => n.textContent ),
+			deletes : () => k.sent.filter( c => c.endpoint === 'delete' ).map( c => c.payload.key ),
+			lists : () => lastList( k ),
+		};
+		return w;
+	};
+	// Keys of the row "project/shop": none of them is a key of the system
+	const shop = n => {
+		const response = keysResponse();
+		for( let i = 1; i <= n; i++ )
+			response.keys.push( textEntry( '/project/shop/item/n'+ String( i ).padStart( 2, '0' ), { de_DE : 'Wert '+ i, en_US : 'Value '+ i } ) );
+		return response;
+	};
+	const SYSTEM = '/_nino/webpage/services/name';
+
+	// the boxes, the bar and the question
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+
+		check( 'every key of the table has a box in front of it, and the bar of the chosen keys has the deletion in red - the box of a key of the system as well', k.rows().length === KEYS.length && k.rows().every( row => tag( row, 'input' )[0]?.type === 'checkbox' ) && ( b.choose( [ K1 ] ), b.button().textContent === W('/_admin/keys/bulk/delete') && has( b.button(), 'nino-admin-btn-danger' ) ) && W('/_admin/keys/bulk/delete') !== '' );
+		b.choose( [ K2, K3, SYSTEM ] );
+		const before = k.sent.length;
+		b.press();
+		const q = k.dialog();
+		check( 'the deletion asks once, in the destructive weight, with the number of the keys it deletes and their names, and sends nothing before the answer', q !== null && k.sent.length === before && k.titleOf( q ) === W('/_admin/keys/confirm/delete-many-title')
+			&& allText( q ).indexOf( sentence( '/_admin/keys/confirm/delete-many', 3 ) ) !== -1 && W('/_admin/keys/confirm/delete-many').indexOf('%n') !== -1 && tag( q, 'button' ).some( x => x.textContent === W('/_admin/keys/confirm/delete-many-title') && has( x, 'nino-admin-btn-danger' ) ) );
+		check( '...the key of the system is not counted and not named; a line under the names says that it stays, in the singular', b.lines( q ).join('|') === [ K1, K2, K3, sentence( '/_admin/keys/bulk/system-one', 1 ) ].join('|') && W('/_admin/keys/bulk/system-one') !== W('/_admin/keys/bulk/system') );
+		k.answerAsk( W('/_admin/common/label/cancel') );
+		check( 'a No sends nothing, and the keys stay chosen', k.sent.length === before && b.chosen().join() === [ K1, K2, K3, SYSTEM ].sort( ( x, y ) => KEYS.indexOf( x ) - KEYS.indexOf( y ) ).join() && k.ids().length === KEYS.length );
+	}
+
+	// only keys of the system
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+		const sys = KEYS.filter( key => key.indexOf('/_nino/') === 0 );
+
+		b.choose( sys.slice( 0, 2 ) );
+		const before = k.sent.length;
+		b.press();
+		check( 'only keys of the system chosen: no question, nothing sent, and over the table the line that says that they stay', k.dialog() === null && k.sent.length === before && b.notices().join() === sentence( '/_admin/keys/bulk/system', 2 ) );
+		check( '...they stay chosen', b.chosen().length === 2 );
+	}
+
+	// a long choice is cut after ten names
+	{
+		const k = keysRow( 'project/shop', shop( 12 ) );
+		const b = bulk( k );
+		const all = k.ids();
+
+		b.choose( all );
+		b.press();
+		const long = k.dialog();
+		check( 'twelve keys: the question names ten, says how many more there are, and counts all twelve', b.lines( long ).length === 11 && b.lines( long )[0] === all[0] && b.lines( long )[9] === all[9] && b.lines( long )[10] === sentence( '/_admin/keys/confirm/delete-many-more', 2 )
+			&& allText( long ).indexOf( sentence( '/_admin/keys/confirm/delete-many', 12 ) ) !== -1 && W('/_admin/keys/confirm/delete-many-more').indexOf('%n') !== -1 );
+		k.answerAsk( W('/_admin/common/label/cancel') );
+		fire( tag( b.bar(), 'button' ).at(-1), 'click' );
+		b.choose( all.slice( 0, 10 ) );
+		b.press();
+		check( '...ten keys are named in full, with no line of more', b.lines( k.dialog() ).length === 10 && b.lines( k.dialog() ).join().indexOf( sentence( '/_admin/keys/confirm/delete-many-more', 0 ).replace( '0', '' ) ) === -1 );
+		k.answerAsk( W('/_admin/common/label/cancel') );
+	}
+
+	// the run
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+		const lists = b.lists();
+
+		b.choose( [ K1, K2, K4 ] );
+		k.handle.stepped = 'delete';
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'a yes sends the delete of the first key and not a second before it is answered', b.deletes().join() === K1 && k.handle.queued.length === 1 );
+		check( '...the buttons of the bar stand still while it is on its way: a second press asks nothing', tag( b.bar(), 'button' ).every( x => x.disabled === true ) && ( b.press(), k.dialog() === null ) && b.deletes().length === 1 );
+		k.handle.queued.shift()();
+		check( '...the next goes when the first is answered, in the order of the table', b.deletes().join() === [ K1, K2 ].join() && k.handle.queued.length === 1 );
+		k.handle.queued.shift()();
+		k.handle.queued.shift()();
+		check( 'when all went: one sentence with the number, the keys are out of the table, nothing is chosen, and the keys were read once for all', k.told.at(-1) === sentence( '/_admin/keys/msg/deleted-many', 3 ) && k.ids().join() === KEYS.filter( key => [ K1, K2, K4 ].indexOf( key ) === -1 ).join() && b.chosen().length === 0 && b.lists() === lists + 1 );
+		check( '...the shell is told the texts changed once, not for each key', k.touches.join() === 'texts' );
+		check( '...the focus is on the row that took the place of the first that went, and nothing is said over the table', k.h.doc.activeElement === k.row( KEYS[ KEYS.indexOf( K3 ) ] ) && b.notices().length === 0 && has( b.bar(), 'nino-admin-hidden' ) === true );
+	}
+
+	// what still names the keys is said once, for all of them
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+		const tpl = { kind : 'template', name : 'page-services.tpl' }, role = { kind : 'role', name : 'editor' }, other = { kind : 'template', name : 'footer.tpl' };
+
+		k.handle.references = key => ( { [K1] : [ tpl, role ], [K2] : [ tpl ], [K3] : [ other, role ] }[key] ?? [] ).map( r => Object.assign( { field : key }, r ) );
+		b.choose( [ K1, K2, K3 ] );
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		const line = kind => name => F( '/_admin/keys/reference/'+ kind, name );
+		check( 'what the three deletes left that names a key is said once over the table - every place once, in the order the answers gave them, not only what the last answer said', b.notices().join() === F( '/_admin/keys/notice/deleted-many', [ line('template')('page-services.tpl'), line('role')('editor'), line('template')('footer.tpl') ].join(', ') )
+			&& W('/_admin/keys/notice/deleted-many').indexOf('%s') !== -1 && W('/_admin/keys/notice/deleted-many') !== W('/_admin/keys/notice/deleted') );
+		check( '...and the sentence of the whole is said, too', k.told.at(-1) === sentence( '/_admin/keys/msg/deleted-many', 3 ) );
+
+		const none = keysRow( PAGE );
+		const c = bulk( none );
+		none.handle.references = [];
+		c.choose( [ K1, K2 ] );
+		c.press();
+		none.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'deletes that left nothing say nothing over the table', c.notices().length === 0 && none.row( K1 ) === undefined );
+	}
+
+	// one that the server will not delete stays chosen, and the run goes on: the number is the true one
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+
+		k.handle.refuse.delete = [ { key : K2, status : 403, body : { error : 'no', code : 'keys_not_allowed', params : [] } } ];
+		b.choose( [ K1, K2, K3, K4 ] );
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'a 403 is no end of the run: that key is not deleted and the next ones are sent', b.deletes().join() === [ K1, K2, K3, K4 ].join() );
+		check( 'it ends with the number that went - 3 of 4 - over the table, with the sentence of the refusal behind it, and no toast', b.notices().length === 1 && b.notices()[0].indexOf( sentence( '/_admin/keys/msg/deleted-some', 3, 4 ).replace( '%s', '' ) ) === 0 && b.notices()[0].length > sentence( '/_admin/keys/msg/deleted-some', 3, 4 ).length
+			&& k.told.length === 0 );
+		check( '...the table is what the server holds, read once: the three are out, the one it kept is in - and it is the one that stays chosen', k.ids().join() === KEYS.filter( key => [ K1, K3, K4 ].indexOf( key ) === -1 ).join() && b.chosen().join() === K2 && b.lists() === 2 && k.touches.join() === 'texts' );
+	}
+
+	// a key that is gone already is a 404 with no code, and counts as deleted
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+
+		b.choose( [ K1, K2, K3 ] );
+		// Somebody else deleted the second one after the table was read
+		k.response.keys = k.response.keys.filter( e => e.key !== K2 );
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'a key that is not there any more is a 404 with no code: it counts as deleted, the run goes on, and the sentence is the one of the whole', b.deletes().join() === [ K1, K2, K3 ].join() && k.told.at(-1) === sentence( '/_admin/keys/msg/deleted-many', 3 ) && b.notices().length === 0 && k.row( K2 ) === undefined && b.chosen().length === 0 );
+		check( '...and only the two that were deleted here tell the shell', k.touches.join() === 'texts' );
+	}
+
+	// anything else ends the run: the rest is not sent and stays chosen
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+
+		b.choose( [ K1, K2, K3, K4, K5 ] );
+		k.handle.refuse.delete = [ { key : K3, status : 500, body : null } ];
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'a 500 in the middle ends the run: nothing more is sent', b.deletes().join() === [ K1, K2, K3 ].join() );
+		check( '...it says how many went - 2 of 5, not 5 - and why the rest stayed', b.notices().join() === sentence( '/_admin/keys/msg/deleted-some', 2, 5 ).replace( '%s', '(500) '+ W('/_admin/keys/error/delete') ) && W('/_admin/keys/error/delete') !== '' );
+		check( '...the table shows what is left, exactly that stays chosen, the keys are read once, and the bar can be pressed', k.row( K1 ) === undefined && k.row( K2 ) === undefined && b.chosen().join() === [ K3, K4, K5 ].sort( ( x, y ) => KEYS.indexOf( x ) - KEYS.indexOf( y ) ).join() && b.lists() === 2 && tag( b.bar(), 'button' ).every( x => x.disabled === false ) );
+		delete k.handle.refuse.delete;
+		b.press();
+		check( '...a run that ended lets go of the bar: a second run asks its question, for the three that are left', k.dialog() !== null && allText( k.dialog() ).indexOf( sentence( '/_admin/keys/confirm/delete-many', 3 ) ) !== -1 );
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( '...and what is left can be deleted by the next run, which says the notice of the one before it away', b.notices().length === 0 && k.told.at(-1) === sentence( '/_admin/keys/msg/deleted-many', 3 ) && k.row( K3 ) === undefined );
+
+		const odd = keysRow( PAGE );
+		const c = bulk( odd );
+		odd.handle.refuse.delete = [ { key : K1, status : 200, body : null } ];
+		c.choose( [ K1, K2 ] );
+		c.press();
+		odd.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'an answer of 200 that says nothing is no deletion: it ends the run and is not counted', c.deletes().join() === K1 && c.notices()[0]?.indexOf( sentence( '/_admin/keys/msg/deleted-some', 0, 2 ).split('%s')[0] ) === 0 );
+		check( '...both keys are still in the table and chosen, and a second run asks its question for the two', c.chosen().join() === [ K1, K2 ].join() && c.press() === undefined && odd.dialog() !== null && allText( odd.dialog() ).indexOf( sentence( '/_admin/keys/confirm/delete-many', 2 ) ) !== -1 );
+		odd.answerAsk( W('/_admin/common/label/cancel') );
+	}
+
+	// the keys cannot be read after the run
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+
+		b.choose( [ K1, K2 ] );
+		k.handle.down = true;
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'where the keys cannot be read after the run the table is made without the ones that went, and it is said', k.row( K1 ) === undefined && k.row( K2 ) === undefined && k.row( K3 ) !== undefined && k.told.at(-1) === sentence( '/_admin/keys/msg/deleted-many', 2 ) );
+	}
+
+	// one key to delete: the question of the key, and the run of many
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+
+		b.choose( [ K2, SYSTEM ] );
+		b.press();
+		const q = k.dialog();
+		check( 'one key to delete (the other chosen is of the system): the question of the key, not "1 text keys", with the line that the key of the system stays under it', k.titleOf( q ) === W('/_admin/keys/confirm/delete-title') && allText( q ).indexOf( F( '/_admin/keys/confirm/delete', K2 ) ) !== -1
+			&& b.lines( q ).join() === sentence( '/_admin/keys/bulk/system-one', 1 ) );
+		const lists = b.lists();
+		k.answerAsk( W('/_admin/keys/confirm/delete-title') );
+		check( '...it is deleted, the sentence of a deleted key is said, the keys are read once, and the key of the system stays chosen', b.deletes().join() === K2 && k.row( K2 ) === undefined && b.chosen().join() === SYSTEM && k.told.at(-1) === W('/_admin/common/msg/deleted') && b.lists() === lists + 1 && b.notices().length === 0 && k.touches.join() === 'texts' );
+		check( '...and the focus is on the row that took its place', k.h.doc.activeElement === k.row( KEYS[ KEYS.indexOf( K3 ) ] ) );
+	}
+
+	{
+		const k = keysRow( PAGE );
+		const b = bulk( k );
+
+		b.choose( [ K2 ] );
+		b.press();
+		check( 'one key and none of the system: the question of the key has no line under it', b.lines( k.dialog() ).length === 0 );
+		// Somebody else deleted it after the table was read
+		k.response.keys = k.response.keys.filter( e => e.key !== K2 );
+		k.answerAsk( W('/_admin/keys/confirm/delete-title') );
+		check( 'one key that is gone already is a 404 with no code: it counts as deleted - the row goes, the sentence of a deleted key is said, no error stands over the table, and the focus is on the next row', b.deletes().join() === K2 && k.row( K2 ) === undefined && k.told.at(-1) === W('/_admin/common/msg/deleted') && b.notices().length === 0 && k.h.doc.activeElement === k.row( K3 ) );
+
+		const named = keysRow( PAGE );
+		const c = bulk( named );
+		named.handle.references = [ { kind : 'role', name : 'editor', field : K1 } ];
+		c.choose( [ K1 ] );
+		c.press();
+		named.answerAsk( W('/_admin/keys/confirm/delete-title') );
+		check( 'one key that left something that names it: the notice of a deleted key, once, over the table', c.notices().join() === F( '/_admin/keys/notice/deleted', F( '/_admin/keys/reference/role', 'editor' ) ) );
+
+		const failed = keysRow( PAGE );
+		const d = bulk( failed );
+		failed.handle.refuse.delete = [ { key : K1, status : 500, body : null } ];
+		d.choose( [ K1 ] );
+		d.press();
+		failed.answerAsk( W('/_admin/keys/confirm/delete-title') );
+		check( 'one key that the server fails on stays in the table and chosen, and the sentence of the failure stands over it', failed.row( K1 ) !== undefined && d.chosen().join() === K1 && d.notices().join().indexOf( '(500) '+ W('/_admin/keys/error/delete') ) !== -1 );
+		d.press();
+		check( '...and the bar is let go: a second try asks', failed.dialog() !== null && failed.titleOf( failed.dialog() ) === W('/_admin/keys/confirm/delete-title') );
+	}
+
+	// the last keys of the row: the list is what is behind the table
+	{
+		const response = shop( 2 );
+		const k = keysRow( 'project/shop', response );
+		const b = bulk( k );
+
+		k.handle.references = [ { kind : 'role', name : 'editor', field : 'x' } ];
+		b.choose( k.ids() );
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'a run that deletes every key of the row shows the list, which has no such row any more, says what it left over the list, once, and the sentence of the whole', k.listRow( 'project/shop' ) === undefined && has( k.form, 'admin-hidden' ) === true && has( k.list, 'admin-hidden' ) === false && k.hash() === '#text/keys'
+			&& byClass( k.list, 'nino-admin-notice' ).map( n => n.textContent ).join() === F( '/_admin/keys/notice/deleted-many', F( '/_admin/keys/reference/role', 'editor' ) ) && k.told.at(-1) === sentence( '/_admin/keys/msg/deleted-many', 2 ) );
+	}
+
+	// the page the table was on stays where it is
+	{
+		const k = keysRow( 'project/shop', shop( 60 ) );
+		const b = bulk( k );
+
+		fire( byClass( k.form, 'nino-admin-table-step' )[1], 'click' );
+		const ids = k.ids();
+		b.choose( ids.slice( 0, 2 ) );
+		b.press();
+		k.answerAsk( W('/_admin/keys/confirm/delete-many-title') );
+		check( 'the table is drawn where it stood: on the page the chosen keys were on, with the next key of it in focus', ids.length === 10 && k.ids().length === 8 && k.ids()[0] === ids[2] && k.h.doc.activeElement === k.row( ids[2] ) );
+	}
+
+	// the words, in both languages
+	{
+		const keysOfRun = [ 'confirm/delete-many', 'confirm/delete-many-title', 'confirm/delete-many-more', 'select/page', 'select/row', 'bulk/delete', 'bulk/system', 'bulk/system-one', 'msg/deleted-many', 'msg/deleted-some', 'error/delete', 'notice/deleted-many' ];
+		[ 'de_DE', 'en_US' ].forEach( locale => {
+			const words = workbenchWords( locale );
+			check( locale+ ': every word of the deletion of several keys is there, and the numbers and names have their places', keysOfRun.every( key => typeof words['/_admin/keys/'+ key] === 'string' && words['/_admin/keys/'+ key] !== '' )
+				&& words['/_admin/keys/confirm/delete-many'].indexOf('%n') !== -1 && words['/_admin/keys/confirm/delete-many-more'].indexOf('%n') !== -1 && words['/_admin/keys/bulk/system'].indexOf('%n') !== -1
+				&& words['/_admin/keys/msg/deleted-some'].split('%n').length === 3 && words['/_admin/keys/msg/deleted-some'].indexOf('%s') !== -1 && words['/_admin/keys/select/row'].indexOf('%s') !== -1 );
+		} );
+	}
 }
 
 // --- rename: a dialog over the record, at its own address -------------------------------------------------------------------------------------------------------
