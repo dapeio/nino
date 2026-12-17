@@ -29,6 +29,8 @@ const { check, done, load, documentOf, element, findAll, fire, markupWrites, sou
 const hasClass = ( el, name ) => String( el.className ).split(/\s+/).indexOf( name ) !== -1;
 const tag = ( root, name ) => findAll( root, el => el.tagName === name.toUpperCase() );
 const byClass = ( root, name ) => findAll( root, el => hasClass( el, name ) );
+// The sentence of the card of an empty list: the box's own text, beside the icon and a title
+const sentenceOf = root => byClass( root, 'nino-admin-empty' )[0].textContent;
 
 function world( extra, window ) {
 
@@ -459,7 +461,21 @@ function directoryOver( extra, windowExtra ) {
 	unsorted.setRows( ROWS.slice( 0, 3 ) );
 	check( '...a directory none of whose columns is sorted has the search alone, and no button for selects it has not', ( () => { const only = byClass( unsorted.el, 'nino-admin-table-toolbar' )[0]; return only.children.length === 1 && only.children[0].tagName === 'INPUT' && only.dataset.collapsible === undefined } )() );
 	directory.setRows( [] );
-	check( 'a directory with no rows says that there are none, in the sentence of the caller', byClass( mount, 'nino-admin-empty' )[0].textContent === 'none' );
+	check( 'a directory with no rows says that there are none, in the sentence of the caller', sentenceOf( mount ) === 'none' );
+	{
+		const iconed = element('div');
+		const card = w.ui.directory( { mount : iconed, columns : [ { key : 'name', label : 'Name' } ], rowKey : 'key', rows : [], emptyIcon : 'mail', labels : { search : 'Search', empty : 'none', emptyTitle : 'Nothing', noMatch : 'no match' } } );
+		const drawn = svg => JSON.stringify( svg.children.map( part => [ part.tagName, part.attributes ] ) );
+		const svgOf = box => findAll( box, el => el.tagName === 'SVG' )[0];
+		const box = () => byClass( iconed, 'nino-admin-empty' )[0];
+
+		check( 'a directory hands the icon and the title of its empty list to the table: the card has them, and the sentence of the caller', drawn( svgOf( box() ) ) === drawn( w.ui.icon('mail') ) && byClass( box(), 'nino-admin-none-title' )[0].textContent === 'Nothing' && sentenceOf( iconed ) === 'none' );
+
+		card.setRows( ROWS.slice( 0, 3 ) );
+		card.setRows( [] );
+
+		check( '...and keeps them where rows come in and are taken away', drawn( svgOf( box() ) ) === drawn( w.ui.icon('mail') ) && byClass( box(), 'nino-admin-none-title' ).length === 1 );
+	}
 }
 
 
@@ -563,12 +579,12 @@ function cardsOver( extra ) {
 	// The states are the table's: nothing yet, nothing found, loading, a failed load
 	const { mount, directory } = cardsOver();
 	directory.setRows( [] );
-	check( 'cards with no rows say that there are none, in the sentence of the caller, and draw no card', byClass( mount, 'nino-admin-empty' )[0].textContent === 'None yet.' && hasClass( byClass( mount, 'nino-admin-table-scroll' )[0], 'nino-admin-hidden' ) );
+	check( 'cards with no rows say that there are none, in the sentence of the caller, and draw no card', sentenceOf( mount ) === 'None yet.' && hasClass( byClass( mount, 'nino-admin-table-scroll' )[0], 'nino-admin-hidden' ) );
 	directory.setRows( ROWS );
 	const search = findAll( mount, el => el.tagName === 'INPUT' && el.type === 'search' )[0];
 	search.value = 'no such row';
 	fire( search, 'input' );
-	check( '...and a search that finds none says so, and the cards are gone with the rows', byClass( mount, 'nino-admin-empty' )[0].textContent === 'No match.' && shown( mount ).length === 0 );
+	check( '...and a search that finds none says so, and the cards are gone with the rows', sentenceOf( mount ) === 'No match.' && shown( mount ).length === 0 );
 	directory.loading( 'Loading ...' );
 	check( '...loading is a sentence in place of the cards', byClass( mount, 'nino-admin-loading' )[0].textContent === 'Loading ...' && tag( mount, 'table' ).length === 0 );
 }
@@ -920,7 +936,7 @@ function cardsOver( extra ) {
 	check( '...and setRows() replaces it with the rows, which are no longer busy', shown( none.mount ).length === 3 && byClass( none.mount, 'nino-admin-loading' ).length === 0 && body( none.mount ).attributes['aria-busy'] === undefined );
 
 	const empty = make( { rows : [] } );
-	check( 'rows : [] is a directory with nothing in it: the sentence for that, not loading', byClass( empty.mount, 'nino-admin-empty' )[0].textContent === 'None yet.' && byClass( empty.mount, 'nino-admin-loading' ).length === 0 && body( empty.mount ).attributes['aria-busy'] === undefined );
+	check( 'rows : [] is a directory with nothing in it: the sentence for that, not loading', sentenceOf( empty.mount ) === 'None yet.' && byClass( empty.mount, 'nino-admin-loading' ).length === 0 && body( empty.mount ).attributes['aria-busy'] === undefined );
 
 	const some = make( { rows : ROWS.slice( 0, 5 ) } );
 	check( 'rows given with the call are drawn as a setRows() straight after it would draw them', shown( some.mount ).length === 5 && some.handle.rows().length === 5 );

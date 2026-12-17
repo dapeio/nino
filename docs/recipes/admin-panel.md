@@ -1096,7 +1096,7 @@ const back = Nino.adminUi.resetButton( Nino.adminUi.format( Nino.adminUi.text('/
 nameRow.appendChild( back );
 ```
 
-The names of the set are `align-center`, `align-center-horizontal`, `align-center-vertical`, `align-end-horizontal`, `align-end-vertical`, `align-horizontal-space-between`, `align-justify`, `align-left`, `align-right`, `align-start-horizontal`, `align-start-vertical`, `arrow-down`, `arrow-left`, `arrow-left-right`, `arrow-right`, `arrow-up`, `brackets`, `calendar`, `calendar-plus`, `check`, `chevron-down`, `chevron-left`, `chevron-right`, `chevron-up`, `chevrons-left`, `chevrons-right`, `circle-help`, `clipboard-copy`, `clipboard-paste`, `clock`, `code`, `columns-3`, `contact`, `cookie`, `copy`, `database`, `ellipsis`, `external-link`, `eye`, `eye-off`, `film`, `gauge`, `grid-3x3`, `hand`, `heading`, `image`, `images`, `layout-grid`, `list`, `lock`, `mail`, `menu`, `monitor`, `mouse-pointer-click`, `move-horizontal`, `music`, `newspaper`, `panel-bottom`, `panel-top`, `panels-top-left`, `pencil`, `play`, `plus`, `quote`, `rectangle-horizontal`, `redo-2`, `refresh-cw`, `repeat`, `rotate-ccw`, `rows-2`, `rss`, `search`, `settings-2`, `share-2`, `sliders-horizontal`, `smartphone`, `square`, `square-split-horizontal`, `stretch-horizontal`, `stretch-vertical`, `sun-moon`, `table`, `tablet`, `text`, `text-cursor-input`, `timer`, `trash-2`, `triangle-alert`, `undo-2` and `x`: Lucide 0.577.0, spelled as Lucide
+The names of the set are `align-center`, `align-center-horizontal`, `align-center-vertical`, `align-end-horizontal`, `align-end-vertical`, `align-horizontal-space-between`, `align-justify`, `align-left`, `align-right`, `align-start-horizontal`, `align-start-vertical`, `arrow-down`, `arrow-left`, `arrow-left-right`, `arrow-right`, `arrow-up`, `brackets`, `calendar`, `calendar-plus`, `check`, `chevron-down`, `chevron-left`, `chevron-right`, `chevron-up`, `chevrons-left`, `chevrons-right`, `circle-help`, `clipboard-copy`, `clipboard-paste`, `clock`, `code`, `columns-3`, `contact`, `cookie`, `copy`, `database`, `ellipsis`, `external-link`, `eye`, `eye-off`, `film`, `gauge`, `grid-3x3`, `hand`, `heading`, `image`, `images`, `inbox`, `layout-grid`, `list`, `lock`, `mail`, `menu`, `monitor`, `mouse-pointer-click`, `move-horizontal`, `music`, `newspaper`, `panel-bottom`, `panel-top`, `panels-top-left`, `pencil`, `play`, `plus`, `quote`, `rectangle-horizontal`, `redo-2`, `refresh-cw`, `repeat`, `rotate-ccw`, `rows-2`, `rss`, `search`, `settings-2`, `share-2`, `sliders-horizontal`, `smartphone`, `square`, `square-split-horizontal`, `stretch-horizontal`, `stretch-vertical`, `sun-moon`, `table`, `tablet`, `text`, `text-cursor-input`, `timer`, `trash-2`, `triangle-alert`, `undo-2` and `x`: Lucide 0.577.0, spelled as Lucide
 spells them, in the `ICONS` table of `_admin/assets/Nino.admin.js`; `\Nino\Components::ICONS`
 is the same list for the schema of a component, and a test holds the two together. Another icon is
 added to both, to the table as a string for a path and `[ tag, attributes ]` for any other
@@ -1772,7 +1772,7 @@ Reach for an existing class first; only invent one when no role fits.
 | A colour as a hex code, a picker and its contrast against another colour | `.nino-admin-color` via `Nino.adminUi.color()` |
 | Explanatory text beside a thing; the lead of a step of the setup wizard | `.nino-admin-hint`, `.nino-admin-hint-lead` (for the wizard alone); `Nino.adminUi.hint( text, kind )` builds the line |
 | Something needs attention until it is fixed - failing mail, untranslated texts, maintenance on | `.nino-admin-notice` via `Nino.adminUi.notice( message, { href, label } )`; a link only for a `#panel` href, the text always as text |
-| Nothing here yet (a list without entries, a scan that found nothing) | `.nino-admin-empty` via `Nino.adminUi.emptyState( text, action )` |
+| Nothing here yet (a list without entries, a scan that found nothing) | `.nino-admin-empty` via `Nino.adminUi.emptyState( text, action, { icon, title } )` |
 | Error text | `.nino-admin-error` |
 
 The bar, the toast and the way back of a form, in the three calls the Routes and Navigations panels make:
@@ -1891,7 +1891,7 @@ A directory that does not start at the head of its screen but under a part of it
 
 ### Lists, filters and tabs
 
-`list()` draws the groups and short directories of a panel, `table()` its directories, `filterBar()` and `chip()` what narrows a list, `emptyState()` the box of an empty one and `tabs()` the second level of tabs of a view. None of them owns a word.
+`list()` draws the groups and short directories of a panel, `table()` its directories, `filterBar()` and `chip()` what narrows a list, `emptyState()` the card of an empty one (an icon in a circle, a title where there is one, the sentence, the button of the next step where there is one; `table()` and `directory()` take its title as `labels.emptyTitle` and its icon as `emptyIcon`) and `tabs()` the second level of tabs of a view. None of them owns a word.
 
 ```js
 // A group of rows: the title of the group, rows that open, at most three small actions at the end of a row
@@ -1925,8 +1925,8 @@ mount.appendChild( Nino.adminUi.filterBar( { search : { label : 'Search texts', 
 // The same bar for a list that is no table, cards say: a select of the kind left of the search, which the table's `filter` is made of
 mount.appendChild( Nino.adminUi.filterBar( { filter : { options : [ { value : '', label : 'All themes' }, { value : 'own', label : 'Own themes' } ], value : kind, label : 'Kind of theme', onChange : function( value ) { kind = value; draw() } }, search : { label : 'Search themes', onInput : function( query ) { find( query ) } } } ).el );
 
-// A box for what is not there yet, with the button that makes the first
-mount.appendChild( Nino.adminUi.emptyState( 'No redirects yet.', Nino.adminUi.button( 'New redirect', create, { kind : 'primary' } ) ) );
+// A card for what is not there yet, with the button that makes the first
+mount.appendChild( Nino.adminUi.emptyState( 'Redirects send a visitor from one address to another.', Nino.adminUi.button( 'New redirect', create, { kind : 'primary' } ), { icon : 'share-2', title : 'No redirects yet' } ) );
 
 // The second level of tabs: arrow keys, Home and End, one tab stop; a tab may bring its pane
 const strip = Nino.adminUi.tabs( [ { key : 'one', label : 'Description', panel : about }, { key : 'two', label : 'Settings', panel : settings } ], { onSelect : function( key ) { remember( key ) } } );

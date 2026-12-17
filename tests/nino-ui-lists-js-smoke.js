@@ -15,6 +15,36 @@ const { check, done, load, source, element, findAll, fire, fills, documentOf } =
 
 const mount = element('div');
 const sandbox = { console : console, document : documentOf( mount ) };
+
+// The stand-in keeps the text of an element as a field beside its children. In a browser the text written into an element is its one
+// text node: writing it takes every child away, and a child appended after it stands after the sentence. The elements of this
+// suite's document note both - wiped, where text is written over children, and appended, the children that came in by appendChild()
+// after the text - so that a card of an empty list that a browser would draw as the sentence alone, or with its title under the
+// sentence, is red here too
+{
+	const create = sandbox.document.createElement;
+	sandbox.document.createElement = function( tag ) {
+		const el = create( tag );
+		let text = '';
+		el.wiped = false;
+		el.appended = [];
+		Object.defineProperty( el, 'textContent', {
+			get : function() { return text },
+			set : function( value ) {
+				if( el.children.length > 0 )
+					el.wiped = true;
+				text = String( value );
+			},
+		} );
+		const append = el.appendChild;
+		el.appendChild = function( child ) {
+			if( text !== '' )
+				el.appended.push( child );
+			return append.call( el, child );
+		};
+		return el;
+	};
+}
 sandbox.window = sandbox;
 sandbox.Nino = { content : { getText : function( key ) { return fills( '_admin/text/en_US.php' )[key] ?? '' } } };
 load( '_admin/assets/Nino.admin.js', vm.createContext( sandbox ) );
@@ -98,9 +128,31 @@ check( 'the actions stand outside the target, so a press on one is not a press o
 const lone = adminUi.emptyState( 'Nothing' );
 const made = adminUi.button( 'New', null, { kind : 'primary' } );
 const guided = adminUi.emptyState( 'Nothing', made );
+const titled = adminUi.emptyState( 'Nothing', undefined, { icon : 'mail', title : 'Empty' } );
+const sentence = adminUi.emptyState( 'Nothing', undefined, { icon : false } );
 
-check( 'an empty state is a sentence, and with a next step the sentence and its button',
-	lone.className === 'nino-admin-empty' && lone.textContent === 'Nothing' && guided.className.includes('nino-admin-empty') && guided.children.length === 2 && guided.children[1] === made );
+// What an icon draws, as the attributes of its parts: two icons are the same drawing where these are equal
+function drawing( svg ) {
+	return JSON.stringify( svg.children.map( function( part ) { return [ part.tagName, part.attributes ] } ) );
+}
+
+function iconOf( box ) {
+	return all( box, 'span', 'nino-admin-none-icon' )[0];
+}
+
+check( 'an empty state is one box that holds a sentence: a div of the class, the sentence as its text, and no title where none was given',
+	lone.tagName === 'DIV' && lone.className === 'nino-admin-empty' && lone.textContent === 'Nothing' && all( lone, 'div', 'nino-admin-none-title' ).length === 0 );
+check( 'with a next step the box has the class of that form, says its sentence and ends in the button',
+	guided.textContent === 'Nothing' && guided.tagName === 'DIV' && guided.className.split(/\s+/).includes('nino-admin-empty') && guided.className.split(/\s+/).includes('nino-admin-empty--action') && guided.children[guided.children.length - 1] === made && lone.className.includes('--action') === false );
+check( 'the box has an icon in a circle, hidden from a screen reader, and it is the inbox where none is asked for',
+	iconOf( lone ) !== undefined && iconOf( lone ).getAttribute('aria-hidden') === 'true' && iconOf( lone ).children.length === 1 && iconOf( lone ).children[0].tagName === 'SVG' && drawing( iconOf( lone ).children[0] ) === drawing( adminUi.icon('inbox') ) && drawing( adminUi.icon('inbox') ) !== drawing( adminUi.icon('mail') ) );
+check( 'the icon that is asked for is the one drawn, and the title follows it',
+	drawing( iconOf( titled ).children[0] ) === drawing( adminUi.icon('mail') ) && titled.children.map( function( el ) { return el.className } ).join() === 'nino-admin-none-icon,nino-admin-none-title' && all( titled, 'div', 'nino-admin-none-title' )[0].textContent === 'Empty' );
+check( 'the sentence is written into the box before the icon and the title go in, and they stand before it: only the button comes after the sentence',
+	[ lone, guided, titled, sentence ].every( function( box ) { return box.wiped === false } ) && lone.appended.length === 0 && titled.appended.length === 0 && guided.appended.length === 1 && guided.appended[0] === made );
+check( 'an icon that is false leaves the circle out, and the sentence stays', iconOf( sentence ) === undefined && sentence.textContent === 'Nothing' );
+check( 'no class inside the box carries the name of the box - a script that looks for the box by a part of its class finds the box alone',
+	[ lone, guided, titled, sentence ].every( function( box ) { return findAll( box, function( el ) { return el !== box && String( el.className ).includes('nino-admin-empty') } ).length === 0 } ) );
 
 // --- chip() and filterBar() ---------------------------------------------------------------------------------
 
@@ -189,7 +241,7 @@ adminUi.table( {
 
 const body = function() { return all( table, 'tbody' )[0].children };
 const field = all( table, 'input' )[0];
-const empty = all( table, 'p', 'nino-admin-empty' )[0];
+const empty = function() { return all( table, 'div', 'nino-admin-empty' )[0] };
 
 check( 'a table with a search has the field over the full width, and the rows under it', all( table, 'div', 'nino-admin-table-toolbar--wide' ).length === 1 && field.type === 'search' && body().length === 3 );
 check( 'the column of the actions has no head and no sort button, the labelled ones have both',
@@ -206,7 +258,7 @@ check( 'the search keeps the rows that match and draws only those, with no reque
 field.value = 'zzz';
 fire( field, 'input' );
 check( 'a search that finds nothing shows the empty state of the table with the word for it, and no rows',
-	body().length === 0 && empty.textContent === 'No hit' && empty.classList.contains('nino-admin-hidden') === false );
+	body().length === 0 && empty().textContent === 'No hit' && empty().classList.contains('nino-admin-hidden') === false );
 
 field.value = '';
 fire( field, 'input' );
@@ -239,6 +291,59 @@ fire( field2, 'input' );
 check( 'what is typed is told to the caller, so that a table drawn again can be given it back', typedInto.join() === 'bet' && body2().length === 1 && body2()[0].dataset.row === 'b' );
 check( 'a row that opens has the chevron the screen reader skips, in the last cell',
 	all( body2()[0], 'span', 'nino-admin-row-chev' ).length === 1 && all( body2()[0], 'span', 'nino-admin-row-chev' )[0].getAttribute('aria-hidden') === 'true' );
+
+// --- table(): the card of an empty list keeps its icon where the table is redrawn ---------------------------------
+
+{
+	const third = element('div');
+	const shown = adminUi.table( {
+		mount : third, search : true, rowKey : 'key', emptyIcon : 'mail',
+		columns : [ { key : 'name', label : 'Name', type : 'string' } ],
+		rows : [],
+		labels : { search : 'Search', empty : 'Nothing yet', emptyTitle : 'Empty', noMatch : 'No hit' },
+	} );
+	const card = function() { return all( third, 'div', 'nino-admin-empty' ) };
+	const hasIcon = function() { return card().length === 1 && iconOf( card()[0] ) !== undefined && drawing( iconOf( card()[0] ).children[0] ) === drawing( adminUi.icon('mail') ) };
+	const titleOf = function() { return all( card()[0], 'div', 'nino-admin-none-title' ).map( function( el ) { return el.textContent } ).join() };
+	const textOf = function() { return card()[0].wiped === false && card()[0].appended.length === 0 ? card()[0].textContent : '' };
+	const hidden = function() { return card()[0].classList.contains('nino-admin-hidden') };
+
+	check( 'a table with no rows is the card with the icon that was given, the title and the sentence', hasIcon() && titleOf() === 'Empty' && textOf() === 'Nothing yet' && hidden() === false );
+
+	shown.setRows( [] );
+	shown.setRows( [] );
+
+	check( 'a table redrawn with no rows has the card with its icon and its title - the sentence is no text written over the card', hasIcon() && titleOf() === 'Empty' && textOf() === 'Nothing yet' );
+
+	const typed = all( third, 'input' )[0];
+	typed.value = 'zzz';
+	fire( typed, 'input' );
+
+	check( 'a search over no rows finds nothing to search and says the same as before: the icon and the title', hasIcon() && titleOf() === 'Empty' && textOf() === 'Nothing yet' );
+
+	typed.value = '';
+	fire( typed, 'input' );
+	shown.setRows( [ { key : 'a', name : 'Alpha' }, { key : 'b', name : 'Beta' } ] );
+
+	check( 'with rows the card is hidden', hidden() === true );
+
+	typed.value = 'zzz';
+	fire( typed, 'input' );
+
+	check( 'a search that finds nothing among rows is the card with the sentence alone: no icon, no title', card().length === 1 && iconOf( card()[0] ) === undefined && card()[0].children.length === 0 && textOf() === 'No hit' && hidden() === false );
+
+	typed.value = '';
+	fire( typed, 'input' );
+	shown.setRows( [] );
+
+	check( 'and with the rows taken away the icon and the title are back', hasIcon() && titleOf() === 'Empty' && textOf() === 'Nothing yet' && hidden() === false );
+
+	const plain = element('div');
+	adminUi.table( { mount : plain, rowKey : 'key', columns : [ { key : 'name', label : 'Name', type : 'string' } ], rows : [], labels : { empty : 'Nothing yet' } } );
+	const lone = all( plain, 'div', 'nino-admin-empty' )[0];
+
+	check( 'a table that is given no icon and no title has the inbox and no title', drawing( iconOf( lone ).children[0] ) === drawing( adminUi.icon('inbox') ) && all( lone, 'div', 'nino-admin-none-title' ).length === 0 );
+}
 
 // --- cards() --------------------------------------------------------------------------------------------
 

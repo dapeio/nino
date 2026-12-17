@@ -158,6 +158,7 @@
 		heading : [ 'M6 12h12', 'M6 20V4', 'M18 20V4' ],
 		image : [ [ 'rect', { width : '18', height : '18', x : '3', y : '3', rx : '2', ry : '2' } ], [ 'circle', { cx : '9', cy : '9', r : '2' } ], 'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21' ],
 		images : [ 'm22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16', 'M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2', [ 'circle', { cx : '13', cy : '7', r : '1', fill : 'currentColor' } ], [ 'rect', { x : '8', y : '2', width : '14', height : '14', rx : '2' } ] ],
+		inbox : [ [ 'polyline', { points : '22 12 16 12 14 15 10 15 8 12 2 12' } ], 'M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z' ],
 		'layout-grid' : [ [ 'rect', { width : '7', height : '7', x : '3', y : '3', rx : '1' } ], [ 'rect', { width : '7', height : '7', x : '14', y : '3', rx : '1' } ], [ 'rect', { width : '7', height : '7', x : '14', y : '14', rx : '1' } ], [ 'rect', { width : '7', height : '7', x : '3', y : '14', rx : '1' } ] ],
 		list : [ 'M3 5h.01', 'M3 12h.01', 'M3 19h.01', 'M8 5h13', 'M8 12h13', 'M8 19h13' ],
 		lock : [ [ 'rect', { width : '18', height : '11', x : '3', y : '11', rx : '2', ry : '2' } ], 'M7 11V7a5 5 0 0 1 10 0v4' ],
@@ -899,29 +900,49 @@
 
 		/**
 		 *	The one way a panel says "nothing here yet": a list without entries,
-		 *	a table without rows, a scan that found nothing. One sentence and,
+		 *	a table without rows, a scan that found nothing. A quiet card: an icon
+		 *	in a tinted circle, a title where the panel has one, one sentence and,
 		 *	where there is a next step, the button that takes it - the one that
 		 *	makes the first entry. Owns no strings - the caller says what is
 		 *	missing, in the interface language
 		 *
 		 *	@param		{string}		message
 		 *	@param		{Element}		[action]				The button that creates the first entry, made by button()
+		 *	@param		{Object}		[options]				{ icon, title } - icon the name of an icon of ICONS ('inbox' where none is given; false leaves the icon out, for a card that says a search found nothing), title a short line over the sentence. A screen reader reads the title and the sentence; the icon is decoration
 		 *
-		 *	@return		{Element}										A <p> for the sentence alone, a <div> that holds the sentence and the button
+		 *	@return		{Element}										A <div class="nino-admin-empty"> whose own text is the sentence, with the icon and the title before it and the button after it
 		 */
-		emptyState : function( message, action ) {
+		emptyState : function( message, action, options ) {
 
-			if( action === undefined || action === null ) {
-				const empty = dc.createElement('p');
-				empty.className = 'nino-admin-empty';
-				empty.textContent = message;
-				return empty;
-			}
+			options = options || {};
 
 			const box = dc.createElement('div');
-			box.className = 'nino-admin-empty nino-admin-empty--action';
-			box.appendChild( Nino.adminUi.el( 'p', '', message ) );
-			box.appendChild( action );
+			box.className = 'nino-admin-empty';
+
+			// The sentence is the box's own text, so that the text of a box that has no title is the sentence alone; the icon and the
+			// title go in before it. Writing the text of the box a second time would take them away: a box that must say something else is made anew
+			box.textContent = message;
+
+			const sentence = box.firstChild;
+
+			if( action !== undefined && action !== null )
+				box.classList.add('nino-admin-empty--action');
+
+			// The classes inside the box do not carry the name of the box: a script that looks for the box by a part of its class finds the box alone
+			if( options.icon !== false ) {
+				const circle = dc.createElement('span');
+				circle.className = 'nino-admin-none-icon';
+				circle.setAttribute( 'aria-hidden', 'true' );
+				circle.appendChild( Nino.adminUi.icon( typeof options.icon === 'string' && options.icon !== '' ? options.icon : 'inbox', { size : 24 } ) );
+				box.insertBefore( circle, sentence );
+			}
+
+			if( typeof options.title === 'string' && options.title !== '' )
+				box.insertBefore( Nino.adminUi.el( 'div', 'nino-admin-none-title', options.title ), sentence );
+
+			if( action !== undefined && action !== null )
+				box.appendChild( action );
+
 			return box;
 		},
 
@@ -7145,7 +7166,11 @@
 		 *																					{ prev, next, pageSize }, the three names the
 		 *																					pager's glyphs carry; each falls back to
 		 *																					/_admin/common/label/prevpage, -/nextpage and
-		 *																					-/perpage
+		 *																					-/perpage - and `emptyTitle`, the title of the
+		 *																					card of a list that has no rows (see emptyState())
+		 *	@param		{string}		[options.emptyIcon]		The icon of the card of a list that has no rows, a name of ICONS ('inbox' by
+		 *																					default). The card of a search or a filter that finds nothing, where there are rows, is the
+		 *																					sentence alone: no icon, no title
 		 *	@param		{boolean}		[options.search]			True for the search of a directory: the field takes the full width over the table
 		 *																					and filters the rows that are drawn, in the browser, with no request. Left out,
 		 *																					the field is the short one it always was. Either way it reads the columns' values
@@ -7625,7 +7650,13 @@
 				mount.appendChild( tiles );
 			}
 
-			const empty = Nino.adminUi.emptyState( labels.empty || '' );
+			// The card that says the list is empty. It is built anew, not written into, where what it says changes between "nothing here
+			// yet" (the icon, the title where there is one) and "nothing matched" (the sentence alone): setting its text would take the icon away
+			const emptyCard = function( matchless, text ) {
+				return Nino.adminUi.emptyState( text, undefined, matchless === true ? { icon : false } : { icon : options.emptyIcon, title : labels.emptyTitle } );
+			};
+			let empty = emptyCard( false, labels.empty || '' );
+			let emptyKey = '0'+ ( labels.empty || '' );
 			mount.appendChild( empty );
 
 			// --- pager ------------------------------------------------
@@ -7899,9 +7930,17 @@
 				// "nothing here yet" and "nothing matched" are different facts
 				// and read differently in every language, so the caller
 				// supplies both rather than one doing duty for the other
-				empty.textContent = ( rows.length > 0 && query !== '' )
+				const emptyText = ( rows.length > 0 && query !== '' )
 					? ( labels.noMatch || labels.empty || '' )
 					: ( labels.empty || '' );
+
+				if( emptyKey !== ( rows.length > 0 ? '1' : '0' )+ emptyText ) {
+					emptyKey = ( rows.length > 0 ? '1' : '0' )+ emptyText;
+
+					const fresh = emptyCard( rows.length > 0, emptyText );
+					empty.replaceWith( fresh );
+					empty = fresh;
+				}
 
 				// A range and a page count read the same in every language
 				range.textContent = view.total === 0
@@ -8510,7 +8549,8 @@
 		 *	@param		{Array}			[options.rows]			The rows it starts with, as setRows() takes them: `rows : []` is a directory with nothing in it and says "empty"; without the option it says that it is loading (labels.loading) until setRows() or fail() is called
 		 *	@param		{Array}			options.columns			As of table() - with `cell` for a kind of cell, and `primary` and `narrow` for what a column is in a card
 		 *	@param		{string}		options.rowKey			The property that is a row's identity (a string)
-		 *	@param		{Object}		options.labels			{ search, empty, noMatch, filter, loading, range, prev, next, pageSize, sortBy, sortNone, sortUp, sortDown } - the words; the last four are the select of a card, "%s" in the two of the direction is the name of the column
+		 *	@param		{Object}		options.labels			{ search, empty, emptyTitle, noMatch, filter, loading, range, prev, next, pageSize, sortBy, sortNone, sortUp, sortDown } - the words; the last four are the select of a card, "%s" in the two of the direction is the name of the column
+		 *	@param		{string}		[options.emptyIcon]	See table()
 		 *	@param		{Object}		[options.category]	{ id, label, value, options : [ { value, label } ], match( row, value ) } - the first select, left of the search; its first option is "all" - and match() is asked with the value of that option too, which is '' unless the caller gives another: it answers true for it
 		 *	@param		{Array}			[options.filters]		[ { id, label, value, options, match( row, value ) } ] - the selects after the search, in the order given; the first option of each is "all"
 		 *	@param		{Object}		[options.state]			What the directory starts as, for one that is drawn anew: { query, sort, page, pageSize, category, filters : { id : value } } and, with `views`, view
@@ -8623,6 +8663,7 @@
 					rows : rows,
 					rowKey : options.rowKey,
 					labels : Object.assign( { range : Nino.adminUi.text('/_admin/common/table/range') }, labels ),
+					emptyIcon : options.emptyIcon,
 					search : true,
 					cards : true,
 					searchText : options.searchText,

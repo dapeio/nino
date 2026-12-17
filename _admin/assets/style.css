@@ -653,22 +653,53 @@ a {
 
 /* Nothing to list yet - the one way every panel says so, where a list, a
    table or a scan result would otherwise stand (Nino.adminUi.emptyState()).
-   A quiet dashed frame rather than a bare line or a red note: an empty
-   collection is a state, not an error, and it should look the same on the
-   dashboard, in a panel and on a tab. */
-:where(.nino-admin) .nino-admin-empty--action > p {
-	margin: 0 0 var(--nino-admin-space-5);
-}
-
+   A quiet card, the ground and the shadow of a fieldset: an icon in a tinted
+   circle, a title where the panel has one, one sentence in the colour of the
+   secondary text. An empty collection is a state, not an error, and it should
+   look the same on the dashboard, in a panel and on a tab. The classes inside
+   the box do not carry the name of the box: a script finds the box by it. */
 :where(.nino-admin) .nino-admin-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--nino-admin-space-3);
 	margin: var(--nino-admin-space-3) 0 var(--nino-admin-space-6);
-	padding: var(--nino-admin-space-6) var(--nino-admin-space-6);
-	border: 1px dashed var(--editor-border);
+	padding: var(--nino-admin-space-8) var(--nino-admin-space-6);
+	border: 1px solid var(--editor-border);
 	border-radius: var(--editor-radius);
+	background: var(--editor-bg-grouped);
+	box-shadow: var(--editor-shadow-sm);
 	color: var(--editor-text-secondary);
 	font-size: var(--nino-admin-text-sm);
 	line-height: 1.5;
 	text-align: center;
+}
+
+/* The circle is a layout size, as a width is: the 24 px icon with room around it. The ink is the blue of the
+   workbench on its own tint, held to 3 : 1 in both schemes by tests/admin-guide-smoke.php */
+:where(.nino-admin) .nino-admin-none-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 3rem;
+	height: 3rem;
+	margin-bottom: var(--nino-admin-space-1);
+	border-radius: var(--nino-admin-radius-pill);
+	background: var(--editor-blue-soft);
+	color: var(--editor-blue);
+}
+
+:where(.nino-admin) .nino-admin-none-title {
+	margin: 0;
+	color: var(--editor-text);
+	font-size: var(--nino-admin-text-md);
+	font-weight: var(--nino-admin-weight-strong);
+	line-height: 1.3;
+}
+
+:where(.nino-admin) .nino-admin-empty--action > :last-child {
+	margin-top: var(--nino-admin-space-2);
 }
 
 /* Something needs attention and stays until it is dealt with - a failing

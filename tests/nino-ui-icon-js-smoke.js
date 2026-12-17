@@ -52,6 +52,9 @@ const CATALOGUE = [ 'square-split-horizontal', 'timer', 'play', 'text-cursor-inp
 // The ones a feature that keeps dates and feeds names: a date, a date to add, a feed
 const DATES = [ 'calendar', 'calendar-plus', 'rss' ];
 
+// The one the card of an empty list draws where it is given none
+const EMPTY = [ 'inbox' ];
+
 function classes( el ) {
 	return String( el.className ).split(/\s+/).filter( Boolean );
 }
@@ -92,12 +95,12 @@ check( 'a name that is a property of every object is no icon either', thrown( fu
 
 const asked = warnings.length;
 
-const drawn = NAMES.concat( CATALOGUE, DATES ).every( function( name ) {
+const drawn = NAMES.concat( CATALOGUE, DATES, EMPTY ).every( function( name ) {
 	const svg = adminUi.icon( name );
 	return svg.children.length > 0 && svg.children.every( function( part ) { return [ 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon' ].indexOf( part.tagName.toLowerCase() ) !== -1 && Object.keys( part.attributes ).length > 0 } );
 } );
 
-check( 'every icon that the guide names, every icon the catalogue names and the date and feed icons have a drawing', drawn === true );
+check( 'every icon that the guide names, every icon the catalogue names, the date and feed icons and the icon of an empty list have a drawing', drawn === true );
 check( 'the icons the Builder drew itself - devices, alignments, direction - are in the table, each with a drawing', BUILDER.every( function( name ) { return adminUi.icon( name ).children.length > 0 } ) === true );
 check( 'the drawing of a known name raised no warning', warnings.length === asked );
 

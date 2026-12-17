@@ -32,6 +32,10 @@ const { check, done, source, fills, load, adminPage, element, findAll, fire, mar
 const hasClass = ( el, name ) => String( el.className ).split(/\s+/).indexOf( name ) !== -1;
 const tag = ( root, name ) => findAll( root, el => el.tagName === name.toUpperCase() );
 const byClass = ( root, name ) => findAll( root, el => hasClass( el, name ) );
+// What the card of an empty list holds: its sentence, its title and whether it has the icon
+const sentenceOf = root => byClass( root, 'nino-admin-empty' )[0].textContent;
+const titlesOf = root => byClass( byClass( root, 'nino-admin-empty' )[0], 'nino-admin-none-title' ).map( el => el.textContent );
+const iconsOf = root => byClass( byClass( root, 'nino-admin-empty' )[0], 'nino-admin-none-icon' ).length;
 
 
 // --- the words -------------------------------------------------------------
@@ -161,7 +165,7 @@ console.log('Submissions panel');
 
 	w.search().value = 'address';
 	fire( w.search(), 'input' );
-	check( 'the two narrow together - the Quote form has an "Address", the contact form does not', w.ids() === '' && byClass( w.mount, 'nino-admin-empty' )[0].textContent === text('/_admin/submissions/nomatch') );
+	check( 'the two narrow together - the Quote form has an "Address", the contact form does not', w.ids() === '' && sentenceOf( w.mount ) === text('/_admin/submissions/nomatch') && text('/_admin/submissions/nomatch') !== '' && titlesOf( w.mount ).length === 0 && iconsOf( w.mount ) === 0 );
 
 	w.category().value = '';
 	fire( w.category(), 'change' );
@@ -426,7 +430,7 @@ console.log('Submissions panel');
 {
 	const w = world();
 	w.load( [], FORMS, 'month' );
-	check( 'nothing recorded at all says so, and a cap that refuses is said above it', byClass( w.mount, 'nino-admin-empty' )[0].textContent === text('/_admin/submissions/empty') && w.h.doc.getElementById('submissions-capped') !== null && w.h.doc.getElementById('submissions-capped').textContent === text('/_admin/submissions/capped/month') );
+	check( 'nothing recorded at all says so, and a cap that refuses is said above it', sentenceOf( w.mount ) === text('/_admin/submissions/empty-text') && titlesOf( w.mount ).join() === text('/_admin/submissions/empty-title') && text('/_admin/submissions/empty-title') !== '' && text('/_admin/submissions/empty-title') !== text('/_admin/submissions/empty-text') && iconsOf( w.mount ) === 1 && w.h.doc.getElementById('submissions-capped') !== null && w.h.doc.getElementById('submissions-capped').textContent === text('/_admin/submissions/capped/month') );
 	w.panel.showCurrent();
 	w.answer( 200, { entries : ENTRIES, forms : FORMS, capped : 'hour' } );
 	check( '...as the cap of the hour, in words of its own', w.h.doc.getElementById('submissions-capped').textContent === text('/_admin/submissions/capped/hour') && text('/_admin/submissions/capped/hour') !== text('/_admin/submissions/capped/month') );

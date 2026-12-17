@@ -269,7 +269,7 @@
 				rowKey : 'key',
 				state : state,
 				onState : function( now ) { panel._state = now },
-				labels : { search : word('/_admin/submissions/label/search'), empty : word('/_admin/submissions/empty'), noMatch : word('/_admin/submissions/nomatch') },
+				labels : { search : word('/_admin/submissions/label/search'), emptyTitle : word('/_admin/submissions/empty-title'), empty : word('/_admin/submissions/empty-text'), noMatch : word('/_admin/submissions/nomatch') },
 				// The select is drawn only where there is more than one form to choose between - on the single-form project this framework ships as, it
 				// would be a control with one option
 				category : keys.length > 1 ? {

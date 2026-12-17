@@ -328,6 +328,34 @@ foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $s
 		check( "$name: the word of a danger button holds 4.5 : 1 on its pale red over $ground", $contrast( $ink, $over( $soft, $rgb ) ) >= 4.5 );
 }
 
+// --- the icon of an empty list holds 3 : 1 on its circle, in every scheme -------------------------------
+
+/*	The tokens the rule of the circle names for its ink and its tint are read from the stylesheet; the circle stands on the ground of a card	*/
+preg_match( '/\.nino-admin-none-icon\s*\{([^}]*)\}/', $style, $circle );
+preg_match( '/(?<![-a-z])color:\s*var\((--[a-z0-9-]+)\)/', $circle[1] ?? '', $circleInk );
+preg_match( '/background:\s*var\((--[a-z0-9-]+)\)/', $circle[1] ?? '', $circleTint );
+
+check( 'the circle of the icon of an empty list names a token for its ink and one for its tint', isset( $circleInk[1], $circleTint[1] ) === true );
+
+foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $system, $light ] ], 'dark (chosen)' => [ $chosen, [ $chosen, $light ] ] ] as $name => [ $own, $schemes ] ) {
+
+	if( isset( $circleInk[1], $circleTint[1] ) === false )
+		break;
+
+	$ink	= $colour( $own[$circleInk[1]] ?? $light[$circleInk[1]], $schemes );
+	$tint	= $colour( $own[$circleTint[1]] ?? $light[$circleTint[1]], $schemes );
+	$card	= $colour( $own['--editor-bg-grouped'] ?? $light['--editor-bg-grouped'], $schemes );
+
+	check( "$name: the ink and the tint of the circle of an empty list are colours", $ink !== null && $tint !== null && $card !== null );
+
+	if( $ink === null || $tint === null || $card === null )
+		continue;
+
+	$ground = $over( $tint, $card );
+
+	check( "$name: the icon of an empty list holds 3 : 1 on its circle over the card", $contrast( $over( $ink, $ground ), $ground ) >= 3 );
+}
+
 // --- the heads of a table hold 4.5 : 1, in every scheme and in every state -------------------------------
 
 /*	The surface of the column heads is a mix of two tokens: color-mix( in srgb, A p%, B ), as the scheme writes it	*/

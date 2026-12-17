@@ -25,10 +25,10 @@ const source = fs.readFileSync( path.join( __dirname, '../_nino/Nino.js' ), 'utf
 const noop = () => {};
 const stubEl = () => ( { classList : { add : noop, remove : noop, toggle : noop, contains : () => false },
                          style : {}, dataset : {}, appendChild : noop, addEventListener : noop,
-                         querySelectorAll : () => [], setAttribute : noop } );
+                         querySelectorAll : () => [], setAttribute : noop, replaceWith : noop } );
 
 const ctx = {
-	document : { createElement : stubEl, addEventListener : noop, readyState : 'complete',
+	document : { createElement : stubEl, createElementNS : stubEl, addEventListener : noop, readyState : 'complete',
 	             documentElement : stubEl(), body : stubEl(), cookie : '',
 	             querySelectorAll : () => [], querySelector : () => null },
 	location : { pathname : '/', origin : 'http://localhost', search : '' },
