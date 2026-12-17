@@ -939,7 +939,7 @@ is no `input` (`control` is a label's own, built in and read only: no block writ
 which a form reads its value from.
 
 `Nino.adminUi.checkField( { key, label, checked, required, help, note, onChange } )` is one tick with its name, the label at
-the left of the box as at every field; a yes or no that is a setting is `switchField()`.
+the left of the box as at every field; a yes or no that is a setting is `switchField()`, which draws the track, the word "On" or "Off" directly behind it and then the name.
 `Nino.adminUi.checklist( { key, label, options : [ { value, label, state } ], value, help, onChange } )` is several of a set:
 a `fieldset` with a legend for its name, one row for each option, a quiet `state` at the end of a row, and a value that is
 the list of the ticked ones in the order of the options (`value()`, `set( list )`).
@@ -1256,7 +1256,7 @@ the row the save answered. The buttons of a row of a table are the panel's own a
 
 ### A number and a select that must be chosen
 
-`numberField( { key, label, value, min, max, step, unit, required, help, note } )` is a number input in bounds. `step` is
+`numberField( { key, label, value, min, max, step, unit, required, help, note } )` is a number input in bounds, as wide as a number needs (`.nino-admin-input--short`, 10 rem). `selectField()` is at least 20 rem wide (`.nino-admin-input--medium`) and grows with its longest option up to the width of the form. `textField()` with `type` `number`, `date` or `time` is short, any other text, `textareaField()` and `codeField()` are as wide as the form. The steps are the blocks', never a panel's: a panel writes no width of a field. `step` is
 1, a whole number, unless it is given: 0.1, 0.5, `'any'`. `unit` is a word of the workbench, `/_admin/common/unit/<unit>`,
 written in brackets behind the label - seconds, minutes, hours, days, weeks, months, items, uris, per-hour, percent,
 characters and mm, in both languages; any other word is the caller's to write into the label. A browser in German takes
@@ -1763,7 +1763,7 @@ Reach for an existing class first; only invent one when no role fits.
 | Dashboard tiles | `.nino-admin-stats`, `.nino-admin-tile` |
 | The card a screen opens with, in lines of different weight | `.nino-admin-card` with a rule of the panel's own stylesheet for each line, scoped to the id of the card, in the shell's text colours so that both themes keep their contrast |
 | Share-of-total bar under a label | `.nino-admin-meter-row` + `-label`/`-count`, `.nino-admin-meter-track` + `-fill` |
-| Labelled form field | `.nino-admin-field` (`.nino-admin-field-wide` opts out of the two-column desktop grid), built with `Nino.adminUi.textField()`, `selectField()`, `switchField()`, `numberField()`, `textareaField()`, `checkField()` or `codeField()` |
+| Labelled form field | `.nino-admin-field` (`.nino-admin-field-wide` opts out of the two-column desktop grid; a `form` in the column ends at 62 rem, a control is short, medium or as wide as the form by `.nino-admin-input--short` and `--medium`), built with `Nino.adminUi.textField()`, `selectField()`, `switchField()`, `numberField()`, `textareaField()`, `checkField()` or `codeField()` |
 | Container whose fields share that grid | `.nino-admin-fieldgrid` |
 | Run of checkbox rows, a group of ticks as a field | `.nino-admin-checklist`, `Nino.adminUi.checklist()` |
 | Rich-text editor mount | `.nino-admin-richtext` (`Nino.admin.htmlEditor.create()`, its fifth argument the format: `inline`, `lines` or `blocks`) |

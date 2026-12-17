@@ -5117,6 +5117,9 @@
 		 *	aria-required on the control. A select that is required is wrong when its value is empty - formDialog() says so at the
 		 *	field when it is sent; a caller of its own checks it
 		 *
+		 *	The select has the medium step of the widths of a field: at least 20 rem (never wider than its column), and it grows with
+		 *	its longest option up to the width of the form, so a long title is not cut.
+		 *
 		 *	@param	{Object}	options		{ key, id, className, label, help, hint, note, required, options, value, onChange }
 		 *
 		 *	@return	{Element}						The label; its select carries data-key, and is
@@ -5137,7 +5140,7 @@
 			field.appendChild( name );
 
 			const select = dc.createElement('select');
-			select.className = 'nino-admin-input';
+			select.className = 'nino-admin-input nino-admin-input--medium';
 			select.setAttribute( 'data-key', options.key );
 
 			if( options.required === true ) {
@@ -5226,6 +5229,9 @@
 		 *	Owns no strings, same rule as table(): every word the workbench
 		 *	shows is a fill, so both the label and the two state words come
 		 *	from the caller.
+		 *
+		 *	The word stands directly behind the knob and before the name, by the stylesheet (order), not by the order of the elements: the
+		 *	label of the box is what the label holds in the order it holds it, and the name of a switch without a help must stay "name, state".
 		 *
 		 *	@param	{Object}	options		{ key, checked, label, help, hint, note, on, off } - help (hint is the same) stands behind the (?) at the name, note stays in view under it
 		 *
@@ -5320,6 +5326,7 @@
 
 			const input = dc.createElement('input');
 			input.type = 'number';
+			input.className = 'nino-admin-input--short';
 			input.step = options.step === undefined || options.step === null ? '1' : String( options.step );
 			input.value = options.value;
 
@@ -5409,7 +5416,7 @@
 		 *													- help       what the value does, behind the (?) at the name (hint is the same thing)
 		 *													- note       what has to stay in view under the input
 		 *													- fills      the textfills the field takes, see textareaField(); drawn only where the caller asks for it
-		 *													- type       the input's type, text by default
+		 *													- type       the input's type, text by default; a number, a date and a time are as wide as their value needs (the short step of the widths of a field), any other type has the width of the form
 		 *													- min, max, step   the limits and the step of a number, date or time input, written on the input where they are given
 		 *													- key        written onto the input as data-key
 		 *													- onInput    called with the input's value on every input
@@ -5436,7 +5443,7 @@
 			field.appendChild( name );
 
 			const input = dc.createElement('input');
-			input.className = 'nino-admin-input';
+			input.className = [ 'number', 'date', 'time' ].includes( options.type ) ? 'nino-admin-input nino-admin-input--short' : 'nino-admin-input';
 			input.type = options.type || 'text';
 
 			if( options.key )

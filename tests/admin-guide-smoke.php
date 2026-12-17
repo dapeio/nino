@@ -603,6 +603,102 @@ foreach( [ 'light' => [ $light, [ $light ] ], 'dark (system)' => [ $system, [ $s
 
 check( 'the written state of a switch is not turned into capitals by the stylesheet', $sortRule( ':where(.nino-admin) .nino-admin-switch-state' ) !== '' && str_contains( $sortRule( ':where(.nino-admin) .nino-admin-switch-state' ), 'text-transform' ) === false );
 
+// --- the form of a view is bound, a field has the width of what it holds ------------------------------------------
+
+/*	The width a token holds, in rem, where it is one	*/
+$rem = static fn( string $token ): float => preg_match( '/^(\d*\.?\d+)rem$/', trim( $light[$token] ?? '' ), $found ) === 1 ? (float) $found[1] : 0.0;
+
+/*	A rule of the stylesheet by the words its selector holds, with the whitespace of the selector and the body made one: [ selector, body ] of each	*/
+$rulesOf = static function( string $css ): array {
+	preg_match_all( '/([^{}]+)\{([^{}]*)\}/', $css, $found, PREG_SET_ORDER );
+	return array_map( static fn( array $rule ): array => [ trim( (string) preg_replace( '/\s+/', ' ', $rule[1] ) ), trim( (string) preg_replace( '/\s+/', ' ', $rule[2] ) ) ], $found );
+};
+
+$formLimit = array_values( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => preg_match( '/\.nino-admin-pane form:not\( ?:is\( ?dialog, ?\.nino-admin-split ?\) form ?\)$/', $rule[0] ) === 1 && preg_match( '/(?:^|;) ?max-width: ?[\d.]+rem/', $rule[1] ) === 1 ) );
+
+check( 'the form of a view in the column has a maximum width, and a form of a dialog and of a split view is not bound by it', count( $formLimit ) === 1 );
+
+preg_match( '/max-width: ?([\d.]+)rem/', $formLimit[0][1] ?? '', $limit );
+
+$steps = [ 'short' => '--nino-admin-field-short', 'medium' => '--nino-admin-field-medium' ];
+
+foreach( $steps as $step => $token ) {
+
+	$rule = array_values( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => str_ends_with( $rule[0], ':is(input, select).nino-admin-input--'. $step ) ) );
+
+	check( "the $step step of the width of a field is a token of the workbench, in rem", $rem( $token ) > 0 );
+	check( "the control of the $step step is bound by its token and never wider than its column", count( $rule ) >= 1 && preg_match( '/(?:^|;) ?(?:min-)?width: ?(?:min\( ?100%, ?)?var\('. preg_quote( $token, '/' ). '\)/', $rule[0][1] ) === 1 );
+}
+
+$short = array_values( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => str_ends_with( $rule[0], ':is(input, select).nino-admin-input--short' ) ) );
+$medium = array_values( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => str_ends_with( $rule[0], ':is(input, select).nino-admin-input--medium' ) ) );
+
+check( 'the short step is the width of its token', count( $short ) === 1 && preg_match( '/(?:^|;) ?width: ?min\( ?100%, ?var\(--nino-admin-field-short\) ?\)/', $short[0][1] ) === 1 );
+check( 'a select of the medium step is as wide as its longest option, at least as wide as the token, and never wider than its column', count( $medium ) === 2
+	&& preg_match( '/(?:^|;) ?width: ?fit-content/', $medium[0][1] ) === 1 && preg_match( '/(?:^|;) ?min-width: ?min\( ?100%, ?var\(--nino-admin-field-medium\) ?\)/', $medium[0][1] ) === 1 && preg_match( '/(?:^|;) ?max-width: ?100%/', $medium[0][1] ) === 1 );
+check( 'where the name stands above the field the select of the medium step is the row (a grid that holds it would take the width of its longest option)', count( $medium ) === 2 && preg_match( '/(?:^|;) ?width: ?100%/', $medium[1][1] ) === 1 && preg_match( '/@media \(max-width: ?[\d.]+rem\) ?\{\s*:where\(\.nino-admin\) :is\(input, select\)\.nino-admin-input--medium/', $style ) === 1 );
+
+/*	The cell of a field in the grid of a form has min-width 0, at a weight that outweighs a plain rule: a select of the medium step has its least width in a rule of the same weight after it, for the grid of a form
+	and for the grid of the settings of a split view	*/
+$cells = array_keys( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => str_contains( $rule[0], '> :not(span):not(.nino-admin-field-header)' ) && preg_match( '/(?:^|;) ?min-width: ?0/', $rule[1] ) === 1 ) );
+$least = array_keys( array_filter( $rulesOf( $style ), static fn( array $rule ): bool => str_contains( $rule[0], '> select.nino-admin-input--medium' ) && preg_match( '/(?:^|;) ?min-width: ?min\( ?100%, ?var\(--nino-admin-field-medium\) ?\)/', $rule[1] ) === 1 ) );
+
+check( 'the select of the medium step keeps its least width in the cell of a field, in the form and in the settings of a split view: a rule after each rule of the cell', count( $cells ) === 2 && count( $least ) === 2 && $least[0] > $cells[0] && $least[1] > $cells[1] );
+
+/*	What a selector weighs: ids, classes with attributes and pseudo-classes, then types - the :where() nothing, :is() and :not() what the heaviest of their arguments weighs	*/
+$weight = static function( string $selector ) use ( &$weight ): array {
+
+	$selector = (string) preg_replace( '/:where\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/', '', $selector );
+	$sum = [ 0, 0, 0 ];
+
+	while( preg_match( '/:(?:is|not)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/', $selector, $found, PREG_OFFSET_CAPTURE ) === 1 ) {
+
+		$heaviest = [ 0, 0, 0 ];
+
+		foreach( preg_split( '/,(?![^()]*\))/', $found[1][0] ) ?: [] as $argument ) {
+
+			$one = $weight( $argument );
+
+			if( $one > $heaviest )
+				$heaviest = $one;
+		}
+
+		$sum = [ $sum[0] + $heaviest[0], $sum[1] + $heaviest[1], $sum[2] + $heaviest[2] ];
+		$selector = substr( $selector, 0, $found[0][1] ). substr( $selector, $found[0][1] + strlen( $found[0][0] ) );
+	}
+
+	return [ $sum[0] + substr_count( $selector, '#' ), $sum[1] + preg_match_all( '/\.[a-z_-]|\[|:[a-z-]+/i', $selector ), $sum[2] + preg_match_all( '/(?:^|[\s>+~])[a-z][a-z0-9]*/i', $selector ) ];
+};
+
+/*	A step of the width of a field stands in the layer of its rule and outweighs the rules that set the width of a control - the group of the inputs by type, the select - by weight or, where it weighs as much, by standing after them	*/
+$all = $rulesOf( $style );
+$stepAt = array_keys( array_filter( $all, static fn( array $rule ): bool => str_ends_with( $rule[0], ':is(input, select).nino-admin-input--short' ) || str_ends_with( $rule[0], ':is(input, select).nino-admin-input--medium' ) ) )[0] ?? -1;
+$sets = array_keys( array_filter( $all, static fn( array $rule ): bool => preg_match( '/(?:^|;) ?width: ?100%/', $rule[1] ) === 1 && ( str_contains( $rule[0], 'input[type="number"]' ) || preg_match( '/^:where\(\.nino-admin\) select$/', $rule[0] ) === 1 ) ) );
+$beaten = 0;
+
+foreach( $sets as $at )
+	if( $stepAt > $at && $weight( $all[$stepAt][0] ) >= $weight( $all[$at][0] ) )
+		$beaten++;
+
+check( 'the step of the width of a field is not inside a :where() and weighs as much as the rule of the inputs by type and the rule of the select, after both', $stepAt >= 0 && count( $sets ) === 2 && $beaten === 2 && $weight( $all[$stepAt][0] ) > [ 0, 0, 0 ] );
+
+check( 'the steps of the width of a field grow from short to medium, and the form is wider than both', $rem( $steps['short'] ) > 0 && $rem( $steps['short'] ) < $rem( $steps['medium'] ) && (float) ( $limit[1] ?? 0 ) > $rem( $steps['medium'] ) );
+
+/*	The word of a switch stands between its track and its name: the track has no order of its own (0), the word has one above it and the name one above the word's; the first line of a name of
+	two lines is where the track and the word stand	*/
+$orderOf = static fn( string $selector ): int => preg_match( '/(?:^|[;\s])order:\s*(-?\d+)/', $sortRule( $selector ), $found ) === 1 ? (int) $found[1] : 0;
+$word = $orderOf( ':where(.nino-admin) .nino-admin-switch-state' );
+$name = $orderOf( ':where(.nino-admin) .nino-admin-switch-copy' );
+
+check( 'the word of a switch stands behind its track and before its name', $word > 0 && $name > $word );
+check( 'the track and the word of a switch stand at the first line of its name', preg_match( '/(?:^|[;\s])align-items:\s*flex-start/', $sortRule( ':where(.nino-admin) .nino-admin-switch' ) ) === 1 );
+
+/*	The switch of the follow window keeps the word behind its name and everything in the middle of the bar: the word has an order above the name's, and the switch is aligned to the centre	*/
+$followWord = $orderOf( '.nino-admin-follow-switch .nino-admin-switch-state' );
+
+check( 'the switch of the follow window has its word behind the name', $followWord > $name && $name > 0 );
+check( 'the switch of the follow window is aligned to the middle of its bar, not to the first line of a name', preg_match( '/(?:^|[;\s])align-items:\s*center/', $sortRule( '.nino-admin-follow-switch .nino-admin-switch' ) ) === 1 );
+
 $dashboard = $bare( $read( '_admin/Nino/Modules/Dashboard/assets/admin.css' ) );
 
 /*	Whether a rule of a stylesheet whose selector ends with these words reads the token: how the rule uses it - as a height, as the room round a line - is the stylesheet's to say	*/

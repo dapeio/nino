@@ -236,6 +236,46 @@ console.log( 'Nino.adminUi.checkField, checklist, localeRows, fileField, codeFie
 	check( '...an empty field and anything that is no number is null, which is for the caller to say is nothing typed or wrong', [ '', '  ', null, undefined, 'abc', '1,2,3', '1.234,5', '12,5 mm', '1e3' ].every( value => ui.numberOf( value ) === null ) );
 }
 
+// --- the width of a control by what it holds ------------------------------------------------
+
+{
+	const steps = el => classes( el ).filter( name => /^nino-admin-input--/.test( name ) );
+	const controlOf = ( field, tag ) => named( field, tag )[0];
+	const options = [ { value : 'a', label : 'Ay' } ];
+
+	check( 'a number field is short', steps( controlOf( ui.numberField( { key : 'n', label : 'N', value : 1 } ), 'INPUT' ) ).join() === 'nino-admin-input--short' );
+	check( '...a text field of a number, a date and a time is short', [ 'number', 'date', 'time' ].every( type => steps( controlOf( ui.textField( { key : 't', label : 'T', type : type } ), 'INPUT' ) ).join() === 'nino-admin-input--short' ) );
+	check( '...a text field of any other type has the width of the form', [ undefined, 'text', 'email', 'password', 'url', 'datetime-local' ].every( type => steps( controlOf( ui.textField( { key : 't', label : 'T', type : type } ), 'INPUT' ) ).length === 0 ) );
+	check( '...a select is medium', steps( controlOf( ui.selectField( { key : 's', label : 'S', options : options, value : 'a' } ), 'SELECT' ) ).join() === 'nino-admin-input--medium' );
+	check( '...text of several lines and code have the width of the form', steps( controlOf( ui.textareaField( { key : 'a', label : 'A' } ), 'TEXTAREA' ) ).length === 0 && steps( ui.codeField( { key : 'c', label : 'C' } ).fieldControl ).length === 0 );
+	check( '...a moment is two fields of its own widths and sets no step', findAll( ui.dateTime( { key : 'm', label : 'M' } ).el, el => el.tagName === 'INPUT' ).every( el => steps( el ).length === 0 ) );
+	check( '...a field that keeps its own class on the label keeps the step on its control', steps( controlOf( ui.selectField( { key : 's', label : 'S', options : options, value : 'a', className : 'own' } ), 'SELECT' ) ).join() === 'nino-admin-input--medium' );
+}
+
+// --- the switch: the word and the name --------------------------------------------------------
+
+{
+	const text = el => String( el.textContent ?? '' );
+	const words = el => findAll( el, node => String( node.tagName ).toLowerCase() === '#text' ).map( node => node.textContent ).join('');
+	const field = ui.switchField( { key : 'k', label : 'Write errors', checked : false, on : 'On', off : 'Off' } );
+	const box = field.querySelector('input');
+	const state = findAll( field, el => classes( el ).includes('nino-admin-switch-state') )[0];
+	const copy = findAll( field, el => classes( el ).includes('nino-admin-switch-copy') )[0];
+
+	check( 'a switch has its word and its name as elements of their own, the word saying what the box says', state !== undefined && copy !== undefined && text( state ) === 'Off' );
+	box.checked = true;
+	fire( box, 'change' );
+	check( '...the word follows the box', text( state ) === 'On' );
+
+	// The name of a box without a help is what its label holds, in the order it holds it: "name, word". The stylesheet puts the word before the name (order), so the elements keep that order
+	const elements = Array.from( field.children );
+	check( '...the name of a box without a help stays "name, word": the elements of the name come before the element of the word', elements.indexOf( copy ) < elements.indexOf( state ) );
+
+	const helped = ui.switchField( { key : 'k', label : 'Write errors', checked : false, help : 'Why.' } );
+	const names = findAll( helped, el => classes( el ).includes('nino-admin-field-text') );
+	check( '...with a help the box is named by the words of the name alone, not by the word of the state', names.length === 1 && helped.querySelector('input').getAttribute('aria-labelledby') === names[0].id && words( names[0] ) === 'Write errors' );
+}
+
 // --- the note of a field is read with it -----------------------------------------------------
 
 {

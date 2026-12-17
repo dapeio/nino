@@ -147,6 +147,11 @@
 	/* The column the names of the fields of a form stand in, where the form is wide enough for the name at the left (the rules of
 	   fieldset > .nino-admin-field): what an error stands under is the field, so it starts behind this column */
 	--nino-admin-label-column: max( 9rem, 22% );
+	/* The widths of a field by what it holds, the width of the control, not of its row: a number or a date is short, a choice from a list
+	   is medium, anything else - a text, several lines, code, a choice whose options are long - takes the width of the form. A block of the
+	   workbench sets the step (.nino-admin-input--short, --medium), a panel does not */
+	--nino-admin-field-short: 10rem;
+	--nino-admin-field-medium: 20rem;
 	--nino-admin-radius-pill: 999px;
 	--nino-admin-control-height: 38px;
 	--nino-admin-control-small: 30px;
@@ -568,6 +573,14 @@ a {
 		flex: 1 1 auto;
 		margin: var(--nino-admin-space-2) 0;
 	}
+}
+
+/* The form of a view ends at 62 rem: a column of fields wider than that leaves the field far from its name, and on a wide screen the fields
+   stand a long way from the cards' edge. A list, a table, the dashboard and a work surface (split()) have no form of their own in the
+   column and keep the whole width; a form of a dialog or of a split is not in the column. The limit is on the form, not on the column, so
+   that a view that holds a form and a list is bound only where the form is */
+:where(.nino-admin) .nino-admin-pane form:not( :is( dialog, .nino-admin-split ) form ) {
+	max-width: 62rem;
 }
 
 :where(.nino-admin) .nino-admin-pane {
@@ -1030,6 +1043,30 @@ a {
 
 :where(.nino-admin) :is(input, textarea, select):hover:not(:disabled) {
 	border-color: var(--editor-border);
+}
+
+/* The width of a control by what it holds (the tokens say how wide). They stand after the rules above, which they overrule by order at the
+   same weight (an input's type is in the weight of the group), and no control grows past its column. The short step is that width, or
+   the row where the row is narrower. The medium step is the least a choice from a list has - the token, or the row where that is narrower
+   - and the select grows with its longest option up to the column (fit-content is the width of the longest option; width auto would be
+   stretched over the whole cell of a grid), so a long title or an address is not cut. Where the name stands above the field (under 48 rem)
+   the select is the row: a grid or a fieldset that holds it takes the width of its content - a percentage as a limit does not count there -
+   and a select of 447 px took a dialog of a phone wider than the screen (measured at 390 px) */
+:where(.nino-admin) :is(input, select).nino-admin-input--short {
+	width: min( 100%, var(--nino-admin-field-short) );
+}
+
+:where(.nino-admin) :is(input, select).nino-admin-input--medium {
+	width: fit-content;
+	min-width: min( 100%, var(--nino-admin-field-medium) );
+	max-width: 100%;
+}
+
+@media (max-width: 47.999rem) {
+	:where(.nino-admin) :is(input, select).nino-admin-input--medium {
+		width: 100%;
+		min-width: 0;
+	}
 }
 
 :where(.nino-admin) textarea {
@@ -2237,13 +2274,17 @@ a {
        <span class="nino-admin-switch-track"></span>
        <span class="nino-admin-switch-copy">Label<small>hint</small></span>
        <span class="nino-admin-switch-state">on</span>
-     </label> */
+     </label>
+
+   The word stands directly behind the track and before the name (order, below): the elements keep the order above, so that the name of a
+   switch that has no help - what the label holds - stays "Label on" for a screen reader. The track and the word stand at the first line
+   of the name: a name of two lines on a phone keeps them in its first line */
 :where(.nino-admin) .nino-admin-switch {
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: var(--nino-admin-space-5);
 	min-height: var(--nino-admin-row-dense);
-	padding: var(--nino-admin-space-3) .1rem;
+	padding: var(--nino-admin-space-5) .1rem var(--nino-admin-space-3);
 	cursor: pointer;
 }
 
@@ -2264,7 +2305,6 @@ a {
 	flex: none;
 	width: 2.4rem;
 	height: 1.35rem;
-	margin-top: .1rem;
 	border: 1px solid var(--editor-separator);
 	border-radius: var(--nino-admin-radius-pill);
 	background-color: var(--nino-admin-surface-muted);
@@ -2305,6 +2345,7 @@ a {
 }
 
 :where(.nino-admin) .nino-admin-switch-copy {
+	order: 2;
 	display: flex;
 	flex-direction: column;
 	gap: .1rem;
@@ -2320,17 +2361,18 @@ a {
 	line-height: 1.4;
 }
 
-/* The written condition, in the spelling of the word - "On", "Aus" - and not in capitals made by the stylesheet. Tabular figures are
-   pointless here, but a fixed min-width is not: without it the row's copy shifts sideways every time the word changes length as the
-   switch is toggled */
+/* The written condition, in the spelling of the word - "On", "Aus" - and not in capitals made by the stylesheet. It stands directly behind
+   the track and before the name, at the left of its width. Tabular figures are pointless here, but a fixed min-width is not: without it
+   the name, which follows the word, begins at another place every time the word changes length as the switch is toggled */
 :where(.nino-admin) .nino-admin-switch-state {
+	order: 1;
 	flex: none;
 	min-width: 2.4rem;
-	margin-top: var(--nino-admin-space-1);
+	margin-top: .1rem;
 	color: var(--editor-text-secondary);
 	font-size: var(--nino-admin-text-xs);
 	font-weight: var(--nino-admin-weight-strong);
-	text-align: right;
+	text-align: left;
 }
 
 :where(.nino-admin) .nino-admin-switch input:checked ~ .nino-admin-switch-state {
@@ -4295,6 +4337,7 @@ a {
 }
 
 .nino-admin-follow-switch .nino-admin-switch {
+	align-items: center;
 	min-height: 0;
 	padding-block: 0;
 	white-space: nowrap;
@@ -4304,7 +4347,14 @@ a {
 	flex: none;
 }
 
+/* The track and the word stand in the middle of the bar, not at the first line of a name */
+.nino-admin-follow-switch .nino-admin-switch-track {
+	margin-top: .1rem;
+}
+
+/* In this bar the word stands behind the name, not before it (in a switch it is the track, the word, the name) */
 .nino-admin-follow-switch .nino-admin-switch-state {
+	order: 3;
 	min-width: 1.6rem;
 	margin-top: 0;
 	text-align: left;
@@ -4734,6 +4784,13 @@ a {
 		min-width: 0;
 	}
 
+	/* The cell of a field may shrink under its content (the rule above), a select of the medium step has the least width that step says:
+	   the same weight as the rule above, after it */
+	.nino-admin fieldset > .nino-admin-field:not(.nino-admin-field-wide) > select.nino-admin-input--medium,
+	.nino-admin fieldset > .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide) > select.nino-admin-input--medium {
+		min-width: min( 100%, var(--nino-admin-field-medium) );
+	}
+
 	/* The sentence of an error stands under the field, not under its name: after the label it is a row of the section of its own, and starts
 	   where the field does */
 	.nino-admin fieldset > .nino-admin-field-error,
@@ -4814,6 +4871,10 @@ a {
 	.nino-admin .nino-admin-split-settings .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide) > :not(span):not(.nino-admin-field-header) {
 		grid-column: 2;
 		min-width: 0;
+	}
+
+	.nino-admin .nino-admin-split-settings .nino-admin-fieldgrid > .nino-admin-field:not(.nino-admin-field-wide) > select.nino-admin-input--medium {
+		min-width: min( 100%, var(--nino-admin-field-medium) );
 	}
 }
 
