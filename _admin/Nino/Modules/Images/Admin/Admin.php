@@ -217,6 +217,38 @@ namespace Nino\Modules\Images {
 		}
 
 		/**
+		 *	What the search of the workbench finds of the image slots: the slots the list holds (\Nino\Images::getSlots()) whose
+		 *	name and key together hold every word of the query - without where a slot is used (Slots::usage() reads the
+		 *	templates, and a search reads little). A slot has no language: its hit has none. The label is the name of the
+		 *	slot, the hint its key, the parts the key
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$query				What was typed
+		 *	@param		int				$most					How many hits at most
+		 *
+		 *	@return 	array										[ { label, hint, tab, parts, locale } ]
+		 */
+		public static function find( array &$appData, string $query, int $most ): array {
+
+			$words	= \Nino\Admin\Admin::words( $query );
+			$hits		= [];
+
+			foreach( \Nino\Images::getSlots( $appData ) as $uri => $slot ) {
+
+				if( \Nino\Admin\Admin::findExpired() === true || count( $hits ) >= $most )
+					break;
+
+				$uri		= (string) $uri;
+				$label	= trim( (string) ( is_array( $slot ) === true && is_scalar( $slot['label'] ?? null ) === true ? $slot['label'] : '' ) );
+
+				if( \Nino\Admin\Admin::containsWords( $words, $label, $uri ) === true )
+					$hits[] = [ 'label' => $label !== '' ? $label : $uri, 'hint' => $uri, 'tab' => 'images', 'parts' => [ $uri ], 'locale' => '' ];
+			}
+
+			return $hits;
+		}
+
+		/**
 		 *	List every developer-fixed image slot - each with its alt texts per
 		 *	language, where it is used (see Slots::usage()) - and whether that is
 		 *	every page - the group it stands under (see groups()) and, for a slot

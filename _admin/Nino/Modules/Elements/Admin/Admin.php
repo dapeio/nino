@@ -48,6 +48,9 @@ namespace Nino\Modules\Elements {
 		 */
 		public const string SCOPE = \Nino\Elements::SCOPE;
 
+		// How many characters of a field the hint of a hit of the search shows
+		private const int FIND_HINT = 80;
+
 		public static function actions(): array {
 			return [
 				'elements/types' 			=> [ self::class, 'apiTypes' ],
@@ -136,6 +139,147 @@ namespace Nino\Modules\Elements {
 				$types[$key]['fills'] = (object) $row['fills'];
 
 			\Nino\Http::ok( $request, [ 'types' => $types, 'locales' => \Nino\Locales::getAvailableLocales( $appData ), 'selectedLocale' => \Nino\Admin\Admin::contentLocale( $appData, true ) ] );
+		}
+
+		/**
+		 *	What the search of the workbench finds of the elements: of every type (\Nino\Elements::types()) the elements - the
+		 *	ones the type file holds, which is no deleted one - whose address (/<type>/<uri>) and values together hold every
+		 *	word of the query. The values are the ones the type file stores, of every field the model has but a picture: the
+		 *	fields of no language and those of one language, a rich text without its tags, and a text with markup in it is
+		 *	text and goes out as characters. Like the list, it asks no right of a type or a field: the door of the panel is
+		 *	the collector's check. An element found by its values in the working language comes first, one that only the values
+		 *	of another language of the site hold follows with that language's code, each element once
+		 *
+		 *	The label is what the list calls the element (its title in the working language, the title another language
+		 *	holds where the working language has none, else its uri with a slash in front), the hint its address where the
+		 *	name holds the words and a piece of the field that holds one where it does not, the parts the type and the uri
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$query				What was typed
+		 *	@param		int				$most					How many hits at most
+		 *
+		 *	@return 	array										[ { label, hint, tab, parts, locale } ]
+		 */
+		public static function find( array &$appData, string $query, int $most ): array {
+
+			$words 		= \Nino\Admin\Admin::words( $query );
+			$locale 	= \Nino\Admin\Admin::findLocale( $appData, true );
+			$locales 	= array_values( array_diff( \Nino\Locales::getAvailableLocales( $appData ), [ $locale ] ) );
+			$mine 		= [];
+			$others 	= [];
+
+			foreach( \Nino\Elements::types( $appData ) as $type ) {
+
+				$typeData = \Nino\Elements::typeData( $appData, $type );
+				$model 		= is_array( $typeData['model'] ?? null ) === true ? $typeData['model'] : [];
+				$uris 		= [];
+
+				// The elements of a list: the buckets of no language and of the languages of the site. The bucket of no
+				// language holds a '*' entry of its own, which is no element (as the tile of a type reads the buckets)
+				foreach( array_merge( [ '*', $locale ], $locales ) as $bucket )
+					foreach( array_keys( is_array( $typeData[$bucket] ?? null ) === true ? $typeData[$bucket] : [] ) as $uri )
+						$uris[(string) $uri] = true;
+
+				unset( $uris['*'] );
+
+				foreach( array_keys( $uris ) as $uri ) {
+
+					if( \Nino\Admin\Admin::findExpired() === true )
+						break 2;
+
+					$address 	= '/'. $type. '/'. $uri;
+					$global 	= self::_fieldTexts( $model, $typeData['*'][$uri] ?? [] );
+					$in 			= null;
+					$texts 		= [];
+
+					// Once the hits found fill the list only the working language is asked: more of another language are never shown
+					foreach( array_merge( [ $locale ], count( $mine ) + count( $others ) >= $most ? [] : $locales ) as $language ) {
+
+						$texts = array_merge( $global, self::_fieldTexts( $model, $typeData[$language][$uri] ?? [] ) );
+
+						if( \Nino\Admin\Admin::containsWords( $words, $address, ...$texts ) === true ) {
+							$in = $language;
+							break;
+						}
+					}
+
+					if( $in === null )
+						continue;
+
+					$element 	= \Nino\Elements::getElementWithFallback( $appData, $address, $locale );
+					$title 		= is_array( $element ) === true ? ( $element['title'] ?? null ) : null;
+					$label 		= is_scalar( $title ) === true && (string) $title !== '' ? (string) $title : '/'. $uri;
+					$hint 		= $address;
+
+					// The words are not in the name: the field they are in says why the element was found
+					if( \Nino\Admin\Admin::containsWords( $words, $label ) === false )
+						foreach( $texts as $text )
+							foreach( $words as $word )
+								if( \Nino\Admin\Admin::containsWords( [ $word ], $text ) === true ) {
+									$hint = \Nino\Admin\Admin::excerpt( $text, $words, self::FIND_HINT );
+									break 2;
+								}
+
+					$hit = [ 'label' => $label, 'hint' => $hint, 'tab' => 'elements', 'parts' => [ $type, $uri ], 'locale' => $in === $locale ? '' : $in ];
+
+					if( $hit['locale'] === '' ) {
+						$mine[] = $hit;
+
+						if( count( $mine ) >= $most )
+							break 2;
+					}
+					else
+						$others[] = $hit;
+				}
+			}
+
+			return array_slice( array_merge( $mine, $others ), 0, $most );
+		}
+
+		/**
+		 *	The texts of the values one element holds in a bucket of its type file, for the search: every field of the model
+		 *	but a picture, a rich text without its tags, any other text as it is (a tag in it is characters), a number as the
+		 *	text of it, each value of a list of its own, white space as one space. Nothing that is no text (a truth value, no
+		 *	value) and nothing empty
+		 *
+		 *	@param		array 		$model				The model of the type
+		 *	@param		mixed			$values				field => value
+		 *
+		 *	@return 	array										[ string ]
+		 */
+		private static function _fieldTexts( array $model, mixed $values ): array {
+
+			$texts = [];
+
+			foreach( is_array( $values ) === true ? $values : [] as $field => $value ) {
+
+				$kind = is_array( $model[$field] ?? null ) === true ? $model[$field] : [];
+
+				if( ( $kind['type'] ?? '' ) === 'image' )
+					continue;
+
+				$stack = [ $value ];
+
+				while( $stack !== [] ) {
+
+					$one = array_shift( $stack );
+
+					if( is_array( $one ) === true ) {
+						$stack = array_merge( array_values( $one ), $stack );
+						continue;
+					}
+
+					if( is_string( $one ) === false && is_int( $one ) === false && is_float( $one ) === false )
+						continue;
+
+					$text = ( $kind['html'] ?? false ) === true ? \Nino\Admin\Admin::plain( (string) $one ) : trim( (string) preg_replace( '/\s+/u', ' ', (string) $one ) );
+
+					if( $text !== '' )
+						$texts[] = $text;
+				}
+			}
+
+			return $texts;
 		}
 
 		/**

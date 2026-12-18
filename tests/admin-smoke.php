@@ -2987,10 +2987,73 @@ pinAccountNameNotLogged( $appData );
 
 echo "\n";
 
+// --- The search: every panel that answers it -----------------------------------
+
+echo "admin/find - the panels of the workbench\n";
+
+pinFindEveryPanel();
+
+echo "\n";
+
 
 // --- Cleanup ---------------------------------------------------------------
 
 ninoDone( $appData );
+
+/** The search asks the four panels of the workbench that answer it - texts, elements, pages, image slots - in the order of the rail, by the rights of the account, and reads and writes nothing */
+function pinFindEveryPanel(): void {
+
+	$app = ninoSandbox( 'admin-find-all' );
+	ninoUser( $app, 'dev@example.com' );
+	ninoCall( $app, [ \Nino\Modules\Language\Admin::class, 'apiSave' ], [ 'fields' => [ '/nino/locales/available' => [ 'de_DE', 'en_US' ], '/nino/locales/native' => 'de_DE' ] ] );
+	mkdir( ninoSandboxDir( $app ). '/private/templates', 0777, true );
+	file_put_contents( ninoSandboxDir( $app ). '/private/templates/page-plain.tpl', '<h1>Plain</h1>' );
+
+	$find = static function( array &$app, string $query ): array {
+		[ $status, $body ] = ninoCall( $app, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'q' => $query, 'locale' => 'de_DE' ], 'admin/find' );
+		return $status === 200 ? $body['groups'] : [];
+	};
+
+	\Nino\Filesystem::mutate( $app, '/text/de_DE.php', static fn( array $content ): array => $content + [ '[[/project/find/all/one]]' => 'Gemeinsam im Text' ] );
+	ninoCall( $app, [ \Nino\Modules\Elements\Types::class, 'apiCreate' ], [ 'uri' => 'items', 'title' => 'Items', 'model' => [ 'title' => [ 'type' => 'string', 'locale' => true ] ] ] );
+	ninoCall( $app, [ \Nino\Modules\Elements\Admin::class, 'apiSave' ], [ 'type' => 'items', 'uri' => 'one', 'locale' => 'de_DE', 'isNew' => true, 'fields' => [ 'title' => 'Gemeinsam im Element' ] ] );
+	\Nino\Pages::put( $app, [ 'uri' => '/seite', 'httpUris' => [ '' => '/seite' ], 'template' => 'page-plain', 'navs' => [], 'text' => [ 'de_DE' => [ 'name' => 'Gemeinsam auf der Seite', 'title' => 'T' ], 'en_US' => [ 'name' => 'Together', 'title' => 'T' ] ] ] );
+	ninoCall( $app, [ \Nino\Modules\Images\Slots::class, 'apiCreate' ], [ 'uri' => '/home/shared', 'label' => 'Gemeinsam im Bild', 'width' => '100', 'height' => '100' ] );
+	unset( $app['./nino/filesystem/cache'], $app['./nino/html/filecache'], $app['./nino/locales/text'] );
+
+	$groups = $find( $app, 'gemeinsam' );
+	$railed = array_keys( \Nino\Admin\Admin::allPanels( $app ) );
+	$screens = array_column( $groups, 'screen' );
+	$ordered = array_values( array_intersect( $railed, $screens ) );
+
+	check( 'an account with every right gets a group of each of the four panels that has something, and no other', $screens !== [] && array_diff( $screens, [ 'text', 'elements', 'routes', 'images' ] ) === [] && count( $screens ) === 4 );
+	check( '...in the order of the rail', $screens === $ordered );
+	check( '...each with its hit, which opens the panel it comes from', array_map( static fn( array $group ): string => $group['hits'][0]['tab'], $groups ) === array_column( $groups, 'screen' ) );
+
+	$tree = static function( array &$app ): string {
+		$hash = [];
+		foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( ninoSandboxDir( $app ). '/private', FilesystemIterator::SKIP_DOTS ) ) as $file )
+			if( $file->isFile() === true )
+				$hash[$file->getPathname()] = md5_file( $file->getPathname() ). filemtime( $file->getPathname() );
+		ksort( $hash );
+		return md5( (string) json_encode( $hash ) );
+	};
+	$logged = count( \Nino\Modules\Logs\Admin::recentLines( $app, 500 ) );
+	$before = $tree( $app );
+	$find( $app, 'gemeinsam' );
+	check( 'a search of all four writes nothing and logs nothing', $tree( $app ) === $before && count( \Nino\Modules\Logs\Admin::recentLines( $app, 500 ) ) === $logged && $logged > 0 );
+
+	$editor = $app;
+	\Nino\Auth::logoutUser( $editor );
+	ninoUser( $editor, 'editor@example.com', \Nino\Modules\Users\Roles::defaults( $app )['editor']['perms'] );
+	$screens = array_column( $find( $editor, 'gemeinsam' ), 'screen' );
+	check( 'the shipped role of an editor gets the groups of the content panels it holds and none of the Routes panel, which it does not', in_array( 'routes', $screens, true ) === false && $screens !== [] && array_diff( $screens, [ 'text', 'elements', 'images' ] ) === [] );
+
+	$none = $app;
+	\Nino\Auth::logoutUser( $none );
+	ninoUser( $none, 'none@example.com', [ \Nino\Modules\Logs\Admin::VIEW_PERM ] );
+	check( 'an account with the right of none of the four gets no group', array_intersect( array_column( $find( $none, 'gemeinsam' ), 'screen' ), [ 'text', 'elements', 'routes', 'images' ] ) === [] );
+}
 
 /** The head of the summary: what the callbacks of the dashboard answered, or null where the answer has none */
 function headOf( array &$appData ): ?array {

@@ -44,6 +44,9 @@ namespace Nino\Modules\Text {
 		public const string SCOPE 		= '/_admin/text/';
 		public const string UPDATE_PERM = '/_admin/text/update';
 
+		// How many characters of a text the label of a hit of the search shows
+		private const int FIND_LABEL = 80;
+
 		public static function actions(): array {
 			return [
 				'text/keys' 			=> [ self::class, 'apiKeys' ],
@@ -179,11 +182,7 @@ namespace Nino\Modules\Text {
 			// show what it may not change as read-only instead of taking edits
 			// the save would refuse (see mayUpdate())
 			$keys = [];
-			foreach( \Nino\Text::entries( $appData, false ) as $entry ) {
-
-				if( str_starts_with( $entry['key'], '/_admin/' ) === true )
-					continue;
-
+			foreach( self::listed( $appData ) as $entry ) {
 				$entry['writable'] = self::mayUpdate( $appData, $entry['key'] );
 				$keys[] = $entry;
 			}
@@ -194,6 +193,157 @@ namespace Nino\Modules\Text {
 				'selectedLocale' => \Nino\Admin\Admin::contentLocale( $appData ),
 				'limitCap' 			=> \Nino\Text::maxlength( \Nino\Text::MAX_LIMIT ),
 			] + self::naming( $appData, array_column( $keys, 'key' ) ) );
+		}
+
+		/**
+		 *	The keys the Text panel lists, which are the ones its search looks in: every key of \Nino\Text::entries() that is not
+		 *	hidden (blacklisted) and not one of the workbench, /_admin/..., which are not the site's text. What the account may
+		 *	write of them is mayUpdate()'s call and narrows no list
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										The entries, see \Nino\Text::entries()
+		 */
+		public static function listed( array &$appData ): array {
+
+			$keys = [];
+			foreach( \Nino\Text::entries( $appData, false ) as $entry )
+				if( str_starts_with( $entry['key'], '/_admin/' ) === false )
+					$keys[] = $entry;
+
+			return $keys;
+		}
+
+		/**
+		 *	What the search of the workbench finds of the texts: the keys of the list (listed()) that hold every word of the
+		 *	query in their key and their text together, the text without its tags and read as text - a value with a tag or a
+		 *	shortcode in it goes out as characters and is never resolved. A key found in the working language comes first, one
+		 *	that only a text of another language holds follows with that language's code, each key once. The label is a piece
+		 *	of the text around the find - the beginning of it where only the key was found, the key where the text is empty -,
+		 *	the hint the key, and the parts those of the address of the key in the panel: the id of the row the panel sorts it
+		 *	into and the key (see _rowOf())
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$query				What was typed
+		 *	@param		int				$most					How many hits at most
+		 *
+		 *	@return 	array										[ { label, hint, tab, parts, locale } ]
+		 */
+		public static function find( array &$appData, string $query, int $most ): array {
+
+			$words 		= \Nino\Admin\Admin::words( $query );
+			$locale 	= \Nino\Admin\Admin::findLocale( $appData );
+			$locales 	= array_values( array_diff( \Nino\Locales::getTextLocales( $appData ), [ $locale ] ) );
+			$mine 		= [];
+			$others 	= [];
+			$rows 		= false;
+
+			foreach( self::listed( $appData ) as $entry ) {
+
+				if( \Nino\Admin\Admin::findExpired() === true )
+					break;
+
+				$key 	= (string) $entry['key'];
+				$in 	= null;
+				$text = '';
+
+				// A key that is one text for every language is found in the working language
+				// Once the hits found fill the list only the working language is asked: more of another language are never shown
+				foreach( $entry['global'] === true ? [ '*' ] : array_merge( [ $locale ], count( $mine ) + count( $others ) >= $most ? [] : $locales ) as $language ) {
+
+					$value = \Nino\Admin\Admin::plain( (string) ( $entry['values'][$language] ?? '' ) );
+
+					if( \Nino\Admin\Admin::containsWords( $words, $key, $value ) === true ) {
+						$in 	= $language;
+						$text = $value;
+						break;
+					}
+				}
+
+				if( $in === null )
+					continue;
+
+				// Only a key whose address is wanted needs the pages of the project
+				if( $rows === false )
+					$rows = self::_pageRows( $appData );
+
+				$piece = \Nino\Admin\Admin::excerpt( $text, $words, self::FIND_LABEL );
+				$hit 	 = [
+					'label' 	=> $piece !== '' ? $piece : $key,
+					'hint' 		=> $key,
+					'tab' 		=> 'text',
+					'parts' 	=> [ self::_rowOf( $key, $rows ), $key ],
+					'locale' 	=> $in === $locale || $in === '*' ? '' : $in,
+				];
+
+				if( $hit['locale'] === '' ) {
+					$mine[] = $hit;
+
+					// The ones of the working language come first: when they fill the list nothing after them is shown
+					if( count( $mine ) >= $most )
+						break;
+				}
+				else
+					$others[] = $hit;
+			}
+
+			return array_slice( array_merge( $mine, $others ), 0, $most );
+		}
+
+		/**
+		 *	The row of the panel each page of the project has, by the Element-URI of the page: the row of its template's
+		 *	category, the row of its own Element-URI for a page with no category (see _pages())
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array|null								Element-URI => row id, null without the Routes panel
+		 */
+		private static function _pageRows( array &$appData ): ?array {
+
+			$pages = self::_pages( $appData );
+
+			if( $pages === null )
+				return null;
+
+			$rows = [];
+
+			foreach( $pages as $page )
+				$rows[(string) $page['uri']] = is_string( $page['category'] ) === true ? 'template/'. $page['category'] : '_pages'. $page['uri'];
+
+			return $rows;
+		}
+
+		/**
+		 *	The id of the row the panel sorts a key into - what textKeys.build() (assets/textkeys.js) makes of it, and the first
+		 *	part of its address (textKeys.hashParts()): the key of a template is in the row of the template's category, any
+		 *	other key of the grammar in the row of its namespace and category, the details of a page in the row of the
+		 *	page (that of its category, or of its Element-URI where it has none) or, for one the Routes panel does not know,
+		 *	in '_nino/webpage', the names of the languages in '_nino/locale', any other key in the row of its first segment.
+		 *	The panel opens what the address names: an id of a row it does not have opens the row and no text and the list
+		 *	where only a key is named (measured), so the id is the script's to the letter - tests/admin-text-smoke.php runs
+		 *	textkeys.js on the keys of a project and holds this to it
+		 *
+		 *	@param		string		$key					A key without brackets
+		 *	@param		array|null	$pages				Element-URI => the row of the page, null without the Routes panel
+		 *
+		 *	@return 	string
+		 */
+		private static function _rowOf( string $key, ?array $pages ): string {
+
+			if( preg_match( '~^/_nino/webpage(/.+)/(name|title|description|uri)$~D', $key, $match ) === 1 )
+				return $pages[$match[1]] ?? '_nino/webpage';
+
+			if( preg_match( '~^/_nino/locale/[^/]+/name$~D', $key ) === 1 )
+				return '_nino/locale';
+
+			if( preg_match( '~^/(template|project|feature|module)/([a-z0-9]+(?:-[a-z0-9]+)*)/[a-z0-9]+(?:-[a-z0-9]+)*/[a-z0-9]+(?:-[a-z0-9]+)*$~D', $key, $match ) === 1 )
+				return $match[1]. '/'. $match[2];
+
+			foreach( explode( '/', $key ) as $segment )
+				if( $segment !== '' )
+					return $segment;
+
+			return '-';
 		}
 
 		/**

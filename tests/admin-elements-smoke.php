@@ -3081,6 +3081,143 @@ check( 'an archive with pictures uploaded through the panel is restored with the
 	&& count( array_filter( $restored, static fn( string $file ): bool => is_file( $foundDir. '/public/images/'. $file ) === true ) ) === 2 );
 
 
+/*	The search of the workbench: every type, the values the type file stores - the rich texts without their tags -, the working
+	language first, by the door of the panel as its list, and what was deleted is gone. Asked as the palette asks it	*/
+echo "\nadmin/find - elements\n";
+
+$fnApp = ninoSandbox( 'elements-find' );
+ninoUser( $fnApp, 'dev@example.com' );
+callDev( $fnApp, \Nino\Modules\Language\Admin::class, 'apiSave', [ 'fields' => [ '/nino/locales/available' => [ 'de_DE', 'en_US', 'fr_FR' ], '/nino/locales/native' => 'de_DE' ] ] );
+
+$fnModel = [ 'title' => [ 'type' => 'string', 'locale' => true ], 'summary' => [ 'type' => 'string', 'locale' => true ], 'body' => [ 'type' => 'string', 'locale' => true, 'html' => true ],
+	'code' => [ 'type' => 'string' ], 'tags' => [ 'type' => 'array' ], 'photo' => [ 'type' => 'image', 'width' => 10, 'height' => 10 ], 'views' => [ 'type' => 'integer' ] ];
+[ $status ] = callDev( $fnApp, \Nino\Modules\Elements\Types::class, 'apiCreate', [ 'uri' => 'news', 'title' => 'News', 'model' => $fnModel ] );
+check( 'the type of the search is made', $status === 200 );
+callDev( $fnApp, \Nino\Modules\Elements\Types::class, 'apiCreate', [ 'uri' => 'team', 'title' => 'Team', 'model' => [ 'title' => [ 'type' => 'string', 'locale' => true ], 'role' => [ 'type' => 'string' ] ] ] );
+callDev( $fnApp, \Nino\Modules\Elements\Types::class, 'apiCreate', [ 'uri' => 'many', 'title' => 'Many', 'model' => [ 'title' => [ 'type' => 'string', 'locale' => true ] ] ] );
+
+$fnSave = static function( string $type, string $uri, string $locale, array $fields ) use ( &$fnApp ): void {
+	$isNew = \Nino\Elements::getElement( $fnApp, '/'. $type. '/'. $uri, '*' ) === false && \Nino\Elements::getElement( $fnApp, '/'. $type. '/'. $uri, 'de_DE' ) === false && \Nino\Elements::getElement( $fnApp, '/'. $type. '/'. $uri, 'en_US' ) === false;
+	[ $status ] = callDev( $fnApp, \Nino\Modules\Elements\Admin::class, 'apiSave', [ 'type' => $type, 'uri' => $uri, 'locale' => $locale, 'isNew' => $isNew, 'fields' => $fields ] );
+	check( 'saved '. $type. '/'. $uri. ' in '. $locale, $status === 200 );
+};
+$fnSave( 'news', 'first', 'de_DE', [ 'title' => 'Brot Garten', 'summary' => 'Frisch gebacken', 'body' => '<p>Der <b>backnadel</b> Teig</p>', 'code' => 'N-1', 'views' => 5, 'tags' => [ 'alpha', 'tagnadel' ] ] );
+$fnSave( 'news', 'first', 'en_US', [ 'title' => 'Bread Garden' ] );
+$fnSave( 'news', 'second', 'de_DE', [ 'title' => 'Zweiter Beitrag', 'summary' => '<script>alert(1)</script> [[/project/x/y/z]] [gallery id=1] scriptnadel' ] );
+$fnSave( 'news', 'third', 'de_DE', [ 'summary' => 'nur nadelkind' ] );
+$fnSave( 'news', 'z1', 'en_US', [ 'title' => 'Zebra story' ] );
+$fnSave( 'news', 'a-quartz', 'en_US', [ 'title' => 'Quarznadel englisch' ] );
+$fnSave( 'news', 'b-quartz', 'de_DE', [ 'title' => 'Quarznadel deutsch' ] );
+$fnSave( 'news', 'c-quartz', 'en_US', [ 'title' => 'Quarznadel drei' ] );
+$fnSave( 'news', 'gone', 'de_DE', [ 'title' => 'Verschwindet gonenadel' ] );
+$fnSave( 'team', 'anna', 'de_DE', [ 'title' => 'Anna Beispiel', 'role' => 'Leitung' ] );
+for( $i = 1; $i <= 12; $i++ )
+	$fnSave( 'many', 'o'. $i, 'en_US', [ 'title' => 'othernadel '. $i ] );
+for( $i = 1; $i <= 10; $i++ )
+	$fnSave( 'many', 'm'. $i, 'de_DE', [ 'title' => 'manynadel '. $i ] );
+
+\Nino\Elements::updateElement( $fnApp, '/news/first', [ 'photo' => 'elements/news/first/photonadel.jpg' ], '*' );
+// A rich text as an import or a developer stores it: with its markup, which the form of the panel would have taken out
+$fnType = \Nino\Elements::typeData( $fnApp, 'news' );
+$fnType['de_DE']['first']['body'] = '<p>Der <b>backnadel</b> Teig &amp; mehr</p>';
+\Nino\Filesystem::putFileContent( $fnApp, '/elements/news.php', $fnType );
+unset( $fnApp['./nino/filesystem/cache'], $fnApp['./nino/elements/cache'] );
+[ $status ] = callDev( $fnApp, \Nino\Modules\Elements\Admin::class, 'apiDelete', [ 'type' => 'news', 'uri' => 'gone' ] );
+check( 'an element is deleted', $status === 200 );
+
+$fnFind = static function( array &$app, string $query, string $locale = 'de_DE' ): array {
+	[ $status, $body ] = ninoCall( $app, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'q' => $query, 'locale' => $locale ], 'admin/find' );
+	return [ $status, array_column( $body['groups'] ?? [], null, 'screen' ) ];
+};
+$fnOf = static fn( array $groups ): array => $groups['elements']['hits'] ?? [];
+
+[ , $groups ] = $fnFind( $fnApp, 'brot' );
+check( 'a word in the name finds the element: the label is the name the list gives it, the hint its address, the tab the Elements panel, the parts the type and the uri', $fnOf( $groups ) === [ [ 'label' => 'Brot Garten', 'hint' => '/news/first', 'tab' => 'elements', 'parts' => [ 'news', 'first' ], 'locale' => '' ] ] );
+[ , $groups ] = $fnFind( $fnApp, 'frisch' );
+check( 'a word in a field the name does not hold finds it, and the hint is the piece of that field', array_column( $fnOf( $groups ), 'label' ) === [ 'Brot Garten' ] && array_column( $fnOf( $groups ), 'hint' ) === [ 'Frisch gebacken' ] );
+[ , $groups ] = $fnFind( $fnApp, 'backnadel' );
+check( 'a rich text is read without its tags: its words are found, and the hint has none', array_column( $fnOf( $groups ), 'hint' ) === [ 'Der backnadel Teig & mehr' ] );
+[ , $groups ] = $fnFind( $fnApp, 'n-1' );
+check( 'a field of no language is found, in the working language', array_column( $fnOf( $groups ), 'hint' ) === [ 'N-1' ] && array_column( $fnOf( $groups ), 'locale' ) === [ '' ] );
+[ , $groups ] = $fnFind( $fnApp, 'tagnadel' );
+check( 'the values of a list are found', array_column( $fnOf( $groups ), 'label' ) === [ 'Brot Garten' ] );
+check( 'the entry of no element a bucket of no language holds is no element: every address of a type is asked for and none is the star', in_array( [ 'news', '*' ], array_column( \Nino\Modules\Elements\Admin::find( $fnApp, 'news', 100 ), 'parts' ), true ) === false
+	&& count( \Nino\Modules\Elements\Admin::find( $fnApp, 'news', 100 ) ) === 7 );
+[ , $groups ] = $fnFind( $fnApp, 'photonadel' );
+check( 'the file of a picture is no text of the element', $fnOf( $groups ) === [] );
+[ , $groups ] = $fnFind( $fnApp, 'news first' );
+check( 'the words may be in the address: type and name together find it, the hint being the address', array_column( $fnOf( $groups ), 'hint' ) === [ '/news/first' ] );
+[ , $groups ] = $fnFind( $fnApp, 'nadelkind' );
+check( 'an element with no title is named by its uri, with a slash', array_column( $fnOf( $groups ), 'label' ) === [ '/third' ] );
+[ , $groups ] = $fnFind( $fnApp, 'anna leitung' );
+check( 'every type is looked in: the parts name the type of the element', array_column( $fnOf( $groups ), 'parts' ) === [ [ 'team', 'anna' ] ] );
+
+[ , $groups ] = $fnFind( $fnApp, 'gonenadel' );
+check( 'an element that was deleted is not found', $fnOf( $groups ) === [] );
+
+// The working language first
+[ , $groups ] = $fnFind( $fnApp, 'quarznadel' );
+check( 'an element found in the working language comes before the ones that only another language holds, whatever the order of the uris', array_column( $fnOf( $groups ), 'parts' ) === [ [ 'news', 'b-quartz' ], [ 'news', 'a-quartz' ], [ 'news', 'c-quartz' ] ] && array_column( $fnOf( $groups ), 'locale' ) === [ '', 'en_US', 'en_US' ] );
+check( '...and the ones of the working language and then the others make up the most asked for and no more', array_column( \Nino\Modules\Elements\Admin::find( $fnApp, 'quarznadel', 2 ), 'parts' ) === [ [ 'news', 'b-quartz' ], [ 'news', 'a-quartz' ] ] );
+[ , $groups ] = $fnFind( $fnApp, 'quarznadel', 'en_US' );
+check( '...the working language being the one posted', array_column( $fnOf( $groups ), 'parts' ) === [ [ 'news', 'a-quartz' ], [ 'news', 'c-quartz' ], [ 'news', 'b-quartz' ] ] && array_column( $fnOf( $groups ), 'locale' ) === [ '', '', 'de_DE' ] );
+[ , $groups ] = $fnFind( $fnApp, 'zebra' );
+check( 'an element that has words in English only is found with that code, and named as the list names it - with the words another language holds', array_column( $fnOf( $groups ), 'locale' ) === [ 'en_US' ] && array_column( $fnOf( $groups ), 'label' ) === [ 'Zebra story' ] );
+[ , $listed ] = callDev( $fnApp, \Nino\Modules\Elements\Admin::class, 'apiList', [ 'type' => 'news', 'locale' => 'de_DE' ] );
+$fnNames = array_column( $listed['elements'], 'label', 'uri' );
+$fnAbout = array_values( array_filter( \Nino\Modules\Elements\Admin::find( $fnApp, 'nadel', 100 ), static fn( array $hit ): bool => $hit['parts'][0] === 'news' ) );
+check( '...every label is the one the list shows for that element in the working language', count( $fnAbout ) === 6 && array_column( $fnAbout, 'label' ) === array_map( static fn( array $hit ): string => $fnNames[$hit['parts'][1]] ?? '?', $fnAbout ) );
+
+// A text is text
+[ , $groups ] = $fnFind( $fnApp, 'scriptnadel' );
+check( 'a text with a tag, a reference and a shortcode in it goes out as the characters it is', array_column( $fnOf( $groups ), 'hint' ) === [ '<script>alert(1)</script> [[/project/x/y/z]] [gallery id=1] scriptnadel' ] && json_encode( $groups ) !== false );
+
+// The most a group shows
+[ , $groups ] = $fnFind( $fnApp, 'manynadel' );
+check( 'more than eight elements are eight hits and "more"', count( $fnOf( $groups ) ) === \Nino\Admin\Admin::FIND_MOST && ( $groups['elements']['more'] ?? false ) === true );
+check( '...and the panel is asked for one more than is shown, and for no more', count( \Nino\Modules\Elements\Admin::find( $fnApp, 'manynadel', 9 ) ) === 9 && count( \Nino\Modules\Elements\Admin::find( $fnApp, 'manynadel', 2 ) ) === 2 );
+$fnTime = new ReflectionProperty( \Nino\Admin\Admin::class, '_findDeadline' );
+$fnTime->setValue( null, hrtime( true ) - 1 );
+check( 'a panel whose time is up gives back what it has found so far - nothing, where it has not begun', \Nino\Modules\Elements\Admin::find( $fnApp, 'manynadel', 9 ) === [] );
+$fnTime->setValue( null, null );
+check( '...and the same asked within its time finds them', count( \Nino\Modules\Elements\Admin::find( $fnApp, 'manynadel', 9 ) ) === 9 );
+
+// Hits that only another language holds are no more than the list shows, and are not read beyond that
+[ , $groups ] = $fnFind( $fnApp, 'othernadel' );
+check( 'twelve elements that only English holds are eight hits with the code of that language and "more"', count( $fnOf( $groups ) ) === \Nino\Admin\Admin::FIND_MOST && ( $groups['elements']['more'] ?? false ) === true && array_unique( array_column( $fnOf( $groups ), 'locale' ) ) === [ 'en_US' ] );
+unset( $fnApp['./nino/elements/cache'] );
+check( '...and the panel gives no more than it is asked for, and reads no more elements than that', count( \Nino\Modules\Elements\Admin::find( $fnApp, 'othernadel', 9 ) ) === 9 && count( $fnApp['./nino/elements/cache']['elements'] ?? [] ) <= 9 );
+
+// The door of the panel is the whole check, as for the list: a right to one type narrows nothing
+$fnFinder = static function( array $app, string $mail, array $perms ): array {
+	\Nino\Auth::logoutUser( $app );
+	ninoUser( $app, $mail, $perms );
+	return $app;
+};
+$fnNews = $fnFinder( $fnApp, 'newsfind@example.com', [ \Nino\Modules\Elements\Admin::MANAGE_PERM, '/_admin/elements/news/*' ] );
+$fnNone = $fnFinder( $fnApp, 'nonefind@example.com', [ '/_admin/text/manage' ] );
+[ , $withNews ] = $fnFind( $fnNews, 'anna' );
+[ , $withNone ] = $fnFind( $fnNone, 'anna' );
+check( 'an account with the door and the right to one type finds what the list shows it: the elements of the other types too', array_column( $fnOf( $withNews ), 'parts' ) === [ [ 'team', 'anna' ] ] );
+check( '...one without the door gets no group of elements, and the panel is not asked', $withNone === [] );
+
+// Nothing is written, nothing is logged
+$fnFind( $fnApp, 'brot' );
+$fnTree = static function( array &$app ): string {
+	$hash = [];
+	foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( ninoSandboxDir( $app ). '/private', FilesystemIterator::SKIP_DOTS ) ) as $file )
+		if( $file->isFile() === true )
+			$hash[$file->getPathname()] = md5_file( $file->getPathname() ). filemtime( $file->getPathname() );
+	ksort( $hash );
+	return md5( (string) json_encode( $hash ) );
+};
+$fnLogged = count( \Nino\Modules\Logs\Admin::recentLines( $fnApp, 500 ) );
+$fnBefore = $fnTree( $fnApp );
+$fnFind( $fnApp, 'brot' );
+$fnFind( $fnApp, 'manynadel' );
+check( 'a search writes nothing: not a file of the project, not a line of the log', $fnTree( $fnApp ) === $fnBefore && count( \Nino\Modules\Logs\Admin::recentLines( $fnApp, 500 ) ) === $fnLogged && $fnLogged > 0 );
+
+
 ninoDone( $appData );
 
 /** A type the editors delete is on the list of what was removed - with no element named - in config.php, once, and that list is what a module that puts a type in place when it is missing reads */

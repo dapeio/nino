@@ -215,6 +215,77 @@ namespace Nino\Modules\Routes {
 		}
 
 		/**
+		 *	What the search of the workbench finds of the pages: the pages of the list (pages(), the ones of the project's
+		 *	own routes - not those a feature routes at runtime) whose names, titles, descriptions, paths and Element-URI
+		 *	together hold every word of the query. A page found by what the working language says of it comes first, one that
+		 *	only the words of another language of the site say follows with that language's code, each page once. The
+		 *	list asks no right of a page: the door of the panel is the collector's check. Text is text: a name with a tag
+		 *	in it goes out as characters
+		 *
+		 *	The label is the name of the page as the table calls it (in the working language, else in the first language that
+		 *	has one, else its path), the hint its path, the parts its Element-URI
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$query				What was typed
+		 *	@param		int				$most					How many hits at most
+		 *
+		 *	@return 	array										[ { label, hint, tab, parts, locale } ]
+		 */
+		public static function find( array &$appData, string $query, int $most ): array {
+
+			$words 		= \Nino\Admin\Admin::words( $query );
+			$locales 	= \Nino\Locales::getAvailableLocales( $appData );
+			$locale 	= \Nino\Admin\Admin::findLocale( $appData, true );
+			$order 		= array_values( array_unique( array_merge( [ $locale ], $locales ) ) );
+			$mine 		= [];
+			$others 	= [];
+
+			$config = \Nino\Filesystem::getFileContent( $appData, '/config.php', [] );
+
+			foreach( self::pages( $appData, $config['/nino/http/routes'] ?? [], $locales, [] ) as $page ) {
+
+				if( \Nino\Admin\Admin::findExpired() === true )
+					break;
+
+				$paths = array_values( array_map( 'strval', $page['httpUris'] ) );
+				$name 	= '';
+
+				foreach( $order as $language )
+					if( $name === '' )
+						$name = trim( (string) ( $page['text'][$language]['name'] ?? '' ) );
+
+				$in = null;
+
+				// Once the hits found fill the list only the working language is asked: more of another language are never shown
+				foreach( count( $mine ) + count( $others ) >= $most ? [ $locale ] : $order as $language ) {
+
+					$said = array_map( 'strval', array_values( (array) ( $page['text'][$language] ?? [] ) ) );
+
+					if( \Nino\Admin\Admin::containsWords( $words, (string) $page['uri'], ...$paths, ...$said ) === true ) {
+						$in = $language;
+						break;
+					}
+				}
+
+				if( $in === null )
+					continue;
+
+				$hit = [ 'label' => $name !== '' ? $name : (string) $page['httpUri'], 'hint' => (string) $page['httpUri'], 'tab' => 'routes', 'parts' => [ (string) $page['uri'] ], 'locale' => $in === $locale ? '' : $in ];
+
+				if( $hit['locale'] === '' ) {
+					$mine[] = $hit;
+
+					if( count( $mine ) >= $most )
+						break;
+				}
+				else
+					$others[] = $hit;
+			}
+
+			return array_slice( array_merge( $mine, $others ), 0, $most );
+		}
+
+		/**
 		 *	Whether one route is a page this module manages.
 		 *
 		 *	A page is a GET route rendering a templates/page-*.tpl file -

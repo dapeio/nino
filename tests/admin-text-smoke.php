@@ -3445,4 +3445,202 @@ foreach( [ 'apiRename' => [ 'key' => $rfOld, 'newKey' => $rfNew ], 'apiDelete' =
 
 echo "\n";
 
+/*	The search of the workbench: what the Text panel finds is the keys of its own list, in the working language first, each
+	with the address that opens its row and its key; what the Images panel finds is the slots its list holds. Asked as the
+	palette asks it, through admin/find, by the rights of the account	*/
+echo "admin/find - texts and image slots\n";
+
+$fnApp = kwWorld( 'text-find' );
+$fnPut = static function( array &$app, string $path, array $add ): void {
+	\Nino\Filesystem::putFileContent( $app, $path, $add + \Nino\Filesystem::getFileContent( $app, $path, [] ) );
+};
+
+// Keys of every kind the panel sorts into rows, each with a word that only the checks use
+$fnKeys = [ '/template/page-home/hero/lead', '/template/common/footer/text', '/project/company/general/city', '/feature/consent/category-necessary/name', '/module/legal/imprint/title',
+	'/_nino/webpage/site-news/name', '/_nino/webpage/ghost/name', '/_nino/webpage/a/b/name', '/_nino/webpage/plainpage/name', '/_nino/locale/de_DE/name', '/notes/n1', '/lone', '/0/zero/x', '/a/b/c', '/project/a/b', '/project/a/b/c/d', '/template/a/b' ];
+$fnRows = [];
+foreach( $fnKeys as $fnKey )
+	$fnRows['[['. $fnKey. ']]'] = 'parityword '. $fnKey;
+
+$fnMany = [];
+for( $i = 1; $i <= 10; $i++ )
+	$fnMany['[[/project/many/item/k'. $i. ']]'] = 'manynadel '. $i;
+
+$fnOther = [];
+for( $i = 1; $i <= 12; $i++ )
+	$fnOther['[[/project/other/item/k'. $i. ']]'] = 'othernadel '. $i;
+$fnPut( $fnApp, '/text/en_US.php', $fnOther );
+$fnPut( $fnApp, '/text/de_DE.php', $fnRows + $fnMany + [
+	'[[/project/find/order/second]]'	=> 'Quartz zwei',
+	'[[/project/find/html/body]]'			=> '<p>Hallo <b>htmlnadel</b> Welt</p>',
+	'[[/project/find/markup/plain]]'	=> '&lt;script&gt;alert(1)&lt;/script&gt; &#91;&#91;/project/company/general/fax&#93;&#93; markupnadel',
+	'[[/project/find/markup/raw]]'		=> 'Sag [[/project/company/general/fax]] rohnadel',
+	'[[/project/find/split/part]]'		=> 'Beginn und dann mehr Text bis zum Fund splitnadel am Ende dieses langen Textes, der lang genug ist, um ihn zu kuerzen, damit er nicht ganz ausgegeben wird',
+	'[[/_admin/find/hidden]]'					=> 'adminnadel',
+] );
+$fnPut( $fnApp, '/text/en_US.php', [ '[[/project/find/order/first]]' => 'Quartz first', '[[/project/find/order/third]]' => 'Quartz third', '[[/project/find/only/english]]' => 'englishnadel', '[[/project/find/split/part]]' => 'English split' ] );
+$fnPut( $fnApp, '/text/fr_FR.php', [ '[[/project/find/only/french]]' => 'frenchnadel' ] );
+
+// A page of a template with no category: the Routes panel does not list it, and the Text panel has a row of its own for its details
+\Nino\Filesystem::mutate( $fnApp, '/config.php', static function( array $config ): array {
+	$config['/nino/http/routes']['GET://plainpage'] = [ 'uri' => '/plainpage', 'body' => '[template /templates/plain.v2]' ];
+	return $config;
+} );
+unset( $fnApp['./nino/filesystem/cache'], $fnApp['./nino/html/filecache'], $fnApp['./nino/locales/text'] );
+
+$fnFind = static function( array &$app, string $query, string $locale = 'de_DE' ): array {
+	[ $status, $body ] = ninoCall( $app, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'q' => $query, 'locale' => $locale ], 'admin/find' );
+	return [ $status, array_column( $body['groups'] ?? [], null, 'screen' ) ];
+};
+$fnOf = static fn( array $groups, string $screen ): array => $groups[$screen]['hits'] ?? [];
+
+[ , $fnListed ] = ninoCall( $fnApp, [ \Nino\Modules\Text\Admin::class, 'apiKeys' ] );
+$fnTexts = array_column( $fnListed['keys'], 'key' );
+check( 'the sandbox lists the keys of every kind, and the page that has no category', count( array_intersect( $fnKeys, $fnTexts ) ) === count( $fnKeys ) && in_array( '/plainpage', array_column( $fnListed['pages'], 'uri' ), true ) === true );
+check( 'listed() is the selection of keys/list: the same keys in the same order, with no hidden key and no key of the workbench', array_column( \Nino\Modules\Text\Admin::listed( $fnApp ), 'key' ) === $fnTexts
+	&& in_array( KW_LOC, $fnTexts, true ) === false && in_array( '/_admin/find/hidden', $fnTexts, true ) === false );
+
+// The row of every kind of key is the one the panel's own script puts it in: the script is run on the keys and pages the list answers
+$fnNode = trim( (string) shell_exec( 'command -v node 2>/dev/null' ) );
+
+if( $fnNode === '' )
+	echo "  --  node is not there: the rows of the keys are not held to textkeys.js\n";
+else {
+	$process = proc_open( [ $fnNode, __DIR__. '/fixtures/admin/text-rows.js' ], [ 0 => [ 'pipe', 'r' ], 1 => [ 'pipe', 'w' ], 2 => [ 'pipe', 'w' ] ], $pipes );
+	fwrite( $pipes[0], (string) json_encode( [ 'keys' => $fnTexts, 'pages' => $fnListed['pages'] ] ) );
+	fclose( $pipes[0] );
+	$scripted = json_decode( (string) stream_get_contents( $pipes[1] ), true );
+	stream_get_contents( $pipes[2] );
+	proc_close( $process );
+
+	$fnWhere = [];
+	foreach( \Nino\Modules\Text\Admin::find( $fnApp, 'parityword', 1000 ) as $hit )
+		$fnWhere[$hit['hint']] = $hit['parts'];
+
+	$wrong = [];
+	foreach( $fnKeys as $fnKey )
+		if( ( $fnWhere[$fnKey] ?? null ) !== ( $scripted[$fnKey] ?? 0 ) )
+			$wrong[] = $fnKey;
+
+	check( 'the parts of a hit are those textKeys.hashParts() gives the key, for a key of a template, of the common template, of a project, a feature and a module, the details of a page, of a page with no category, of one the project has no route of, of a language, and the keys a project made up', $wrong === [] && count( $fnWhere ) >= count( $fnKeys ) );
+}
+
+$fnTree = static function( array &$app ): string {
+	$hash = [];
+	foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( ninoSandboxDir( $app ). '/private', FilesystemIterator::SKIP_DOTS ) ) as $file )
+		if( $file->isFile() === true )
+			$hash[$file->getPathname()] = md5_file( $file->getPathname() ). filemtime( $file->getPathname() );
+	ksort( $hash );
+	return md5( (string) json_encode( $hash ) );
+};
+[ $status, $groups ] = $fnFind( $fnApp, 'quartz' );
+check( 'a text found in the working language comes before the ones that only another language holds, whatever the order of the keys', $status === 200 && array_column( $fnOf( $groups, 'text' ), 'hint' ) === [ '/project/find/order/second', '/project/find/order/first', '/project/find/order/third' ]
+	&& array_column( $fnOf( $groups, 'text' ), 'locale' ) === [ '', 'en_US', 'en_US' ] && $fnOf( $groups, 'text' )[1]['label'] === 'Quartz first' );
+[ , $groups ] = $fnFind( $fnApp, 'quartz', 'en_US' );
+check( '...and the working language is the one posted: in English the English texts are first and the German one carries its code', array_column( $fnOf( $groups, 'text' ), 'hint' ) === [ '/project/find/order/first', '/project/find/order/third', '/project/find/order/second' ]
+	&& array_column( $fnOf( $groups, 'text' ), 'locale' ) === [ '', '', 'de_DE' ] );
+check( '...and the ones of the working language and then the others make up the most asked for and no more', array_column( \Nino\Modules\Text\Admin::find( $fnApp, 'quartz', 2 ), 'hint' ) === [ '/project/find/order/second', '/project/find/order/first' ] );
+
+[ , $groups ] = $fnFind( $fnApp, 'willkommen' );
+check( 'a word in the text finds its key: the label is the text, the hint the key, the tab the Text panel, the parts the row and the key', $fnOf( $groups, 'text' ) === [ [ 'label' => 'Willkommen', 'hint' => '/template/page-home/hero/title', 'tab' => 'text', 'parts' => [ 'template/page-home', '/template/page-home/hero/title' ], 'locale' => '' ] ] );
+[ , $groups ] = $fnFind( $fnApp, 'bienvenue' );
+check( 'a word that only the French text has finds it with the code of that language, and the text of that language as the label', array_column( $fnOf( $groups, 'text' ), 'locale' ) === [ 'fr_FR' ] && array_column( $fnOf( $groups, 'text' ), 'label' ) === [ 'Bienvenue' ] );
+[ , $groups ] = $fnFind( $fnApp, 'frenchnadel englishnadel' );
+check( 'every word has to be in one language: two words that two languages hold each find nothing', $fnOf( $groups, 'text' ) === [] );
+[ , $groups ] = $fnFind( $fnApp, 'FRENCHNADEL' );
+check( 'a key that is only in one language other than the working one is found there, in capitals and folded alike', array_column( $fnOf( $groups, 'text' ), 'hint' ) === [ '/project/find/only/french' ] );
+
+[ , $groups ] = $fnFind( $fnApp, 'company general name' );
+check( 'the words may be in the key: the label is then the beginning of the text', array_column( $fnOf( $groups, 'text' ), 'label' ) === [ 'Firma' ] && array_column( $fnOf( $groups, 'text' ), 'hint' ) === [ KW_NAME ] );
+[ , $groups ] = $fnFind( $fnApp, 'company general native' );
+check( '...where the working language has no text of it the label is the key - the text of another language is not shown for a find in the key', array_column( $fnOf( $groups, 'text' ), 'label' ) === [ KW_NATIVE0 ] && array_column( $fnOf( $groups, 'text' ), 'locale' ) === [ '' ] );
+[ , $groups ] = $fnFind( $fnApp, 'splitnadel' );
+$piece = $fnOf( $groups, 'text' )[0]['label'] ?? '';
+check( 'a long text is cut around the find, at both ends if need be, and holds the word', str_contains( $piece, 'splitnadel' ) === true && str_ends_with( $piece, '…' ) === true && mb_strlen( $piece, 'UTF-8' ) <= 82 && mb_strlen( $piece, 'UTF-8' ) < mb_strlen( 'Beginn und dann mehr Text bis zum Fund splitnadel am Ende dieses langen Textes', 'UTF-8' ) + 20 );
+[ , $groups ] = $fnFind( $fnApp, 'phone' );
+check( 'a key that is one text for every language is found in the working language, with its text', array_column( $fnOf( $groups, 'text' ), 'label' ) === [ '+49 1' ] && array_column( $fnOf( $groups, 'text' ), 'locale' ) === [ '' ] );
+
+[ , $groups ] = $fnFind( $fnApp, 'immer' );
+check( 'a hidden key is not found - the panel lists none, and could not open it', $fnOf( $groups, 'text' ) === [] );
+[ , $groups ] = $fnFind( $fnApp, 'adminnadel' );
+check( '...nor a key of the workbench', $fnOf( $groups, 'text' ) === [] );
+
+// A text is text
+[ , $groups ] = $fnFind( $fnApp, 'htmlnadel' );
+check( 'the tags of a text with markup are not in what is found', array_column( $fnOf( $groups, 'text' ), 'label' ) === [ 'Hallo htmlnadel Welt' ] );
+[ , $groups ] = $fnFind( $fnApp, 'markupnadel' );
+check( 'a plain text that holds a tag and a shortcode goes out as the characters it is', array_column( $fnOf( $groups, 'text' ), 'label' ) === [ '<script>alert(1)</script> [[/project/company/general/fax]] markupnadel' ] );
+[ , $groups ] = $fnFind( $fnApp, 'rohnadel' );
+check( '...and a reference to another text is not resolved', array_column( $fnOf( $groups, 'text' ), 'label' ) === [ 'Sag [[/project/company/general/fax]] rohnadel' ] );
+
+// The most a group shows, and that there are more
+[ , $groups ] = $fnFind( $fnApp, 'manynadel' );
+check( 'more than eight texts are eight hits and "more"', count( $fnOf( $groups, 'text' ) ) === \Nino\Admin\Admin::FIND_MOST && ( $groups['text']['more'] ?? false ) === true );
+check( '...and a panel is asked for no more than one over what is shown', count( \Nino\Modules\Text\Admin::find( $fnApp, 'manynadel', \Nino\Admin\Admin::FIND_MOST + 1 ) ) === \Nino\Admin\Admin::FIND_MOST + 1 && count( \Nino\Modules\Text\Admin::find( $fnApp, 'manynadel', 3 ) ) === 3 );
+// PHP does not interrupt a panel: its loop asks whether its time is up, and gives back what it has
+$fnTime = new ReflectionProperty( \Nino\Admin\Admin::class, '_findDeadline' );
+$fnTime->setValue( null, hrtime( true ) - 1 );
+check( 'a panel whose time is up gives back what it has found so far - nothing, where it has not begun', \Nino\Modules\Text\Admin::find( $fnApp, 'manynadel', 9 ) === [] );
+$fnTime->setValue( null, null );
+check( '...and the same asked within its time finds them', count( \Nino\Modules\Text\Admin::find( $fnApp, 'manynadel', 9 ) ) === 9 );
+
+// Hits that only another language holds are no more than the list shows
+[ , $groups ] = $fnFind( $fnApp, 'othernadel' );
+check( 'twelve texts that only English holds are eight hits with the code of that language and "more"', count( $fnOf( $groups, 'text' ) ) === \Nino\Admin\Admin::FIND_MOST && ( $groups['text']['more'] ?? false ) === true && array_unique( array_column( $fnOf( $groups, 'text' ), 'locale' ) ) === [ 'en_US' ] );
+check( '...and the panel gives no more than it is asked for', count( \Nino\Modules\Text\Admin::find( $fnApp, 'othernadel', 9 ) ) === 9 );
+
+// The slots
+[ $status ] = ninoCall( $fnApp, [ \Nino\Modules\Images\Slots::class, 'apiCreate' ], [ 'uri' => '/home/stage', 'label' => "B\u{fc}hne", 'width' => '1200', 'height' => '600' ] );
+check( 'a slot is made', $status === 200 );
+ninoCall( $fnApp, [ \Nino\Modules\Images\Slots::class, 'apiCreate' ], [ 'uri' => '/home/footer-logo', 'label' => "Fu\u{df}zeile Logo", 'width' => '300', 'height' => '100' ] );
+[ , $groups ] = $fnFind( $fnApp, 'buhne' );
+check( 'a slot is found by its name, folded: the label is the name, the hint the key, the parts the key - one part, the slashes in it', $fnOf( $groups, 'images' ) === [ [ 'label' => "B\u{fc}hne", 'hint' => '/home/stage', 'tab' => 'images', 'parts' => [ '/home/stage' ], 'locale' => '' ] ] );
+for( $i = 1; $i <= 10; $i++ )
+	ninoCall( $fnApp, [ \Nino\Modules\Images\Slots::class, 'apiCreate' ], [ 'uri' => '/many/slot-'. $i, 'label' => 'Slotnadel '. $i, 'width' => '10', 'height' => '10' ] );
+[ , $groups ] = $fnFind( $fnApp, 'slotnadel' );
+check( 'more than eight slots are eight hits and "more", and a panel of slots gives no more than it is asked for', count( $fnOf( $groups, 'images' ) ) === \Nino\Admin\Admin::FIND_MOST && ( $groups['images']['more'] ?? false ) === true && count( \Nino\Modules\Images\Admin::find( $fnApp, 'slotnadel', 3 ) ) === 3 );
+\Nino\Filesystem::mutate( $fnApp, '/config.php', static function( array $config ): array { $config['/nino/html/images']['/home/nameless'] = [ 'label' => '', 'width' => 10, 'height' => 10, 'filename' => null ]; return $config; } );
+$fnApp['/nino/html/images']['/home/nameless'] = [ 'label' => '', 'width' => 10, 'height' => 10, 'filename' => null ];
+unset( $fnApp['./nino/filesystem/cache'] );
+[ , $groups ] = $fnFind( $fnApp, 'nameless' );
+check( 'a slot with no name is found by its key and is named by it', array_column( $fnOf( $groups, 'images' ), 'label' ) === [ '/home/nameless' ] && array_column( $fnOf( $groups, 'images' ), 'hint' ) === [ '/home/nameless' ] );
+[ , $groups ] = $fnFind( $fnApp, 'fusszeile footer' );
+check( '...by name and key together, folded', array_column( $fnOf( $groups, 'images' ), 'hint' ) === [ '/home/footer-logo' ] && array_column( $fnOf( $groups, 'images' ), 'label' ) === [ "Fu\u{df}zeile Logo" ] );
+[ , $groups ] = $fnFind( $fnApp, 'zzzzz' );
+check( '...and nothing for a word nobody holds', $groups === [] );
+$fnTime->setValue( null, hrtime( true ) - 1 );
+check( '...and a panel of slots whose time is up gives back what it has: nothing, where it has not begun', \Nino\Modules\Images\Admin::find( $fnApp, 'buhne', 9 ) === [] );
+$fnTime->setValue( null, null );
+
+// By the rights of the account: the door of the panel is the whole check, as for its list
+$fnFinder = static function( array $app, string $mail, array $perms ): array {
+	\Nino\Auth::logoutUser( $app );
+	ninoUser( $app, $mail, $perms );
+	return $app;
+};
+$fnAs = static function( array $app, string $query ) use ( $fnFind ): array {
+	return array_keys( $fnFind( $app, $query )[1] );
+};
+$fnBoth = $fnFinder( $fnApp, 'bothfind@example.com', [ \Nino\Modules\Text\Admin::MANAGE_PERM, \Nino\Modules\Images\Admin::MANAGE_PERM ] );
+$fnEditor = $fnFinder( $fnApp, 'editorfind@example.com', \Nino\Modules\Users\Roles::defaults( $fnApp )['editor']['perms'] );
+$fnImagesOnly = $fnFinder( $fnApp, 'imagesfind@example.com', [ \Nino\Modules\Images\Admin::MANAGE_PERM ] );
+$fnScoped = $fnFinder( $fnApp, 'scopedfind@example.com', [ \Nino\Modules\Text\Admin::MANAGE_PERM, '/_admin/text/update/project/company/*' ] );
+$fnOther = $fnFinder( $fnApp, 'otherfind@example.com', [ '/_admin/elements/manage' ] );
+check( 'an account with the right of the Text panel gets a group of texts and none of slots, one with the right of the Images panel the reverse', $fnAs( $fnBoth, 'buhne' ) === [ 'images' ] && $fnAs( $fnBoth, 'willkommen' ) === [ 'text' ]
+	&& $fnAs( $fnImagesOnly, 'buhne' ) === [ 'images' ] && $fnAs( $fnImagesOnly, 'willkommen' ) === [] );
+check( '...the role of an editor, which holds the content panels, gets both', $fnAs( $fnEditor, 'buhne' ) === [ 'images' ] && $fnAs( $fnEditor, 'willkommen' ) === [ 'text' ] );
+check( '...an account with the right of neither gets no group of them', $fnAs( $fnOther, 'buhne' ) === [] && $fnAs( $fnOther, 'willkommen' ) === [] );
+check( '...a right to write some keys only narrows no list: the account finds what the list lists, the keys it may not write too', $fnAs( $fnScoped, 'willkommen' ) === [ 'text' ] && $fnAs( $fnScoped, 'firma' ) === [ 'text' ] );
+
+// Nothing is written, nothing is logged: the first request of a session logs the sign-in, which is no search
+$fnFind( $fnApp, 'willkommen' );
+$fnLogged = count( \Nino\Modules\Logs\Admin::recentLines( $fnApp, 500 ) );
+$fnBefore = $fnTree( $fnApp );
+$fnFind( $fnApp, 'willkommen' );
+$fnFind( $fnApp, 'buhne' );
+$fnFind( $fnApp, 'manynadel' );
+check( 'a search writes nothing: not a file of the project, not a line of the log', $fnTree( $fnApp ) === $fnBefore && count( \Nino\Modules\Logs\Admin::recentLines( $fnApp, 500 ) ) === $fnLogged && $fnLogged > 0 );
+
+echo "\n";
+
 ninoDone( $appData );

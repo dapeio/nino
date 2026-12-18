@@ -2302,4 +2302,118 @@ check( '...and unticking the menu is written', $status === 200 && (string) file_
 
 echo "\n";
 
+/*	The search of the workbench: the pages of the Routes list - their names, titles, descriptions and paths in every language, the
+	working language first -, by the door of the panel as its list. Asked as the palette asks it	*/
+echo "admin/find - pages\n";
+
+$fnApp = ninoSandbox( 'pages-find' );
+ninoUser( $fnApp, 'dev@example.com' );
+callDev( $fnApp, \Nino\Modules\Language\Admin::class, 'apiSave', [ 'fields' => [ '/nino/locales/available' => [ 'de_DE', 'en_US', 'fr_FR' ], '/nino/locales/native' => 'de_DE' ] ] );
+mkdir( ninoSandboxDir( $fnApp ). '/private/templates', 0777, true );
+file_put_contents( ninoSandboxDir( $fnApp ). '/private/templates/page-plain.tpl', '<h1>Plain</h1>' );
+
+$fnPage = static function( string $uri, array $paths, array $names, string $description = '' ) use ( &$fnApp ): void {
+	$text = [];
+	foreach( $names as $locale => $name )
+		$text[$locale] = [ 'name' => $name, 'title' => 'Titel '. $name, 'description' => $locale === 'de_DE' ? $description : '' ];
+	$made = \Nino\Pages::put( $fnApp, [ 'uri' => $uri, 'httpUris' => $paths, 'template' => 'page-plain', 'navs' => [], 'text' => $text ] );
+	check( 'made the page '. $uri, isset( $made['error'] ) === false );
+};
+$fnPage( '/kontakt', [ 'de_DE' => '/kontakt', 'en_US' => '/contact', 'fr_FR' => '/contactez' ], [ 'de_DE' => 'Kontakt', 'en_US' => 'Contact', 'fr_FR' => 'Contacter' ], 'Schreiben Sie uns kontaktnadel' );
+$fnPage( '/team', [ '' => '/team' ], [ 'de_DE' => 'Mannschaft', 'en_US' => 'Quartznadel team', 'fr_FR' => 'Equipe' ] );
+$fnPage( '/crew', [ '' => '/crew' ], [ 'de_DE' => 'Quartznadel crew', 'en_US' => 'Crew', 'fr_FR' => 'Equipage' ] );
+$fnPage( '/squad', [ '' => '/squad' ], [ 'de_DE' => 'Trupp', 'en_US' => 'Quartznadel squad', 'fr_FR' => 'Troupe' ] );
+$fnPage( '/shadow', [ '' => '/shadow-path' ], [ 'de_DE' => 'Schatten', 'en_US' => 'Shadow', 'fr_FR' => 'Ombre' ] );
+$fnPage( '/tagpage', [ '' => '/tagpage' ], [ 'de_DE' => 'a < b & "c" [[/x/y/z]] scriptnadel', 'en_US' => 'Tag', 'fr_FR' => 'Tag' ] );
+for( $i = 1; $i <= 12; $i++ )
+	$fnPage( '/other-'. $i, [ '' => '/other-'. $i ], [ 'de_DE' => 'Fremd '. $i, 'en_US' => 'othernadel '. $i, 'fr_FR' => 'Autre '. $i ] );
+for( $i = 1; $i <= 10; $i++ )
+	$fnPage( '/many-'. $i, [ '' => '/many-'. $i ], [ 'de_DE' => 'manynadel '. $i, 'en_US' => 'many '. $i, 'fr_FR' => 'many '. $i ] );
+
+// A name that is nowhere is the path; a name in another language only is that name, as the table shows it
+\Nino\Filesystem::mutate( $fnApp, '/text/de_DE.php', static function( array $content ): array {
+	$content['[[/_nino/webpage/shadow/name]]'] = '';
+	$content['[[/_nino/webpage/kontakt/name]]'] = '';
+	return $content;
+} );
+\Nino\Filesystem::mutate( $fnApp, '/text/en_US.php', static function( array $content ): array { $content['[[/_nino/webpage/shadow/name]]'] = ''; return $content; } );
+\Nino\Filesystem::mutate( $fnApp, '/text/fr_FR.php', static function( array $content ): array { $content['[[/_nino/webpage/shadow/name]]'] = ''; return $content; } );
+unset( $fnApp['./nino/filesystem/cache'], $fnApp['./nino/html/filecache'], $fnApp['./nino/locales/text'] );
+
+$fnFind = static function( array &$app, string $query, string $locale = 'de_DE' ): array {
+	[ $status, $body ] = ninoCall( $app, [ \Nino\Admin\Admin::class, 'handlePost' ], [ 'q' => $query, 'locale' => $locale ], 'admin/find' );
+	return [ $status, array_column( $body['groups'] ?? [], null, 'screen' ) ];
+};
+$fnOf = static fn( array $groups ): array => $groups['routes']['hits'] ?? [];
+
+[ , $listed ] = callDev( $fnApp, \Nino\Modules\Routes\Admin::class, 'apiList' );
+check( 'the pages of the sandbox are the pages of the list', count( $listed['pages'] ) === 6 + 12 + 10 );
+
+[ , $groups ] = $fnFind( $fnApp, 'mannschaft' );
+check( 'a word in the name of a page finds it: the label is the name, the hint the path, the tab the Routes panel, the parts the Element-URI', $fnOf( $groups ) === [ [ 'label' => 'Mannschaft', 'hint' => '/team', 'tab' => 'routes', 'parts' => [ '/team' ], 'locale' => '' ] ] );
+[ , $groups ] = $fnFind( $fnApp, 'kontaktnadel' );
+check( 'a word in the description of a page finds it', array_column( $fnOf( $groups ), 'parts' ) === [ [ '/kontakt' ] ] );
+[ , $groups ] = $fnFind( $fnApp, 'titel mannschaft' );
+check( '...as one in its title does, every word being in the page together', array_column( $fnOf( $groups ), 'parts' ) === [ [ '/team' ] ] );
+[ , $groups ] = $fnFind( $fnApp, 'contactez' );
+check( 'a path of another language finds the page: the path of a language is part of the page whatever the language the search is in', array_column( $fnOf( $groups ), 'parts' ) === [ [ '/kontakt' ] ] && array_column( $fnOf( $groups ), 'locale' ) === [ '' ] );
+[ , $groups ] = $fnFind( $fnApp, 'schatten' );
+check( 'a page that has no name in the working language nor in any other is called by its path, a page with the name of another language only by that name', array_column( $fnOf( $groups ), 'label' ) === [ '/shadow-path' ]
+	&& array_column( $fnOf( $fnFind( $fnApp, 'kontakt' )[1] ), 'label' ) === [ 'Contact' ] );
+
+// The working language first
+[ , $groups ] = $fnFind( $fnApp, 'quartznadel' );
+check( 'a page found in the working language comes before the ones that only another language says, whatever the order of the routes', array_column( $fnOf( $groups ), 'parts' ) === [ [ '/crew' ], [ '/team' ], [ '/squad' ] ] && array_column( $fnOf( $groups ), 'locale' ) === [ '', 'en_US', 'en_US' ] );
+check( '...the label of the others is the name the table shows in the working language', array_column( $fnOf( $groups ), 'label' ) === [ 'Quartznadel crew', 'Mannschaft', 'Trupp' ] );
+check( '...and the ones of the working language and then the others make up the most asked for and no more', array_column( \Nino\Modules\Routes\Admin::find( $fnApp, 'quartznadel', 2 ), 'parts' ) === [ [ '/crew' ], [ '/team' ] ] );
+[ , $groups ] = $fnFind( $fnApp, 'quartznadel', 'en_US' );
+check( '...the working language being the one posted', array_column( $fnOf( $groups ), 'parts' ) === [ [ '/team' ], [ '/squad' ], [ '/crew' ] ] && array_column( $fnOf( $groups ), 'locale' ) === [ '', '', 'de_DE' ] && array_column( $fnOf( $groups ), 'label' ) === [ 'Quartznadel team', 'Quartznadel squad', 'Crew' ] );
+
+// A text is text
+[ , $groups ] = $fnFind( $fnApp, 'scriptnadel' );
+check( 'a name with a sign of markup, a quote and a reference in it goes out as the characters it is - the reference is not resolved - and the Element-URI is the one part', array_column( $fnOf( $groups ), 'label' ) === [ 'a < b & "c" [[/x/y/z]] scriptnadel' ] && array_column( $fnOf( $groups ), 'parts' ) === [ [ '/tagpage' ] ] && json_encode( $groups ) !== false );
+
+// The most a group shows
+[ , $groups ] = $fnFind( $fnApp, 'manynadel' );
+check( 'more than eight pages are eight hits and "more"', count( $fnOf( $groups ) ) === \Nino\Admin\Admin::FIND_MOST && ( $groups['routes']['more'] ?? false ) === true );
+check( '...and the panel is asked for one more than is shown, and for no more', count( \Nino\Modules\Routes\Admin::find( $fnApp, 'manynadel', 9 ) ) === 9 && count( \Nino\Modules\Routes\Admin::find( $fnApp, 'manynadel', 3 ) ) === 3 );
+$fnTime = new ReflectionProperty( \Nino\Admin\Admin::class, '_findDeadline' );
+$fnTime->setValue( null, hrtime( true ) - 1 );
+check( 'a panel whose time is up gives back what it has found so far - nothing, where it has not begun', \Nino\Modules\Routes\Admin::find( $fnApp, 'manynadel', 9 ) === [] );
+$fnTime->setValue( null, null );
+check( '...and the same asked within its time finds them', count( \Nino\Modules\Routes\Admin::find( $fnApp, 'manynadel', 9 ) ) === 9 );
+
+// Hits that only another language says are no more than the list shows
+[ , $groups ] = $fnFind( $fnApp, 'othernadel' );
+check( 'twelve pages that only English names are eight hits with the code of that language and "more"', count( $fnOf( $groups ) ) === \Nino\Admin\Admin::FIND_MOST && ( $groups['routes']['more'] ?? false ) === true && array_unique( array_column( $fnOf( $groups ), 'locale' ) ) === [ 'en_US' ] );
+check( '...and the panel gives no more than it is asked for', count( \Nino\Modules\Routes\Admin::find( $fnApp, 'othernadel', 9 ) ) === 9 );
+
+// By the rights of the account: the door of the panel, which the shipped role of an editor does not hold
+$fnFinder = static function( array $app, string $mail, array $perms ): array {
+	\Nino\Auth::logoutUser( $app );
+	ninoUser( $app, $mail, $perms );
+	return $app;
+};
+$fnEditor = $fnFinder( $fnApp, 'editorfind@example.com', \Nino\Modules\Users\Roles::defaults( $fnApp )['editor']['perms'] );
+$fnRoutes = $fnFinder( $fnApp, 'routesfind@example.com', [ \Nino\Modules\Routes\Admin::MANAGE_PERM ] );
+check( 'an account with the right of the Routes panel gets the group of pages; the shipped role of an editor holds none and gets none', array_keys( $fnFind( $fnRoutes, 'mannschaft' )[1] ) === [ 'routes' ] && in_array( 'routes', array_keys( $fnFind( $fnEditor, 'mannschaft' )[1] ), true ) === false );
+
+// Nothing is written, nothing is logged
+$fnFind( $fnApp, 'mannschaft' );
+$fnTree = static function( array &$app ): string {
+	$hash = [];
+	foreach( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( ninoSandboxDir( $app ). '/private', FilesystemIterator::SKIP_DOTS ) ) as $file )
+		if( $file->isFile() === true )
+			$hash[$file->getPathname()] = md5_file( $file->getPathname() ). filemtime( $file->getPathname() );
+	ksort( $hash );
+	return md5( (string) json_encode( $hash ) );
+};
+$fnLogged = count( \Nino\Modules\Logs\Admin::recentLines( $fnApp, 500 ) );
+$fnBefore = $fnTree( $fnApp );
+$fnFind( $fnApp, 'mannschaft' );
+$fnFind( $fnApp, 'manynadel' );
+check( 'a search writes nothing: not a file of the project, not a line of the log', $fnTree( $fnApp ) === $fnBefore && count( \Nino\Modules\Logs\Admin::recentLines( $fnApp, 500 ) ) === $fnLogged && $fnLogged > 0 );
+
+echo "\n";
+
 ninoDone( $appData );
