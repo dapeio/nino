@@ -134,12 +134,14 @@
 	/*	Before the reset below: behind it a gradient would win the roles of a ground with a picture, which loses the roles of the dark page (quiet writing, button, line)	*/
 	:where( [class$="--ground-gradient-1"], [class*="--ground-gradient-1 "] ) { --brand-ground: var(--brand-gradient-1-under); --brand-ink: var(--brand-on-gradient-1); background-image: var(--page-gradient-1); }
 	:where( [class$="--ground-gradient-2"], [class*="--ground-gradient-2 "] ) { --brand-ground: var(--brand-gradient-2-under); --brand-ink: var(--brand-on-gradient-2); background-image: var(--page-gradient-2); }
+	/*	--brand-ground-fill is what a part with no ground paints on this ground: transparent, so the gradient shows through it; the grounds below reset it	*/
 	:where( [class$="--ground-gradient-1"], [class*="--ground-gradient-1 "], [class$="--ground-gradient-2"], [class*="--ground-gradient-2 "] ) {
 		color-scheme: var(--brand-scheme);
 		--brand-ink-quiet: var(--brand-ink);
 		--brand-line: var(--brand-ink);
 		--brand-accent: var(--brand-ink);
 		--brand-on-accent: var(--brand-ground);
+		--brand-ground-fill: transparent;
 		background-color: var(--brand-ground);
 		color: var(--brand-ink);
 	}
@@ -158,7 +160,7 @@
 	:where( [class$="--ground-tint"], [class*="--ground-tint "] ) { --brand-ground: var(--brand-ground-tint); }
 	:where( [class$="--ground-dark"], [class*="--ground-dark "], [class*="--ground-"]:has( > [class$="-wrap-image"] ) ) { color-scheme: dark; }
 	:where( :has( > [class$="-wrap-image"] ) ) { --brand-line: var(--brand-ink-quiet-base); }
-	:where( [class$="--ground-base"], [class*="--ground-base "], [class$="--ground-alt"], [class*="--ground-alt "], [class$="--ground-tint"], [class*="--ground-tint "], [class$="--ground-dark"], [class*="--ground-dark "], [class$="--ground-primary"], [class*="--ground-primary "] ) { background-color: var(--brand-ground); color: var(--brand-ink); }
+	:where( [class$="--ground-base"], [class*="--ground-base "], [class$="--ground-alt"], [class*="--ground-alt "], [class$="--ground-tint"], [class*="--ground-tint "], [class$="--ground-dark"], [class*="--ground-dark "], [class$="--ground-primary"], [class*="--ground-primary "] ) { --brand-ground-fill: initial; background-color: var(--brand-ground); color: var(--brand-ink); }
 	/*	Where light-dark() is not known the palette has no value, and the roles of a ground that is dark are written out in the
 		colours of the dark page, so that the words on it stay readable. The
 		other grounds are the page's, whatever it shows	*/

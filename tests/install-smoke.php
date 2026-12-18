@@ -692,6 +692,18 @@ $ownRules = array_filter( $gradientRules, static fn( array $rule ): bool => str_
 $sharedRules = array_filter( $gradientRules, static fn( array $rule ): bool => str_contains( $rule[2], 'background-color: var(--brand-ground);' ) === true && str_contains( $rule[2], 'color: var(--brand-ink);' ) === true );
 check( 'Nino.css: every rule of the gradient grounds - one of each word with the picture of the brand and the one they share - stands before the reset of the grounds that includes the ground with a picture',
 	$resetAt >= 0 && count( $ownRules ) === 2 && count( $sharedRules ) === 1 && count( $gradientRules ) === 3 && max( array_keys( $gradientRules ) ) < $resetAt );
+// The fill of what stands on a ground with no ground of its own: a gradient says it is transparent (one custom property, in the rule the two share), every ground that paints a colour says it is none, so that a part
+// reads var(<it>, var(--brand-ground)) and shows the gradient through on a gradient and the ground on any other
+$sharedRule = array_values( $sharedRules )[0][2] ?? '';
+$fillName = preg_match( '/(--brand-[a-z-]+):\s*transparent;/', $sharedRule, $fillFound ) === 1 ? $fillFound[1] : '';
+$paintRules = array_filter( $groundRules, static fn( array $rule ): bool => str_contains( $rule[2], 'background-color: var(--brand-ground);' ) === true && str_contains( $rule[1], '--ground-gradient-' ) === false );
+$paintWords = [];
+foreach( $paintRules as $paintRule )
+	foreach( [ 'base', 'alt', 'tint', 'dark', 'primary' ] as $word )
+		if( str_contains( $paintRule[1], '[class$="--ground-'. $word. '"]' ) === true && str_contains( $paintRule[2], $fillName. ': initial;' ) === true )
+			$paintWords[] = $word;
+check( 'Nino.css: the gradient grounds make what stands on them with no ground paint nothing - the rule they share sets one custom property to transparent, no rule of a gradient of its own does - and every other ground that paints resets it: base, alt, tint, dark and primary',
+	$fillName !== '' && count( array_filter( $ownRules, static fn( array $rule ): bool => str_contains( $rule[2], $fillName ) === true ) ) === 0 && $paintWords === [ 'base', 'alt', 'tint', 'dark', 'primary' ] );
 check( 'Nino.css: each selector of the gradient grounds is the word whole, [class$="--ground-gradient-<n>"] or [class*="--ground-gradient-<n> "], so that --ground-gradient-10 is no gradient ground',
 	$wholeWords === true && count( $gradientRules ) === 3 );
 
