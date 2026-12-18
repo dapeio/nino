@@ -306,21 +306,22 @@ namespace Nino\Modules {
 		}
 
 		/**
-		 *	The rule the bundle of the parts has behind them (\Nino\Components::groundedRule()), in the layer of the components. The bundle is the one
+		 *	The rules the bundle of the parts has behind them, in the layer of the components: the defaults of the tokens of the page that the features bring
+		 *	(\Nino\Components::pageRule()) and the colour tokens under the grounds (\Nino\Components::groundedRule()). The bundle is the one
 		 *	\Nino\Features::registerParts() adds the parts to, the site's style.css
 		 *
 		 *	@param		array 				&$appData			(reference) Array with current app data
 		 *	@param		string				$targetFile		The bundle as the shortcode names it
 		 *	@param		bool					$layered			Whether the bundle puts each file in a layer
 		 *
-		 *	@return 	string											'' for another bundle, and where no token of a group has the kind colour
+		 *	@return 	string											'' for another bundle, and where no feature has a token of the page and no token of a group has the kind colour
 		 */
 		private static function _grounded( array &$appData, string $targetFile, bool $layered ): string {
 
 			if( $layered === false || $targetFile !== self::PARTS )
 				return '';
 
-			$rule = \Nino\Components::groundedRule( $appData );
+			$rule = \Nino\Components::pageRule( $appData ). \Nino\Components::groundedRule( $appData );
 
 			return $rule === '' ? '' : '@layer nino.components {'. PHP_EOL. $rule. '}'. PHP_EOL;
 		}

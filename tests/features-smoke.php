@@ -65,7 +65,7 @@ check( 'every readable manifest is listed, sorted by key - the ones below featur
 check( 'a directory whose manifest does not validate is skipped with a warning naming it', isset( $all['broken'] ) === false
 	&& count( array_filter( $warnings, static fn( string $w ): bool => str_contains( $w, '/Broken/feature.php' ) && str_contains( $w, 'version' ) ) ) === 1 );
 check( 'the module class is derived from the directory', $all['sample']['module'] === '\\Nino\\Modules\\Sample' && $all['helper']['module'] === '\\Nino\\Modules\\Helper' );
-check( 'the manifest is normalized: every key present', array_keys( $all['helper'] ) === [ 'key', 'dir', 'module', 'name', 'description', 'manual', 'category', 'maturity', 'version', 'nino', 'php', 'requires', 'answers', 'data', 'assets', 'settings', 'unread', 'active', 'installed', 'update', 'problems' ]
+check( 'the manifest is normalized: every key present', array_keys( $all['helper'] ) === [ 'key', 'dir', 'module', 'name', 'description', 'manual', 'category', 'maturity', 'version', 'nino', 'php', 'requires', 'answers', 'data', 'assets', 'settings', 'page', 'unread', 'active', 'installed', 'update', 'problems' ]
 	&& $all['helper']['nino'] === '*' && $all['helper']['requires'] === [] && $all['helper']['settings'] === [] );
 check( 'all() carries answers for every feature, the one that is switched off and names its hooks and the ones that name none',
 	$all['helper']['active'] === false && $all['helper']['answers'] === [ \Nino\Backup::HOOK, \Nino\Backup::RESTORE_HOOK ] && $all['sample']['answers'] === [] && $all['old']['answers'] === [] );
@@ -201,6 +201,15 @@ check( 'data paths stay below /data/', manifestFails( $manifestDir, 'BadData', [
 	backup, and a restore wrote them back	*/
 check( '...and the data directory itself is not a path below itself', manifestFails( $manifestDir, 'RootData', [ 'name' => 'x', 'version' => '1.0.0', 'data' => [ '/data/' ] ], '"data"' )
 	&& manifestFails( $manifestDir, 'RootData2', [ 'name' => 'x', 'version' => '1.0.0', 'data' => [ '/data//' ] ], '"data"' ) );
+
+// The tokens of the page a feature names are read as the manifest says them; what is wrong with one is for registerPage() to leave out, so that the manifest is
+// read and the feature runs without that token. A page that is no map is no manifest
+$pageToken = [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Tempo', 'en_US' => 'Pace' ], 'value' => '1', 'min' => 1, 'max' => 8, 'step' => .5 ];
+check( 'page keeps the map the manifest names; a manifest that names none has none, and one token that is wrong does not refuse the manifest',
+	\Nino\Features::manifest( writeManifest( $manifestDir, 'WithPage', [ 'name' => 'x', 'version' => '1.0.0', 'page' => [ 'pace' => $pageToken, 'wrong' => 'nope' ] ] ) )['page'] === [ 'pace' => $pageToken, 'wrong' => 'nope' ]
+	&& \Nino\Features::manifest( $manifestDir. '/Mini' )['page'] === [] && ninoWarnings() === [] );
+check( '...but a page that is no map refuses the manifest, with the key in the reason',
+	manifestFails( $manifestDir, 'StringPage', [ 'name' => 'x', 'version' => '1.0.0', 'page' => 'pace' ], '"page"' ) );
 
 // The files a manifest puts into the bundles of the site are those of its own
 // assets/ directory, and style sheets or scripts: the directory is the

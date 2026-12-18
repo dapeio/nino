@@ -688,6 +688,12 @@ namespace Nino {
 				$settings[$settingName] = $clean;
 			}
 
+			// The tokens of the page the feature brings, name => token: kept as the manifest says them. What is wrong with one of them is no reason to refuse the manifest -
+			// registerPage() leaves that token out and componentProblems() says why, as it does for a component - but a manifest that has no map has nothing to read
+			$page = $raw['page'] ?? [];
+			if( is_array( $page ) === false )
+				return $fail( '"page" must be a map of name => token' );
+
 			// The manifest keys components and stacks are not read: the components of a feature are the
 			// files of its folder components/. A manifest that still has one of them is kept
 			// and says so as a reason in componentProblems()
@@ -710,6 +716,7 @@ namespace Nino {
 				'data'				=> $data,
 				'assets'			=> $assets,
 				'settings'		=> $settings,
+				'page'				=> $page,
 				'unread'			=> $unread,
 			];
 		}
@@ -813,6 +820,63 @@ namespace Nino {
 					self::_said( $appData, $manifest['key']. '/demo '. $group, 'Features::registerComponents(): feature "'. $manifest['key']. '", group "'. self::_shown( (string) $group ). '": its '. self::DEMO. ' calls "'. self::_shown( $foreign ). '", which is no component of its feature or of a feature it requires - not registered' );
 				}
 			}
+		}
+
+		/**
+		 *	Register the tokens of the page the features that are on name under 'page' in their manifests: for each feature listed in '/nino/modules', in the order of
+		 *	ordered() and then of its manifest, \Nino\Components::validatePage() reads them, and what several features name - the same custom property - belongs to the
+		 *	one winner() says; the others lose that token and nothing else. The tokens go into the register as \Nino\Components::page() gives them, what is refused is kept
+		 *	for componentProblems() and said once in the log. A feature that is off has none: it is not listed
+		 *
+		 *	Asked at every boot by \Nino\init(), behind registerComponents()
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	void
+		 */
+		public static function registerPage( array &$appData ): void {
+
+			$reads = [];
+			$claims = [];
+			$refused = [];
+
+			foreach( self::ordered( self::_listed( $appData ) ) as $manifest ) {
+
+				if( $manifest['page'] === [] )
+					continue;
+
+				$read = \Nino\Components::validatePage( $manifest['key'], $manifest['page'] );
+				$reads[] = [ $manifest['key'], $read['tokens'] ];
+
+				foreach( $read['refused'] as $why )
+					$refused[$manifest['key']][] = $why;
+
+				foreach( array_keys( $read['tokens'] ) as $property )
+					$claims[$property][$manifest['key']] = true;
+			}
+
+			$owners = [];
+
+			foreach( $claims as $property => $claimants )
+				$owners[$property] = count( $claimants ) === 1 ? (string) array_key_first( $claimants ) : self::winner( $appData, array_map( 'strval', array_keys( $claimants ) ) );
+
+			$list = [];
+
+			foreach( $reads as [ $key, $tokens ] )
+				foreach( $tokens as $property => $token ) {
+
+					if( $owners[$property] === $key )
+						$list[$property] = $token + [ 'feature' => $key ];
+					else
+						$refused[$key][] = 'page token "'. self::_shown( $property ). '" is the feature "'. self::_shown( (string) $owners[$property] ). '"\'s';
+				}
+
+			foreach( $refused as $key => $reasons )
+				foreach( $reasons as $why )
+					self::_said( $appData, $key. '/page '. $why, 'Features::registerPage(): feature "'. $key. '", '. $why. ' - not registered' );
+
+			$appData[\Nino\Components::PAGE_LIST] = $list;
+			$appData[\Nino\Components::PAGE_REFUSED] = $refused;
 		}
 
 		/**
@@ -1586,7 +1650,7 @@ namespace Nino {
 		/**
 		 *	Why a component or a group of an active feature is not registered, for the Features panel: what
 		 *	readComponents() refused, and what another feature has claimed before it (the register of the
-		 *	request holds who owns a name and a group); and, once, that the manifest has the keys components or stacks, which are not read.
+		 *	request holds who owns a name and a group); once, that the manifest has the keys components or stacks, which are not read; and what registerPage() refused of the tokens of the page.
 		 *	[] for a feature that is off or whose components are all there. Reads the folders, so it is for a panel and not for a request of a visitor
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -1601,11 +1665,12 @@ namespace Nino {
 			if( $feature === null || $feature['active'] === false )
 				return [];
 
-			// Said once, however many keys the manifest has of the two
-			$unread = $feature['unread'] === true ? [ 'the manifest keys components and stacks are not read; components live in the folder components/' ] : [];
+			// Said once, however many keys the manifest has of the two; then what registerPage() refused of its tokens of the page, which a feature with no folder components/ has as well
+			$first = $feature['unread'] === true ? [ 'the manifest keys components and stacks are not read; components live in the folder components/' ] : [];
+			$first = array_merge( $first, (array) ( $appData[\Nino\Components::PAGE_REFUSED][$key] ?? [] ) );
 
 			if( is_dir( $feature['dir']. '/'. self::COMPONENTS ) === false )
-				return $unread;
+				return $first;
 
 			$byKey = [];
 
@@ -1616,12 +1681,12 @@ namespace Nino {
 			$read = self::readComponents( $feature['dir'], $key, self::_namesOf( $appData, $builtOn ) );
 
 			if( is_string( $read ) === true )
-				return array_merge( $unread, [ $read ] );
+				return array_merge( $first, [ $read ] );
 
 			$refused = [];
 			self::_renderers( $feature, $read['components'], $refused );
 
-			$problems = array_merge( $unread, array_values( $read['rejected'] ), array_values( $refused ), self::_demosForeign( $appData, $feature, $read, array_map( 'strval', array_diff( array_keys( $read['components'] ), array_keys( $refused ) ) ), array_keys( $builtOn ) ) );
+			$problems = array_merge( $first, array_values( $read['rejected'] ), array_values( $refused ), self::_demosForeign( $appData, $feature, $read, array_map( 'strval', array_diff( array_keys( $read['components'] ), array_keys( $refused ) ) ), array_keys( $builtOn ) ) );
 
 			// A block of its own that another feature has, by the rule of winner(): the reason says whose the key is. One that the project or the theme has is
 			// meant (see coveredBlocks()) and no problem

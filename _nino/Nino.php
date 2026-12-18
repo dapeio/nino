@@ -110,9 +110,10 @@ namespace Nino {
 		// The files the manifests of the active features name, in the two
 		// bundles of the site - ahead of the init() of any module, so that what a
 		// feature adds to a bundle itself comes after them - and the components
-		// their folders hold, so that a module's init() finds them in the register
+		// their folders hold, so that a module's init() finds them in the register, and the tokens of the page they name
 		\Nino\Features::registerAssets( $appData );
 		\Nino\Features::registerComponents( $appData );
+		\Nino\Features::registerPage( $appData );
 		\Nino\Modules::callModules( $appData, 'init' );
 
 		// The standard parts of their groups, behind the init() of the modules: the hook that

@@ -217,6 +217,31 @@ namespace Nino {
 			'--page-gradient-2-end'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Ende von Verlauf 2', 'en_US' => 'End of gradient 2' ], 'value' => '100', 'min' => 0, 'max' => 100, 'step' => 1 ],
 		];
 
+		// The tokens of the page a feature names in its manifest under 'page', see page(): at most PAGE_MAX of one feature; the kinds they may have (a colour, a font and a
+		// gradient are not among them: the rule of the defaults sets a token on :root alone, so that a colour would keep the colour of :root under a ground, see GROUNDED); the
+		// longest label and the longest word of a choice, in characters
+		public const int PAGE_MAX = 8;
+		public const array PAGE_KINDS = [ 'space', 'text', 'length', 'number', 'time', 'choice' ];
+		public const int PAGE_WORDS = 80;
+
+		// Where the register keeps the tokens of the page the features that are on have brought (property => the entry of PAGE's shape and the key of its feature) and what it
+		// refused of them (feature => sentences), see \Nino\Features::registerPage()
+		public const string PAGE_LIST = './nino/register/page-list';
+		public const string PAGE_REFUSED = './nino/register/page-refused';
+
+		// Every custom property --page-* that Nino.css declares: the keys of PAGE, the switches and the writing of the gradients, space 2 to 6 and --page-bleed. A feature's token
+		// is --page-<key of the feature>-<name> and is refused where that is one of these. Held here and not read from Nino.css at a request; tokens-smoke holds the list and the file
+		// to each other
+		public const array PAGE_NAMES = [
+			'--page-size', '--page-width', '--page-gutter', '--page-leading', '--page-radius', '--page-line', '--page-motion', '--page-scroll-pad', '--page-bleed',
+			'--page-space-1', '--page-space-2', '--page-space-3', '--page-space-4', '--page-space-5', '--page-space-6', '--page-space-spread',
+			'--page-text-1', '--page-text-2', '--page-text-3', '--page-text-4', '--page-text-5', '--page-text-6',
+			'--page-weight-title', '--page-weight-text',
+			'--page-field-radius', '--page-field-line', '--page-field-height', '--page-field-fill',
+			'--page-gradient-1', '--page-gradient-1-off', '--page-gradient-1-on', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end',
+			'--page-gradient-2', '--page-gradient-2-off', '--page-gradient-2-on', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end',
+		];
+
 		// How many levels a block may have, from its first component down: Wrap > Row > Column > Card > Title is five
 		public const int LEVELS = 6;
 
@@ -608,78 +633,240 @@ namespace Nino {
 				if( $counts[$parts[1]] > self::TOKENS )
 					return $where. 'a component has '. self::TOKENS. ' tokens at most';
 
-				if( is_array( $token ) === false )
-					return $where. 'a token is an array of token, label and kind';
+				$one = self::_token( $where, $token, [ 'token', 'label', 'kind' ], '--'. $parts[1]. '-'. $parts[2], true, self::KINDS, false );
 
-				$kind = $token['kind'] ?? null;
-
-				if( is_string( $kind ) === false || in_array( $kind, self::KINDS, true ) === false )
-					return $where. '"kind" is one of '. implode( ', ', self::KINDS );
-
-				$keys = [ 'token', 'label', 'kind' ];
-
-				if( $kind === 'number' )
-					array_push( $keys, 'min', 'max', 'step' );
-
-				if( $kind === 'choice' )
-					$keys[] = 'options';
-
-				if( $kind === 'length' )
-					$keys[] = 'signed';
-
-				foreach( array_keys( $token ) as $name )
-					if( in_array( $name, $keys, true ) === false )
-						return $where. '"'. self::_shown( (string) $name ). '" is no key of a token of the kind '. $kind. ' - there are '. implode( ', ', $keys );
-
-				if( ( $token['token'] ?? null ) !== '--'. $parts[1]. '-'. $parts[2] )
-					return $where. '"token" is "--'. $parts[1]. '-'. $parts[2]. '"';
-
-				$words = $token['label'] ?? '';
-
-				if( self::_words( $words ) === false || array_filter( (array) $words, static fn( mixed $text ): bool => trim( (string) $text ) === '' ) !== [] || $words === [] )
-					return $where. '"label" must be a string or a locale => string map, with no empty text';
-
-				$one = [ 'token' => $token['token'], 'label' => $words, 'kind' => $kind ];
-
-				if( $kind === 'number' ) {
-
-					foreach( [ 'min', 'max', 'step' ] as $name )
-						if( is_int( $token[$name] ?? null ) === false && is_float( $token[$name] ?? null ) === false )
-							return $where. '"'. $name. '" is a number, for a token of the kind number: min, max and step';
-
-					if( $token['min'] >= $token['max'] || $token['step'] <= 0 )
-						return $where. '"min" is below "max" and "step" is above 0';
-
-					$one += [ 'min' => $token['min'], 'max' => $token['max'], 'step' => $token['step'] ];
-				}
-
-				if( $kind === 'choice' ) {
-
-					$options = $token['options'] ?? null;
-
-					if( is_array( $options ) === false || count( $options ) < 2 || count( $options ) > self::CHOICES )
-						return $where. '"options" is a map of 2 to '. self::CHOICES. ' words to a label';
-
-					foreach( $options as $word => $text )
-						if( preg_match( '/^[a-z][a-z0-9-]*$/D', (string) $word ) !== 1 || self::_words( $text ) === false || array_filter( (array) $text, static fn( mixed $part ): bool => trim( (string) $part ) === '' ) !== [] || $text === [] )
-							return $where. 'an option is a word of lower case letters, digits and hyphens, starting with a letter, and a label that is a string or a locale => string map, with no empty text';
-
-					$one['options'] = $options;
-				}
-
-				// A length that may have a minus, for a letter spacing: no other length has one
-				if( array_key_exists( 'signed', $token ) === true ) {
-
-					if( $token['signed'] !== true )
-						return $where. '"signed" is true, or it is left out';
-
-					$one['signed'] = true;
-				}
+				if( is_string( $one ) === true )
+					return $one;
 
 				$clean[$key] = $one;
 			}
 
 			return [ 'label' => $label, 'tokens' => $clean ];
+		}
+
+		/**
+		 *	One token of a group or of the page of a feature, checked as validateGroup() and validatePage() both ask it: an array, a kind among $kinds, the keys that
+		 *	kind has beside $own, the label, and for the kind number its min, max and step, for a choice its options and for a length 'signed'
+		 *
+		 *	@param		string		$where				The start of every sentence
+		 *	@param		mixed			$token				What the group or the manifest says of it
+		 *	@param		array			$own					The keys every kind has: token, label and kind of a group, kind, label and value of the page
+		 *	@param		string|null	$property			The custom property a group's 'token' must say; null for the page, which has no such key
+		 *	@param		bool			$signed				Whether a length may say 'signed'
+		 *	@param		array			$kinds				The kinds that are allowed
+		 *	@param		bool			$strict				Whether a text is held to PAGE_WORDS characters with no "<" and no control character at all
+		 *
+		 *	@return 	array|string						The token with the keys that are checked here ('token' and 'label' and 'kind', the page's with no 'token'; no 'value'), or what is wrong
+		 */
+		private static function _token( string $where, mixed $token, array $own, ?string $property, bool $signed, array $kinds, bool $strict ): array|string {
+
+			if( is_array( $token ) === false )
+				return $where. 'a token is an array of '. implode( ', ', array_slice( $own, 0, -1 ) ). ' and '. $own[count( $own ) - 1];
+
+			$kind = $token['kind'] ?? null;
+
+			if( is_string( $kind ) === false || in_array( $kind, $kinds, true ) === false )
+				return $where. '"kind" is one of '. implode( ', ', $kinds );
+
+			$keys = $own;
+
+			if( $kind === 'number' )
+				array_push( $keys, 'min', 'max', 'step' );
+
+			if( $kind === 'choice' )
+				$keys[] = 'options';
+
+			if( $kind === 'length' && $signed === true )
+				$keys[] = 'signed';
+
+			foreach( array_keys( $token ) as $name )
+				if( in_array( $name, $keys, true ) === false )
+					return $where. '"'. self::_shown( (string) $name ). '" is no key of a token of the kind '. $kind. ' - there are '. implode( ', ', $keys );
+
+			if( $property !== null && ( $token['token'] ?? null ) !== $property )
+				return $where. '"token" is "'. $property. '"';
+
+			$limits = $strict === true ? ', at most '. self::PAGE_WORDS. ' characters and no "<" or control character' : '';
+			$words = $token['label'] ?? '';
+
+			if( self::_label( $words, $strict ) === false )
+				return $where. '"label" must be a string or a locale => string map, with no empty text'. $limits;
+
+			$one = $property !== null ? [ 'token' => $token['token'], 'label' => $words, 'kind' => $kind ] : [ 'kind' => $kind, 'label' => $words ];
+
+			if( $kind === 'number' ) {
+
+				foreach( [ 'min', 'max', 'step' ] as $name )
+					if( is_int( $token[$name] ?? null ) === false && is_float( $token[$name] ?? null ) === false )
+						return $where. '"'. $name. '" is a number, for a token of the kind number: min, max and step';
+
+				if( $token['min'] >= $token['max'] || $token['step'] <= 0 )
+					return $where. '"min" is below "max" and "step" is above 0';
+
+				$one += [ 'min' => $token['min'], 'max' => $token['max'], 'step' => $token['step'] ];
+			}
+
+			if( $kind === 'choice' ) {
+
+				$options = $token['options'] ?? null;
+
+				if( is_array( $options ) === false || count( $options ) < 2 || count( $options ) > self::CHOICES )
+					return $where. '"options" is a map of 2 to '. self::CHOICES. ' words to a label';
+
+				foreach( $options as $word => $text )
+					if( preg_match( '/^[a-z][a-z0-9-]*$/D', (string) $word ) !== 1 || ( $strict === true && strlen( (string) $word ) > self::PAGE_WORDS ) || self::_label( $text, $strict ) === false )
+						return $where. 'an option is a word of lower case letters, digits and hyphens, starting with a letter, and a label that is a string or a locale => string map, with no empty text'. $limits;
+
+				$one['options'] = $options;
+			}
+
+			// A length that may have a minus, for a letter spacing: no other length has one
+			if( array_key_exists( 'signed', $token ) === true ) {
+
+				if( $token['signed'] !== true )
+					return $where. '"signed" is true, or it is left out';
+
+				$one['signed'] = true;
+			}
+
+			return $one;
+		}
+
+		/**
+		 *	Whether a label or the label of an option is one: a string or a locale => string map, nothing empty in it, no control character but the line break and the tab;
+		 *	where $strict says so, at most PAGE_WORDS characters, no "<" and no control character at all - the text of a feature goes into the workbench
+		 *
+		 *	@param		mixed			$words
+		 *	@param		bool			$strict
+		 *
+		 *	@return 	bool
+		 */
+		private static function _label( mixed $words, bool $strict ): bool {
+
+			if( self::_words( $words ) === false || array_filter( (array) $words, static fn( mixed $text ): bool => trim( (string) $text ) === '' ) !== [] || $words === [] )
+				return false;
+
+			if( $strict === false )
+				return true;
+
+			foreach( (array) $words as $text )
+				if( mb_strlen( (string) $text, 'UTF-8' ) > self::PAGE_WORDS || preg_match( '/[\x00-\x1F\x7F<]/', (string) $text ) === 1 )
+					return false;
+
+			return true;
+		}
+
+		/**
+		 *	The tokens of the page a feature names in its manifest under 'page': name => [ 'kind', 'label', 'value', and 'min', 'max' and 'step' of a number or 'options'
+		 *	of a choice ]. The kind is one of PAGE_KINDS and the value one the kind has as a default (_defaultProblem()); the property of a token is --page-<feature>-<name>,
+		 *	which is a name (NAME) of at most NAME_LENGTH characters and none of PAGE_NAMES, and a feature has PAGE_MAX of them at most - the ones that stand after the
+		 *	eighth are refused. A token that is refused leaves the others as they are
+		 *
+		 *	@param		string		$feature			The key of the feature
+		 *	@param		array			$declared			What the manifest says under 'page'
+		 *
+		 *	@return 	array										[ 'tokens' => property => the entry, 'refused' => property or name => what is wrong ]
+		 */
+		public static function validatePage( string $feature, array $declared ): array {
+
+			$tokens = [];
+			$refused = [];
+			$at = 0;
+
+			foreach( $declared as $name => $token ) {
+
+				$where = 'page token "'. self::_shown( (string) $name ). '": ';
+				$name = (string) $name;
+				$property = '--page-'. $feature. '-'. $name;
+
+				if( ++$at > self::PAGE_MAX )
+					$problem = $where. 'a feature has at most '. self::PAGE_MAX. ' tokens of the page';
+				else if( preg_match( self::NAME, $name ) !== 1 )
+					$problem = $where. 'a name is a slug of lower case letters, digits and hyphens, starting with a letter';
+				else if( preg_match( self::NAME, $feature. '-'. $name ) !== 1 || strlen( $feature. '-'. $name ) > self::NAME_LENGTH )
+					$problem = $where. 'the key of the feature and the name, joined by a hyphen, are a slug of at most '. self::NAME_LENGTH. ' characters';
+				else if( in_array( $property, self::PAGE_NAMES, true ) === true )
+					$problem = $where. $property. ' is a token of the kernel';
+				else
+					$problem = self::_pageToken( $where, $token );
+
+				if( is_string( $problem ) === true )
+					$refused[$property] = $problem;
+				else
+					$tokens[$property] = $problem;
+			}
+
+			return [ 'tokens' => $tokens, 'refused' => $refused ];
+		}
+
+		/**
+		 *	One token of the page of a feature: _token(), and the value it has without a theme
+		 *
+		 *	@param		string		$where
+		 *	@param		mixed			$token
+		 *
+		 *	@return 	array|string
+		 */
+		private static function _pageToken( string $where, mixed $token ): array|string {
+
+			$one = self::_token( $where, $token, [ 'kind', 'label', 'value' ], null, false, self::PAGE_KINDS, true );
+
+			if( is_string( $one ) === true )
+				return $one;
+
+			$value = $token['value'] ?? null;
+
+			if( is_string( $value ) === false )
+				return $where. '"value" is a string, the value the token has without a theme';
+
+			$problem = self::_defaultProblem( $one, $value );
+
+			if( $problem !== null )
+				return $where. '"value" '. $problem;
+
+			return [ 'kind' => $one['kind'], 'label' => $one['label'], 'value' => $value ] + array_diff_key( $one, [ 'kind' => 1, 'label' => 1 ] );
+		}
+
+		/**
+		 *	The tokens of the page: PAGE, and behind it the tokens the features that are on have brought, as \Nino\Features::registerPage() read them at the boot, each with
+		 *	the key of its feature under 'feature'. The entries have the shape of the entries of PAGE, so that written() and validValue() take them as they take those
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										custom property => [ 'kind', 'label', 'value', ... ]
+		 */
+		public static function page( array &$appData ): array {
+			return self::PAGE + (array) ( $appData[self::PAGE_LIST] ?? [] );
+		}
+
+		/**
+		 *	What the rule of the defaults writes for a token: the value of a space and of a text with the factor of the brand that written() puts on a share of it, so that
+		 *	100% from a theme is the same as no value; every other kind has its value as it stands
+		 *
+		 *	@param		array			$token				An entry of page()
+		 *
+		 *	@return 	string
+		 */
+		private static function _pageDefault( array $token ): string {
+			return in_array( $token['kind'], [ 'space', 'text' ], true ) === true && self::validValue( $token, '100%' ) === true ? self::written( $token, '100%' ) : $token['value'];
+		}
+
+		/**
+		 *	The rule that gives the tokens of the features their value without a theme: :root { --page-<feature>-<name>: <value>; }, one line for each token page()
+		 *	has of a feature. \Nino\Modules\Assets puts it into the bundle of the parts, in the layer of the components, where the theme overrules it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	string									'' where no feature that is on has a token of the page
+		 */
+		public static function pageRule( array &$appData ): string {
+
+			$lines = '';
+
+			foreach( (array) ( $appData[self::PAGE_LIST] ?? [] ) as $property => $token )
+				$lines .= "\t". $property. ': '. self::_pageDefault( $token ). ';'. PHP_EOL;
+
+			return $lines === '' ? '' : ':root {'. PHP_EOL. $lines. '}'. PHP_EOL;
 		}
 
 		/**

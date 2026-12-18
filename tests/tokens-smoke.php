@@ -376,4 +376,25 @@ check( 'a switch of the gradients of the page takes initial and none, and a them
 	&& \Nino\Components::validValue( $gradientEntries['--page-gradient-1-end'], '101' ) === false && \Nino\Components::written( $gradientEntries['--page-gradient-2-end'], '60' ) === '60' );
 check( '...what the rules of Nino.css set outside of it, --page-bleed and --page-motion under reduced motion, are no tokens of the list', isset( \Nino\Components::PAGE['--page-bleed'] ) === false && isset( $root['--page-bleed'] ) === false );
 
+// --- C. The names of the kernel and the tokens of a feature -------------------------------------------
+
+echo "\nComponents::PAGE_NAMES - the custom properties --page-* that Nino.css declares\n";
+
+// Every custom property --page-* the file sets, in any rule and any layer, comments left out: what a feature's --page-<key>-<name> may not be
+$declared = [];
+
+if( preg_match_all( '/(?:^|[;{\s])(--page-[a-z0-9-]+)\s*:/', (string) preg_replace( '~/\*.*?\*/~s', '', $css ), $found ) > 0 )
+	$declared = array_values( array_unique( $found[1] ) );
+
+$listed = \Nino\Components::PAGE_NAMES;
+sort( $declared );
+
+check( 'the list of names the kernel has holds every custom property --page-* that Nino.css declares, and nothing that it does not'
+	. ( array_diff( $declared, $listed ) === [] ? '' : ' - missing: '. implode( ', ', array_diff( $declared, $listed ) ) ). ( array_diff( $listed, $declared ) === [] ? '' : ' - not in the file: '. implode( ', ', array_diff( $listed, $declared ) ) ),
+	array_diff( $declared, $listed ) === [] && array_diff( $listed, $declared ) === [] && count( array_unique( $listed ) ) === count( $listed ) && count( $declared ) > count( \Nino\Components::PAGE ) );
+check( '...and the keys of the list of the page and the properties its entries set are among them',
+	array_diff( array_merge( array_keys( \Nino\Components::PAGE ), array_filter( array_column( \Nino\Components::PAGE, 'token' ) ) ), $listed ) === [] );
+check( 'a feature may name tokens of the kinds that need no ground: none of colour, font and gradient, and every other kind of a token is among them',
+	array_diff( \Nino\Components::PAGE_KINDS, \Nino\Components::KINDS ) === [] && array_values( array_diff( \Nino\Components::KINDS, \Nino\Components::PAGE_KINDS ) ) === [ 'colour', 'font', 'gradient' ] );
+
 ninoDone( $app );

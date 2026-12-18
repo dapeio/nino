@@ -189,6 +189,7 @@ function registerBoot( array $project ): array {
 
 	\Nino\Features::registerAssets( $project );
 	\Nino\Features::registerComponents( $project );
+	\Nino\Features::registerPage( $project );
 	\Nino\Features::registerParts( $project );
 
 	return $project;
@@ -1684,6 +1685,233 @@ check( '...and one that names the class inside a function only, or stands on & w
 	array_filter( $broken, static fn( string $css ): bool => \Nino\Components::partProblems( $css, $own ) === [] ) === [] );
 check( 'rules nested deeper than sixteen levels are not read: the part is refused', \Nino\Components::partProblems( str_repeat( '.probe-box {', 17 ). ' color: red; '. str_repeat( '}', 17 ), $own ) !== []
 	&& \Nino\Components::partProblems( str_repeat( '.probe-box {', 16 ). ' color: red; '. str_repeat( '}', 16 ), $own ) === [] );
+
+// --- H. The tokens of the page ---------------------------------------------------------------------------
+
+echo "\nFeatures::registerPage - the tokens of the page a feature names\n";
+
+$paceToken = [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Tempo', 'en_US' => 'Pace' ], 'value' => '1', 'min' => 1, 'max' => 8, 'step' => .5 ];
+$imageToken = [ 'kind' => 'choice', 'label' => [ 'de_DE' => 'Bild', 'en_US' => 'Image' ], 'value' => 'rise', 'options' => [ 'rise' => [ 'de_DE' => 'Aufsteigen', 'en_US' => 'Rise' ], 'fade' => [ 'de_DE' => 'Blenden', 'en_US' => 'Fade' ] ] ];
+$gapToken = [ 'kind' => 'space', 'label' => 'Gap', 'value' => '1.5rem' ];
+$plainToken = [ 'kind' => 'length', 'label' => 'Plain', 'value' => '2rem' ];
+$pageKeys = array_keys( \Nino\Components::PAGE );
+
+registerFeature( 'Reveal', [ 'page' => [ 'image' => $imageToken, 'pace' => $paceToken, 'gap' => $gapToken ] ] );
+ninoWarnings();
+$pageOn = registerBoot( registerProject( 'register-page-on', [ '\\Nino\\Modules\\Reveal' ] ) );
+$pageList = \Nino\Components::page( $pageOn );
+
+check( 'a feature that is on gives the tokens of its page to page(): behind the tokens of the kernel, as --page-<key>-<name>, in the order of its manifest, each in the shape of an entry of PAGE with the key of its feature',
+	array_keys( $pageList ) === [ ...$pageKeys, '--page-reveal-image', '--page-reveal-pace', '--page-reveal-gap' ] && array_slice( $pageList, 0, count( $pageKeys ) ) === \Nino\Components::PAGE
+	&& array_keys( $pageList['--page-reveal-pace'] ) === [ 'kind', 'label', 'value', 'min', 'max', 'step', 'feature' ] && array_keys( $pageList['--page-reveal-image'] ) === [ 'kind', 'label', 'value', 'options', 'feature' ]
+	&& array_keys( $pageList['--page-reveal-gap'] ) === [ 'kind', 'label', 'value', 'feature' ] && $pageList['--page-reveal-image']['feature'] === 'reveal' && $pageList['--page-reveal-gap']['value'] === '1.5rem'
+	&& $pageList['--page-reveal-pace']['label'] === $paceToken['label'] && ninoWarnings() === [] );
+check( '...and written() and validValue() take them as they take an entry of PAGE: a choice has its words, a number its grid, a space a share of its value with the factor of the brand once',
+	\Nino\Components::validValue( $pageList['--page-reveal-image'], 'fade' ) === true && \Nino\Components::validValue( $pageList['--page-reveal-image'], 'zoom' ) === false
+	&& \Nino\Components::validValue( $pageList['--page-reveal-pace'], '2.5' ) === true && \Nino\Components::validValue( $pageList['--page-reveal-pace'], '2.25' ) === false
+	&& \Nino\Components::written( $pageList['--page-reveal-gap'], '200%' ) === 'calc( ( 1.5rem ) * 2 * var(--brand-scale-space) )' && \Nino\Components::written( $pageList['--page-reveal-image'], 'fade' ) === 'fade' );
+
+$textToken = [ 'kind' => 'text', 'label' => 'Size', 'value' => '1.25rem', 'feature' => 'reveal' ];
+$pageText = [ \Nino\Components::PAGE_LIST => [ '--page-reveal-gap' => $pageList['--page-reveal-gap'], '--page-reveal-size' => $textToken, '--page-reveal-edge' => [ 'kind' => 'length', 'label' => 'Edge', 'value' => '2rem', 'feature' => 'reveal' ],
+	'--page-reveal-zero' => [ 'kind' => 'space', 'label' => 'Zero', 'value' => '0', 'feature' => 'reveal' ] ] ];
+$written = \Nino\Components::pageRule( $pageText );
+check( 'the rule of the defaults writes a space and a text as written() writes 100% of it - the factor of the brand once - so that 100% of a theme is no value; a length and a bare 0 stand as they are',
+	str_contains( $written, "\t--page-reveal-gap: ". \Nino\Components::written( $pageList['--page-reveal-gap'], '100%' ). ";" ) === true && str_contains( $written, 'var(--brand-scale-space)' ) === true
+	&& str_contains( $written, "\t--page-reveal-size: ". \Nino\Components::written( $textToken, '100%' ). ";" ) === true && str_contains( $written, 'var(--brand-scale-text)' ) === true
+	&& str_contains( $written, "\t--page-reveal-edge: 2rem;" ) === true && str_contains( $written, "\t--page-reveal-zero: 0;" ) === true );
+
+$pageOff = registerBoot( registerProject( 'register-page-off', [] ) );
+check( 'a feature that is off has no token in page(): it is PAGE, and the rule of the defaults is empty',
+	\Nino\Components::page( $pageOff ) === \Nino\Components::PAGE && \Nino\Components::pageRule( $pageOff ) === '' && \Nino\Components::pageRule( $pageOn ) !== '' );
+$pageProbe = registerBoot( registerProject( 'register-page-probe', $modules ) );
+check( '...as does a project whose features name no page: page() is PAGE, the rule is empty, and the register has no list entry', \Nino\Components::page( $pageProbe ) === \Nino\Components::PAGE && \Nino\Components::pageRule( $pageProbe ) === '' && ( $pageProbe[\Nino\Components::PAGE_LIST] ?? null ) === [] );
+$pageGone = registerProject( 'register-page-gone', [ '\\Nino\\Modules\\Reveal' ] );
+registerRemove( NINO_FEATURES_DIR. '/Reveal' );
+$pageGone = registerBoot( $pageGone );
+check( '...and a feature that is removed while its class is still listed has none either', \Nino\Components::page( $pageGone ) === \Nino\Components::PAGE );
+registerFeature( 'Reveal', [ 'page' => [ 'image' => $imageToken, 'pace' => $paceToken, 'gap' => $gapToken ] ] );
+
+// What is refused: a token that is wrong leaves the others of its feature as they are, and the Features panel says why, for a feature with no folder components/ as well
+$tokenOf = static fn( array $changed ): array => array_replace( $plainToken, $changed );
+$many = [];
+
+foreach( [ 'ta', 'tb', 'tc', 'td', 'te', 'tf', 'tg', 'th', 'ti' ] as $name )
+	$many[$name] = $plainToken;
+
+$kernelCases = [];
+
+foreach( \Nino\Components::PAGE_NAMES as $property )
+	if( preg_match( '/^--page-([a-z]+)-([a-z][a-z0-9-]*)$/D', $property, $found ) === 1 )
+		$kernelCases[$found[1]][$found[2]] = 'is a token of the kernel';
+
+$cases = [
+	'Pkind'		=> [ [ 'tone' => $tokenOf( [ 'kind' => 'colour', 'value' => 'var(--brand-ink)' ] ), 'face' => $tokenOf( [ 'kind' => 'font', 'value' => 'var(--brand-font-text)' ] ), 'wash' => $tokenOf( [ 'kind' => 'gradient', 'value' => 'none' ] ), 'odd' => $tokenOf( [ 'kind' => 'blink' ] ), 'ok' => $plainToken ],
+		[ 'tone' => '"kind" is one of '. implode( ', ', \Nino\Components::PAGE_KINDS ), 'face' => '"kind" is one of', 'wash' => '"kind" is one of', 'odd' => '"kind" is one of' ] ],
+	'Pmany'		=> [ $many, [ 'ti' => 'at most '. \Nino\Components::PAGE_MAX ] ],
+	'Pslug'		=> [ [ 'Big' => $plainToken, '1st' => $plainToken, 'a_b' => $plainToken, 'a--b' => $plainToken, 'ok' => $plainToken ], [ 'Big' => 'a name is a slug', '1st' => 'a name is a slug', 'a_b' => 'a name is a slug', 'a--b' => 'a name is a slug' ] ],
+	'Plong'		=> [ [ str_repeat( 'a', 34 ) => $plainToken, str_repeat( 'a', 35 ) => $plainToken ], [ str_repeat( 'a', 35 ) => 'at most '. \Nino\Components::NAME_LENGTH ] ],
+	'Plabel'	=> [ [ 'lt' => $tokenOf( [ 'label' => 'a<b' ] ), 'long' => $tokenOf( [ 'label' => str_repeat( 'x', 81 ) ] ), 'nl' => $tokenOf( [ 'label' => "a\nb" ] ), 'map' => $tokenOf( [ 'label' => [ 'de_DE' => 'ok', 'en_US' => '<i>' ] ] ),
+			'opt' => $tokenOf( [ 'kind' => 'choice', 'value' => 'a', 'options' => [ 'a' => 'A', 'b' => '<b>' ] ] ), 'optlong' => $tokenOf( [ 'kind' => 'choice', 'value' => 'a', 'options' => [ 'a' => 'A', 'b' => str_repeat( 'x', 81 ) ] ] ),
+			'optword' => $tokenOf( [ 'kind' => 'choice', 'value' => 'a', 'options' => [ 'a' => 'A', str_repeat( 'b', 81 ) => 'B' ] ] ), 'ok' => $tokenOf( [ 'label' => str_repeat( 'x', 80 ) ] ) ],
+		[ 'lt' => '"label"', 'long' => '"label"', 'nl' => '"label"', 'map' => '"label"', 'opt' => 'an option', 'optlong' => 'an option', 'optword' => 'an option' ] ],
+	'Pvalue'	=> [ [ 'nounit' => $tokenOf( [ 'value' => '12' ] ), 'notopt' => $imageToken + [ 'x' => 1 ], 'outside' => $tokenOf( [ 'kind' => 'number', 'value' => '9', 'min' => 1, 'max' => 8, 'step' => 1 ] ), 'int' => $tokenOf( [ 'value' => 1 ] ), 'none' => [ 'kind' => 'length', 'label' => 'None' ],
+			'inject' => $tokenOf( [ 'kind' => 'time', 'value' => '1s; color: red' ] ), 'word' => $tokenOf( [ 'kind' => 'choice', 'value' => 'zoom', 'options' => [ 'a' => 'A', 'b' => 'B' ] ] ), 'ok' => $plainToken ],
+		[ 'nounit' => 'no unit', 'notopt' => 'no key of a token', 'outside' => 'no number from min to max', 'int' => '"value" is a string', 'none' => '"value" is a string', 'inject' => 'no value a default is', 'word' => 'none of the options' ] ],
+	'Pshape'	=> [ [ 'signed' => $tokenOf( [ 'signed' => true ] ), 'grid' => $tokenOf( [ 'kind' => 'number', 'value' => '1', 'min' => 2, 'max' => 1, 'step' => 1 ] ), 'step' => $tokenOf( [ 'kind' => 'number', 'value' => '1', 'min' => 1, 'max' => 2 ] ), 'options' => $tokenOf( [ 'kind' => 'choice', 'value' => 'a', 'options' => [ 'a' => 'A' ] ] ), 'plain' => 'none', 'ok' => $plainToken ],
+		[ 'signed' => 'no key of a token', 'grid' => '"min" is below "max"', 'step' => '"step" is a number', 'options' => '"options" is a map', 'plain' => 'a token is an array of kind, label and value' ] ],
+];
+
+foreach( $kernelCases as $key => $names ) {
+
+	$tokens = [];
+
+	foreach( array_keys( $names ) as $name )
+		$tokens[$name] = $plainToken;
+
+	$cases['Kern'. ucfirst( $key )] = [ $tokens, $names, $key ];
+}
+
+foreach( $cases as $dir => $case )
+	registerFeature( $dir, [ 'page' => $case[0] ] + ( isset( $case[2] ) === true ? [ 'key' => $case[2] ] : [] ) );
+
+$mixed = registerFeature( 'Pmixed', [ 'page' => [ 'ok' => $plainToken, 'Bad' => $plainToken ] ] );
+registerGroup( $mixed, 'tidy', [ 'label' => 'Tidy' ] );
+registerComponent( $mixed, 'pmixed-bad', registerSchema( [ 'frobnicate' => true ] ) );
+
+$classes = array_map( static fn( string $dir ): string => '\\Nino\\Modules\\'. $dir, [ ...array_keys( $cases ), 'Pmixed' ] );
+ninoWarnings();
+$pageBad = registerProject( 'register-page-bad', $classes );
+$pageBad = registerBoot( $pageBad );
+$said = ninoWarnings();
+$badList = \Nino\Components::page( $pageBad );
+$wrong = [];
+
+foreach( $cases as $dir => $case ) {
+
+	$key = $case[2] ?? strtolower( $dir );
+	$problems = \Nino\Features::componentProblems( $pageBad, $key );
+
+	if( count( $problems ) !== count( $case[1] ) )
+		$wrong[] = $key. ': '. count( $problems ). ' sentences for '. count( $case[1] ). ' tokens';
+
+	foreach( $case[1] as $name => $needle ) {
+
+		$mine = array_values( array_filter( $problems, static fn( string $problem ): bool => str_starts_with( $problem, 'page token "'. $name. '": ' ) === true ) );
+
+		if( count( $mine ) !== 1 || str_contains( $mine[0], $needle ) === false )
+			$wrong[] = $key. ' '. $name. ': '. implode( ' | ', $mine );
+
+		if( ( $badList['--page-'. $key. '-'. $name]['feature'] ?? null ) === $key )
+			$wrong[] = $key. ' '. $name. ' is in page()';
+	}
+
+	if( count( array_filter( $said, static fn( string $line ): bool => str_contains( $line, 'registerPage()' ) === true && str_contains( $line, 'feature "'. $key. '"' ) === true ) ) !== count( $case[1] ) )
+		$wrong[] = $key. ' is not said once for each token';
+}
+
+check( 'a token that is refused is said once with the reason and left out of page(), and the Features panel has one sentence for it: a kind that is none of PAGE_KINDS, a ninth, a name that is no slug or a hyphen too many, a name of the kernel, a label or a word with "<", a control character or more than 80 characters, a value the kind does not take'
+	. ( $wrong === [] ? '' : ' - '. implode( '; ', $wrong ) ), $wrong === [] && count( $kernelCases ) >= 4 );
+check( '...the tokens that are right stay, even where their neighbours are refused: the eighth of nine, a name that is 40 characters with its key, a label of 80 characters, a token beside a name that is no slug',
+	array_keys( array_filter( $badList, static fn( array $token ): bool => in_array( $token['feature'] ?? '', [ 'pmany', 'plong', 'pslug', 'plabel', 'pvalue', 'pshape', 'pkind', 'pmixed' ], true ) ) )
+	=== [ '--page-pkind-ok', '--page-pmany-ta', '--page-pmany-tb', '--page-pmany-tc', '--page-pmany-td', '--page-pmany-te', '--page-pmany-tf', '--page-pmany-tg', '--page-pmany-th',
+		'--page-pslug-ok', '--page-plong-'. str_repeat( 'a', 34 ), '--page-plabel-ok', '--page-pvalue-ok', '--page-pshape-ok', '--page-pmixed-ok' ] && array_keys( $badList ) === array_merge( $pageKeys, array_keys( array_diff_key( $badList, \Nino\Components::PAGE ) ) ) );
+check( '...a feature that has components says the sentences of its page beside those of its folders',
+	count( \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ) === 2 && str_contains( implode( ' ', \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ), 'frobnicate' ) === true
+	&& str_contains( implode( ' ', \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ), 'page token "Bad"' ) === true );
+check( '...and a request says each of them once: a second call of registerPage() adds no line, nothing is said for a feature that is off',
+	( static function( array $request ): bool { \Nino\Features::registerPage( $request ); return ninoWarnings() === []; } )( $pageBad ) && \Nino\Features::componentProblems( registerBoot( registerProject( 'register-page-bad-off', [] ) ), 'pslug' ) === [] );
+
+// Two features that name the same custom property: the one winner() says has it, the other loses that token and nothing else
+registerFeature( 'AbOne', [ 'key' => 'ab', 'page' => [ 'c-d' => $plainToken, 'x' => $plainToken ] ] );
+registerFeature( 'AbTwo', [ 'key' => 'ab-c', 'page' => [ 'd' => $paceToken, 'y' => $plainToken ] ] );
+$ownerOf = static function( array $order, array $requires = [] ): array {
+
+	if( $requires !== [] )
+		registerFeature( 'AbTwo', [ 'key' => 'ab-c', 'requires' => $requires, 'page' => [ 'd' => [ 'kind' => 'number', 'label' => 'Pace', 'value' => '1', 'min' => 1, 'max' => 8, 'step' => .5 ], 'y' => [ 'kind' => 'length', 'label' => 'Plain', 'value' => '2rem' ] ] ] );
+
+	ninoWarnings();
+	$project = registerBoot( registerProject( 'register-page-twin-'. implode( '-', $order ). count( $requires ), array_map( static fn( string $dir ): string => '\\Nino\\Modules\\'. $dir, $order ) ) );
+	$list = \Nino\Components::page( $project );
+	$said = ninoWarnings();
+
+	return [ $list['--page-ab-c-d']['feature'] ?? null, array_values( array_filter( array_keys( $list ), static fn( string $property ): bool => str_starts_with( $property, '--page-ab-' ) === true ) ),
+		\Nino\Features::componentProblems( $project, 'ab' ), \Nino\Features::componentProblems( $project, 'ab-c' ), count( $said ) ];
+};
+[ $owner, $twinKeys, $problemsAb, $problemsAbC, $saidTwin ] = $ownerOf( [ 'AbOne', 'AbTwo' ] );
+check( 'two features that name one property: the first of the modules has it, the other has the sentence and keeps its other tokens',
+	$owner === 'ab' && $twinKeys === [ '--page-ab-c-d', '--page-ab-x', '--page-ab-c-y' ] && $problemsAb === [] && count( $problemsAbC ) === 1 && str_contains( $problemsAbC[0], '--page-ab-c-d' ) === true && str_contains( $problemsAbC[0], 'is the feature "ab"' ) === true && $saidTwin === 1 );
+[ $owner, $twinKeys, $problemsAb, $problemsAbC ] = $ownerOf( [ 'AbTwo', 'AbOne' ] );
+check( '...the other way round the other has it', $owner === 'ab-c' && $twinKeys === [ '--page-ab-c-d', '--page-ab-c-y', '--page-ab-x' ] && $problemsAbC === [] && count( $problemsAb ) === 1 && str_contains( $problemsAb[0], 'is the feature "ab-c"' ) === true );
+[ $owner, $twinKeys, $problemsAb, $problemsAbC ] = $ownerOf( [ 'AbTwo', 'AbOne' ], [ 'ab' ] );
+check( '...and the feature that is required has it, whatever the order: AbTwo requires ab, which stands behind it', $owner === 'ab' && count( $problemsAbC ) === 1 && $problemsAb === [] );
+
+// The defaults: one :root rule in the layer of the components, in the bundle of the parts, as the stamp of the bundle knows it
+$ruleFile = '/private/parts/reveal-part.css';
+$bundleOf = static function( array &$project ) use ( $ruleFile ): string {
+
+	\Nino\Filesystem::putFileContent( $project, $ruleFile, '.reveal-part { margin: 0; }' );
+	touch( \Nino\Filesystem::path( $project, $ruleFile ), time() - 7200 );
+	clearstatcache();
+	$project['/nino/html/assets']['/.cache/style.css'] = [ $ruleFile ];
+
+	return registerBundle( $project );
+};
+$stampOf = static fn( string $css ): string => explode( "\n", $css )[0];
+$rule = ":root {\n\t--page-reveal-image: rise;\n\t--page-reveal-pace: 1;\n\t--page-reveal-gap: ". \Nino\Components::written( $pageList['--page-reveal-gap'], '100%' ). ";\n}\n";
+$pageSite = registerProject( 'register-page-bundle', [ '\\Nino\\Modules\\Reveal' ] );
+$pageSite['./nino/filesystem/path'] = $registerKernel;
+$pageSite = registerBoot( $pageSite );
+$bundleOn = $bundleOf( $pageSite );
+
+check( 'a feature that names a page puts one :root rule with the value of each token into the bundle of the parts, in the layer of the components, behind the part',
+	substr_count( $bundleOn, '--page-reveal-image: rise;' ) === 1 && registerLayerOf( $bundleOn, '--page-reveal-image' ) === 'nino.components' && str_contains( $bundleOn, "@layer nino.components {\n". $rule. "}\n" ) === true
+	&& strpos( $bundleOn, '.reveal-part' ) < strpos( $bundleOn, '--page-reveal-image' ) && \Nino\Components::pageRule( $pageSite ) === $rule );
+
+$pageSite['/nino/modules'] = [];
+\Nino\Features::registerPage( $pageSite );
+$bundleOff = $bundleOf( $pageSite );
+check( '...none of it where the feature is off, and the stamp of the bundle moves with the switch',
+	str_contains( $bundleOff, '--page-reveal' ) === false && $stampOf( $bundleOff ) !== $stampOf( $bundleOn ) && preg_replace( '/^[^\n]*\n/', '', str_replace( "@layer nino.components {\n". $rule. "}\n", '', $bundleOn ) ) === preg_replace( '/^[^\n]*\n/', '', $bundleOff ) );
+
+$pageSite['/nino/modules'] = [ '\\Nino\\Modules\\Reveal' ];
+\Nino\Features::registerPage( $pageSite );
+$bundleBack = $bundleOf( $pageSite );
+check( '...and when it is switched on a second time the bundle is the first one, byte for byte, with the stamp', $bundleBack === $bundleOn );
+
+// The order is the one of ordered(): a feature that is required stands before the one that requires it, whatever the order of the modules
+registerFeature( 'OrdA', [ 'key' => 'orda', 'requires' => [ 'ordb' ], 'page' => [ 'x' => $plainToken ] ] );
+registerFeature( 'OrdB', [ 'key' => 'ordb', 'page' => [ 'x' => $plainToken, 'y' => $plainToken ] ] );
+$pageOrder = registerBoot( registerProject( 'register-page-order', [ '\\Nino\\Modules\\OrdA', '\\Nino\\Modules\\OrdB' ] ) );
+check( 'the tokens of a feature that is required come before those of the feature that requires it, though the modules list it behind: the order of ordered(), and of the manifest inside a feature',
+	array_values( array_diff( array_keys( \Nino\Components::page( $pageOrder ) ), $pageKeys ) ) === [ '--page-ordb-x', '--page-ordb-y', '--page-orda-x' ] );
+
+// A label of a group is held as it was: the limits of a token of the page are no limits of a group
+$longLabel = str_repeat( 'x', 81 ). '<';
+$groupRead = \Nino\Components::validateGroup( 'wide', [ 'label' => $longLabel, 'tokens' => [ 'box.size' => [ 'token' => '--box-size', 'label' => $longLabel, 'kind' => 'choice', 'options' => [ 'a' => $longLabel, 'b' => "a\tb" ] ] ] ], [ 'box' ] );
+check( 'a group whose labels have more than 80 characters and a "<" is accepted, as are those of its token and of its options',
+	is_array( $groupRead ) === true && $groupRead['tokens']['box.size']['label'] === $longLabel && $groupRead['tokens']['box.size']['options']['a'] === $longLabel );
+
+// The Features panel lists them with the feature, as it lists what a folder of components/ lacks: a feature that has no such folder as well
+$pageApp = registerProject( 'register-page-panel', [] );
+$pageApp['./nino/filesystem/path'] = $registerKernel;
+$pageApp['/nino/admin/backups'] = false;
+$pageApp['/nino/admin/logs'] = false;
+$pageApp['/nino/auth/user'] = [];
+$pageApp['/nino/auth/roles'] = [];
+\Nino\Filesystem::putFileContent( $pageApp, '/config.php', [ '/nino/locales/native' => 'de_DE', '/nino/locales/available' => [ 'de_DE', 'en_US' ], '/nino/modules' => [ '\\Nino\\Modules\\Pslug' ], '/nino/http/routes' => [ 'GET://' => [ 'uri' => '/home', 'body' => 'x' ] ] ] );
+$pageApp['/nino/modules'] = [ '\\Nino\\Modules\\Pslug' ];
+ninoUser( $pageApp, 'dev@example.com' );
+$pageApp = registerBoot( $pageApp );
+ninoWarnings();
+[ $status, $body ] = ninoCall( $pageApp, [ \Nino\Modules\Features\Admin::class, 'apiList' ], [] );
+$pageEntries = array_column( $body['features'] ?? [], null, 'key' );
+check( 'the list of the Features panel carries what was refused of the page of a feature that has no folder components/, one sentence for each token',
+	$status === 200 && is_dir( NINO_FEATURES_DIR. '/Pslug/components' ) === false && count( $pageEntries['pslug']['components'] ?? [] ) === 4
+	&& array_filter( $pageEntries['pslug']['components'], static fn( string $reason ): bool => str_starts_with( $reason, 'page token "' ) === false ) === [] );
+
+foreach( [ 'Reveal', 'AbOne', 'AbTwo', 'OrdA', 'OrdB', 'Pmixed', ...array_keys( $cases ) ] as $dir )
+	registerRemove( NINO_FEATURES_DIR. '/'. $dir );
+
 
 // --- The demo of a group ----------------------------------------------------------------------------------
 

@@ -471,7 +471,23 @@ $other = $groundsOf( $appData, '/.cache/other.css' );
 check( 'only the bundle the parts go into has the rule: another stylesheet bundle of the site has none',
 	str_contains( $other, $rule ) === false && \Nino\Components::groundedRule( $appData ) === $rule. "\n" );
 
+// The defaults of the tokens of the page that a feature brings are in the same block of the layer of the components, in front of the rule of the grounds
+$appData[\Nino\Components::PAGE_LIST] = [ '--page-tint-pace' => [ 'kind' => 'number', 'label' => 'Pace', 'value' => '2', 'min' => 1, 'max' => 3, 'step' => 1, 'feature' => 'tint' ] ];
+$pageRule	= ":root {\n\t--page-tint-pace: 2;\n}\n";
+$both			= $groundsOf( $appData, '/.cache/style.css' );
+$bothTop	= layersTopLevel( $both );
+check( 'a token of the page of a feature and a colour token have one rule each in one block of the layer of the components: the page first, then the grounds',
+	str_contains( $both, "@layer nino.components {\n". $pageRule. $rule. "\n}\n" ) === true && substr_count( $both, '--page-tint-pace: 2;' ) === 1 && $bothTop !== null && $stands( $bothTop, '--page-tint-pace' ) === [ '@layer nino.components' ]
+	&& $stampLine( $both ) !== $stampLine( $grounded ) );
 unset( $appData[\Nino\Components::GROUPS]['tint'], $appData[\Nino\Components::OWNERS]['groups']['tint'] );
+$onlyPage	= $groundsOf( $appData, '/.cache/style.css' );
+check( '...the page alone is a block of its own, and the bundle that has none is the bundle it was',
+	str_contains( $onlyPage, "@layer nino.components {\n". $pageRule. "}\n" ) === true && str_contains( $onlyPage, $rule ) === false && $stampLine( $onlyPage ) !== $stampLine( $both ) );
+unset( $appData[\Nino\Components::PAGE_LIST] );
+$noPage		= $groundsOf( $appData, '/.cache/style.css' );
+check( '...and without a token of the page the bundle has no :root rule of the generated kind and the stamp is the one of the bundle with no rule', str_contains( $noPage, '--page-tint-pace' ) === false && $stampLine( $noPage ) === $stampLine( $without )
+	&& preg_replace( '/^[^\n]*\n/', '', $noPage ) === preg_replace( '/^[^\n]*\n/', '', $without ) );
+
 
 // --- The bundle in memory -------------------------------------------------------------
 
