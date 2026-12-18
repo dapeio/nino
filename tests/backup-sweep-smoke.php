@@ -146,6 +146,42 @@ function sweepClasses( string ...$names ): array {
 	return array_map( static fn( string $name ): string => '\\Nino\\Modules\\'. $name, [ 'Sweep', 'Hooked', 'Called', ...$names ] );
 }
 
+/**
+ *	The archives that carry the current second - one by hand, a snapshot of a restore - are given the second before, and the ones that stand in the seconds before it move with them:
+ *	the next archive of the kind finds its id free and does not wait for the next second (see \Nino\Modules\Backups::freeId()). What an archive keeps beside it (its mark) moves with it.
+ *
+ *	@param		array 		&$appData			A sandbox's app data
+ *	@param		string		$kind					'manual' for the archives by hand, 'snapshot' for the snapshots of restores
+ *
+ *	@return 	array											The ids that moved: id before => id after
+ */
+function sweepFreeSecond( array &$appData, string $kind ): array {
+
+	$dir		= \Nino\Modules\Backups::dir( $appData );
+	$moved	= [];
+
+	[ $prefix, $suffix ] = $kind === 'snapshot' ? [ 'pre-restore-', '' ] : [ '', '-manual' ];
+
+	$chain = [];
+
+	for( $second = time(); is_file( $dir. '/'. $prefix. date( 'Y-m-d-His', $second ). $suffix. '.php' ) === true; $second-- )
+		$chain[] = $second;
+
+	// The oldest goes first, so that every id it moves to is free
+	foreach( array_reverse( $chain ) as $second ) {
+
+		$from = $prefix. date( 'Y-m-d-His', $second ). $suffix;
+		$to		= $prefix. date( 'Y-m-d-His', $second - 1 ). $suffix;
+
+		foreach( glob( $dir. '/'. $from. '.*' ) ?: [] as $file )
+			rename( $file, $dir. '/'. $to. substr( $file, strlen( $dir. '/'. $from ) ) );
+
+		$moved[$from] = $to;
+	}
+
+	return $moved;
+}
+
 /** A file, with the folders it needs */
 function sweepPut( string $path, string $bytes ): void {
 
@@ -158,6 +194,7 @@ function sweepPut( string $path, string $bytes ): void {
 /** The archive of the project's state: the id */
 function sweepArchive( array &$appData ): string {
 
+	sweepFreeSecond( $appData, 'manual' );
 	$id = \Nino\Modules\Backups::now( $appData );
 
 	return is_string( $id ) === true ? $id : '';
@@ -346,6 +383,7 @@ check( 'the safety snapshot holds every file the restore removed, byte for byte'
 
 // The way back: a restore of the snapshot brings the files back. It removes nothing, since the snapshot has them all
 $notice	= null;
+$snapshot = sweepFreeSecond( $appData, 'snapshot' )[$snapshot] ?? $snapshot;
 $back		= \Nino\Modules\Backups\Admin::restore( $appData, $snapshot, $notice );
 $there	= sweepThere( $appData, SWEEP_GONE + SWEEP_STAY );
 
@@ -442,6 +480,7 @@ $result		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice, (string
 check( 'an archive that was opened with a typed key removes nothing, whatever its stamp says', $result === true && ( $notice['removed'] ?? 0 ) === 0 && array_filter( sweepThere( $appData, SWEEP_GONE ) ) === sweepThere( $appData, SWEEP_GONE ) );
 
 // The names that two spellings of a case share are one file for the file systems that take them for it
+sweepFreeSecond( $appData, 'snapshot' );
 \Nino\Modules\Backups\Admin::restore( $appData, $id );
 $stale = \Nino\Backup::stale( $appData, [ 'templates' ], [ 'templates/Page-Home.tpl' => [ '/x', 1, 1, 1 ], 'templates/other.tpl' => [ '/y', 1, 1, 1 ] ], [ 'templates/page-home.tpl' => true ], [] );
 
@@ -1192,6 +1231,7 @@ $id				= sweepArchive( $appData );
 
 sweepLater( $appData, SWEEP_GONE + [ 'private/assets/q?x.css' => 'a question mark in the name' ] );
 ninoWarnings();
+$id = sweepFreeSecond( $appData, 'manual' )[$id] ?? $id;
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
 ninoWarnings();
 $made			= (string) ( $body['id'] ?? '' );
@@ -1353,8 +1393,10 @@ $first		= \Nino\Modules\Backups\Admin::restore( $appData, $id, $notice );
 $holds		= sweepSnapshot( $appData );
 $codes		= [ $notice['code'] ?? '' ];
 
-for( $more = 0; $more < 3; $more++ )
+for( $more = 0; $more < 3; $more++ ) {
+	$holds = sweepFreeSecond( $appData, 'snapshot' )[$holds] ?? $holds;
 	\Nino\Modules\Backups\Admin::restore( $appData, $id );
+}
 
 check( 'a restore that removed one file answers with the sentence for one file', $first === true && $codes === [ 'backups_restore_removed_one' ] && ( $notice['removed'] ?? 0 ) === 1 );
 check( 'after three more restores the snapshot of the one that removed the file is still in the list and holds the file, and the newest three of the others are kept besides', is_file( \Nino\Modules\Backups::dir( $appData ). '/'. $holds. '.php' ) === true
@@ -1648,6 +1690,7 @@ $appData['/nino/admin/backups-daily'] = 2;
 
 for( $round = 0; $round < 4; $round++ ) {
 	sweepLater( $appData, [ 'private/assets/later-'. $round. '.css' => 'later' ] );
+	sweepFreeSecond( $appData, 'snapshot' );
 	\Nino\Modules\Backups\Admin::restore( $appData, $id );
 }
 
@@ -1659,6 +1702,7 @@ $appData['/nino/admin/backups-daily'] = 5;
 
 for( $round = 4; $round < 6; $round++ ) {
 	sweepLater( $appData, [ 'private/assets/later-'. $round. '.css' => 'later' ] );
+	sweepFreeSecond( $appData, 'snapshot' );
 	\Nino\Modules\Backups\Admin::restore( $appData, $id );
 }
 

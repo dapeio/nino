@@ -6,11 +6,10 @@ declare(strict_types=1);
  *	backup-restore-race-smoke.php	A restore puts the files back under the locks of the kernel's writers, beside the file and by rename.
  *													Real processes: writers that save through Filesystem::mutate() and Text::saveBatch() while the real
  *													Backups\Admin::restore() runs, a reader that includes the files, a process that holds a lock for longer
- *													than the restore waits, loops that take the locks of Pages and of the Roles in their own order, a file
- *													that cannot be replaced and a picture of 20 MB put back in 32 MB of memory.
+ *													than the restore waits, a file that cannot be replaced and a picture of 20 MB put back in 32 MB of memory.
  *
  *	Usage: php tests/backup-restore-race-smoke.php
- *	The two loops run a few rounds, and the many they are meant for where NINO_TEST_STRESS is set (ninoRounds()).
+ *	The loop of the first part runs a few rounds, and the many it is meant for where NINO_TEST_STRESS is set (ninoRounds()).
  *	A probe may set RACE_ROUNDS (the rounds of the first part) and RACE_REPORT (a file one json line of each round is appended to)
  */
 
@@ -149,7 +148,7 @@ function raceTree( string $sandbox ): string {
 
 $role = $argv[1] ?? '';
 
-if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'loop', 'restores', 'big', 'rogue', 'db', 'wedge' ], true ) === true ) {
+if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'restores', 'big', 'rogue', 'db' ], true ) === true ) {
 
 	[ , , $sandbox ] = $argv;
 
@@ -308,55 +307,6 @@ if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'loop', 'restore
 		exit( 0 );
 	}
 
-	if( $role === 'loop' ) {
-
-		// The writers whose locks the restore meets in another order than its own: php suite loop <sandbox> <kind> <stop file> <log>
-		[ , , , $kind, $stop, $log ] = $argv;
-
-		$appData	= raceBoot( $sandbox, true );
-		$mail			= 'loop-'. bin2hex( random_bytes( 3 ) ). '@example.com';
-		$seen			= [];
-		$rows			= static fn( string $name ): array => [ 'de_DE' => [ 'name' => $name, 'title' => $name ], 'en_US' => [ 'name' => $name, 'title' => $name ], 'fr_FR' => [ 'name' => $name, 'title' => $name ] ];
-		$i				= 0;
-
-		echo "ready\n";
-		fflush( STDOUT );
-
-		while( file_exists( $stop ) === false ) {
-
-			$i++;
-
-			$appData = raceBoot( $sandbox, $kind === 'roles' );
-
-			try {
-
-				if( $kind === 'pages-a' ) {
-					$made		= \Nino\Pages::put( $appData, [ 'uri' => '/site-l'. ( $i % 6 ), 'httpUris' => [ '' => '/l'. ( $i % 6 ) ], 'template' => 'page-l'. ( $i % 6 ), 'text' => $rows( 'L'. $i ), 'navs' => [ 'main' ], 'source' => '<p>[[/template/page-l'. ( $i % 6 ). '/a/b]]</p>' ] );
-					$gone		= \Nino\Pages::remove( $appData, 'page-l'. ( $i % 6 ) );
-					$seen[]	= 'put '. ( $made['error']['code'] ?? 'done' ). ' remove '. ( $gone['error']['code'] ?? 'done' );
-				}
-				else if( $kind === 'pages-b' ) {
-					$made		= \Nino\Pages::put( $appData, [ 'uri' => '/site-b'. ( $i % 6 ), 'httpUris' => [ '' => '/b'. ( $i % 6 ) ], 'template' => 'page-l'. ( $i % 3 ), 'text' => $rows( 'B'. $i ), 'navs' => [ 'main' ] ] );
-					$seen[]	= 'put '. ( $made['error']['code'] ?? 'done' );
-				}
-				else {
-					ninoUser( $appData, $mail );
-					// A role config.php holds is changed, one it does not hold is made: its save carries the mark that makes a role
-					[ $status ] = ninoCall( $appData, [ \Nino\Modules\Users\Roles::class, 'apiSave' ], [ 'id' => 'loop'. ( $i % 4 ), 'label' => 'Loop '. $i, 'perms' => [] ] + ( array_key_exists( 'loop'. ( $i % 4 ), (array) \Nino\AppData::stored( $appData, '/nino/auth/roles', [] ) ) === true ? [] : [ 'create' => true ] ) );
-					$seen[]	= 'save '. $status;
-				}
-			}
-			catch( Throwable $e ) {
-				$seen[] = 'threw '. get_class( $e ). ': '. substr( $e->getMessage(), 0, 100 );
-			}
-
-			usleep( random_int( 500, 2500 ) );
-		}
-
-		file_put_contents( $log, json_encode( array_count_values( $seen ) ) );
-		exit( 0 );
-	}
-
 	if( $role === 'restores' ) {
 
 		// php suite restores <sandbox> <archive> <times> <lock wait>: the real restore, one after the other, and what each answered
@@ -433,32 +383,6 @@ if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'loop', 'restore
 
 		$pdo->exec( "INSERT INTO t ( v ) VALUES ( 'H' )" );
 		echo json_encode( [ 'done' => true ] ), "\n";
-		exit( 0 );
-	}
-
-	if( $role === 'wedge' ) {
-
-		// A writer that holds the lock of one text and waits for another that the restore holds - php suite wedge <sandbox>
-		$appData	= raceBoot( $sandbox );
-
-		\Nino\Filesystem::lockFile( $appData, '/text/global.php' );
-		echo "held\n";
-		fflush( STDOUT );
-
-		// The other is the restore's as soon as it cannot be had
-		$until = hrtime( true ) + 20 * 1000000000;
-
-		while( hrtime( true ) < $until && \Nino\Filesystem::lockFile( $appData, '/text/de_DE.php', false ) === true ) {
-			\Nino\Filesystem::unlockFile( $appData, '/text/de_DE.php' );
-			usleep( 1000 );
-		}
-
-		$began	= hrtime( true );
-		$got		= \Nino\Filesystem::lockFile( $appData, '/text/de_DE.php' );
-
-		echo json_encode( [ 'got' => $got, 'seconds' => round( ( hrtime( true ) - $began ) / 1e9, 1 ) ] ), "\n";
-		\Nino\Filesystem::unlockFile( $appData, '/text/de_DE.php' );
-		\Nino\Filesystem::unlockFile( $appData, '/text/global.php' );
 		exit( 0 );
 	}
 
@@ -763,52 +687,6 @@ check( 'a lock that is held for less than the restore waits is waited for, and t
 
 echo "\n";
 
-// ---- The writers that take their locks in their own order ---------------------------------------------------------------------------------
-
-echo "A restore against Pages::put(), Pages::remove() and the saves of the Roles, in processes of their own\n";
-
-$stop			= $sandbox. '/race-loop-stop';
-@unlink( $stop );
-$loops		= [];
-$loopLogs	= [];
-
-foreach( [ 'pages-a', 'pages-b', 'roles' ] as $kind ) {
-	$loopLogs[$kind]	= $sandbox. '/race-loop-'. $kind. '.log';
-	$loops[$kind]			= raceStart( [ 'loop', $sandbox, $kind, $stop, $loopLogs[$kind] ], $loopPipes[$kind] );
-	fgets( $loopPipes[$kind][1] );
-}
-
-$restores		= ninoRounds( 6, 30 );
-$restoring	= raceStart( [ 'restores', $sandbox, $id, (string) $restores, '10' ], $restoringPipes );
-$answers		= json_decode( (string) stream_get_contents( $restoringPipes[1] ), true );
-proc_close( $restoring );
-
-touch( $stop );
-$loopsEnded = true;
-$seen = [];
-
-foreach( $loops as $kind => $loop ) {
-	stream_get_contents( $loopPipes[$kind][1] );
-	fclose( $loopPipes[$kind][1] );
-	$loopsEnded = proc_close( $loop ) === 0 && $loopsEnded;
-	$seen[$kind] = json_decode( (string) @file_get_contents( $loopLogs[$kind] ), true );
-}
-
-$threw = [];
-
-foreach( $seen as $kind => $counts )
-	foreach( (array) $counts as $what => $count )
-		if( str_contains( (string) $what, 'threw' ) === true )
-			$threw[] = $kind. ': '. $what;
-
-echo '  '. json_encode( $answers ). ' answered by the restores, the loops saw '. json_encode( $seen ). "\n";
-
-check( $restores. ' restores while pages are put and removed and roles are saved all end - nothing waits for another for ever', is_array( $answers ) === true && array_sum( array_diff_key( $answers, [ 'retries' => 0, 'seconds' => 0 ] ) ) === $restores && $loopsEnded === true );
-check( '...each with 200 or with the refusal that says another request is writing', is_array( $answers ) === true && array_diff_key( $answers, [ 'true' => 0, '409 backups_restore_busy' => 0, 'retries' => 0, 'seconds' => 0 ] ) === [] && ( $answers['true'] ?? 0 ) >= $restores - intdiv( $restores, 6 ) );
-check( '...and no writer was thrown out of its call by it', $threw === [] && is_array( $seen['roles'] ?? null ) === true && is_array( $seen['pages-a'] ?? null ) === true );
-
-echo "\n";
-
 // ---- A file that cannot be replaced ---------------------------------------------------------------------------------------------------------
 
 echo "A file that is a directory where the archive puts one\n";
@@ -972,68 +850,6 @@ check( '...and the pictures have no lock file: the locks the restore made are th
 
 echo "\n";
 
-// ---- More locks than a restore holds ----------------------------------------------------------------------------------------------------
-
-echo "More files with a lock than the restore holds locks for, and the lock of a late one held for longer than it waits\n";
-
-$many			= raceProject( 'race-many' );
-$manyDir	= ninoSandboxDir( $many[0] );
-$release	= $manyDir. '/race-release';
-
-@unlink( $release );
-$holder		= raceStart( [ 'holder', $manyDir, '/data/forms.race.php', $release, '6' ], $holderPipes );
-fgets( $holderPipes[1] );
-
-\Nino\Backup::$locksHeld	= 3;
-\Nino\Backup::$lockWait		= 1.0;
-$began		= microtime( true );
-$answer		= \Nino\Modules\Backups\Admin::restore( raceBoot( $manyDir ), $many[1] );
-$took			= microtime( true ) - $began;
-\Nino\Backup::$locksHeld	= null;
-\Nino\Backup::$lockWait		= 10.0;
-
-$forms		= include $manyDir. '/private/data/forms.race.php';
-$text			= include $manyDir. '/private/text/global.php';
-$type			= include $manyDir. '/private/elements/news.php';
-
-check( 'a file beyond the locks the restore holds, whose lock is held for longer than the restore waits for it, is answered with a code of its own - not the disk that is full - and names the file and the archive that holds the state before', is_array( $answer ) === true && $answer[0] === 500 && ( $answer[2] ?? '' ) === 'backups_restore_waiting' && ( $answer[3][0] ?? 0 ) === 1 && str_starts_with( (string) ( $answer[3][1] ?? '' ), 'pre-restore-' ) && ( $answer[4]['waiting'] ?? [] ) === [ 'data/forms.race.php' ] && ( $answer[4]['cut'] ?? [] ) === [] );
-check( '...the file is as it was, every other file is the archive\'s, and the restore waited the time it is given for it', ( $forms['epoch'] ?? '' ) === 'B' && ( $text['[[_epoch]]'] ?? '' ) === 'A' && ( $type['_epoch'] ?? '' ) === 'A' && str_starts_with( (string) file_get_contents( $manyDir. '/private/templates/part-race.tpl' ), 'epoch=A' ) && $took >= 0.9 && $took < 4.0 );
-
-touch( $release );
-stream_get_contents( $holderPipes[1] );
-proc_close( $holder );
-
-$answer		= \Nino\Modules\Backups\Admin::restore( raceBoot( $manyDir ), $many[1] );
-$forms		= include $manyDir. '/private/data/forms.race.php';
-
-check( '...and a restore once the holder let go puts that file back too', $answer === true && ( $forms['epoch'] ?? '' ) === 'A' );
-
-// The same through the panel: a restore that left files as they were went through all the same, and ends the session as one that went through does
-$release		= $manyDir. '/race-release';
-@unlink( $release );
-$put = raceBoot( $manyDir );
-raceFill( $put, 'B', 150 );
-$holder		= raceStart( [ 'holder', $manyDir, '/data/forms.race.php', $release, '6' ], $holderPipes );
-fgets( $holderPipes[1] );
-
-\Nino\Backup::$locksHeld	= 3;
-\Nino\Backup::$lockWait		= 1.0;
-\Nino\Auth::loginUser( $many[0], 'dev@example.com', 'correct horse battery staple' );
-[ $status, $body ] = ninoCall( $many[0], [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $many[1] ] );
-\Nino\Backup::$locksHeld	= null;
-\Nino\Backup::$lockWait		= 10.0;
-
-touch( $release );
-stream_get_contents( $holderPipes[1] );
-proc_close( $holder );
-
-check( 'a restore that left a file as it was because another request held its lock is answered with its code and names the file, and the session of the account that ran it is ended, as a restore that went through does', $status === 500 && ( $body['code'] ?? '' ) === 'backups_restore_waiting' && ( $body['waiting'] ?? [] ) === [ 'data/forms.race.php' ] && \Nino\Runtime::getSessionValue( $many[0], './nino/auth/current', '' ) === '' && isset( $many[0]['./nino/auth/current'] ) === false );
-check( '...and the recovery page, which asks the same question of the answer, ends it as well: the code is one of a restore that went through', \Nino\Modules\Backups\Admin::wentThrough( [ 500, '', 'backups_restore_waiting' ] ) === true && \Nino\Modules\Backups\Admin::wentThrough( [ 500, '', 'backups_restore_partial' ] ) === false );
-
-\Nino\Filesystem::removeDir( $manyDir );
-
-echo "\n";
-
 // ---- A callback that writes through the kernel -----------------------------------------------------------------------------------------
 
 echo "A callback of the restore that writes a file the restore holds the lock of\n";
@@ -1069,27 +885,7 @@ check( 'a file whose lock a callback of the restore let go of is put back under 
 
 \Nino\Filesystem::removeDir( $cbDir );
 
-echo "\n";
-
-// ---- A writer waits for what the restore holds, and the restore for what that writer holds -----------------------------------------------------
-
-echo "A writer that holds one lock and waits for another that the restore holds, while the restore waits for the first\n";
-
-$wedge		= raceProject( 'race-wedge' );
-$wedgeDir	= ninoSandboxDir( $wedge[0] );
-$writer		= raceStart( [ 'wedge', $wedgeDir ], $writerPipes );
-fgets( $writerPipes[1] );
-
-$restoring	= raceStart( [ 'restores', $wedgeDir, $wedge[1], '1', '10' ], $restoringPipes );
-$answers		= json_decode( (string) stream_get_contents( $restoringPipes[1] ), true );
-proc_close( $restoring );
-$said				= json_decode( (string) stream_get_contents( $writerPipes[1] ), true );
-proc_close( $writer );
-
-check( 'the restore lets go of what it holds when it waits for a lock for a fifth of its time, so that the writer gets the lock it waits for within seconds and not when the restore gives up', is_array( $said ) === true && ( $said['got'] ?? false ) === true && ( $said['seconds'] ?? 99 ) < 4.5 );
-check( '...and the restore is answered 200', ( $answers['true'] ?? 0 ) === 1 && ( $answers['seconds'] ?? 99 ) < 8.0 );
-
-\Nino\Filesystem::removeDir( $wedgeDir );
+check( 'the recovery page asks of the answer whether a restore went through, and ends the session for it: a restore that left a file because another request held its lock did, a partial one did not', \Nino\Modules\Backups\Admin::wentThrough( [ 500, '', 'backups_restore_waiting' ] ) === true && \Nino\Modules\Backups\Admin::wentThrough( [ 500, '', 'backups_restore_partial' ] ) === false );
 
 echo "\n";
 

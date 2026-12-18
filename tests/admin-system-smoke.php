@@ -470,7 +470,7 @@ check( '...and where the file holds the hash that was checked it is stored', $st
 $lockPath = \Nino\Admin\Recovery::path( $appData ). '.lock';
 $mark = $sandbox. '/lock-released.txt';
 @unlink( $mark );
-$holdCode = '$lock = fopen( $argv[1], "c" ); flock( $lock, LOCK_EX ); echo "held\n"; usleep( 600000 ); file_put_contents( $argv[2], "x" ); flock( $lock, LOCK_UN );';
+$holdCode = '$lock = fopen( $argv[1], "c" ); flock( $lock, LOCK_EX ); echo "held\n"; usleep( 300000 ); file_put_contents( $argv[2], "x" ); flock( $lock, LOCK_UN );';
 $hold = proc_open( [ PHP_BINARY, '-r', $holdCode, $lockPath, $mark ], [ 1 => [ 'pipe', 'w' ] ], $holdPipes );
 $holding = is_resource( $hold ) === true && trim( (string) fgets( $holdPipes[1] ) ) === 'held';
 \Nino\Admin\Recovery::writeHash( $appData, password_hash( 'a secret set while held', PASSWORD_DEFAULT ) );
@@ -485,7 +485,7 @@ $oldSecret = password_hash( 'the old secret', PASSWORD_BCRYPT, [ 'cost' => 4 ] )
 $newSecret = password_hash( 'the changed secret', PASSWORD_DEFAULT );
 \Nino\Admin\Recovery::writeHash( $appData, $oldSecret );
 \Nino\Filesystem::putFileContent( $appData, \Nino\Filesystem::CONTENT_DIR. '/.auth/lockout.json', [ 'tries' => 0, 'until' => 0 ] );
-$changeCode = '$lock = fopen( $argv[1], "c" ); flock( $lock, LOCK_EX ); echo "held\n"; usleep( 600000 ); file_put_contents( $argv[2], $argv[3] ); flock( $lock, LOCK_UN );';
+$changeCode = '$lock = fopen( $argv[1], "c" ); flock( $lock, LOCK_EX ); echo "held\n"; usleep( 300000 ); file_put_contents( $argv[2], $argv[3] ); flock( $lock, LOCK_UN );';
 $stub = \Nino\Admin\Recovery::STUB_PREFIX. $newSecret. \Nino\Admin\Recovery::STUB_SUFFIX;
 $change = proc_open( [ PHP_BINARY, '-r', $changeCode, $lockPath, \Nino\Admin\Recovery::path( $appData ), $stub ], [ 1 => [ 'pipe', 'w' ] ], $changePipes );
 $changing = is_resource( $change ) === true && trim( (string) fgets( $changePipes[1] ) ) === 'held';
@@ -554,6 +554,42 @@ echo "\n";
 // --- Dev\Restore ----------------------------------------------------------
 
 echo "Restore - reads Backup's output independently, doesn't call into _admin/Admin.php\n";
+
+/**
+ *	The archives that carry the current second - one by hand, a snapshot of a restore - are given the second before, and the ones that stand in the seconds before it move with them:
+ *	the next archive of the kind finds its id free and does not wait for the next second (see \Nino\Modules\Backups::freeId()). What an archive keeps beside it (its mark) moves with it.
+ *
+ *	@param		array 		&$appData			A sandbox's app data
+ *	@param		string		$kind					'manual' for the archives by hand, 'snapshot' for the snapshots of restores
+ *
+ *	@return 	array											The ids that moved: id before => id after
+ */
+function sysFreeSecond( array &$appData, string $kind ): array {
+
+	$dir		= \Nino\Modules\Backups::dir( $appData );
+	$moved	= [];
+
+	[ $prefix, $suffix ] = $kind === 'snapshot' ? [ 'pre-restore-', '' ] : [ '', '-manual' ];
+
+	$chain = [];
+
+	for( $second = time(); is_file( $dir. '/'. $prefix. date( 'Y-m-d-His', $second ). $suffix. '.php' ) === true; $second-- )
+		$chain[] = $second;
+
+	// The oldest goes first, so that every id it moves to is free
+	foreach( array_reverse( $chain ) as $second ) {
+
+		$from = $prefix. date( 'Y-m-d-His', $second ). $suffix;
+		$to		= $prefix. date( 'Y-m-d-His', $second - 1 ). $suffix;
+
+		foreach( glob( $dir. '/'. $from. '.*' ) ?: [] as $file )
+			rename( $file, $dir. '/'. $to. substr( $file, strlen( $dir. '/'. $from ) ) );
+
+		$moved[$from] = $to;
+	}
+
+	return $moved;
+}
 
 /** The activity log's lines that hold all of the given pieces, newest first */
 $logLines = static function( string ...$pieces ) use ( &$appData ): array {
@@ -671,6 +707,7 @@ for( $hour = 1; $hour <= 12; $hour++ )
 $dailyFiles = static fn(): array => array_map( 'basename', glob( $nowDir. '/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].php' ) ?: [] );
 
 // Never the last usable archive: a run that fails prunes nothing
+sysFreeSecond( $appData, 'manual' );
 $daysBefore = $dailyFiles();
 $handsBefore = $timedFiles();
 $goodKey = $appData['/nino/backup/key'];
@@ -755,6 +792,7 @@ ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiList' ] );
 clearstatcache();
 check( '...and the next actions of the day make no backup of their own', fileinode( $dailyFile ) === $dailyInode && is_file( $nowDir. '/attempt.php' ) === false );
 $aheadFiles = $futureFiles();
+sysFreeSecond( $appData, 'manual' );
 $aheadId = \Nino\Modules\Backups::now( $appData );
 check( 'Back up now leaves the archive it made, whatever the names of the others', is_string( $aheadId ) === true && is_file( $nowDir. '/'. $aheadId. '.php' ) === true && count( $timedFiles() ) === 3
 	&& count( array_filter( array_slice( $aheadFiles, 5 ), 'is_file' ) ) === 0 );
@@ -785,6 +823,7 @@ unlink( $nowDir. '/'. $dayName( 5 ). '.php' );
 // Both numbers are the project's: whole numbers from 1 to 30, the default for anything else
 $appData['/nino/admin/backups-manual'] = 1;
 $appData['/nino/admin/backups-daily'] = 1;
+sysFreeSecond( $appData, 'manual' );
 \Nino\Modules\Backups::now( $appData );
 check( 'a project that names one archive of each kind keeps one of each', count( $timedFiles() ) === 1 && $dailyFiles() === [ $today. '.php' ] );
 $keepNumber = static function( mixed $value ) use ( &$appData, $nowDir, $dayName, $timedFiles, $dailyFiles ): array {
@@ -811,6 +850,7 @@ check( 'the defaults of the project are three and three', \Nino\AppData::DEFAULT
 
 // The panel's door
 $nowCall = static function( array &$appData ): array {
+	sysFreeSecond( $appData, 'manual' );
 	return ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiNow' ] );
 };
 $countBefore = count( $timedFiles() );
@@ -889,6 +929,7 @@ check( 'the next day the attempt is made, and with it done the note is gone', is
 // A run by hand always tries, and a success makes the state healthy again
 unlink( $dailyFile );
 $attemptNote( $today, 'backup encryption key is invalid' );
+sysFreeSecond( $appData, 'manual' );
 $handId = \Nino\Modules\Backups::now( $appData );
 check( 'Backup now works while the day is marked, and clears the mark', is_string( $handId ) === true && is_file( $nowDir. '/'. $handId. '.php' ) === true && is_file( $attemptFile ) === false
 	&& \Nino\Modules\Backups::missed( $appData ) === null );
@@ -919,6 +960,7 @@ $formsDir = $sandbox. '/private/data';
 $mb = 1048576;
 $withDisk = static function( mixed $free ) use ( &$appData ): array|string {
 	\Nino\Backup::$diskFree = is_int( $free ) === true ? $free : null;
+	sysFreeSecond( $appData, 'manual' );
 	$result = \Nino\Modules\Backups::now( $appData );
 	\Nino\Backup::$diskFree = null;
 	return $result;
@@ -933,6 +975,7 @@ $dropNew = static function( array $before ) use ( $timedFiles, $nowDir ): void {
 $noise = [ $imageDir. '/noise-a.jpg', $imageDir. '/noise-b.jpg' ];
 foreach( $noise as $file )
 	file_put_contents( $file, random_bytes( 6 * $mb ) );
+sysFreeSecond( $appData, 'manual' );
 $timedBefore = $timedFiles();
 $tempBefore = $tempLeft();
 $refused = $withDisk( 8 * $mb );
@@ -1561,6 +1604,7 @@ $writeArchive( $noNoteId, array_diff_key( $entries, [ 'nino.php' => true ] ) );
 // A restore ends the session of the account that ran it (see apiRestore()):
 // signed in again before each one that follows another
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $otherId ] );
 check( 'a restore of an archive from another version of Nino answers with a notice: the code, and the version it comes from and the one that runs', $status === 200 && ( $body['ok'] ?? false ) === true
 	&& ( $body['notice'] ?? null ) === [ 'code' => 'backups_restored_other_version', 'params' => [ '0.9.1', \Nino\VERSION ] ] );
@@ -1569,9 +1613,11 @@ check( '...restores it all the same, nothing is planted in the root for the note
 	&& str_contains( implode( "\n", \Nino\Modules\Logs\Admin::recentLines( $appData, 20 ) ), 'Backup '. $otherId. ' comes from Nino 0.9.1, this is '. \Nino\VERSION. ' (backups_restored_other_version)' ) === true );
 
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $sameId ] );
 check( 'an archive whose note names the version that runs has no notice, whatever its features were', $status === 200 && ( $body['ok'] ?? false ) === true && isset( $body['notice'] ) === false );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $noNoteId ] );
 check( '...and an archive with no note at all restores as it always did, with nothing to say', $status === 200 && ( $body['ok'] ?? false ) === true && isset( $body['notice'] ) === false && is_file( $sandbox. '/nino.php' ) === false );
 
@@ -1605,6 +1651,7 @@ ninoWarnings();
 check( 'the daily backup does not start while a restore holds the lock', is_file( $nowDir. '/2099-01-01.php' ) === false );
 check( '...and a lock that is merely taken is nothing to log', ninoWarnings() === [] );
 \Nino\Filesystem::unlockFile( $holder, \Nino\Modules\Backups::LOCK_PATH );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $pagesId ] );
 \Nino\Modules\Backups::maybeRun( $appData );
 check( '...and makes the day\'s archive as soon as it is free', is_file( $nowDir. '/2099-01-01.php' ) === true );
@@ -1630,9 +1677,11 @@ check( '...and gives the lock back, so the next one is not turned away', \Nino\F
 
 // The recovery page restores through the same function and answers the same way
 \Nino\Runtime::setSessionValue( $appData, \Nino\Admin\Recovery::SESSION_KEY, true );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Admin\Recovery::class, 'handlePost' ], [ 'date' => $otherId ], 'recovery/restore' );
 check( 'the recovery page carries the notice in its answer too', $status === 200 && ( $body['restoredDate'] ?? null ) === $otherId
 	&& ( $body['notice'] ?? null ) === [ 'code' => 'backups_restored_other_version', 'params' => [ '0.9.1', \Nino\VERSION ] ] );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Admin\Recovery::class, 'handlePost' ], [ 'date' => $sameId ], 'recovery/restore' );
 check( '...and none for an archive of the version that runs', $status === 200 && ( $body['restoredDate'] ?? null ) === $sameId && isset( $body['notice'] ) === false );
 check( 'the recovery page writes the line of its restore too, with the door as the actor', count( $logLines( 'recovery.php', 'Restore Backup '. $otherId ) ) === 1
@@ -1828,6 +1877,7 @@ check( '...and removes a template of a folder that was written after the archive
 file_put_contents( $pagesDir. '/crm-portal/list.tpl', 'changed again' );
 \Nino\Filesystem::removeDir( $pagesDir. '/crm-portal/deep' );
 \Nino\Runtime::setSessionValue( $appData, \Nino\Admin\Recovery::SESSION_KEY, true );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Admin\Recovery::class, 'handlePost' ], [ 'date' => $folderId ], 'recovery/restore' );
 check( 'the recovery page restores the templates of the folders the same way, a missing folder made', $status === 200 && ( $body['restoredDate'] ?? null ) === $folderId
 	&& file_get_contents( $pagesDir. '/crm-portal/list.tpl' ) === $folderTemplates['crm-portal/list.tpl'] && file_get_contents( $pagesDir. '/crm-portal/deep/card.tpl' ) === $folderTemplates['crm-portal/deep/card.tpl'] );
@@ -1842,6 +1892,7 @@ $writeArchive( $flatId, [ 'nino.php' => $olderStamp ] + array_filter( $entries, 
 file_put_contents( $pagesDir. '/page-probe.tpl', 'changed after the flat archive' );
 file_put_contents( $pagesDir. '/crm-portal/list.tpl', 'a folder the flat archive knows nothing of' );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $flatId ] );
 check( 'an archive that has no folder in it restores as it did, and touches no template of a folder', $status === 200 && ( $body['ok'] ?? false ) === true
 	&& file_get_contents( $pagesDir. '/page-probe.tpl' ) === 'probe page, as archived' && file_get_contents( $pagesDir. '/crm-portal/list.tpl' ) === 'a folder the flat archive knows nothing of' );
@@ -1886,6 +1937,7 @@ foreach( $noise as $path => $bytes ) {
 	file_put_contents( $path, $bytes );
 }
 
+sysFreeSecond( $appData, 'manual' );
 $ownId			= \Nino\Modules\Backups::now( $appData );
 $ownEntries	= is_string( $ownId ) === true ? $readArchive( $ownId ) : [];
 $carried		= array_filter( $ownEntries, static fn( string $name ): bool => str_starts_with( $name, 'blocks/' ) === true || str_starts_with( $name, 'fonts/' ) === true, ARRAY_FILTER_USE_KEY );
@@ -1901,6 +1953,7 @@ file_put_contents( $blocksDir. '/hero/block.json', 'changed after the archive' )
 file_put_contents( $blocksDir. '/late/block.json', 'written after the archive' );
 
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $ownId ] );
 $same = true;
 
@@ -1925,6 +1978,7 @@ file_put_contents( $blocksDir. '/late/block.json', 'written after the archive' )
 file_put_contents( $fontsDir. '/inter/font.json', 'kept on disk as well' );
 file_put_contents( $pagesDir. '/page-probe.tpl', 'changed after the older archive' );
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+sysFreeSecond( $appData, 'snapshot' );
 [ $status, $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $olderId ] );
 check( 'an archive that has no blocks and no fonts restores as it did and takes nothing away: the blocks and the fonts on disk are as they were', $status === 200 && ( $body['ok'] ?? false ) === true
 	&& file_get_contents( $pagesDir. '/page-probe.tpl' ) === 'probe page, as archived' && file_get_contents( $blocksDir. '/hero/block.json' ) === 'kept on disk'
@@ -1942,6 +1996,7 @@ check( 'an archive made with the key of the project that holds a script among th
 // A project that has no blocks of its own and no fonts makes an archive with none of them
 \Nino\Filesystem::removeDir( $blocksDir );
 \Nino\Filesystem::removeDir( $fontsDir );
+sysFreeSecond( $appData, 'manual' );
 $emptyId = \Nino\Modules\Backups::now( $appData );
 $empty = is_string( $emptyId ) === true ? $readArchive( $emptyId ) : [ 'blocks/' => 1 ];
 check( 'a project without blocks of its own and without fonts has an archive without them, and the backup does not fail for the folders that are not there',
@@ -1965,6 +2020,7 @@ foreach( $ownThemes as $name => $bytes ) {
 	file_put_contents( $themesDir. '/'. $name, $bytes );
 }
 
+sysFreeSecond( $appData, 'manual' );
 $themeId		= \Nino\Modules\Backups::now( $appData );
 $themeEntries = is_string( $themeId ) === true ? $readArchive( $themeId ) : [ 'themes/' => 1 ];
 check( 'a project with themes of its own has an archive without them: the folder private/themes/ is not collected, and the backup is made', is_string( $themeId ) === true
@@ -2226,6 +2282,7 @@ check( 'the snapshot is offered, after the dated backups rather than among them'
 	&& array_key_last( \Nino\Modules\Backups\Admin::dates( $appData ) ) === array_search( $snapshotId, \Nino\Modules\Backups\Admin::dates( $appData ), true ) );
 
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+$snapshotId = sysFreeSecond( $appData, 'snapshot' )[$snapshotId] ?? $snapshotId;
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $snapshotId ] );
 check( 'restoring it undoes the restore', ( $body['ok'] ?? false ) === true
 	&& isset( \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )['/nino/auth/user']['admin@example.com'] ) === false );
@@ -2236,6 +2293,7 @@ for( $i = 0; $i < 4; $i++ ) {
 	touch( $backupDir. '/pre-restore-2020-01-0'. $i. '-120000.php' );
 }
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+$snapshotId = sysFreeSecond( $appData, 'snapshot' )[$snapshotId] ?? $snapshotId;
 ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $snapshotId ] );
 check( 'a restore keeps the newest three snapshots and drops the rest', count( glob( $backupDir. '/pre-restore-*.php' ) ?: [] ) === 3 );
 
@@ -2252,6 +2310,7 @@ $restoreSeen = \Nino\Html::getFills( $appData )['[[/restore/probe/text]]'] ?? nu
 unlink( \Nino\Filesystem::path( $appData, '/text' ). '/ja_JP.php' );
 unset( $appData['./nino/locales/text'] );
 $restoreListed = \Nino\Locales::getTextLocales( $appData );
+sysFreeSecond( $appData, 'snapshot' );
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $textArchive['id'] ?? '' ] );
 check( 'a restore is seen by the fills of its own request: the text the archive put back, not the one a page made of the file before', ( $body['ok'] ?? false ) === true && $restoreSeen === 'written after the archive'
 	&& ( \Nino\Html::getFills( $appData )['[[/restore/probe/text]]'] ?? null ) === 'in the archive' );
@@ -2309,6 +2368,7 @@ unlink( $backupDir. '/2020-01-01.php' );
 $readOnly = $sandbox. '/private/data/forms.readonly.php';
 file_put_contents( $readOnly, '<?php return [];' );
 chmod( $readOnly, 0444 );
+sysFreeSecond( $appData, 'manual' );
 $readOnlyId = \Nino\Modules\Backups::now( $appData );
 $stagedMode = null;
 \Nino\Callbacks::registerCallback( $appData, '/nino/admin/restore', static function( array &$appData, array &$args ) use ( &$stagedMode ): void {
@@ -2316,6 +2376,7 @@ $stagedMode = null;
 	if( is_file( $staged ) === true )
 		$stagedMode = fileperms( $staged ) & 0777;
 } );
+sysFreeSecond( $appData, 'snapshot' );
 [ $roStatus ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $readOnlyId ] );
 check( 'a source that is read-only is staged by a restore with a mode its owner can write', $roStatus === 200 && $stagedMode !== null && ( $stagedMode & 0200 ) !== 0 );
 chmod( $readOnly, 0644 );
@@ -2340,6 +2401,7 @@ $configFile		= \Nino\Filesystem::getConfigPath( $appData ). '/config.php';
 $inodeBefore	= fileinode( $configFile );
 
 // Back to the state the checks below read
+sysFreeSecond( $appData, 'snapshot' );
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $dates[0] ] );
 clearstatcache();
 
@@ -2351,7 +2413,7 @@ check( 'a restore replaces config.php with another file rather than writing into
 /*	The lock. Held from a child process, because flock() is per handle and a
 	lock this process already holds is re-entered rather than waited for (see
 	Filesystem::lockFile()); the child watches config.php's inode for the
-	second and a half it holds the lock and says afterwards whether the file
+	0.6 s it holds the lock and says afterwards whether the file
 	changed under it. Driven at the write step itself - _restoreFrom(), with
 	an archive of one file - because the safety snapshot a whole restore
 	takes first waits for the same lock on its own account, and would hide a
@@ -2374,7 +2436,7 @@ $gz = (string) file_get_contents( $archiveBase. '.tar.gz' );
 @unlink( $archiveBase. '.tar.gz' );
 
 $watcher = 'set_error_handler( function() { return true; } ); $lock = fopen( $argv[1], "c" ); flock( $lock, LOCK_EX ); $was = fileinode( $argv[2] ); $changed = false; echo "held\n";'
-	. ' for( $i = 0; $i < 75; $i++ ) { usleep( 20000 ); clearstatcache( true, $argv[2] ); if( fileinode( $argv[2] ) !== $was ) $changed = true; }'
+	. ' for( $i = 0; $i < 30; $i++ ) { usleep( 20000 ); clearstatcache( true, $argv[2] ); if( fileinode( $argv[2] ) !== $was ) $changed = true; }'
 	. ' flock( $lock, LOCK_UN ); echo $changed === true ? "changed\n" : "unchanged\n";';
 $holder = proc_open( [ PHP_BINARY, '-r', $watcher, $lockPath, $configFile ], [ 1 => [ 'pipe', 'w' ] ], $holderPipes );
 $held		= is_resource( $holder ) === true && trim( (string) fgets( $holderPipes[1] ) ) === 'held';
@@ -2419,11 +2481,13 @@ $stateKey = '/nino/restore/state';
 $afternoonId = \Nino\Modules\Backups::now( $appData );
 \Nino\Filesystem::putFileContent( $appData, '/config.php', [ $stateKey => 'evening' ] + \Nino\Filesystem::getFileContent( $appData, '/config.php', [] ) );
 
+sysFreeSecond( $appData, 'snapshot' );
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $afternoonId ] );
 check( 'restoring an archive made on request gives the state of that moment', ( $body['ok'] ?? false ) === true
 	&& ( \Nino\Filesystem::getFileContent( $appData, '/config.php', [] )[$stateKey] ?? null ) === 'afternoon' );
 
 \Nino\Auth::loginUser( $appData, 'dev@example.com', 'correct horse battery staple' );
+sysFreeSecond( $appData, 'snapshot' );
 [ , $body ] = ninoCall( $appData, [ \Nino\Modules\Backups\Admin::class, 'apiRestore' ], [ 'date' => $today ] );
 check( '...and the daily archive of today still gives the state before it', ( $body['ok'] ?? false ) === true
 	&& array_key_exists( $stateKey, \Nino\Filesystem::getFileContent( $appData, '/config.php', [] ) ) === false );

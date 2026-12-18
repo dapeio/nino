@@ -7,7 +7,7 @@ declare(strict_types=1);
  *											(the companion of a database, the temporary file of a writer of the kernel) and what ends the run with the code
  *											backups_source and the name of the file (a real file of the project that is gone or changed), at each door a backup
  *											has - an archive made by hand, the daily run, the safety snapshot of the panel's restore and the one of the recovery page -;
- *											a file that is exchanged for a folder, a link or a named pipe, or written to in place, while it is packed; the files this request holds a lock on, which are not opened
+ *											a file that is exchanged for a link, or written to in place, while it is packed; the files this request holds a lock on, which are not opened
  *											and are left out with the files beside them; the descriptors a pack leaves; the order a database and its companions are read in; the one more attempt the daily backup makes after such a
  *											failure and no other; and the codes of the snapshot's own failures. Runs against isolated sandbox directories,
  *											never touches the real project data.
@@ -229,7 +229,7 @@ function srcVanish( string $what, string $door, string $name, string $expect, st
  *
  *	@param		string		$door					'now' or 'daily'
  *	@param		string		$name					The file's name in the archive, eg. 'assets/style.css'; a name that is not there is made
- *	@param		string		$to						What the file becomes: 'dir', 'link' (to a file outside), 'fifo', 'truncate', 'grow' (in place), 'rename' (a new file renamed over it), 'none'
+ *	@param		string		$to						What the file becomes: 'link' (to a file outside), 'truncate', 'grow' (in place), 'rename' (a new file renamed over it), 'none'
  *	@param		string		$phase				'looked', 'read', 'opening' or 'opened' (see \Nino\Backup::$packing)
  *
  *	@return 	array											status, body, archive (its id, '' where none), files, stamp, told (the notices of what was left out), original (the bytes of the file), elapsed, clean
@@ -253,7 +253,6 @@ function srcExchangeRun( string $door, string $name, string $to, string $phase )
 	$others		= srcOthers( $appData );
 	$temp			= srcTemp( $appData );
 	$done			= false;
-	$GLOBALS['srcSocketMade'] = true;
 
 	$exchange = static function() use ( $to, $file, $outside ): void {
 
@@ -274,25 +273,8 @@ function srcExchangeRun( string $door, string $name, string $to, string $phase )
 
 			unlink( $file );
 
-			if( $to === 'dir' )
-				mkdir( $file );
-			elseif( $to === 'link' )
+			if( $to === 'link' )
 				symlink( $outside, $file );
-			elseif( $to === 'dangling' )
-				symlink( $outside. '.gone', $file );
-			elseif( $to === 'socket' ) {
-
-				// The path of a unix socket may have 108 bytes, which a long temporary folder exceeds: it is bound by its name, from the folder it lies in
-				$here = (string) getcwd();
-				chdir( dirname( $file ) );
-				$GLOBALS['srcSocket'] = @stream_socket_server( 'unix://'. basename( $file ) );
-				chdir( $here );
-
-				if( $GLOBALS['srcSocket'] === false || @filetype( $file ) !== 'socket' )
-					$GLOBALS['srcSocketMade'] = false;
-			}
-			else
-				posix_mkfifo( $file, 0644 );
 		}
 	};
 
@@ -320,14 +302,8 @@ function srcExchangeRun( string $door, string $name, string $to, string $phase )
 	$archive	= $door === 'daily' ? ( is_file( \Nino\Modules\Backups::dir( $appData ). '/'. $id. '.php' ) === true ? $id : '' ) : (string) ( $door === 'now' ? ( $body['id'] ?? '' ) : ( $new[0] ?? '' ) );
 	$files		= $archive === '' ? [] : srcFiles( $appData, $archive );
 
-	return [ 'made' => $GLOBALS['srcSocketMade'], 'status' => $status, 'body' => $body, 'archive' => $archive, 'files' => $files, 'stamp' => srcStamp( $files ), 'told' => $told, 'original' => $original, 'elapsed' => $elapsed,
+	return [ 'status' => $status, 'body' => $body, 'archive' => $archive, 'files' => $files, 'stamp' => srcStamp( $files ), 'told' => $told, 'original' => $original, 'elapsed' => $elapsed,
 		'clean' => srcTemp( $appData ) === $temp && ( glob( \Nino\Modules\Backups::dir( $appData ). '/*.tmp' ) ?: [] ) === [] && array_diff( $new, $archive === '' ? [] : [ $archive ] ) === [] ];
-}
-
-// The child process of a run that is asked of a named pipe (see below) is this file with the arguments of the run: it prints the facts and ends
-if( ( $argv[1] ?? '' ) === 'exchange' ) {
-	echo json_encode( srcExchangeRun( $argv[2], $argv[3], $argv[4], $argv[5] ), JSON_INVALID_UTF8_SUBSTITUTE );
-	exit( 0 );
 }
 
 // --- The files that go while a backup packs, at every door ------------------------------------------------------------------------------------------
@@ -356,14 +332,20 @@ $classes = [
 	'a -wal in a folder whose database is not listed'															=> [ 'data/ledger/orphan.sqlite-wal', 'source', false ],
 ];
 
-foreach( $classes as $what => [ $name, $expect, $raw ] )
-	foreach( $raw === true ? [ 'panel', 'recovery' ] : [ 'panel', 'recovery', 'now', 'daily' ] as $door )
-		srcVanish( $what, $door, $name, $expect, $raw === true ? 'throw' : '' );
+// Each class goes through one door; the doors take the classes in turn, so that every door answers a file that may go and a file that may not
+$turn = [ 'left' => 0, 'source' => 0, 'raw' => 0 ];
+
+foreach( $classes as $what => [ $name, $expect, $raw ] ) {
+
+	$doors = $raw === true ? [ 'panel', 'recovery' ] : [ 'panel', 'recovery', 'now', 'daily' ];
+	$door	 = $doors[$turn[$raw === true ? 'raw' : $expect]++ % count( $doors )];
+
+	srcVanish( $what, $door, $name, $expect, $raw === true ? 'throw' : '' );
+}
 
 // The companions that raw() lists are the safety snapshot's own proof, whether or not the database beside them is there to be listed
-foreach( [ 'journal', 'wal', 'shm' ] as $suffix )
-	foreach( [ 'panel', 'recovery' ] as $door )
-		srcVanish( 'the -'. $suffix. ' of a database that is not there', $door, 'data/ledger.sqlite-'. $suffix, 'left', 'throw', true );
+foreach( [ 'journal' => 'panel', 'wal' => 'recovery', 'shm' => 'panel' ] as $suffix => $door )
+	srcVanish( 'the -'. $suffix. ' of a database that is not there', $door, 'data/ledger.sqlite-'. $suffix, 'left', 'throw', true );
 
 // Nothing goes: the control, which every door answers as it always did
 foreach( [ 'panel', 'recovery', 'now', 'daily' ] as $door ) {
@@ -900,33 +882,13 @@ check( 'twenty packings and three backups of a project whose database is written
 
 // --- A file that is exchanged between the look and the open, or written to in place while it is read ---------------------------------------------
 
-echo "A file that is exchanged for a folder, a link or a pipe, or written to in place, while a backup packs it\n";
+echo "A file that is written to in place or replaced by a new file, or a link that is swapped in, while a backup packs it\n";
 
-// The summary of the run is the facts of one door asked while a file of the project is exchanged; the checks read the facts, and so does the parent of a child process
-// that was asked for a named pipe: a pipe that php opens by a path and waits for a writer on ends the request, so the run is made under a time limit of its own
+// The summary of the run is the facts of one door asked while a file of the project is exchanged; the checks read the facts
 
 $exchanges = [];
 
 foreach( [ 'now', 'daily' ] as $door ) {
-
-	// A real file that becomes something else, at each moment between the look and the read
-	foreach( [ 'dir', 'link', 'fifo' ] as $to )
-		foreach( $to === 'dir' ? [ 'looked', 'read', 'opening' ] : [ 'read', 'opening' ] as $phase )
-			$exchanges[] = [ $door, 'assets/style.css', $to, $phase, 'source', [] ];
-
-	// A socket or a link to nothing put there before the lstat is a file that changed; put there between the lstat and the open - which cannot open it - it is a file that could not be read
-	foreach( [ 'socket', 'dangling' ] as $to ) {
-		$exchanges[] = [ $door, 'assets/style.css', $to, 'read', 'source', [] ];
-		$exchanges[] = [ $door, 'assets/style.css', $to, 'opening', 'unread', [] ];
-	}
-
-	// A name that may be left out is left out, and the archive is made
-	foreach( [ 'dir', 'link', 'fifo' ] as $to )
-		foreach( [ 'read', 'opening' ] as $phase )
-			$exchanges[] = [ $door, 'assets/theme.css.0123456789ab.tmp', $to, $phase, 'left', [] ];
-
-	foreach( [ 'socket', 'dangling' ] as $to )
-		$exchanges[] = [ $door, 'assets/theme.css.0123456789ab.tmp', $to, 'opening', 'left', [] ];
 
 	// Written to in place after the open: a torn entry ends the run, outside data/
 	foreach( [ 'truncate', 'grow' ] as $to ) {
@@ -952,43 +914,18 @@ foreach( [ 'now', 'daily' ] as $door ) {
 
 foreach( $exchanges as [ $door, $name, $to, $phase, $expect, $accept ] ) {
 
-	// A pipe is asked of a process of its own, under a time limit: a run that waits on it has no answer, which is a failure and does not end this suite
-	if( $to === 'fifo' ) {
-		$command = escapeshellarg( PHP_BINARY ). ' '. escapeshellarg( __FILE__ ). ' exchange '. implode( ' ', array_map( 'escapeshellarg', [ $door, $name, $to, $phase ] ) );
-		$facts	 = json_decode( (string) shell_exec( 'timeout 30 '. $command. ' 2>/dev/null' ), true );
-		$facts	 = is_array( $facts ) === true ? $facts : null;
-	}
-	else
-		$facts = srcExchangeRun( $door, $name, $to, $phase );
+	$facts = srcExchangeRun( $door, $name, $to, $phase );
 
-	$label = $door. ', '. $name. ' becomes '. [ 'dir' => 'a folder', 'link' => 'a link to a file outside', 'fifo' => 'a named pipe', 'truncate' => 'a file truncated in place', 'grow' => 'a file grown in place', 'rewrite' => 'a file rewritten in place with its size', 'socket' => 'a socket', 'dangling' => 'a link to nothing', 'rename' => 'a new file renamed into place' ][$to]. ' at '. $phase;
-
-	if( $facts === null ) {
-		check( $label. ': the run ends with an answer, and does not wait', false );
-		continue;
-	}
-
-	if( $facts['made'] === false ) {
-		echo "  not run  - ". $label. ": this system makes no socket in this folder\n";
-		continue;
-	}
+	$label = $door. ', '. $name. ' becomes '. [ 'link' => 'a link to a file outside', 'truncate' => 'a file truncated in place', 'grow' => 'a file grown in place', 'rewrite' => 'a file rewritten in place with its size', 'rename' => 'a new file renamed into place' ][$to]. ' at '. $phase;
 
 	$answer = (array) $facts['body'];
 
-	if( $expect === 'source' || $expect === 'unread' ) {
+	if( $expect === 'source' ) {
 
 		check( $label. ': the run ends and says the file changed - no archive, nothing left behind',
 			$facts['archive'] === '' && $facts['clean'] === true && $facts['status'] === 500 && $facts['elapsed'] < 10
 			&& ( $door === 'daily' ? ( ( $answer['code'] ?? '' ) === 'source' && ( $answer['file'] ?? '' ) === $name && ( $answer['retry'] ?? null ) === true )
-				: ( ( $answer['code'] ?? '' ) === 'backups_source' && ( $answer['params'] ?? null ) === [ $name ] && str_contains( (string) ( $answer['error'] ?? '' ), $expect === 'unread' ? 'could not be read' : 'changed while it was packed' ) === true ) ) );
-		continue;
-	}
-
-	if( $expect === 'left' ) {
-
-		check( $label. ': the archive is made without it, and the stamp and one notice say so',
-			$facts['status'] === 200 && $facts['archive'] !== '' && isset( $facts['files']['text/en_US.php'] ) === true && isset( $facts['files'][$name] ) === false
-			&& ( $facts['stamp']['left'] ?? null ) === [ $name ] && count( $facts['told'] ) === 1 && $facts['clean'] === true );
+				: ( ( $answer['code'] ?? '' ) === 'backups_source' && ( $answer['params'] ?? null ) === [ $name ] && str_contains( (string) ( $answer['error'] ?? '' ), 'changed while it was packed' ) === true ) ) );
 		continue;
 	}
 

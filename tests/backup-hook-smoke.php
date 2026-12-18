@@ -132,6 +132,42 @@ function hookSnapshotsGone( array &$appData ): void {
 		unlink( $file );
 }
 
+/**
+ *	The archives that carry the current second - one by hand, a snapshot of a restore - are given the second before, and the ones that stand in the seconds before it move with them:
+ *	the next archive of the kind finds its id free and does not wait for the next second (see \Nino\Modules\Backups::freeId()). What an archive keeps beside it (its mark) moves with it.
+ *
+ *	@param		array 		&$appData			A sandbox's app data
+ *	@param		string		$kind					'manual' for the archives by hand, 'snapshot' for the snapshots of restores
+ *
+ *	@return 	array											The ids that moved: id before => id after
+ */
+function hookFreeSecond( array &$appData, string $kind ): array {
+
+	$dir		= \Nino\Modules\Backups::dir( $appData );
+	$moved	= [];
+
+	[ $prefix, $suffix ] = $kind === 'snapshot' ? [ 'pre-restore-', '' ] : [ '', '-manual' ];
+
+	$chain = [];
+
+	for( $second = time(); is_file( $dir. '/'. $prefix. date( 'Y-m-d-His', $second ). $suffix. '.php' ) === true; $second-- )
+		$chain[] = $second;
+
+	// The oldest goes first, so that every id it moves to is free
+	foreach( array_reverse( $chain ) as $second ) {
+
+		$from = $prefix. date( 'Y-m-d-His', $second ). $suffix;
+		$to		= $prefix. date( 'Y-m-d-His', $second - 1 ). $suffix;
+
+		foreach( glob( $dir. '/'. $from. '.*' ) ?: [] as $file )
+			rename( $file, $dir. '/'. $to. substr( $file, strlen( $dir. '/'. $from ) ) );
+
+		$moved[$from] = $to;
+	}
+
+	return $moved;
+}
+
 /** The archives of the list, by id */
 function hookIds( array &$appData ): array {
 	return array_map( static fn( string $file ): string => basename( $file, '.php' ), glob( \Nino\Modules\Backups::dir( $appData ). '/*.php' ) ?: [] );
@@ -262,6 +298,7 @@ check( 'features that name both hooks have a callback of each registered by thei
 echo "\nThe files an open database keeps\n";
 
 $appData['./vault/files'] = [ 'vault-dir/a.db' => 'copy of a' ];
+hookFreeSecond( $appData, 'manual' );
 $id			= \Nino\Modules\Backups::now( $appData );
 $files	= is_string( $id ) === true ? hookArchive( $appData, $id ) : [];
 
@@ -288,6 +325,7 @@ $attempt = static function( array $set ) use ( &$appData ): array {
 	foreach( $set as $key => $value )
 		$appData['./vault/'. $key] = $value;
 
+	hookFreeSecond( $appData, 'manual' );
 	$ids			= hookIds( $appData );
 	$temp			= hookTemp( $appData );
 	$calls		= $appData['./vault/calls'] ?? 0;
@@ -380,6 +418,7 @@ unset( $appData['./vault/mode'] );
 
 // Code under a data name: the hook decides nothing about what a file is, and a restore that was typed a key judges it as it judges any
 $appData['./vault/files'] = [ 'vault.php' => "<?php system( 'id' );" ];
+hookFreeSecond( $appData, 'manual' );
 $id	 = \Nino\Modules\Backups::now( $appData );
 check( 'a php file is a data name like another: a hook can hand over what it likes under it, and the archive carries it', is_string( $id ) === true && ( hookArchive( $appData, $id )['data/vault.php'] ?? '' ) === "<?php system( 'id' );" );
 $rawKey	 = (string) base64_decode( (string) $appData['/nino/backup/key'], true );
@@ -579,6 +618,7 @@ $calls	= $appData['./vault/calls'];
 file_put_contents( $data. '/vault-dir/a.db-wal', 'live a wal of a restore of another project' );
 file_put_contents( $data. '/vault.db-wal', 'live vault wal of a restore of another project' );
 $notice	= null;
+hookFreeSecond( $appData, 'snapshot' );
 $result	= \Nino\Modules\Backups\Admin::restore( $appData, (string) $id, $notice, $rawKey );
 check( 'a restore that was opened with a typed key (the recovery page) asks the hook for its snapshot as well', $result === true && $appData['./vault/calls'] === $calls + 1 );
 check( '...but it is not believed about what to take away: the files beside the databases stand, and the answer says beside how many files', is_file( $data. '/vault-dir/a.db-wal' ) === true && is_file( $data. '/vault.db-wal' ) === true
@@ -618,7 +658,8 @@ foreach( [ 'throw' => 'a hook that throws', 'files' => 'a hook that puts what is
 
 	// ...and it restores that state, as it was
 	unset( $appData['./vault/mode'], $appData['./vault/files'] );
-	$result = \Nino\Modules\Backups\Admin::restore( $appData, $snap[0] ?? 'missing' );
+	$moved	= hookFreeSecond( $appData, 'snapshot' );
+	$result = \Nino\Modules\Backups\Admin::restore( $appData, $moved[$snap[0] ?? ''] ?? $snap[0] ?? 'missing' );
 	check( '...and restoring that snapshot brings the state back as it was, every file', $result === true && $read() === $state );
 }
 
@@ -661,12 +702,14 @@ check( 'what a feature did to the copy of one that was asked before it makes bot
 $appData['./vault/mode'] = 'throw';
 $write();
 $notice = null;
+hookFreeSecond( $appData, 'snapshot' );
 $result = \Nino\Modules\Backups\Admin::restore( $appData, (string) $id, $notice, $rawKey );
 unset( $appData['./vault/mode'] );
 check( 'the restore of the recovery page, which has the same snapshot, is done as well, and its notice is the strongest of the two that apply: the file beside a database that stands, which an archive of another project may not take away (the snapshot that holds the files as they were comes after it)', $result === true && ( $notice['code'] ?? '' ) === 'backups_companions_left' && ( $notice['params'] ?? [] ) === [ '1' ] );
 
 // A hook that fails still ends a backup that is asked for: the snapshot is the one net that is tolerant, the backup is the work
 $appData['./vault/mode'] = 'throw';
+hookFreeSecond( $appData, 'manual' );
 $run = \Nino\Modules\Backups::now( $appData );
 unset( $appData['./vault/mode'] );
 check( 'a backup that is asked for, and the daily one, still end with the feature named: only the snapshot of a restore goes on', is_array( $run ) === true && $run[0] === 500 && ( $run[2] ?? '' ) === 'backups_hook' );
@@ -786,6 +829,7 @@ while( ( $line = fgets( STDIN ) ) !== false )
 
 	$lite['./vault/example']	= [ \Nino\Modules\DocHook::class, 'callbackBackup' ];
 	$lite['./vault/mode']		= 'example';
+	hookFreeSecond( $lite, 'manual' );
 	$good = \Nino\Modules\Backups::now( $lite );
 
 	$damaged = random_bytes( 20000 );
@@ -803,6 +847,7 @@ while( ( $line = fgets( STDIN ) ) !== false )
 
 	// ...and on the recovery page, which opens the archive with a key that was typed
 	file_put_contents( $crm, $damaged );
+	hookFreeSecond( $lite, 'snapshot' );
 	$result = \Nino\Modules\Backups\Admin::restore( $lite, (string) $good, $notice, (string) base64_decode( (string) $lite['/nino/backup/key'], true ) );
 	check( '...and so is the restore of the recovery page', $result === true && $count( $crm ) === [ 3, 'ok' ] );
 }
@@ -1077,7 +1122,7 @@ $db->exec( "BEGIN IMMEDIATE" );
 $rows( $mode === "dead" ? 2000 : 20 );
 if( $mode === "slow" || $mode === "long" ) {
 	$say( "ready" );
-	usleep( $mode === "long" ? 6500000 : 600000 );
+	usleep( $mode === "long" ? 2000000 : 600000 );
 	$db->exec( "COMMIT" );
 	$say( "committed" );
 	exit;
@@ -1225,6 +1270,7 @@ try { $db->exec( "COMMIT" ); $say( "committed" ); } catch( Throwable $e ) { $say
 
 			$useMake( $journal, 'A' );
 			$use['./vault/mode'] = 'example';
+			hookFreeSecond( $use, 'manual' );
 			$useArchive = (string) \Nino\Modules\Backups::now( $use );
 
 			$pdo = new \PDO( 'sqlite:'. $useDb );
@@ -1338,6 +1384,7 @@ try { $db->exec( "COMMIT" ); $say( "committed" ); } catch( Throwable $e ) { $say
 				$ownMake( $ownFile( 'plain.db' ), $journal, 'A' );
 				$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
 				$own['./vault/mode'] = 'example';
+				hookFreeSecond( $own, 'manual' );
 				$ownArchive = (string) \Nino\Modules\Backups::now( $own );
 
 				foreach( [ 'plain.db', 'crm.sqlite' ] as $each ) {
@@ -1429,6 +1476,7 @@ try { $db->exec( "COMMIT" ); $say( "committed" ); } catch( Throwable $e ) { $say
 					$ownMake( $held, $journal, 'A' );
 					$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
 					$own['./vault/mode'] = 'example';
+					hookFreeSecond( $own, 'manual' );
 					$ownArchive = (string) \Nino\Modules\Backups::now( $own );
 					$pdo = new \PDO( 'sqlite:'. $held );
 					$pdo->exec( "UPDATE meta SET v = 'B' WHERE k = 'epoch'" );
@@ -1479,6 +1527,7 @@ try { $db->exec( "COMMIT" ); $say( "committed" ); } catch( Throwable $e ) { $say
 			$held = $ownFile( 'plain.db' );
 			$ownMake( $held, $journal, 'A' );
 			$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
+			hookFreeSecond( $own, 'manual' );
 			$ownArchive = (string) \Nino\Modules\Backups::now( $own );
 			$conn = new \PDO( 'sqlite:'. $held, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
 			$conn->exec( 'PRAGMA busy_timeout = 4000' );
@@ -1514,6 +1563,7 @@ try { $db->exec( "COMMIT" ); $say( "committed" ); } catch( Throwable $e ) { $say
 				$ownMake( $held, $journal, 'A' );
 				$ownMake( $ownFile( 'crm.sqlite' ), $journal, 'A' );
 				$own['./vault/mode'] = 'example';
+				hookFreeSecond( $own, 'manual' );
 				$ownArchive = (string) \Nino\Modules\Backups::now( $own );
 				file_put_contents( $ownData. '/other.db', 'live other' );
 				$box = [ 'conn' => null ];
@@ -1617,6 +1667,7 @@ try { $db->exec( "COMMIT" ); $say( "committed" ); } catch( Throwable $e ) { $say
 		// The place of a file that this request holds in the answer: before a callback that failed, which the answer still names in its field
 		$ownMake( $ownFile( 'plain.db' ), 'delete', 'A' );
 		$ownMake( $ownFile( 'crm.sqlite' ), 'delete', 'A' );
+		hookFreeSecond( $own, 'manual' );
 		$ownArchive = (string) \Nino\Modules\Backups::now( $own );
 		$conn = new \PDO( 'sqlite:'. $ownFile( 'crm.sqlite' ), null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
 		$conn->exec( 'BEGIN IMMEDIATE' );
@@ -1816,6 +1867,7 @@ PHP );
 		// Where the list of the locks cannot be read nothing is known: the file is put back as every other file is
 		$useMake( 'delete', 'A' );
 		$use['./vault/mode'] = 'example';
+		hookFreeSecond( $use, 'manual' );
 		$useArchive = (string) \Nino\Modules\Backups::now( $use );
 		$archived		= hookArchive( $use, $useArchive )['data/crm.sqlite'] ?? '';
 		$pdo = new \PDO( 'sqlite:'. $useDb );
@@ -1858,6 +1910,7 @@ PHP );
 			$use['./vault/mode']	= 'example';
 			$use['./vault/example'] = [ \Nino\Modules\DocHook::class, 'callbackBackup' ];
 			hookSnapshotsGone( $use );
+			hookFreeSecond( $use, 'manual' );
 			$date = (string) \Nino\Modules\Backups::now( $use );
 			$pdo	= new \PDO( 'sqlite:'. $useDb );
 			$pdo->exec( "UPDATE meta SET v = 'B' WHERE k = 'epoch'" );
@@ -2012,7 +2065,9 @@ PHP );
 			if( str_contains( $block, 'function callbackRestore' ) === true )
 				$restoreExample = $block;
 
-		check( 'the manual has the example of the restore callback', $restoreExample !== '' && str_contains( $restoreExample, 'backup(' ) === true && str_contains( $restoreExample, 'unlink( $staged )' ) === true );
+		// The wait of the example for a busy database is shortened to what the process of the test holds it for, so that the process of the test need not hold it for long
+		$restoreExample = (string) preg_replace( '/busyTimeout\( \d+ \)/', 'busyTimeout( 1500 )', $restoreExample, -1, $shortened );
+		check( 'the manual has the example of the restore callback', $restoreExample !== '' && $shortened === 1 && str_contains( $restoreExample, 'backup(' ) === true && str_contains( $restoreExample, 'unlink( $staged )' ) === true );
 		eval( 'namespace Nino\Modules; class DocRestore { '. $restoreExample. ' }' );
 
 		// The database of the feature of the manual is crm.sqlite; the backup callback of the manual makes the copy
@@ -2031,6 +2086,7 @@ PHP );
 
 			$use['./vault/example']	= [ \Nino\Modules\DocHook::class, 'callbackBackup' ];
 			$use['./vault/mode']		= 'example';
+			hookFreeSecond( $use, 'manual' );
 			$docArchive = (string) \Nino\Modules\Backups::now( $use );
 
 			$pdo = new \PDO( 'sqlite:'. $crm, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
@@ -2081,6 +2137,7 @@ try { $db->exec( "COMMIT" ); echo "committed\n"; } catch( Throwable $e ) { echo 
 		$pdo = null;
 		$use['./vault/example']	= [ \Nino\Modules\DocHook::class, 'callbackBackup' ];
 		$use['./vault/mode']		= 'example';
+		hookFreeSecond( $use, 'manual' );
 		$docArchive = (string) \Nino\Modules\Backups::now( $use );
 		$pdo = new \PDO( 'sqlite:'. $crm, null, null, [ \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION ] );
 		$pdo->exec( "INSERT INTO t ( v ) VALUES ( 'four' )" );
@@ -2109,7 +2166,7 @@ try { $db->exec( "COMMIT" ); echo "committed\n"; } catch( Throwable $e ) { echo 
 		check( 'the callback of the manual puts the database back itself while this request has it open: the restore is not refused, it is done, the callback took its file out of the staging, and the database is whole and is the archive\'s (3 rows)',
 			$result === true && $state === [ 'ok', 3 ] && ( $use['./vault/staged-after'] ?? true ) === false );
 
-		// The callback of the manual where a process holds the database longer than its busy timeout (5 s): it throws, the restore goes on, and the file that
+		// The callback of the manual where a process holds the database longer than its busy timeout (shortened to 1.5 s above): it throws, the restore goes on, and the file that
 		// is held and still staged is left as it is - the answer says both, which it must not say as one of them alone
 		if( isset( $meet ) === true ) {
 
