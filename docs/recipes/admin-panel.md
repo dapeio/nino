@@ -67,6 +67,7 @@ request:
 | `summary( &$appData )` | no | a Dashboard tile `[ 'value' => ..., 'label' => ... ]`, or rich tiles `[ 'tiles' => [ ... ] ]` ([the tiles of a panel](../_admin.md#the-tiles-of-a-panel)); `null` for none. A feature without a panel offers tiles through [a callback](../_admin.md#tiles-without-a-panel) |
 | `log( $action, $data )` | no | the activity-log line for a completed action, `''` for none |
 | `scopes( &$appData )` | no | the scoped permissions the panel knows, for the roles tab's three lists, see below: `[ { scope, door, label, areas } ]` |
+| `find( &$appData, $query, $most )` | no | what the panel finds for a query of the command palette (the group **Contents**), at most `$most` hits: `[ { label, hint, tab, parts, locale } ]` in text - the name, a quiet second line, the screen and the parts of the address a hit opens, `''` or the code of the other language it was found in. Only what the panel's own list shows; it reads, writes nothing and asks `\Nino\Admin\Admin::findExpired()` in its loop. The shell asks it only for an account that may use the panel and drops a hit whose screen the account may not use - see the head of `\Nino\Admin\Panels` |
 
 `nav()` rules:
 
