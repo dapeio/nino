@@ -2025,6 +2025,61 @@ barHolder.bar = hasBadge;
 dirty.refresh();
 check( 'a bar with the state badge of actionBar() is painted through it and gets no mark of its own: one display of unsaved changes', painted.includes( true ) === true && markerOf( hasBadge ) === undefined );
 dirtyCtx.Nino.adminUi.barState = realBarState;
+
+// The main button of the bar of an entry that Ctrl+S runs says so: the key as aria-keyshortcuts and in its tooltip, the name as it was
+const barOf = function() {
+	const made = append( node( '', {} ) );
+	const button = function( word, primary ) {
+		const one = node( '', {} );
+		one.textContent = word;
+		one.title = '';
+		if( primary === true )
+			one.classList.add('nino-admin-btn-primary');
+		made.appendChild( one );
+		return one;
+	};
+	made.classList.add('nino-admin-actionbar');
+	return { bar : made, side : button( 'Side', false ), main : button( 'Main', true ) };
+};
+const keyed = barOf();
+barHolder.bar = keyed.bar;
+dirty.refresh();
+check( 'the main button of the bar of an entry that has a save() names Ctrl+S: aria-keyshortcuts, and a tooltip that is its word and the key - and its name is left as it was',
+	keyed.main.getAttribute('aria-keyshortcuts') === 'Control+S' && keyed.main.title === 'Main ('+ dirtyCtx.Nino.adminUi.keys('mod+s').label+ ')' && keyed.main.getAttribute('aria-label') === null );
+check( '...any other button of the bar does not: Ctrl+S does not press it', keyed.side.getAttribute('aria-keyshortcuts') === null && keyed.side.title === '' );
+const marked = keyed.main.title;
+dirty.refresh();
+check( '...and the bar is marked once however often the page is read', keyed.main.title === marked );
+keyed.main.textContent = 'Create';
+dirty.refresh();
+check( '...a main button that says another word is marked with it', keyed.main.title === 'Create ('+ dirtyCtx.Nino.adminUi.keys('mod+s').label+ ')' );
+
+// An entry that names the button its save() presses: that one is marked, the main button is not, and none named is none marked
+const named = barOf();
+barHolder.bar = named.bar;
+dirty.entry('keys').keyed = function() { return named.side };
+dirty.refresh();
+check( 'an entry whose keyed() answers a button has that button marked, and not the main button of the bar', named.side.getAttribute('aria-keyshortcuts') === 'Control+S' && named.main.getAttribute('aria-keyshortcuts') === null );
+const left = barOf();
+barHolder.bar = left.bar;
+dirty.entry('keys').keyed = function() { return null };
+dirty.refresh();
+check( '...and one that answers none marks nothing: Ctrl+S presses no button of that bar', left.side.getAttribute('aria-keyshortcuts') === null && left.main.getAttribute('aria-keyshortcuts') === null );
+delete dirty.entry('keys').keyed;
+barHolder.bar = keyed.bar;
+
+// An entry that Ctrl+S does nothing for - no save() and no shortcut - leaves its bar as it is
+const quiet = barOf();
+textPane.querySelector = function( selector ) { return selector === '.nino-admin-actionbar:not(.nino-admin-list-actions)' ? quiet.bar : null };
+dirty.register( 'text', { isDirty : function() { return false }, discard : function() {} } );
+dirty.refresh();
+check( 'the bar of an entry that has no save() and no shortcut is not marked: Ctrl+S presses nothing there', quiet.main.getAttribute('aria-keyshortcuts') === null && quiet.main.title === '' );
+dirty.register( 'text', { isDirty : function() { return false }, discard : function() {}, shortcut : { production : function( end ) { end( true ) } } } );
+dirty.refresh();
+check( '...and the bar of an entry with a shortcut of its own is', quiet.main.getAttribute('aria-keyshortcuts') === 'Control+S' );
+dirty.register( 'text', entryFor('text') );
+textPane.querySelector = function() { return null };
+
 barHolder.bar = oldBar;
 dirtyState.keys = false;
 dirty.refresh();

@@ -100,6 +100,18 @@ function shell() {
 	ids['admin-user-follow'] = clickable( element('a'), 'follow' );
 	ids['admin-user-logout'] = clickable( element('button'), 'logout' );
 
+	// The menu of the account is open, with the commands before the way out; the key of the entry is filled by the script
+	const toggle = Object.assign( element('button'), { id : 'admin-nav-ui-toggle' } );
+	const menu = Object.assign( element('div'), { id : 'admin-nav-ui-menu' } );
+	const commands = clickable( element('button'), 'commands' );
+	toggle.setAttribute( 'aria-expanded', 'true' );
+	ids['admin-nav-ui-toggle'] = toggle;
+	ids['admin-nav-ui-menu'] = menu;
+	ids['admin-user-commands'] = commands;
+	ids['admin-user-commands-key'] = element('kbd');
+	menu.appendChild( commands );
+	menu.appendChild( ids['admin-user-logout'] );
+
 	const chips = [ 'light', 'dark', 'system' ].map( function( value ) {
 		const chip = clickable( element('button'), 'chip:'+ value );
 		chip.dataset.appearance = value;
@@ -186,7 +198,7 @@ function shell() {
 
 	page.admin.palette.init();
 
-	return { observers, page, structure, links, panes, tabs, chips, bar, make, email, ids, clicks, open, stage, listeners, session, taken, asked, palette : page.admin.palette, router : page.router, ui : page.ui, box : page.box };
+	return { observers, page, structure, links, panes, tabs, chips, bar, make, email, ids, toggle, menu, commands, clicks, open, stage, listeners, session, taken, asked, palette : page.admin.palette, router : page.router, ui : page.ui, box : page.box };
 }
 
 // A keydown as the palette gets it, and the number of times it was taken from the browser
@@ -676,6 +688,37 @@ console.log( 'The key' );
 	ui._sheet = null;
 	check( '...and a modal dialog of the blocks that has just been asked for, before the page lists it as open, is one too: neither the key nor open() opens over it', ( function() { ui._choiceOpen = true; const refused = palette.open() === false && press( world, {} ) === 1 && opened() === false; ui._choiceOpen = false; return refused } )() );
 	check( 'the palette closes by the key from within its field: the listener of the document hears the key of the field', ( function() { press( world, {} ); const sent = keydown( {} ); world.listeners.keydown.forEach( function( fn ) { fn( sent.event ) } ); return opened() === false && sent.state.prevented === 1 } )() );
+}
+
+// --- the entry of the account menu ------------------------------------------------------------------------------------
+
+console.log( 'The entry "Commands" of the account menu' );
+{
+	const world = shell();
+	const { page, ids, menu, toggle, commands, palette, ui } = world;
+	const doc = page.doc;
+	const opened = function() { return palette._handle !== null };
+	const key = ids['admin-user-commands-key'];
+
+	check( 'the key of the entry is the name of Ctrl+K on this keyboard, in a kbd the page has: the script writes it, and the entry says it as aria-keyshortcuts', key.textContent !== '' && key.textContent === ui.keys('mod+k').label && commands.getAttribute('aria-keyshortcuts') === ui.keys('mod+k').aria );
+	check( '...and the kbd is no part of the name of the entry: a screen reader has the key from aria-keyshortcuts', key.getAttribute('aria-hidden') === 'true' );
+	check( '...the key of the entry is the key the palette opens with: Ctrl+K opens it', press( world, {} ) === 1 && opened() === true && ( palette._handle.close( 'cancel' ), true ) );
+
+	commands.focus();
+	fire( commands, 'click', {} );
+
+	check( 'a press on the entry opens the palette and closes the menu, the button of the account says so', opened() === true && menu.classList.contains('admin-hidden') === true && toggle.getAttribute('aria-expanded') === 'false' && world.clicks.indexOf('commands') !== -1 );
+	check( '...the focus is on the button of the account while the palette is open, since the entry that had it is hidden', doc.activeElement !== commands );
+
+	palette._handle.close( 'cancel' );
+	check( '...and Escape in the palette gives the focus to the button of the account', opened() === false && doc.activeElement === toggle );
+
+	// Where the palette cannot open the entry does not break the menu
+	ui._choiceOpen = true;
+	menu.classList.remove('admin-hidden');
+	fire( commands, 'click', {} );
+	check( 'the press of the entry where a dialog stands opens nothing second, and the menu still closes', opened() === false && menu.classList.contains('admin-hidden') === true );
+	ui._choiceOpen = false;
 }
 
 done();

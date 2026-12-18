@@ -7980,6 +7980,36 @@ a {
 	margin: 0 calc(var(--nino-admin-space-5) * -1) calc(var(--nino-admin-space-5) * -1);
 	border-top: 1px solid var(--editor-separator);
 }
+/*	The palette's entry, before the way out: the word at the start, its key at the end, on a row that spans the menu to its edges */
+#admin-user-commands {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--nino-admin-space-4);
+	min-height: var(--nino-admin-control-small);
+	margin: 0 calc(var(--nino-admin-space-5) * -1);
+	padding: var(--nino-admin-space-4) var(--nino-admin-space-5);
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	color: var(--editor-text);
+	font-size: var(--nino-admin-text-sm);
+	font-weight: var(--nino-admin-weight-normal);
+	text-align: start;
+}
+#admin-user-commands:hover:not(:disabled) {
+	background: var(--editor-blue-soft);
+}
+#admin-user-commands kbd {
+	padding: var(--nino-admin-space-1) var(--nino-admin-space-2);
+	border: 1px solid var(--editor-border);
+	border-radius: var(--editor-radius-sm);
+	background: var(--editor-bg-elevated);
+	color: var(--editor-text-secondary);
+	font: inherit;
+	font-size: var(--nino-admin-text-xs);
+	white-space: nowrap;
+}
 #admin-user-logout:hover:not(:disabled) {
 	background: var(--editor-red-soft);
 }

@@ -156,6 +156,10 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 		&& bar.children.filter( el => hasClass( el, 'nino-admin-btn-primary' ) ).length === 1 );
 	check( 'there is no Cancel in the bar - the cross and Escape close the record', buttonOf( bar, 'Cancel' ) === undefined && byClass( bar, 'nino-admin-actionbar-state' ).length === 1 );
 	check( 'the dialog has no row of answers of its own: its bar is the one at the foot', byClass( d, 'nino-admin-dialog-actions' ).length === 0 );
+	const saveKey = s.h.ui.keys('mod+s');
+	check( 'Save names the key that presses it, Ctrl+S: aria-keyshortcuts and a tooltip of its word and the key, its name left alone; the other buttons of the bar name none',
+		buttonOf( bar, 'Save' ).attributes['aria-keyshortcuts'] === saveKey.aria && buttonOf( bar, 'Save' ).title === 'Save ('+ saveKey.label+ ')' && buttonOf( bar, 'Save' ).attributes['aria-label'] === undefined
+		&& saveKey.label !== '' && bar.children.filter( el => el.tagName === 'BUTTON' && el !== buttonOf( bar, 'Save' ) ).every( el => el.attributes['aria-keyshortcuts'] === undefined ) );
 	check( 'the focus is in the first field of a form', tag( d, 'input' )[0].focused === true );
 
 	const ro = setup( false );
@@ -670,6 +674,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	check( 'the main button of a record that is read is what can be done with it: the destructive action first, that button last, and no state, no Close',
 		bar.children.map( el => el.textContent ).join() === 'Delete,Reply' && hasClass( bar.children[1], 'nino-admin-btn-primary' ) && byClass( bar, 'nino-admin-actionbar-state' ).length === 0 );
 	check( '...the destructive action is the first of the bar, and is shown', bar.children[0] === buttonOf( bar, 'Delete' ) && bar.children[1].hidden === false );
+	check( '...what can be done with a record that is read is no Save: no key is named on it', bar.children.every( el => el.attributes['aria-keyshortcuts'] === undefined ) );
 	fire( buttonOf( s.dialog(), 'Next' ), 'click' );
 	check( '...and an entry that the action does nothing for has no button for it', buttonOf( bar, 'Reply' ).hidden === true );
 
@@ -1246,6 +1251,7 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 	const bar = byClass( d, 'nino-admin-actionbar' )[0];
 	const shown = bar.children.filter( el => el.tagName === 'BUTTON' && el.hidden !== true ).map( el => el.textContent );
 	check( '...no destructive action and no "Save and continue" in its bar: the one main button, in the words of the caller', shown.join() === 'Create thing' && hasClass( bar.children[bar.children.length - 1], 'nino-admin-btn-primary' ) );
+	check( '...the button that makes the entry names the key as well: Ctrl+S makes it', buttonOf( d, 'Create thing' ).attributes['aria-keyshortcuts'] === s.h.ui.keys('mod+s').aria && buttonOf( d, 'Create thing' ).title === 'Create thing ('+ s.h.ui.keys('mod+s').label+ ')' );
 	check( '...the badge says what an entry that was just opened says', byClass( d, 'nino-admin-actionbar-state' )[0].dataset.state === entryBadge.dataset.state && byClass( d, 'nino-admin-actionbar-state' )[0].dataset.fresh === entryBadge.dataset.fresh && entryBadge.dataset.state !== undefined );
 	check( 'the blank row is asked for when the form opens, and body() is given it and says that an entry is being made', s.made.blanks === 1 && s.made.bodies.length === 1 && s.made.bodies[0].creating === true && s.made.bodies[0].key === null && s.made.bodies[0].row.name === '' );
 	check( '...the focus is in the first field', tag( d, 'input' )[0].focused === true && tag( d, 'input' ).length === 2 );
@@ -1422,6 +1428,7 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 	check( '...the address is the entry\'s, written over: no entry of the history is added', s.h.hash() === '#submissions/submissions/k9' && s.h.entries.length === entries && s.h.router.marked() === 'submissions' );
 	check( '...the title and the identifier are the entry\'s', titleOf( d ) === 'Nine' && byClass( d, 'nino-admin-dialog-subtitle' )[0].textContent === '/things/k9' && byClass( d, 'nino-admin-dialog-subtitle' )[0].hidden !== true );
 	check( '...the steps and the place are there', countOf( d ) === '61 of 61' && buttonOf( d, 'Previous' ).hidden === false && buttonOf( d, 'Previous' ).disabled === false );
+	check( '...the main button, which says Save from here on, names the key with its new word', buttonOf( d, 'Save' ).title === 'Save ('+ s.h.ui.keys('mod+s').label+ ')' && buttonOf( d, 'Save' ).attributes['aria-keyshortcuts'] === s.h.ui.keys('mod+s').aria );
 	check( '...the destructive action, the further action and "Save and continue" are there, and the main button is Save', buttonOf( d, 'Delete' ).hidden === false && buttonOf( d, 'Reply' ).hidden === false && buttonOf( d, 'Save and continue' ).hidden === false && buttonOf( d, 'Save' ) !== undefined && buttonOf( d, 'Create thing' ) === undefined );
 	check( '...the body is drawn anew for the entry: a form with the name only, creating false, and the key the entry\'s', s.made.bodies.length === bodies + 1 && s.made.bodies[bodies].creating === false && s.made.bodies[bodies].key === 'k9' && tag( d, 'input' ).length === 1 && tag( d, 'input' )[0].value === 'Nine' );
 	check( '...the badge says saved, the toast says that it was made, and nothing is unsaved', byClass( d, 'nino-admin-actionbar-state' )[0].dataset.state === 'ok' && toastsOf( s.h ).join() === 'Created.' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );

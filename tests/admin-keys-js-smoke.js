@@ -333,4 +333,48 @@ console.log( 'The names of the keys' );
 	check( 'the words are asked of the text files by key: every key the names use is there in both languages', [ 'ctrl', 'alt', 'shift', 'esc' ].every( function( name ) { return typeof de['/_admin/keys/'+ name] === 'string' && de['/_admin/keys/'+ name] !== '' && typeof en['/_admin/keys/'+ name] === 'string' && en['/_admin/keys/'+ name] !== '' } ) );
 }
 
+console.log( 'A button that a key presses' );
+{
+	const on = function( words, platform ) {
+
+		const world = shell();
+		world.page.box.navigator = { platform : platform };
+		world.page.Nino.content.getText = function( key ) { return words[key] ?? key };
+
+		return world.ui;
+	};
+
+	const win = on( de, 'Win32' );
+	const english = on( en, 'Linux x86_64' );
+	const mac = on( de, 'MacIntel' );
+	const named = win.button( 'Save', function() {}, { name : 'Save', keys : 'mod+s' } );
+
+	check( 'a button with keys says them: aria-keyshortcuts as a screen reader has them, and a tooltip of its name and the key as the keyboard writes it', named.getAttribute('aria-keyshortcuts') === 'Control+S' && named.title === 'Save ('+ win.keys('mod+s').label+ ')' && win.keys('mod+s').label !== '' );
+	check( '...its aria-label stays the name alone: the key is no part of what a screen reader calls it', named.getAttribute('aria-label') === 'Save' );
+	check( '...the key is the one of the language of the interface, and a Mac has the sign of its key', english.button( 'Save', null, { name : 'Save', keys : 'mod+s' } ).title === 'Save ('+ english.keys('mod+s').label+ ')' && english.keys('mod+s').label !== win.keys('mod+s').label
+		&& mac.button( 'Save', null, { name : 'Save', keys : 'mod+s' } ).title === 'Save (\u2318S)' && mac.button( 'Save', null, { name : 'Save', keys : 'mod+s' } ).getAttribute('aria-keyshortcuts') === 'Meta+S' );
+
+	const plain = win.button( 'Speichern', null, { keys : 'mod+s' } );
+
+	check( 'a button without a name has the word it shows as its name in the tooltip, and no aria-label: its word is its name', plain.title === 'Speichern ('+ win.keys('mod+s').label+ ')' && plain.getAttribute('aria-label') === null && plain.getAttribute('aria-keyshortcuts') === 'Control+S' );
+
+	const apart = win.button( 'Go', null, { name : 'Open the thing', keys : 'mod+s' } );
+	const wordless = win.button( '', null, { keys : 'mod+s' } );
+
+	check( 'the name is the aria-label where there is one, not the word the button shows', apart.title === 'Open the thing ('+ win.keys('mod+s').label+ ')' && apart.getAttribute('aria-label') === 'Open the thing' );
+	check( 'a button with neither a name nor a word has the key alone as its tooltip', wordless.title === win.keys('mod+s').label );
+
+	const without = win.button( 'Save', null, { name : 'Save' } );
+	const bare = win.button( 'Save', null );
+
+	check( 'a button without keys has none: no aria-keyshortcuts, and the name alone as its tooltip', without.getAttribute('aria-keyshortcuts') === null && without.title === 'Save' && bare.getAttribute('aria-keyshortcuts') === null && ( bare.title ?? '' ) === '' );
+
+	const second = win.button( 'Create', null, { keys : 'mod+s' } );
+	const first = second.title;
+
+	win.keys.mark( second, 'mod+s' );
+	check( 'marking a button once more writes the same, and a button whose word changed is marked with the new word', second.title === first && ( second.textContent = 'Save', win.keys.mark( second, 'mod+s' ).title === 'Save ('+ win.keys('mod+s').label+ ')' ) );
+	check( 'the mark is what button() calls: one way to mark a button, for the one that is not made by button() as well', ( function() { const raw = element('button'); raw.textContent = 'Go'; return win.keys.mark( raw, 'mod+k' ) === raw && raw.getAttribute('aria-keyshortcuts') === 'Control+K' && raw.title === 'Go ('+ win.keys('mod+k').label+ ')' } )() );
+}
+
 done();

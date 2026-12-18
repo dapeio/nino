@@ -837,11 +837,11 @@ check( 'the brand row is the mark, the name of the project - a line whose title 
 	$brandActions[1] === [ 'admin-user-follow', 'admin-rail-toggle' ]
 	&& preg_match( '/<strong title="\[\[\/_admin\/project\/name\]\]">\[\[\/_admin\/project\/name\]\]<\/strong>\s*<a id="admin-user-follow"/', $brandRow ) === 1
 	&& $userOffset > $navOffset );
-// The order of the Tab key is the order of the eye: the head (link, fold), the chip, the list, then the account and its menu (appearance, the languages, the way out), then the language of the content
-$eyeOrder = array_map( static fn( string $marker ): int|false => strpos( $indexTemplate, $marker ), [ 'id="admin-user-follow"', 'id="admin-rail-toggle"', 'id="admin-mode-chip"', '<nav id="admin-nav-wrap"', 'id="admin-nav-ui-toggle"', 'data-appearance="light"', 'data-appearance="dark"', 'data-appearance="system"', '[[/_admin/localepicker]]', '[[/_admin/worklocale/menu]]', 'id="admin-user-logout"', '[[/_admin/worklocale/rail]]' ] );
+// The order of the Tab key is the order of the eye: the head (link, fold), the chip, the list, then the account and its menu (appearance, the languages, the commands, the way out), then the language of the content
+$eyeOrder = array_map( static fn( string $marker ): int|false => strpos( $indexTemplate, $marker ), [ 'id="admin-user-follow"', 'id="admin-rail-toggle"', 'id="admin-mode-chip"', '<nav id="admin-nav-wrap"', 'id="admin-nav-ui-toggle"', 'data-appearance="light"', 'data-appearance="dark"', 'data-appearance="system"', '[[/_admin/localepicker]]', '[[/_admin/worklocale/menu]]', 'id="admin-user-commands"', 'id="admin-user-logout"', '[[/_admin/worklocale/rail]]' ] );
 $eyeSorted = $eyeOrder;
 sort( $eyeSorted );
-check( 'the Tab order is the order of the eye: the link to the website, the fold button, the chip, the list, the account, its menu - light, dark, system, the language of the interface, the language of the content, log out - and the language of the content at the foot',
+check( 'the Tab order is the order of the eye: the link to the website, the fold button, the chip, the list, the account, its menu - light, dark, system, the language of the interface, the language of the content, the commands, log out - and the language of the content at the foot',
 	!in_array( false, $eyeOrder, true ) && $eyeOrder === $eyeSorted && $eyeOrder[4] > $eyeOrder[3] );
 // The three buttons of the appearance are one group with a name: the role and the element that names it, which is there
 check( 'the buttons of the appearance are a group a screen reader names: role group, named by an element of the template that says the word of the appearance',
@@ -932,6 +932,11 @@ check( '"Log out" is a button with its word and a symbol that is no name, the la
 	$logoutButton !== null && $logoutButton['text'] === '[[/_admin/user/logout]]' && $logoutButton['aria'] === false && substr_count( $logoutButton['inner'], '<svg' ) === 1 && str_contains( $logoutButton['inner'], 'aria-hidden="true"' )
 	&& preg_match( '/ class="[^"]*\bnino-admin-rail-danger\b[^"]*"/', $logoutButton['attributes'] ) === 1 && str_contains( $logoutButton['attributes'], 'type="button"' )
 	&& preg_match( '/id="admin-nav-ui-menu"[^>]*>.*id="admin-user-logout"(?:(?!<\/button>).)*<\/button>\s*<\/div>\s*<\/div>\s*\[\[\/_admin\/worklocale\/rail\]\]/s', $indexTemplate ) === 1 );
+$commandsButton = $railAction( $indexTemplate, 'button', 'admin-user-commands' );
+check( '"Commands" is a button of the account menu before the way out, with the word of the palette and the key as a kbd the script fills in, and the script finds both by their ids',
+	$commandsButton !== null && str_contains( $commandsButton['attributes'], 'type="button"' ) && $commandsButton['aria'] === false
+	&& str_starts_with( $commandsButton['inner'], '<span>[[/_admin/palette/title]]</span>' ) && substr_count( $commandsButton['inner'], '<kbd id="admin-user-commands-key"></kbd>' ) === 1
+	&& preg_match( '/id="admin-nav-ui-menu"[^>]*>.*id="admin-user-commands".*id="admin-user-logout"/s', $indexTemplate ) === 1 );
 check( 'the account button holds the round with the first letter, the address as its text - the name the button has, so it has no aria-label - and a chevron; the address is the span the scripts read, once, as the fill of the account says it',
 	$accountButton !== null && $accountButton['aria'] === false && str_contains( $accountButton['attributes'], 'aria-expanded="false"' ) && str_contains( $accountButton['attributes'], 'aria-haspopup' ) === false
 	&& str_contains( $accountButton['inner'], '<span class="admin-user-initial" aria-hidden="true">[[/_admin/user/initial]]</span>' ) && substr_count( $accountButton['inner'], 'id="admin-user-email"' ) === 1
@@ -944,8 +949,8 @@ $targetOf = static function( string $selector ) use ( $railCss ): float {
 		return 0.0;
 	return (float) $size[1];
 };
-check( 'the link to the website, the account button with the three buttons of the appearance, and the way out are each a target of at least 24 px',
-	$targetOf( '#admin-user-follow' ) >= 24 && $targetOf( "#admin-nav-ui-toggle,\n#admin-appearance button" ) >= 24 && $targetOf( '#admin-user-logout' ) >= 24 );
+check( 'the link to the website, the account button with the three buttons of the appearance, the commands and the way out are each a target of at least 24 px',
+	$targetOf( '#admin-user-follow' ) >= 24 && $targetOf( "#admin-nav-ui-toggle,\n#admin-appearance button" ) >= 24 && $targetOf( '#admin-user-logout' ) >= 24 && $targetOf( '#admin-user-commands' ) >= 24 );
 check( 'the settings button has a title as well as its name',
 	preg_match( '/<button\b[^>]* id="admin-nav-ui-toggle"[^>]* title="\[\[\/_admin\/user\/settings\]\]"/', $indexTemplate ) === 1 );
 check( 'an empty mode chip is not drawn, in the design system and on the folded rail',

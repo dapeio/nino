@@ -3348,6 +3348,12 @@
 			Nino.admin.features._saveDetail( done );
 		} );
 
+	// Ctrl+S saves the settings: the main button of the bar is that Save only where the feature has settings (the submit button), else it switches the feature
+	if( typeof Nino.admin.dirty === 'object' && Nino.admin.dirty.entry('features') !== null )
+		Nino.admin.dirty.entry('features').keyed = function( bar ) {
+			return Array.from( bar.children ).find( function( child ) { return child.type === 'submit' } ) ?? null;
+		};
+
 	Nino.events.bindCallback( 'ready', Nino.admin.features.init );
 
 })(window, document, document.documentElement, document.body);

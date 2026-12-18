@@ -179,7 +179,11 @@ const asked = [];
 let answerWith = true;
 Nino.adminUi.confirm = function( level, options ) { asked.push( { level : level, options : options } ); options.onChoose( answerWith ); return true };
 
+// The registry as far as the panel's load needs it: the entry it registers under its name
+const registered = {};
+Nino.admin.dirty = { watchForm : function( name ) { registered[name] = {} }, entry : function( name ) { return registered[name] ?? null } };
 load( '_admin/Nino/Modules/Features/assets/admin.js', context );
+delete Nino.admin.dirty;
 
 /** Answer the last request the panel made, the way Nino.http.sendRequest() calls back */
 function answer( status, body ) {
@@ -1097,6 +1101,22 @@ check( 'the last feature on builds the workbench again and keeps the sentence fo
 		return JSON.stringify( watched[0] ) === '["features"]';
 	} )() );
 	delete Nino.admin.dirty;
+}
+
+// --- Ctrl+S saves the settings: only the Save of a view that has settings is the button the key presses
+
+{
+	const barOf = function( kinds ) {
+		const bar = element('div');
+		// The last button is the main one of the bar, as the block draws it: a pin on the main button alone would pass the switch of the feature
+		kinds.forEach( function( kind, at ) { const one = element('button'); one.type = kind; if( at === kinds.length - 1 ) one.className = 'nino-admin-btn nino-admin-btn-primary'; bar.appendChild( one ) } );
+		return bar;
+	};
+	const withSettings = barOf( [ 'button', 'submit' ] );
+	const entry = registered.features;
+
+	check( 'the shell asks the entry of the panel for the button Ctrl+S presses: the Save of a view with settings, which is the submit button', typeof entry.keyed === 'function' && entry.keyed( withSettings ) === withSettings.children[1] );
+	check( '...and none for a view without settings, whose main button switches the feature on or off or updates it', entry.keyed( barOf( [ 'button', 'button' ] ) ) === null );
 }
 
 // --- the stylesheet of the panel names the head and the rows of this panel, and the view of a feature, and nothing of the blocks

@@ -146,6 +146,17 @@ console.log( 'Nino.adminUi.saveBar - the bar of a screen that is saved as a whol
 
 {
 	const w = build();
+	const key = adminUi.keys('mod+s');
+
+	check( 'Save of a bar that is not in the registry names no key: Ctrl+S does not press it', w.bar.save.getAttribute('aria-keyshortcuts') === null );
+	w.bar.entry();
+	check( 'a bar handed to the registry (entry()) is the Save of the keyboard: Save names the key, as aria-keyshortcuts and in its tooltip - and no other button of the bar does',
+		w.bar.save.getAttribute('aria-keyshortcuts') === key.aria && w.bar.save.title === shipped('save')+ ' ('+ key.label+ ')' && key.label !== ''
+		&& findAll( w.bar.el, el => el.tagName === 'BUTTON' && el !== w.bar.save ).every( el => el.getAttribute('aria-keyshortcuts') === null ) );
+}
+
+{
+	const w = build();
 	const entry = w.bar.entry( { discard : function() {} } );
 
 	w.bar.set( { dirty : true } );

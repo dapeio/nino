@@ -1466,6 +1466,8 @@
 					return;
 				}
 
+				Nino.admin.dirty._keyed( name, bar );
+
 				// A bar with the state badge of actionBar() says it there: one display of "unsaved changes", not a badge and a mark
 				if( typeof Nino.adminUi === 'object' && Nino.adminUi.barState( bar, { dirty : unsaved } ) === true ) {
 					if( span !== null )
@@ -1484,6 +1486,32 @@
 				}
 
 				span.hidden = unsaved === false;
+			},
+
+			/**
+			 *	Say on the main button of an entry's bar that Ctrl+S presses it: shortcut() runs the entry's shortcut or its save(), and
+			 *	the main button of the bar of the entry is the Save that does the same, so the tooltip and the key never part. An entry
+			 *	that has neither is not run by the key, and its bar is left as it is - and so is the bar of an entry that says `keyed : false`
+			 *	(the record that is only read: its main button is an action of its own, and Ctrl+S presses none). `keyed( bar )` answers the
+			 *	button save() presses where the main button is not always that one (the view of a feature: Save only where it has settings)
+			 *
+			 *	@param		{string}		name
+			 *	@param		{Element}		bar					The bar of the entry (_bar())
+			 *
+			 *	@return		void
+			 */
+			_keyed : function( name, bar ) {
+
+				const entry = Nino.admin.dirty._entries[name];
+
+				if( entry.keyed === false || ( typeof entry.save !== 'function' && ( typeof entry.shortcut !== 'object' || entry.shortcut === null ) ) )
+					return;
+
+				// `keyed` as a function names the button that save() presses (null for none): a view whose main button is not always its Save
+				const main = typeof entry.keyed === 'function' ? entry.keyed( bar ) : Array.from( bar.children ).find( function( child ) { return child.classList.contains('nino-admin-btn-primary') } );
+
+				if( main !== undefined && main !== null )
+					Nino.adminUi.keys.mark( main, 'mod+s' );
 			},
 
 			/**
@@ -3937,6 +3965,34 @@
 					dc.addEventListener( 'keydown', Nino.admin.palette.shortcut );
 
 				Nino.admin.palette._watch();
+				Nino.admin.palette._menuEntry();
+			},
+
+			/**
+			 *	The entry "Commands" of the account menu, before the way out: its key, as this keyboard writes it, is drawn at its end,
+			 *	and a press closes the menu - the focus goes to the button of the account, where the palette gives it back - and opens the
+			 *	palette. The menu is a disclosure and no menu of the role, so the entry is a button like the others in it
+			 *
+			 *	@return		void
+			 */
+			_menuEntry : function() {
+
+				const entry = dc.getElementById('admin-user-commands');
+				const key = dc.getElementById('admin-user-commands-key');
+
+				if( entry === null || entry === undefined || key === null || key === undefined || typeof Nino.adminUi !== 'object' )
+					return;
+
+				const names = Nino.adminUi.keys('mod+k');
+
+				key.textContent = names.label;
+				key.setAttribute( 'aria-hidden', 'true' );
+				entry.setAttribute( 'aria-keyshortcuts', names.aria );
+
+				entry.addEventListener( 'click', function() {
+					Nino.admin.navUi.close();
+					Nino.admin.palette.open();
+				} );
 			},
 		},
 

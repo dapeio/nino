@@ -4810,12 +4810,14 @@
 		 *	its name, which becomes its title and its aria-label both. The look is
 		 *	its kind (primary, secondary, danger, link; none is how a plain button
 		 *	looks), its size, and then the caller's class (nino-admin-btn--small...).
+		 *	A button that a key presses (keys) says so: aria-keyshortcuts has the key and the tooltip is its name followed by the key,
+		 *	"Save (Ctrl+S)", while the aria-label stays the name alone (see keys.mark()).
 		 *	An unknown kind throws a TypeError. Owns no strings: the face and the
 		 *	name are the caller's
 		 *
 		 *	@param		{string}		text						What the button shows
 		 *	@param		{Function}	[onClick]				Called on a click
-		 *	@param		{Object}		[options]				{ kind, small, icon, className, name, disabled, id, type } - type 'submit' for a button that submits, icon the name of an icon() drawn before the text
+		 *	@param		{Object}		[options]				{ kind, small, icon, className, name, disabled, id, type, keys } - type 'submit' for a button that submits, icon the name of an icon() drawn before the text, keys the combination that presses it ('mod+s', see keys())
 		 *
 		 *	@return		{Element}
 		 */
@@ -4858,6 +4860,9 @@
 				button.title = options.name;
 				button.setAttribute( 'aria-label', options.name );
 			}
+
+			if( options.keys )
+				Nino.adminUi.keys.mark( button, options.keys );
 
 			button.disabled = options.disabled === true;
 
@@ -10231,6 +10236,10 @@
 				const discard = entry.discard;
 				const changed = entry.isDirty;
 
+				// The main button of a record that is only read is an action of its own: the shell does not name Ctrl+S on it
+				if( readOnly === true )
+					entry.keyed = false;
+
 				entry.isDirty = function() { return ( touched === true && dialog !== null ) || changed() };
 
 				entry.discard = function() {
@@ -12771,7 +12780,7 @@
 	 *	changes", and a caller that has an error to say says it before it ends the save
 		 *
 		 *	press() is the Save of the keyboard - a panel hangs it on Ctrl+S through the shell's dirty registry (entry() gives
-		 *	the entry of that registry, with the bar as the one the marker is drawn in). Where the registry is there, set() tells it
+		 *	the entry of that registry, with the bar as the one the marker is drawn in; from there on Save names the key in its tooltip and aria-keyshortcuts). Where the registry is there, set() tells it
 		 *	that the state changed. The words are /_admin/common/savebar/*, and the caller's where it gives them
 		 *
 		 *	@param		{Object}		options					{ id, text, lead, buttons, restore, fresh, onSave, onRestore }
@@ -12985,8 +12994,12 @@
 					refresh();
 				},
 
-				// The entry of the shell's registry of unsaved input (Nino.admin.dirty.register()), with what else the caller adds to it
+				// The entry of the shell's registry of unsaved input (Nino.admin.dirty.register()), with what else the caller adds to it. Ctrl+S
+				// presses the Save of a bar that has been handed to the registry, so the button says so from there on: a bar that is not
+				// registered is no Save of the keyboard
 				entry : function( extra ) {
+					Nino.adminUi.keys.mark( save, 'mod+s' );
+
 					return Object.assign( {
 						isDirty : function() { return dirty },
 						save : function( done ) { press( done ) },
@@ -14803,6 +14816,35 @@
 				return '('+ status+ ') '+ ( ( typeof body.error === 'string' ? body.error : '' ) || own || Nino.content.getText('/_admin/common/error/request') );
 			},
 		},
+	};
+
+	/**
+	 *	Say on a button which key presses it: aria-keyshortcuts has the key as a screen reader says it, and the tooltip is the name of
+	 *	the button followed by the key as it is written on this keyboard - "Save (Ctrl+S)", on a Mac "Save (\u2318S)". The name is the
+	 *	aria-label where there is one (it stays as it is), else the word the button shows, so a call is read the same however often it
+	 *	is made: a button whose word changes is marked once more. A button of a name that is empty gets the key alone as its tooltip
+	 *
+	 *	@param		{Element}		el							The button
+	 *	@param		{string}		combo						The combination, as keys() takes it
+	 *
+	 *	@return		{Element}										The button
+	 */
+	Nino.adminUi.keys.mark = function( el, combo ) {
+
+		const named = el.getAttribute('aria-label');
+		const name = String( named !== null && named !== '' ? named : el.textContent ).trim();
+		const key = Nino.adminUi.keys( combo );
+
+		const title = name === '' ? key.label : name+ ' ('+ key.label+ ')';
+
+		// Written only where it differs: the shell marks the buttons of every bar after each change, and a tooltip that is on its way up is left alone
+		if( el.getAttribute('aria-keyshortcuts') !== key.aria )
+			el.setAttribute( 'aria-keyshortcuts', key.aria );
+
+		if( el.title !== title )
+			el.title = title;
+
+		return el;
 	};
 
 })(window, document, document.documentElement, document.body);

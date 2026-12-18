@@ -46,6 +46,7 @@
 							</div>
 							<div class="nino-admin-worklocale nino-admin-worklocale--interface"><label for="admin-localepicker">[[/_admin/label/language]]</label>[[/_admin/localepicker]]</div>
 							[[/_admin/worklocale/menu]]
+							<button type="button" id="admin-user-commands"><span>[[/_admin/palette/title]]</span><kbd id="admin-user-commands-key"></kbd></button>
 							<button type="button" id="admin-user-logout" class="nino-admin-rail-danger"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="lucide lucide-log-out-icon lucide-log-out"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg><span>[[/_admin/user/logout]]</span></button>
 						</div>
 					</div>
