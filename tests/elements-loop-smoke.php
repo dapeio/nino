@@ -95,6 +95,32 @@ function loopSite( string $locale = 'de_DE' ): array {
 		return $html;
 	} );
 
+	// The same with a shape: the elements of two types, or of one, and each round of the type, the element and the model of its own
+	\Nino\Components::addComponent( $appData, 'probe-shaped', [
+		'label' => 'Shaped', 'in' => [ 'page' ], 'offers' => [ 'page' ], 'through' => true, 'children' => 'nodes', 'template' => '',
+		'attributes' => [ 'kind' => $string( 'Kind' ), 'through' => $string( 'Through' ) ],
+	], static function( array &$appData, array $args, string $content, array $context ): string {
+
+		$elements = $args['kind'] === 'many'
+			? \Nino\Modules\Elements::queryLoop( $appData, [ '/many', 'limit' => 30 ], true )
+			: array_merge( \Nino\Modules\Elements::queryLoop( $appData, [ '/cards', 'sort' => 'title', 'limit' => 2 ], true ), \Nino\Modules\Elements::queryLoop( $appData, [ '/tags', 'sort' => 'title' ], true ) );
+
+		// The type of each element is its own and the model has two fields that no type has, one of them a field of html
+		$shape = static function( array $element, int $index ) use ( &$appData ): array {
+
+			$type = '/'. explode( '/', (string) $element['.uri'] )[1];
+
+			return [ $type, $element + [ 'shaped' => 'S'. $index, 'rich' => '<em>e</em>' ], \Nino\Elements::getElementModel( $appData, $type ) + [ 'shaped' => [ 'type' => 'string' ], 'rich' => [ 'type' => 'string', 'html' => true ] ] ];
+		};
+
+		$html = '';
+
+		foreach( \Nino\Modules\Elements::rounds( $appData, '', $elements, null, (array) $context['children'], $context, $shape, $args['through'] === '1' ) as $round )
+			$html .= '<r m="'. ( $round['mark'] ?? '-' ). '" e="'. ( $round['element']['shaped'] ?? '' ). '">'. $round['html']. '</r>';
+
+		return $html;
+	} );
+
 	// The one end of a mark and the other
 	\Nino\Components::addComponent( $appData, 'probe-mark', [
 		'label' => 'Mark', 'in' => [ 'page' ], 'offers' => [ 'page' ], 'through' => true, 'children' => 'nodes', 'template' => '',
@@ -197,6 +223,19 @@ check( 'rounds() draws elements that were asked for elsewhere: the model is the 
 	str_contains( loopDraw( $site, '[probe-rounds /cards limit="2"][probe-ctx][/probe-rounds]' ), '"element":["/cards",1,["title","category"]]' ) === true
 	&& substr_count( loopDraw( $site, '[probe-rounds /cards limit="2"][probe-ctx][/probe-rounds]' ), '<r e="/cards/c' ) === 2 );
 
+$errors = loopErrors( $site, '[probe-shaped][probe-ctx][probe-text .shaped][/probe-shaped]', $html );
+check( 'rounds() with a shape draws each round with the type, the element and the model of the shape: the type of each round is its own, the model has the field of the shape, and the number is the index of the element - and no model is taken from the type of the call, which is \'\'',
+	$errors === [] && substr_count( $html, '"element":["/cards",' ) === 2 && substr_count( $html, '"element":["/tags",' ) === 2
+	&& str_contains( $html, '"element":["/cards",0,["title","category","shaped","rich"]]' ) === true && str_contains( $html, '"element":["/cards",1,["title","category","shaped","rich"]]' ) === true
+	&& str_contains( $html, '"element":["/tags",2,["title","shaped","rich"]]' ) === true && str_contains( $html, '"element":["/tags",3,["title","shaped","rich"]]' ) === true
+	&& str_contains( $html, '<s>S0</s>' ) === true && str_contains( $html, '<s>S3</s>' ) === true );
+
+check( '...and the fills of a round are those of the shaped element and model: the field of html of the shape is not escaped',
+	str_contains( loopDraw( $site, '[probe-shaped]f[[shaped]][[rich]][/probe-shaped]' ), '<r m="-" e="S0">fS0<em>e</em></r><r m="-" e="S1">fS1<em>e</em></r>' ) === true );
+
+check( '...and the number of the round is the fill [[.id]] of it, the index of the element',
+	str_contains( loopDraw( $site, '[probe-shaped]i[[.id]][/probe-shaped]' ), '<r m="-" e="S0">i0</r><r m="-" e="S1">i1</r><r m="-" e="S2">i2</r><r m="-" e="S3">i3</r>' ) === true );
+
 check( 'a loop with no element draws nothing, and the elements of a type the project does not have are none', loopDraw( $site, '[probe-loop /cards query="category=Nichts"]x[/probe-loop]' ) === '' && loopDraw( $site, '[probe-rounds /nothing]x[/probe-rounds]' ) === '' );
 
 ninoWarnings();
@@ -239,6 +278,18 @@ check( 'three loops of 30 inside each other draw 20000 rounds in all - and the o
 $html = '';
 $errors = loopErrors( $site, '[probe-loop /many]x[/probe-loop]', $html );
 check( 'a loop beside them is no part of the budget: it draws its 30 rounds and the sentence is not said a second time', substr_count( $html, '<r' ) === 30 && $errors === [] );
+
+$site = loopSite();
+$html = '';
+$errors = loopErrors( $site, '[probe-shaped kind="many"][probe-loop /many][probe-loop /many]x[/probe-loop][/probe-loop][/probe-shaped]', $html );
+check( 'the rounds of a shape count in the budget of the loops inside each other: a loop of 30 shaped rounds with two loops of 30 inside draws 20000 rounds in all, the shaped ones among them, and the sentence is said once',
+	substr_count( $html, '<r' ) === 20000 && $errors === [ [ E_USER_WARNING, $sentence ] ] );
+
+$site = loopSite();
+$html = '';
+$errors = loopErrors( $site, '[probe-loop /many][probe-shaped kind="many" through="1"][probe-shaped kind="many"]x[/probe-shaped][/probe-shaped][/probe-loop]', $html );
+check( '...in every depth, shaped rounds inside shaped rounds and with the mark passed through as well',
+	substr_count( $html, '<r' ) === 20000 && $errors === [ [ E_USER_WARNING, $sentence ] ] );
 
 $site = loopSite();
 $html = '';
@@ -293,6 +344,23 @@ check( 'a component right below the mark, not in a round, sees the token',
 $nested = loopDraw( $site, '[probe-mark by="category"][probe-loop /cards limit="2" sort="title"][probe-mark by="title"][probe-loop /tags sort="title"]x[/probe-loop][/probe-mark][/probe-loop][/probe-mark]' );
 check( 'a mark inside a mark has a list of its own - the titles of the loop it holds - and the outer list is the one of its own loop, with the value of the rounds that came after the inner mark',
 	$nested === '<m><r m="Fenster"><m><r m="Beliebt">x</r><r m="Neu">x</r></m><seen>["Beliebt","Neu"]</seen></r><r m="Bau"><m><r m="Beliebt">x</r><r m="Neu">x</r></m><seen>["Beliebt","Neu"]</seen></r></m><seen>["Fenster","Bau"]</seen>' );
+
+$through = '[probe-mark by="title"][probe-shaped through="%s"][probe-loop /tags sort="title"]x[/probe-loop][/probe-shaped][/probe-mark]';
+$rounds = loopDraw( $site, sprintf( $through, '' ) );
+$passed = loopDraw( $site, sprintf( $through, '1' ) );
+check( 'rounds() with a shape marks its rounds as the loops do: the value of the field of each, in the list of the mark',
+	str_contains( $rounds, '<r m="Glas" e="S0">' ) === true && str_ends_with( $rounds, '<seen>["Glas","Holz","Beliebt","Neu"]</seen>' ) === true );
+
+$added = loopDraw( $site, '[probe-mark by="shaped"][probe-shaped]x[/probe-shaped][/probe-mark]' );
+check( '...from the element the shape answers: a field only the shape adds is the mark of the round and is in the list',
+	str_contains( $added, '<r m="S0" e="S0">' ) === true && str_ends_with( $added, '<seen>["S0","S1","S2","S3"]</seen>' ) === true );
+
+check( '...and with the mark passed through the rounds are not marked and put nothing into the list, and the loop inside a round is the loop of the mark: it marks its rounds and the list holds theirs, once for each round',
+	str_contains( $passed, '<r m="-" e="S0"><r m="Beliebt">x</r><r m="Neu">x</r></r>' ) === true && str_starts_with( $passed, '<m><r m="-" e="S0">' ) === true
+	&& str_ends_with( $passed, '<seen>["Beliebt","Neu","Beliebt","Neu","Beliebt","Neu","Beliebt","Neu"]</seen>' ) === true );
+
+check( '...and with nothing inside the rounds the list is empty',
+	str_ends_with( loopDraw( $site, '[probe-mark by="title"][probe-shaped through="1"]x[/probe-shaped][/probe-mark]' ), '<seen>[]</seen>' ) === true );
 
 check( 'a mark that names no field takes the mark of the one above from the loops below it: the field is its own or none',
 	loopDraw( $site, '[probe-mark by="category"][probe-mark by=""][probe-loop /tags limit="1"]x[/probe-loop][/probe-mark][/probe-mark]' ) === '<m><m><r m="-">x</r></m><seen>[]</seen></m><seen>[]</seen>' );
@@ -399,6 +467,36 @@ check( 'rounds() draws with the model it is given, not with the one of the type'
 
 $round = \Nino\Modules\Elements::rounds( $site, '/cards', array_slice( $cards, 0, 1 ), null, $nodes, [] );
 check( '...and takes the model of the type where it is given none', str_contains( $round[0]['html'], '"element":["/cards",0,["title","category"]]' ) === true );
+
+// The language of a shaped round is that of the element and the model the shape answers
+$site = loopSite( 'en_US' );
+$pairs = \Nino\Modules\Elements::queryLoop( $site, [ '/pairs' ], true );
+$pairModel = \Nino\Elements::getElementModel( $site, '/pairs' );
+$langOf = static function( array $element, array $model ) use ( &$site ): string {
+	return \Nino\Modules\Elements::rounds( $site, '', [ $element ], null, [], [], static fn(): array => [ '/pairs', $element, $model ] )[0]['lang'];
+};
+check( 'the lang of a shaped round is read with the model of the shape: with the model of the type an element that took one field of another language has none, and with a model that has no field of a language it has that language',
+	$langOf( $pairs[0], $pairModel ) === '' && $langOf( $pairs[0], [] ) === 'de-DE' );
+
+$both = [ 'title' => 'de-DE', 'summary' => 'de-DE' ];
+$drawn = \Nino\Modules\Elements::rounds( $site, '', [ [ '.langs' => [] ] + $pairs[0], [ '.langs' => $both ] + $pairs[0] ], null, [], [],
+	static fn( array $element, int $index ): array => [ '/pairs', [ '.langs' => $index === 0 ? $both : [] ] + $element, $pairModel ] );
+check( '...and with the element the shape answers, not the one the round was asked with', array_column( $drawn, 'lang' ) === [ 'de-DE', '' ] );
+
+// The shape is asked for the rounds the budget leaves, no more
+// A site of its own: the budget it leaves spent is no budget of the checks below
+$spent = loopSite();
+$spent['./nino/loop/depth'] = 1;
+$spent['./nino/loop/rounds'] = \Nino\Modules\Elements::ROUNDS - 10;
+$calls = 0;
+$many = \Nino\Modules\Elements::queryLoop( $spent, [ '/many' ], true );
+$drawn = \Nino\Modules\Elements::rounds( $spent, '', $many, null, [], [], static function( array $element ) use ( &$calls ): array {
+	$calls++;
+
+	return [ '/many', $element, [ 'title' => [ 'type' => 'string' ] ] ];
+} );
+check( 'the shape is called once for each round the budget leaves and for no element beyond it: 10 rounds of 30 elements, 10 calls',
+	count( $drawn ) === 10 && $calls === 10 );
 
 // The list of the values that were seen
 $site['./nino/loop/seen'] = [ 'outer' ];

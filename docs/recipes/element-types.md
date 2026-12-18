@@ -313,12 +313,21 @@ static function( array &$appData, array $args, string $content, array $context )
   `[ 'html' => the round, 'element' => the element, 'mark' => ..., 'lang' => 'de-DE' or '' ]`; `lang` is the plain tag
   of the one language all the text of the element is of, where that is not the page's - unescaped: the component writes
   the attribute in its own markup and escapes the tag there.
+- `rounds()` takes two more arguments. `?\Closure $shape`, `fn( $element, int $index ): [ $uri, $element, $model ]`, gives
+  each round its own type, element and model - a loop of elements of more than one type, or of elements made ready for the
+  round: the context, the fills and `lang` of the round are those of what the shape answers, `id` is the index of the
+  element in `$elements`, and `'element'` in the answer is the element of the shape. With a shape the model is never taken
+  from `$uri` (`''` is fine there, and `$model` is not read); the shape is asked for the rounds that are drawn, in order,
+  none beyond the budget. `bool $through` passes the mark of the context on: the rounds are not marked (`mark` is `null`),
+  put nothing into the list of `drawMarked()`, and the token `MARK` stays in the fills of each round, so that a loop inside
+  a round is a loop of the mark. A component that draws rounds of its own under a filter sets both.
 - The components in the nodes lose their attributes of the type `id` in every round: the same id would stand in the page
   once for each round. The ids outside the loop stay.
 - Budget: the loops inside each other draw `\Nino\Modules\Elements::ROUNDS` (20000) rounds in all. The rounds are counted
   before they are drawn; those that would be more are not drawn, and the log says so once (a warning). A loop that stands
   beside another one has a budget of its own. A loop that finds the budget spent does not ask for its elements.
-  `[elements]` does not count, so a loop inside `[elements]` has a budget of its own for each of its rounds.
+  `[elements]` does not count, so a loop inside `[elements]` has a budget of its own for each of its rounds. The rounds of
+  `rounds()` count with a shape as they do without one.
 - Mark: a component that groups loops by a field (a filter) calls `markContext( $context, $field )` for the context of its
   children - the field is the token `\Nino\Modules\Elements::MARK` in the fills, `''` for none - and `drawMarked( &$appData,
   $nodes, $context )` to draw them. `drawMarked()` answers `[ 'html' => ..., 'seen' => [ the values ] ]`: the values the

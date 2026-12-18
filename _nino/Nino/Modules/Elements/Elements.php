@@ -509,8 +509,8 @@ namespace Nino\Modules {
 		/**
 		 *	The nodes of a loop without the attributes of the type id, in every node below it: in a loop a component carries no
 		 *	id, since it would stand once for each element in the page, and a ~name of it reads the section outside the loop.
-		 *	Which attribute is an id is the register's to say. A feature that draws the rounds of its own loop takes its nodes
-		 *	from here, so that its rounds carry the ids as the rounds of rounds() do
+		 *	Which attribute is an id is the register's to say. rounds() takes its nodes from here, for the loops of the service
+		 *	and for a feature that draws its own elements with a shape
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array			$nodes
@@ -620,19 +620,27 @@ namespace Nino\Modules {
 		 *	not drawn and a note in the log says so. The nodes lose their attributes of the type id, since the same id would
 		 *	stand once for each round
 		 *
+		 *	With a shape each round has the type, the element and the model that $shape answers for it - a loop of elements of
+		 *	more than one type, or of elements that are made ready for the round (a field added, one taken from elsewhere); the
+		 *	round, its fills and its 'lang' are those of the shaped element and model, and the number of the round is the index
+		 *	of the element in $elements. No model is taken from $uri then: $uri and $model are what a shape leaves unused, and
+		 *	'' is a fine $uri. The shape is asked for the rounds that are drawn, in their order, none beyond the budget
+		 *
 		 *	Where the context holds a field under MARK (see markContext()) each round says the value of it - and puts it into
 		 *	the list that drawMarked() holds open - and the token goes to nobody below: a loop inside a loop is no loop of that mark
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$uri					The type of the elements
 		 *	@param		array			$elements			As queryLoop() answers them, with the fallback
-		 *	@param		array|null	$model				The model of the type; null takes it from the type
+		 *	@param		array|null	$model				The model of the type; null takes it from the type. Not used with a shape
 		 *	@param		array			$nodes				The nodes to draw for each element
 		 *	@param		array			$context			What the renderer was handed
+		 *	@param		\Closure|null	$shape				fn( $element, int $index ): [ the type, the element, the model ] of the round; null draws every element as it is, with $uri and $model
+		 *	@param		bool			$through			True hands the mark of the context on: the rounds are not marked and put nothing into the list of the values seen, and the token stays in the fills of each round, so that a loop inside a round is marked as the loops of a component that draws its rounds itself are
 		 *
-		 *	@return 	array											[ [ 'html' => the round, 'element' => the element, 'mark' => the value of the marked field, null where no field is marked and '' where the element has none, 'lang' => the tag ('de-DE', unescaped) of the one language the element is in where that is not the page's, or '' ], ... ]
+		 *	@return 	array											[ [ 'html' => the round, 'element' => the element (as the shape answered it), 'mark' => the value of the marked field, null where no field is marked and '' where the element has none, 'lang' => the tag ('de-DE', unescaped) of the one language the element is in where that is not the page's, or '' ], ... ]
 		 */
-		public static function rounds( array &$appData, string $uri, array $elements, ?array $model, array $nodes, array $context ): array {
+		public static function rounds( array &$appData, string $uri, array $elements, ?array $model, array $nodes, array $context, ?\Closure $shape = null, bool $through = false ): array {
 
 			$depth = (int) ( $appData[self::STATE. 'depth'] ?? 0 );
 			$left = self::_left( $appData );
@@ -650,22 +658,28 @@ namespace Nino\Modules {
 			// The rounds are counted before they are drawn: the loops inside them draw from what is left
 			$appData[self::STATE. 'rounds'] = self::ROUNDS - $left + count( $elements );
 			$nodes = self::unid( $appData, $nodes );
-			$model ??= \Nino\Elements::getElementModel( $appData, $uri );
+
+			// With a shape the model of a round is the shape's: $uri may be '' and getElementModel( '' ) warns
+			$model = $shape === null ? ( $model ?? \Nino\Elements::getElementModel( $appData, $uri ) ) : [];
+
 			$fills = is_array( $context['fills'] ?? null ) === true ? $context['fills'] : [];
-			$field = isset( $fills[self::MARK] ) === true ? (string) $fills[self::MARK] : '';
-			unset( $fills[self::MARK] );
+			$field = $through === false && isset( $fills[self::MARK] ) === true ? (string) $fills[self::MARK] : '';
+
+			if( $through === false )
+				unset( $fills[self::MARK] );
 
 			$round = [ 'fills' => $fills ] + $context;
 			$drawn = [];
 
 			foreach( array_values( $elements ) as $index => $element ) {
 
-				$round['element'] = [ 'uri' => $uri, 'id' => $index, 'element' => $element, 'model' => $model ];
-				$round['fills'] = array_map( 'strval', self::fills( $element, $model, $index ) ) + $fills;
+				[ $at, $element, $shaped ] = $shape === null ? [ $uri, $element, $model ] : $shape( $element, $index );
+				$round['element'] = [ 'uri' => $at, 'id' => $index, 'element' => $element, 'model' => $shaped ];
+				$round['fills'] = array_map( 'strval', self::fills( $element, $shaped, $index ) ) + $fills;
 
 				$appData[self::STATE. 'depth'] = $depth + 1;
 				$mark = $field === '' ? null : self::_value( $element, $field );
-				$drawn[] = [ 'html' => \Nino\Components::render( $appData, $nodes, $round ), 'element' => $element, 'mark' => $mark, 'lang' => self::_lang( $element, $model ) ];
+				$drawn[] = [ 'html' => \Nino\Components::render( $appData, $nodes, $round ), 'element' => $element, 'mark' => $mark, 'lang' => self::_lang( $element, $shaped ) ];
 				$appData[self::STATE. 'depth'] = $depth;
 
 				// What is drawn below a mark wants the values its loops mark, to put them in order
