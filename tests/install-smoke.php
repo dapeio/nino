@@ -714,7 +714,26 @@ $ninoRules = static function( string $selector ) use ( $ninoCss ): string {
 	preg_match_all( '/(?:^|[}\s])'. preg_quote( $selector, '/' ). '\s*\{([^{}]*)\}/m', $ninoCss, $found );
 	return implode( ' ', $found[1] );
 };
-check( 'a visitor who asked for less motion is answered: the reset has a block for prefers-reduced-motion', preg_match( '/@media \(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[^{}]*\{[^{}]+\}/', $ninoCss ) === 1 );
+check( 'a visitor who asked for less motion is answered: Nino.css has a block for prefers-reduced-motion', preg_match( '/@media \(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[^{}]*\{[^{}]+\}/', $ninoCss ) === 1 );
+// The block of the reduced motion stands outside of every layer, where it beats a theme and the project's own stylesheets without !important. It names every element
+// because the project's own stylesheet may set the token on any of them (.button { --page-motion: .9s }); a look of the page cannot, the lab refuses the token
+// under the root and Packages checks it on import. Measured in Chromium (reduce, a theme, a look and the project each setting a duration): the token is 0s on
+// every element when the block is outside of the layers and has the selector *, and the duration of the project's rule when it is in the reset
+$motionDepth = -1;
+$motionSelector = '';
+$motionValue = '';
+$cssBare = (string) preg_replace( '~/\*.*?\*/~s', '', $ninoCss );
+if( preg_match( '/@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{\s*([^{}]*)\{[^{}]*--page-motion:\s*([^;}]*)/', $cssBare, $motionFound, PREG_OFFSET_CAPTURE ) === 1 ) {
+	$motionSelector = $motionFound[1][0];
+	$motionValue = trim( $motionFound[2][0] );
+	$motionDepth = substr_count( substr( $cssBare, 0, $motionFound[0][1] ), '{' ) - substr_count( substr( $cssBare, 0, $motionFound[0][1] ), '}' );
+}
+check( 'a visitor who asked for less motion sets --page-motion in a block outside of every layer', $motionDepth === 0 );
+// Less than the duration the root gives the token, whatever unit either is written in: a visitor who asked for less motion has less than a visitor who did not
+$motionSeconds = static fn( string $time ): float => preg_match( '/^(\d*\.?\d+)(m?)s$/', trim( $time ), $parts ) === 1 ? (float) $parts[1] / ( $parts[2] === 'm' ? 1000 : 1 ) : INF;
+$motionRoot = preg_match( '/\n\t\t--page-motion:\s*([^;]+);/', $ninoCss, $rootMotion ) === 1 ? $motionSeconds( $rootMotion[1] ) : INF;
+check( 'the block of the reduced motion sets a duration shorter than the one the root gives the token', $motionSeconds( $motionValue ) < $motionRoot );
+check( 'the block of the reduced motion names every element, so that a rule of the project on any element does not outlast it', preg_match( '/(?:^|,)\s*\*\s*(?:,|$)/', $motionSelector ) === 1 );
 check( 'every control that has the focus has a ring in a colour of the brand', preg_match( '/outline:[^;]*var\(--brand-[a-z0-9-]+\)/', $ninoRules( ':focus-visible' ) ) === 1 );
 check( 'no rule of the reset is !important: a later layer overrules it with a plain selector', str_contains( (string) preg_replace( '~/\*.*?\*/~s', '', $ninoCss ), '!important' ) === false );
 $bodyRule = preg_match( '/\n\tbody \{\n(.*?)\n\t\}/s', $ninoCss, $bodyFound ) === 1 ? $bodyFound[1] : '';

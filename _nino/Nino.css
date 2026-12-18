@@ -1,7 +1,7 @@
 /*	Nino.css - the common denominator of every page: the tokens of the brand and of the page at their defaults, the
 	elements at rest, the grounds, and what a page without a feature needs (what only a screen reader hears, the skip link,
 	an article of plain text). Nothing here draws a component or sets the type of a page: apart from an article in main,
-	headings are the size of the text and lists have no marks. The file is the layer nino.reset; the order of the four
+	headings are the size of the text and lists have no marks. The file is the layer nino.reset, bar the rule for less motion at its end; the order of the four
 	layers - nino.reset, nino.components, nino.theme, project - is declared by the first rule of the bundle (\Nino\Modules\Assets)	*/
 
 @layer nino.reset {
@@ -225,13 +225,6 @@
 	hr { border: 0; border-top: var(--page-line) solid var(--brand-line); margin: var(--page-space-4) 0; }
 	:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
 
-	/*	A visitor who asked for less motion gets none: the parts read their duration from --page-motion, and no rule here
-		is marked important, which would turn the order of the layers round	*/
-	@media (prefers-reduced-motion: reduce) {
-		:root { --page-motion: 0s; }
-		html { scroll-behavior: auto; }
-	}
-
 	/*	What only a screen reader hears; the skip link shows when the keyboard reaches it	*/
 	.nino-sr-only:not(:focus):not(:focus-within) {
 		position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -250,4 +243,13 @@
 	main > article :where( h1 ) { font-size: var(--page-text-5); margin-bottom: var(--page-space-4); }
 	main > article :where( h2, h3 ) { font-size: var(--page-text-4); margin: var(--page-space-5) 0 var(--page-space-2); }
 	main > article :where( p, ul, ol ) + :where( p, ul, ol ) { margin-top: var(--page-space-3); }
+}
+
+/*	A visitor who asked for less motion gets none, whatever a theme, a look of the page or the project sets: the parts read their duration
+	from --page-motion, and a rule outside of every layer beats all of them without !important (which would turn the layers round).
+	The universal selector, because the project's own stylesheet may set the token on any element (.button { --page-motion: .9s });
+	a look of the page cannot, it may not set it under the root. Measured in Chromium. A style attribute still wins	*/
+@media (prefers-reduced-motion: reduce) {
+	*, ::before, ::after { --page-motion: 0s; }
+	html { scroll-behavior: auto; }
 }

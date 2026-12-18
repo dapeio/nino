@@ -24,10 +24,11 @@ require __DIR__. '/harness.php';
  *	text inside, comments left out and strings, escapes and unquoted url()s kept whole. null for a sheet whose braces do not balance
  *
  *	@param		string		$css
+ *	@param		bool			$motion		Whether the block of the reduced motion that Nino.css holds outside of its layer is listed (the pin of Nino.css reads it so), else it is left out: it is no layer and has no place in the order of them
  *
  *	@return 	array|null
  */
-function layersTopLevel( string $css ): ?array {
+function layersTopLevel( string $css, bool $motion = false ): ?array {
 
 	$css = (string) preg_replace( '#/\*.*?\*/#s', '', $css );
 	preg_match_all( '/url\((?!\s*["\'])(?:[^)\\\\]|\\\\.)*\)|"(?:[^"\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\n]|\\\\.)*\'|\\\\.|[{};]|url\(|(?:(?!url\()[^{};"\'\\\\])+/s', $css, $tokens );
@@ -67,6 +68,9 @@ function layersTopLevel( string $css ): ?array {
 		else
 			$text .= $token;
 	}
+
+	if( $motion === false )
+		$top = array_values( array_filter( $top, static fn( array $block ): bool => preg_match( '/^@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)$/', $block['head'] ) !== 1 ) );
 
 	return $depth === 0 && trim( $text ) === '' ? $top : null;
 }
@@ -120,6 +124,13 @@ check( 'the order of the layers is the four of the bundle, reset first and proje
 $kernel = layersTopLevel( $nino );
 check( 'Nino.css is one block and nothing outside it: the layer nino.reset, which it holds itself',
 	$kernel !== null && array_column( $kernel, 'head' ) === [ '@layer nino.reset' ] && $kernel[0]['body'] !== null );
+// What stands outside of the layer is one block, the answer to a visitor who asked for less motion: a rule outside of every layer beats a theme, a look and the project
+$outside = array_column( array_filter( (array) layersTopLevel( $nino, true ), static fn( array $block ): bool => $block['head'] !== '@layer nino.reset' ), 'head' );
+check( 'Nino.css holds, beside its layer, one block outside of every layer: the media query of the reduced motion', count( $outside ) === 1 && preg_match( '/^@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)$/', $outside[0] ) === 1 );
+// The bundle a site gets: the block stands at its top level, outside of every layer the bundle writes. A bundle that wraps Nino.css in nino.reset leaves it inside
+$motionBundle = layersTopLevel( layersBundle( $appData, '/.cache/motion.css', [ '/_nino/Nino.css' => $nino, '/assets/style.css' => '.motion-mark { --page-motion: .9s; }' ] ), true );
+$motionOutside = array_filter( (array) $motionBundle, static fn( array $block ): bool => preg_match( '/^@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)$/', $block['head'] ) === 1 && str_contains( (string) $block['body'], '--page-motion' ) === true );
+check( 'the bundle of a site holds the block of the reduced motion at its top level, outside of every layer', count( $motionOutside ) === 1 );
 check( '...the tokens of the brand and of the page, the reset and the bare elements - and no rule of a component',
 	str_contains( (string) $kernel[0]['body'], '--brand-color-1' ) === true && str_contains( (string) $kernel[0]['body'], 'box-sizing: border-box' ) === true
 	&& str_contains( (string) $kernel[0]['body'], '.nino-grid-row' ) === false && str_contains( (string) $kernel[0]['body'], '@layer' ) === false );

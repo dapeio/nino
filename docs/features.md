@@ -174,7 +174,7 @@ A rule in a later layer overrules a rule in an earlier one whatever its selector
 and whichever file comes first, so a rule of the theme or of the project's own
 `style.css` overrules a rule of a feature or of `Nino.css` with a plain selector,
 and a feature does not need a heavier one to hold its own against the reset. Inside
-one layer the order of the list decides, as it always did. `Nino.css` is the one
+one layer the order of the list decides, as it always did. The one rule that overrules the project from outside of every layer is the `--page-motion: 0s` of a visitor who asked for less motion. `Nino.css` is the one
 file that holds its layer itself; for every other file the bundle writes
 the block, so a project writes no layer of its own. What the bundle does with a
 source:
