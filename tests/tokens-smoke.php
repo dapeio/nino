@@ -225,8 +225,8 @@ check( 'a token as the register gives it - with the default of the first :root r
 
 $page = \Nino\Components::PAGE;
 
-check( 'the page has 30 tokens, each with a kind, the words in de_DE and en_US, and a value; a number has min, max and step, a choice has options, no other has either',
-	count( $page ) === 30 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || array_keys( $token['label'] ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $token['label'] ) ) === '' || $token['value'] === '' ) === []
+check( 'the page has 30 tokens, each with a kind, a label that is a path of the texts of the workbench, and a value; a number has min, max and step, a choice has options, no other has either',
+	count( $page ) === 30 && array_filter( $page, static fn( array $token ): bool => in_array( $token['kind'], \Nino\Components::KINDS, true ) === false || is_string( $token['label'] ) === false || \Nino\Components::isPageLabel( $token['label'] ) === false || $token['value'] === '' ) === []
 	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['min'] ) === true ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end' ]
 	&& array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' ) ) === [ '--page-space-spread', '--page-leading', '--page-weight-title', '--page-weight-text', '--page-gradient-1-angle', '--page-gradient-1-start', '--page-gradient-1-end', '--page-gradient-2-angle', '--page-gradient-2-start', '--page-gradient-2-end' ]
 	&& array_keys( array_filter( $page, static fn( array $token ): bool => isset( $token['options'] ) === true ) ) === [ '--page-field-fill', '--page-gradient-1', '--page-gradient-2' ] && array_keys( array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'choice' ) ) === [ '--page-field-fill', '--page-gradient-1', '--page-gradient-2' ]
@@ -235,13 +235,43 @@ check( 'the page has 30 tokens, each with a kind, the words in de_DE and en_US, 
 	&& $page['--page-leading']['min'] === .8 && $page['--page-leading']['max'] === 2.4 && $page['--page-leading']['step'] === .05 && $page['--page-weight-title']['min'] === 100 && $page['--page-weight-text']['max'] === 900 && $page['--page-weight-text']['step'] === 100 );
 check( '...the value of a number of the list is a value of its own grid',
 	array_filter( $page, static fn( array $token ): bool => $token['kind'] === 'number' && \Nino\Components::validValue( $token, $token['value'] ) !== true ) === [] );
-check( 'the four tokens of the fields follow --page-line: field-radius, field-line, field-height and field-fill, a choice among ground, tint, ink and none that is ground, with a label in both languages for each word; the value of a choice is one of its words, and a word outside them is no value',
+check( 'the four tokens of the fields follow --page-line: field-radius, field-line, field-height and field-fill, a choice among ground, tint, ink and none that is ground, with the path of a label for each word; the value of a choice is one of its words, and a word outside them is no value',
 	array_slice( array_keys( $page ), 14, 6 ) === [ '--page-radius', '--page-line', '--page-field-radius', '--page-field-line', '--page-field-height', '--page-field-fill' ]
 	&& $page['--page-field-radius']['value'] === 'var(--page-radius)' && $page['--page-field-line']['value'] === 'var(--page-line)' && $page['--page-field-height']['value'] === '2.75rem'
 	&& array_keys( $page['--page-field-fill']['options'] ) === [ 'ground', 'tint', 'ink', 'none' ] && $page['--page-field-fill']['value'] === 'ground'
-	&& array_filter( $page['--page-field-fill']['options'], static fn( array $label ): bool => array_keys( $label ) !== [ 'de_DE', 'en_US' ] || trim( implode( '', $label ) ) === '' ) === []
+	&& array_filter( $page['--page-field-fill']['options'], static fn( mixed $label ): bool => is_string( $label ) === false || \Nino\Components::isPageLabel( $label ) === false ) === []
 	&& \Nino\Components::validValue( $page['--page-field-fill'], 'tint' ) === true && \Nino\Components::validValue( $page['--page-field-fill'], 'line' ) === false
 	&& \Nino\Components::written( $page['--page-field-fill'], 'ink' ) === 'ink' && \Nino\Components::validValue( $page['--page-field-radius'], '2rem' ) === true && \Nino\Components::written( $page['--page-field-radius'], '150%' ) === 'calc( ( var(--page-radius) ) * 1.5 )' );
+
+$text = [ 'de_DE' => (array) include __DIR__. '/../_admin/text/de_DE.php', 'en_US' => (array) include __DIR__. '/../_admin/text/en_US.php' ];
+$paths = [];
+
+foreach( $page as $token ) {
+	$paths[] = $token['label'];
+
+	foreach( $token['options'] ?? [] as $path )
+		$paths[] = $path;
+}
+
+check( 'every label of a token of the page and of its options is a text of the workbench, in de_DE and en_US, not empty and different in the two languages',
+	count( $paths ) > 30 && array_filter( $paths, static fn( mixed $path ): bool => is_string( $path ) === false || in_array( '', [ trim( (string) ( $text['de_DE']['[['. $path. ']]'] ?? '' ) ), trim( (string) ( $text['en_US']['[['. $path. ']]'] ?? '' ) ) ], true )
+		|| $text['de_DE']['[['. $path. ']]'] === $text['en_US']['[['. $path. ']]'] ) === []
+	&& count( array_unique( array_filter( $paths, static fn( mixed $path ): bool => is_string( $path ) === true && str_starts_with( $path, \Nino\Components::PAGE_TEXT ) ) ) ) === count( array_filter( $paths, static fn( mixed $path ): bool => is_string( $path ) === true && str_starts_with( $path, \Nino\Components::PAGE_TEXT ) ) ) );
+check( '...a path is read from the file of the kernel in the language asked for, else in en_US, and a path with no text there is no word: \'\', never the path',
+	\Nino\Components::pageLabel( $page['--page-leading']['label'], 'de_DE' ) === $text['de_DE']['[['. $page['--page-leading']['label']. ']]']
+	&& \Nino\Components::pageLabel( $page['--page-leading']['label'], 'en_US' ) === $text['en_US']['[['. $page['--page-leading']['label']. ']]']
+	&& \Nino\Components::pageLabel( $page['--page-leading']['label'], 'xx_XX' ) === $text['en_US']['[['. $page['--page-leading']['label']. ']]']
+	&& \Nino\Components::pageLabel( $page['--page-leading']['label'], '../text/de_DE' ) === $text['en_US']['[['. $page['--page-leading']['label']. ']]']
+	&& \Nino\Components::pageLabel( \Nino\Components::PAGE_TEXT. 'no-such-word', 'de_DE' ) === '' && \Nino\Components::pageLabel( \Nino\Components::PAGE_TEXT. 'no-such-word', 'xx_XX' ) === ''
+	&& \Nino\Components::pageLabel( $page['--page-gradient-1']['options']['none'], 'de_DE' ) === $text['de_DE']['[['. $page['--page-gradient-1']['options']['none']. ']]'] );
+check( '...\\Nino\\Features::localized() reads a string that starts with exactly that path (and the two words of a switch) as such a path, and leaves every other string and every map as it is',
+	\Nino\Features::localized( $page['--page-radius']['label'], 'de_DE' ) === $text['de_DE']['[['. $page['--page-radius']['label']. ']]']
+	&& \Nino\Features::localized( $page['--page-radius']['label'], 'xx_XX' ) === $text['en_US']['[['. $page['--page-radius']['label']. ']]']
+	&& \Nino\Features::localized( \Nino\Components::PAGE_TEXT. 'no-such-word', 'de_DE' ) === ''
+	&& \Nino\Features::localized( $page['--page-gradient-2']['options']['initial'], 'de_DE' ) !== $page['--page-gradient-2']['options']['initial']
+	&& \Nino\Features::localized( '/_admin/common/pages/radius', 'de_DE' ) === '/_admin/common/pages/radius' && \Nino\Features::localized( rtrim( \Nino\Components::PAGE_TEXT, '/' ), 'de_DE' ) === '/_admin/common/page'
+	&& \Nino\Features::localized( '/_admin/common/label/on/x', 'de_DE' ) === '/_admin/common/label/on/x' && \Nino\Features::localized( ' '. $page['--page-radius']['label'], 'de_DE' ) === ' '. $page['--page-radius']['label']
+	&& \Nino\Features::localized( 'A label', 'de_DE' ) === 'A label' && \Nino\Features::localized( [ 'de_DE' => 'Ein Wort', 'en_US' => 'A word' ], 'en_US' ) === 'A word' );
 
 check( 'a share of a space or a text of the page has the factor of the brand once: calc( ( <value> ) * <N / 100> * var(--brand-scale-space or text) )',
 	\Nino\Components::written( $page['--page-space-1'], '150%' ) === 'calc( ( .25rem ) * 1.5 * var(--brand-scale-space) )'

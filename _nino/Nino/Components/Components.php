@@ -170,51 +170,56 @@ namespace Nino {
 		// this selector as well. :where() gives it no weight of its own
 		public const string GROUNDED = ':where( [class*="--ground-"] )';
 
-		// The tokens of the page - the first :root rule of Nino.css - by name: the kind, the words, and the value Nino.css gives the token before
+		// The texts of the workbench a label of a token of the page names: the labels and the options of PAGE are paths that start with this, except the two words of a switch,
+		// which are the paths PAGE_SWITCH. \Nino\Features::localized() reads such a path through pageLabel()
+		public const string PAGE_TEXT = '/_admin/common/page/';
+		public const array PAGE_SWITCH = [ '/_admin/common/label/on', '/_admin/common/label/off' ];
+
+		// The tokens of the page - the first :root rule of Nino.css - by name: the kind, the label - a path of the texts of the workbench, in _admin/text/<locale>.php, see PAGE_TEXT - and the value Nino.css gives the token before
 		// the factor of the brand (--brand-scale-text, --brand-scale-space) is put on it. A token cannot be worked out of itself, so that the
 		// value is held here, and written() writes it out. Space 2 to 6 are no tokens: Nino.css works them out of space 1 and the multiplier
-		// --page-space-spread. A token of the kind choice (--page-field-fill) has 'options', its words to a label: a word is no CSS value, so that a part reads it with a style query. A suite holds Nino.css and this list to each other.
+		// --page-space-spread. A token of the kind choice (--page-field-fill) has 'options', its words to a path of the texts of the workbench: a word is no CSS value, so that a part reads it with a style query. A suite holds Nino.css and this list to each other.
 		// The two gradients of the page are the custom properties --page-gradient-<n>, which Nino.css works out of the angle and the two stops, three numbers with no unit,
 		// and of the colours of the brand. A theme sets those three and a switch. An entry says 'token' where the custom property it sets is not its key: the switch of a gradient
 		// is the entry --page-gradient-<n> (its name as a token of a theme is page.gradient-<n>) and sets --page-gradient-<n>-off, initial for on and none for off, never the
 		// gradient itself, so that a no of the theme is a word and no value that could be wrong
 		// and says 'beside' for the writing on the gradient, --page-gradient-<n>-on, which Nino.css sets to the writing of the brand and which siblings() sets to initial where the switch is off
 		public const array PAGE = [
-			'--page-size'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Schriftgröße der Seite', 'en_US' => 'Size of the page' ], 'value' => '100%' ],
-			'--page-width'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Breite der Seite', 'en_US' => 'Width of the page' ], 'value' => '72rem' ],
-			'--page-gutter'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Rand der Seite', 'en_US' => 'Gutter of the page' ], 'value' => 'var(--page-space-3)' ],
-			'--page-space-1'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand 1', 'en_US' => 'Space 1' ], 'value' => '.25rem' ],
-			'--page-space-spread'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Multiplikator', 'en_US' => 'Multiplier' ], 'value' => '1', 'min' => .25, 'max' => 2, 'step' => .05 ],
-			'--page-text-1'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 1', 'en_US' => 'Text size 1' ], 'value' => '.875rem' ],
-			'--page-text-2'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 2', 'en_US' => 'Text size 2' ], 'value' => '1rem' ],
-			'--page-text-3'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 3', 'en_US' => 'Text size 3' ], 'value' => '1.125rem' ],
-			'--page-text-4'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 4', 'en_US' => 'Text size 4' ], 'value' => '1.375rem' ],
-			'--page-text-5'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 5', 'en_US' => 'Text size 5' ], 'value' => 'clamp( 1.6rem, 1.25rem + 1.6vw, 2.25rem )' ],
-			'--page-text-6'	=> [ 'kind' => 'text', 'label' => [ 'de_DE' => 'Textgröße 6', 'en_US' => 'Text size 6' ], 'value' => 'clamp( 2rem, 1.3rem + 3.2vw, 3.5rem )' ],
-			'--page-leading'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Zeilenhöhe', 'en_US' => 'Line height' ], 'value' => '1.6', 'min' => .8, 'max' => 2.4, 'step' => .05 ],
-			'--page-weight-title'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Schriftgewicht der Titel', 'en_US' => 'Weight of titles' ], 'value' => '700', 'min' => 100, 'max' => 900, 'step' => 100 ],
-			'--page-weight-text'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Schriftgewicht des Textes', 'en_US' => 'Weight of text' ], 'value' => '400', 'min' => 100, 'max' => 900, 'step' => 100 ],
-			'--page-radius'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Rundung', 'en_US' => 'Corner radius' ], 'value' => '.375rem' ],
-			'--page-line'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Linienstärke', 'en_US' => 'Line width' ], 'value' => '1px' ],
-			'--page-field-radius'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Rundung der Felder', 'en_US' => 'Corner radius of fields' ], 'value' => 'var(--page-radius)' ],
-			'--page-field-line'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Linienstärke der Felder', 'en_US' => 'Line width of fields' ], 'value' => 'var(--page-line)' ],
+			'--page-size'	=> [ 'kind' => 'length', 'label' => '/_admin/common/page/size', 'value' => '100%' ],
+			'--page-width'	=> [ 'kind' => 'length', 'label' => '/_admin/common/page/width', 'value' => '72rem' ],
+			'--page-gutter'	=> [ 'kind' => 'space', 'label' => '/_admin/common/page/gutter', 'value' => 'var(--page-space-3)' ],
+			'--page-space-1'	=> [ 'kind' => 'space', 'label' => '/_admin/common/page/space-1', 'value' => '.25rem' ],
+			'--page-space-spread'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/space-spread', 'value' => '1', 'min' => .25, 'max' => 2, 'step' => .05 ],
+			'--page-text-1'	=> [ 'kind' => 'text', 'label' => '/_admin/common/page/text-1', 'value' => '.875rem' ],
+			'--page-text-2'	=> [ 'kind' => 'text', 'label' => '/_admin/common/page/text-2', 'value' => '1rem' ],
+			'--page-text-3'	=> [ 'kind' => 'text', 'label' => '/_admin/common/page/text-3', 'value' => '1.125rem' ],
+			'--page-text-4'	=> [ 'kind' => 'text', 'label' => '/_admin/common/page/text-4', 'value' => '1.375rem' ],
+			'--page-text-5'	=> [ 'kind' => 'text', 'label' => '/_admin/common/page/text-5', 'value' => 'clamp( 1.6rem, 1.25rem + 1.6vw, 2.25rem )' ],
+			'--page-text-6'	=> [ 'kind' => 'text', 'label' => '/_admin/common/page/text-6', 'value' => 'clamp( 2rem, 1.3rem + 3.2vw, 3.5rem )' ],
+			'--page-leading'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/leading', 'value' => '1.6', 'min' => .8, 'max' => 2.4, 'step' => .05 ],
+			'--page-weight-title'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/weight-title', 'value' => '700', 'min' => 100, 'max' => 900, 'step' => 100 ],
+			'--page-weight-text'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/weight-text', 'value' => '400', 'min' => 100, 'max' => 900, 'step' => 100 ],
+			'--page-radius'	=> [ 'kind' => 'length', 'label' => '/_admin/common/page/radius', 'value' => '.375rem' ],
+			'--page-line'	=> [ 'kind' => 'length', 'label' => '/_admin/common/page/line', 'value' => '1px' ],
+			'--page-field-radius'	=> [ 'kind' => 'length', 'label' => '/_admin/common/page/field-radius', 'value' => 'var(--page-radius)' ],
+			'--page-field-line'	=> [ 'kind' => 'length', 'label' => '/_admin/common/page/field-line', 'value' => 'var(--page-line)' ],
 			// A field smaller than 2.75rem misses the target size for a finger and for the keyboard; validValue() has no lower bound for a length, so every field reads max( 2.75rem, var(--page-field-height) )
-			'--page-field-height'	=> [ 'kind' => 'length', 'label' => [ 'de_DE' => 'Mindesthöhe der Felder', 'en_US' => 'Minimum height of fields' ], 'value' => '2.75rem' ],
-			'--page-field-fill'	=> [ 'kind' => 'choice', 'label' => [ 'de_DE' => 'Fläche der Felder', 'en_US' => 'Fill of fields' ], 'value' => 'ground', 'options' => [
-				'ground' => [ 'de_DE' => 'Grund', 'en_US' => 'Ground' ], 'tint' => [ 'de_DE' => 'Getönt', 'en_US' => 'Tinted' ],
-				'ink' => [ 'de_DE' => 'Tinte', 'en_US' => 'Ink' ], 'none' => [ 'de_DE' => 'Nur Linie unten', 'en_US' => 'Line below only' ] ] ],
-			'--page-motion'	=> [ 'kind' => 'time', 'label' => [ 'de_DE' => 'Dauer der Bewegung', 'en_US' => 'Duration of motion' ], 'value' => '.15s' ],
-			'--page-scroll-pad'	=> [ 'kind' => 'space', 'label' => [ 'de_DE' => 'Abstand beim Anspringen', 'en_US' => 'Distance kept from the top when jumping to a place' ], 'value' => 'calc( 3rem + 2 * var(--page-space-3) )' ],
-			'--page-gradient-1'	=> [ 'kind' => 'choice', 'token' => '--page-gradient-1-off', 'beside' => [ 'property' => '--page-gradient-1-on', 'on' => 'var(--brand-on-gradient-1)' ], 'label' => [ 'de_DE' => 'Verlauf 1', 'en_US' => 'Gradient 1' ], 'value' => 'initial', 'options' => [
-				'initial' => [ 'de_DE' => 'An', 'en_US' => 'On' ], 'none' => [ 'de_DE' => 'Aus', 'en_US' => 'Off' ] ] ],
-			'--page-gradient-1-angle'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Winkel von Verlauf 1', 'en_US' => 'Angle of gradient 1' ], 'value' => '135', 'min' => 0, 'max' => 360, 'step' => 1 ],
-			'--page-gradient-1-start'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Beginn von Verlauf 1', 'en_US' => 'Start of gradient 1' ], 'value' => '0', 'min' => 0, 'max' => 100, 'step' => 1 ],
-			'--page-gradient-1-end'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Ende von Verlauf 1', 'en_US' => 'End of gradient 1' ], 'value' => '100', 'min' => 0, 'max' => 100, 'step' => 1 ],
-			'--page-gradient-2'	=> [ 'kind' => 'choice', 'token' => '--page-gradient-2-off', 'beside' => [ 'property' => '--page-gradient-2-on', 'on' => 'var(--brand-on-gradient-2)' ], 'label' => [ 'de_DE' => 'Verlauf 2', 'en_US' => 'Gradient 2' ], 'value' => 'initial', 'options' => [
-				'initial' => [ 'de_DE' => 'An', 'en_US' => 'On' ], 'none' => [ 'de_DE' => 'Aus', 'en_US' => 'Off' ] ] ],
-			'--page-gradient-2-angle'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Winkel von Verlauf 2', 'en_US' => 'Angle of gradient 2' ], 'value' => '135', 'min' => 0, 'max' => 360, 'step' => 1 ],
-			'--page-gradient-2-start'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Beginn von Verlauf 2', 'en_US' => 'Start of gradient 2' ], 'value' => '0', 'min' => 0, 'max' => 100, 'step' => 1 ],
-			'--page-gradient-2-end'	=> [ 'kind' => 'number', 'label' => [ 'de_DE' => 'Ende von Verlauf 2', 'en_US' => 'End of gradient 2' ], 'value' => '100', 'min' => 0, 'max' => 100, 'step' => 1 ],
+			'--page-field-height'	=> [ 'kind' => 'length', 'label' => '/_admin/common/page/field-height', 'value' => '2.75rem' ],
+			'--page-field-fill'	=> [ 'kind' => 'choice', 'label' => '/_admin/common/page/field-fill', 'value' => 'ground', 'options' => [
+				'ground' => '/_admin/common/page/field-fill/ground', 'tint' => '/_admin/common/page/field-fill/tint',
+				'ink' => '/_admin/common/page/field-fill/ink', 'none' => '/_admin/common/page/field-fill/none' ] ],
+			'--page-motion'	=> [ 'kind' => 'time', 'label' => '/_admin/common/page/motion', 'value' => '.15s' ],
+			'--page-scroll-pad'	=> [ 'kind' => 'space', 'label' => '/_admin/common/page/scroll-pad', 'value' => 'calc( 3rem + 2 * var(--page-space-3) )' ],
+			'--page-gradient-1'	=> [ 'kind' => 'choice', 'token' => '--page-gradient-1-off', 'beside' => [ 'property' => '--page-gradient-1-on', 'on' => 'var(--brand-on-gradient-1)' ], 'label' => '/_admin/common/page/gradient-1', 'value' => 'initial', 'options' => [
+				'initial' => '/_admin/common/label/on', 'none' => '/_admin/common/label/off' ] ],
+			'--page-gradient-1-angle'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/gradient-1-angle', 'value' => '135', 'min' => 0, 'max' => 360, 'step' => 1 ],
+			'--page-gradient-1-start'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/gradient-1-start', 'value' => '0', 'min' => 0, 'max' => 100, 'step' => 1 ],
+			'--page-gradient-1-end'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/gradient-1-end', 'value' => '100', 'min' => 0, 'max' => 100, 'step' => 1 ],
+			'--page-gradient-2'	=> [ 'kind' => 'choice', 'token' => '--page-gradient-2-off', 'beside' => [ 'property' => '--page-gradient-2-on', 'on' => 'var(--brand-on-gradient-2)' ], 'label' => '/_admin/common/page/gradient-2', 'value' => 'initial', 'options' => [
+				'initial' => '/_admin/common/label/on', 'none' => '/_admin/common/label/off' ] ],
+			'--page-gradient-2-angle'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/gradient-2-angle', 'value' => '135', 'min' => 0, 'max' => 360, 'step' => 1 ],
+			'--page-gradient-2-start'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/gradient-2-start', 'value' => '0', 'min' => 0, 'max' => 100, 'step' => 1 ],
+			'--page-gradient-2-end'	=> [ 'kind' => 'number', 'label' => '/_admin/common/page/gradient-2-end', 'value' => '100', 'min' => 0, 'max' => 100, 'step' => 1 ],
 		];
 
 		// The tokens of the page a feature names in its manifest under 'page', see page(): at most PAGE_MAX of one feature; the kinds they may have (a colour, a font and a
@@ -828,8 +833,55 @@ namespace Nino {
 		}
 
 		/**
+		 *	Whether a label of a token of the page is a path of the texts of the workbench, to be read by pageLabel(): a path that starts with PAGE_TEXT, or one of the two words
+		 *	of a switch (PAGE_SWITCH). Nothing else is: a text of a feature stays what it is
+		 *
+		 *	@param		string		$value				A label or the label of an option
+		 *
+		 *	@return 	bool
+		 */
+		public static function isPageLabel( string $value ): bool {
+			return str_starts_with( $value, self::PAGE_TEXT ) === true || in_array( $value, self::PAGE_SWITCH, true ) === true;
+		}
+
+		/**
+		 *	The words of a label of PAGE, a path of the texts of the workbench, in a language: read from the file _admin/text/<locale>.php of the kernel itself, and from
+		 *	en_US.php where that file has no such text. The file is read where it lies and not through the virtual path of the workbench's texts, which points elsewhere in a
+		 *	sandbox (measured: the theme lab suite). A path without a text in either answers '' and never the path: a path is no word
+		 *	for a person
+		 *
+		 *	@param		string		$path					A label for which isPageLabel() holds
+		 *	@param		string		$locale				The language of the workbench
+		 *
+		 *	@return 	string
+		 */
+		public static function pageLabel( string $path, string $locale ): string {
+
+			static $words = [];
+
+			if( self::isPageLabel( $path ) === false )
+				return '';
+
+			foreach( [ $locale, 'en_US' ] as $try ) {
+
+				if( preg_match( '/^[a-z]{2,3}_[A-Z]{2}$/D', $try ) !== 1 )
+					continue;
+
+				$file = dirname( __DIR__, 3 ). '/_admin/text/'. $try. '.php';
+				$words[$try] ??= is_file( $file ) === true ? (array) require $file : [];
+
+				if( is_string( $words[$try]['[['. $path. ']]'] ?? null ) === true )
+					return $words[$try]['[['. $path. ']]'];
+			}
+
+			return '';
+		}
+
+		/**
 		 *	The tokens of the page: PAGE, and behind it the tokens the features that are on have brought, as \Nino\Features::registerPage() read them at the boot, each with
-		 *	the key of its feature under 'feature'. The entries have the shape of the entries of PAGE, so that written() and validValue() take them as they take those
+		 *	the key of its feature under 'feature'. The entries have the shape of the entries of PAGE, so that written() and validValue() take them as they take those. The
+		 *	label of an entry of PAGE is a path of the texts of the workbench (PAGE_TEXT), that of an entry of a feature a text or a locale => text map: \Nino\Features::localized()
+		 *	reads both
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *

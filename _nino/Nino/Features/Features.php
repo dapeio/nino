@@ -1871,7 +1871,8 @@ namespace Nino {
 		 *	names of features that are not active, whose fills are therefore
 		 *	not loaded, so the words travel in the manifest itself
 		 *
-		 *	@param		mixed			$value				String, or locale => string
+		 *	@param		mixed			$value				String, or locale => string; a string that is a path of the texts of the workbench for a label of the page
+		 *																			(\Nino\Components::isPageLabel()) is read from there: the words of that path in $locale, else en_US, else ''
 		 *	@param		string		$locale				The locale wanted
 		 *
 		 *	@return 	string									That locale's string, else en_US, else the first, else ''
@@ -1879,7 +1880,7 @@ namespace Nino {
 		public static function localized( mixed $value, string $locale ): string {
 
 			if( is_string( $value ) === true )
-				return $value;
+				return \Nino\Components::isPageLabel( $value ) === true ? \Nino\Components::pageLabel( $value, $locale ) : $value;
 
 			if( is_array( $value ) === false )
 				return '';

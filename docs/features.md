@@ -235,7 +235,9 @@ While the feature is on, `\Nino\Features::registerPage()` puts its tokens into t
 `\Nino\Components::page( $appData )` answers them behind the tokens of the kernel: `\Nino\Components::PAGE`
 and then, in the order of `\Nino\Features::ordered()` and of each manifest, one entry for each token, with the
 key `--page-<key>-<name>` and the shape of an entry of `PAGE` (`kind`, `label`, `value`, the keys of its kind) and
-`feature`, the key of the feature. `\Nino\Components::written()` and `validValue()` take such an entry as they take one
+`feature`, the key of the feature. The `label` of an entry of `PAGE` is no text but a path of the texts of the workbench (`/_admin/common/page/<name>`,
+and `/_admin/common/page/<name>/<word>` for the word of an option, in `_admin/text/<locale>.php`); the `label` of an entry of a feature is a text or a map as
+above. `\Nino\Features::localized()` reads both, so that a tool that shows the labels asks it for each. `\Nino\Components::written()` and `validValue()` take such an entry as they take one
 of `PAGE`. A feature that is off or removed has none, and without a feature that names a page `page()` is `PAGE`.
 The kernel writes the defaults itself: `\Nino\Components::pageRule()` is one `:root` rule with the `value` of
 each token, which the style bundle carries in the layer `nino.components` (as the colour tokens under the grounds are),
