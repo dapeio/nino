@@ -605,6 +605,10 @@ check( 'mod: ...inside an axis in the order of its words, and a word written twi
 	$draw( '[section-wrap mod="dense  dense"][/section-wrap]' ) === '<section class="section-wrap section-wrap--mod-dense"></section>' && $draw( "[section-wrap mod=\"pill\tcaps\"][/section-wrap]" ) === '<section class="section-wrap section-wrap--mod-pill section-wrap--mod-caps"></section>' );
 check( 'mod: a word of an axis a call names twice is drawn for neither, and the words of the other axes are drawn; a word nobody knows and a word the component has not fall away without a word',
 	$draw( '[section-wrap mod="airy dense caps nope accent"][/section-wrap]' ) === '<section class="section-wrap section-wrap--mod-caps"></section>' && $draw( '[section-wrap mod="airy small"][/section-wrap]' ) === '<section class="section-wrap section-wrap--mod-airy"></section>' );
+$modHooked( [ 'bold', 'caps', 'pill' ] );
+check( 'mod: a weight and caps are two axes and both are drawn, the weight behind caps, which sets a weight of its own',
+	$draw( '[section-wrap mod="bold caps"][/section-wrap]' ) === '<section class="section-wrap section-wrap--mod-caps section-wrap--mod-bold"></section>' );
+$modHooked( [ 'shadow', 'dense', 'caps', 'pill', 'airy' ] );
 check( 'mod: a call without a mod, with an empty one and with a bare one draws what it draws where the component has additions - none of them', $draw( '[section-wrap][/section-wrap][section-wrap mod=""][/section-wrap][section-wrap mod][/section-wrap]' ) === str_repeat( '<section class="section-wrap"></section>', 3 ) );
 check( 'mod: a word of the answer of a component is the word of that component alone', $draw( '[g-plate mod="caps dense"][g-plate look="pale" mod="caps"]' ) === '<i class="g-plate g-plate--mod-caps" data-g="base"></i><i class="g-plate g-plate--look-pale g-plate--mod-caps" data-g="base"></i>' );
 $looked = \Nino\Components::looks( $appData, 'section-wrap' );

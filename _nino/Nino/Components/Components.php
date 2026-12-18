@@ -275,14 +275,16 @@ namespace Nino {
 		// only. The drawing writes them in this order. Edge, reveal and scroll hold no word until one goes without CSS.
 		public const array MODS = [
 			'density' => [ 'dense', 'airy', 'slim', 'tall' ],
-			'size' => [ 'small', 'large' ],
-			'corner' => [ 'square', 'round', 'pill' ],
-			'type' => [ 'caps', 'bold', 'light', 'italic' ],
-			'colour' => [ 'accent', 'quiet', 'ink' ],
+			'size' => [ 'small', 'large', 'display', 'lead' ],
+			'corner' => [ 'square', 'round', 'pill', 'circle' ],
+			'type' => [ 'caps', 'italic' ],
+			// After type: caps sets a weight of its own, and a weight beside it has to win (caps bold draws bold)
+			'weight' => [ 'bold', 'light' ],
+			'colour' => [ 'accent', 'quiet', 'ink', 'mono' ],
 			'depth' => [ 'shadow' ],
-			'layout' => [ 'center', 'stacked', 'spread', 'columns' ],
-			'fill' => [ 'dots', 'spotlight' ],
-			'line' => [ 'divider', 'stripe', 'plain' ],
+			'layout' => [ 'center', 'stacked', 'spread', 'columns', 'full', 'reverse' ],
+			'fill' => [ 'dots', 'spotlight', 'gradient-1', 'gradient-2', 'flat' ],
+			'line' => [ 'divider', 'stripe', 'plain', 'line-gradient-1', 'line-gradient-2' ],
 			'edge' => [],
 			'reveal' => [],
 			'scroll' => [],

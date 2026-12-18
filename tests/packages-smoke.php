@@ -1189,7 +1189,7 @@ check( 'mods that is a string, a number or true is refused as file-map, and a co
 $modShape = \Nino\Packages::check( $app, 'theme', $modPart( [ 'crown-wrap' => [ 'sideways' => $modTokens ] ] ) );
 check( 'the sentence of mod names the component and the words of the axes',
 	( $modShape['code'] ?? '' ) === 'mod' && ( $modShape['params'][0] ?? '' ) === 'crown-wrap' && str_contains( (string) ( $modShape['params'][1] ?? '' ), 'caps' ) === true
-	&& str_contains( \Nino\Packages::why( $modShape ), 'mods of "crown-wrap": ' ) === true && str_contains( \Nino\Packages::why( $modShape ), 'caps, bold' ) === true );
+	&& str_contains( \Nino\Packages::why( $modShape ), 'mods of "crown-wrap": ' ) === true && str_contains( \Nino\Packages::why( $modShape ), 'caps, italic' ) === true );
 
 // A look of the schema of a component is a look of it: part.json does not show it, the register does, for a group the project has
 $modSchema = $app;

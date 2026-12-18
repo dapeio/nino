@@ -321,6 +321,7 @@ check( 'mod: a word that is none of the additions is a finding with the word, an
 	$modFound( '[band-wrap mod="nope"][band-row mod="pill dense" /][/band-wrap]' ) === [ '0' => [ 'mod(nope)' ], '0.0' => [ 'mod(pill)', 'mod(dense)' ] ] );
 check( 'mod: two words of one axis are one finding with both words in the order written; the words of the other axes are looked at all the same',
 	$modFound( '[band-wrap mod="airy caps dense pill accent"][band-row mod="square pill" /]' ) === [ '0' => [ 'mod(airy+dense)', 'mod(accent)' ], '0.0' => [ 'mod(square+pill)' ] ] );
+check( 'mod: caps and bold are words of two axes, and a call may name both', $modFound( '[band-wrap][band-row mod="caps bold" /][/band-wrap]' ) === [] );
 check( 'mod: a word written twice is one word', $modFound( '[band-wrap mod="pill pill"]' ) === [] );
 check( 'mod: a component the hook answers no additions for has none, and the code is mod',
 	$modFound( '[band-wrap][band-row][band-col mod="caps" /][/band-row][/band-wrap]' ) === [ '0.0.0' => [ 'mod(caps)' ] ] && \Nino\Components::CODE_MOD === 'mod' );
