@@ -93,6 +93,26 @@ check( 'a text is cleaned as the panel cleans it, by the format the caller names
 	&& $read( 'text/de_DE.php' )['[[/template/page-x/hero/rich]]'] === \Nino\Text::sanitizeValue( $evil, 'inline' ) && str_contains( implode( '', $read( 'text/de_DE.php' ) ), '<script' ) === false
 	&& str_contains( implode( '', $read( 'text/de_DE.php' ) ), '[template' ) === false );
 
+// A < of a plain text that opens no tag is a character of the text, stored as an entity; what opens a tag falls
+$lone = [ 'Kinder <6 Jahre frei, Erwachsene 5 Euro' => 'Kinder &lt;6 Jahre frei, Erwachsene 5 Euro', '<3' => '&lt;3', 'Preis <= 5' => 'Preis &lt;= 5', '1<2 und 3>2' => '1&lt;2 und 3>2', 'a < b' => 'a &lt; b', '<' => '&lt;', '<ä x>y' => '&lt;ä x>y' ];
+$dropped = [ '<b>x</b>' => 'x', '<script>alert(1)</script>y' => 'alert(1)y', 'x" onmouseover="a' => 'x&quot; onmouseover=&quot;a', 'a <x b' => 'a ', '</ x>y' => 'y', '<!-- c -->x' => 'x', '<?php x ?>y' => 'y', '<B>x</B>' => 'x', '<SCRIPT>alert(1)</SCRIPT>y' => 'alert(1)y' ];
+$stored = static function( string $text ) use ( $appData, $read ): string {
+	\Nino\Text::put( $appData, [ '/template/page-lt/hero/lt' => [ 'de_DE' => $text ] ], [], [ '/template/page-lt/hero/lt' => 'plain' ] );
+	return $read( 'text/de_DE.php' )['[[/template/page-lt/hero/lt]]'];
+};
+$loneOk = true;
+foreach( $lone as $typed => $held ) {
+	$loneOk = $loneOk && $stored( $typed ) === $held && $stored( $held ) === $held && \Nino\Text::typed( $held, 'plain' ) === $typed;
+}
+check( 'a < of a plain text that no letter, / , ! or ? follows is stored as &lt;, a second save of the stored text stores it as it is, and the field shows what was typed', $loneOk );
+$goneOk = true;
+foreach( $dropped as $typed => $held ) {
+	$goneOk = $goneOk && $stored( $typed ) === $held;
+}
+check( 'what opens a tag in a plain text falls as before, a quote is an entity', $goneOk );
+check( 'a plain value that holds a raw < and a quote as entities is shown as it was typed', \Nino\Text::typed( 'a < b &quot;c&quot;', 'plain' ) === 'a < b "c"' && \Nino\Text::length( \Nino\Text::typed( 'a < b &quot;c&quot;', 'plain' ), 'plain' ) === 9 );
+check( 'typed() answers a value of any other format as it is stored', \Nino\Text::typed( 'a &lt; b', 'inline' ) === 'a &lt; b' );
+
 // Refused before a file is touched: the whole call
 \Nino\Filesystem::mutate( $appData, '/text/global.php', static fn( array $content ): array => $content + [ '[[/project/company/general/tag]]' => 'Tag' ] );
 $files = [ 'text/de_DE.php', 'text/en_US.php', 'text/global.php', 'text/meta.php' ];

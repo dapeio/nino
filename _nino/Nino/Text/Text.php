@@ -24,6 +24,9 @@ namespace Nino {
 		private const int MAXLENGTH_BUFFER = 150;
 		private const int HARD_MAXLENGTH 	= 20000;
 
+		// A < of a plain text that opens no tag: the browser reads < + a letter, / , ! or ? as markup and every other < as text
+		private const string LONE_LT = '/<(?![A-Za-z\/!?])/';
+
 		// How many times as long as its stored form a text may be sent to the editors' save: see saveBatch()
 		private const int SANITIZED_REACH 	= 12;
 
@@ -357,11 +360,12 @@ namespace Nino {
 		}
 
 		/**
-		 *	The text of a stored value as a person typed it: a plain text is stored with its quotes and brackets as entities
-		 *	(see sanitizeValue()), and those four entities - &quot;, &#039;, &#91; and &#93; - are written back as the
-		 *	characters they stand for. Only where the stored value is what sanitizeValue() makes of the decoded text: a value
-		 *	that would be stored differently (a shortcode written out as entities, a value somebody put in the file by hand
-		 *	with a tag in it) is answered as it is stored. Every other format is answered as it is stored
+		 *	The text of a stored value as a person typed it: a plain text is stored with its quotes, brackets and a < that
+		 *	opens no tag as entities (see sanitizeValue()), and those five entities - &quot;, &#039;, &#91;, &#93; and &lt; -
+		 *	are written back as the characters they stand for. Only where the stored value is what sanitizeValue() makes of
+		 *	the decoded text, a < of the stored value that opens no tag read as the entity: a value that would be stored
+		 *	differently (a shortcode written out as entities, a value somebody put in the file by hand with a tag in it)
+		 *	is answered as it is stored. Every other format is answered as it is stored
 		 *
 		 *	@param		string		$stored				The value as it is stored
 		 *	@param		string		$format				plain, inline, lines or blocks
@@ -373,9 +377,10 @@ namespace Nino {
 			if( $format !== 'plain' )
 				return $stored;
 
-			$typed = str_replace( [ '&quot;', '&#039;', '&#91;', '&#93;' ], [ '"', "'", '[', ']' ], $stored );
+			$typed = str_replace( [ '&quot;', '&#039;', '&#91;', '&#93;', '&lt;' ], [ '"', "'", '[', ']', '<' ], $stored );
 
-			return self::sanitizeValue( $typed, 'plain' ) === $stored ? $typed : $stored;
+			// A value that holds a raw < (a file written by hand, an old value) is compared with that < read as the entity
+			return self::sanitizeValue( $typed, 'plain' ) === preg_replace( self::LONE_LT, '&lt;', $stored ) ? $typed : $stored;
 		}
 
 		// How many characters of a value a person sees: the tags are not
@@ -1123,7 +1128,7 @@ namespace Nino {
 		 *	@param		string		$value				What was typed, imported or sent
 		 *	@param		bool|string	$format				plain, inline, lines or blocks; true is 'inline', false 'plain'
 		 *
-		 *	@return 	string							The value as it may be stored: cut at the hard byte limit, its markup reduced to what the format keeps, every bracket but those of a fill written as an entity
+		 *	@return 	string							The value as it may be stored: cut at the hard byte limit, its markup reduced to what the format keeps, every bracket but those of a fill written as an entity, in a plain text a < that opens no tag as &lt;
 		 */
 		public static function sanitizeValue( string $value, bool|string $format ): string {
 			return self::_sanitize( $value, $format, self::HARD_MAXLENGTH );
@@ -1174,6 +1179,17 @@ namespace Nino {
 			// value re-saved from the editor would gain a round of escaping on
 			// every pass. Neither entity below contains a quote, so this stays
 			// idempotent.
+			// A < is the one character strip_tags() reads as markup where no
+			// markup is meant: it takes everything from a < up to the next > or
+			// the end of the text ('Kinder <6 Jahre frei' is 'Kinder '), and
+			// stops only at a < that a white-space character of the C locale
+			// follows (measured with PHP 8.3). A < that no ASCII letter, / , !
+			// or ? follows opens no tag in a browser either, so it is written
+			// as &lt; before strip_tags() runs, which shows as the character in
+			// text and in an attribute alike and, holding no quote and no
+			// <, leaves a second save the same value. What looks like a tag
+			// falls as it did.
+			$value = (string) preg_replace( self::LONE_LT, '&lt;', $value );
 			return self::_neutralizeShortcodes( str_replace( [ '"', "'" ], [ '&quot;', '&#039;' ], strip_tags( $value ) ) );
 		}
 
