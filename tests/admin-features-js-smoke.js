@@ -241,7 +241,7 @@ const APPLICATIONS = [
 ];
 
 // The configured catalogue url, as features/list names it under catalogueUrl
-const CATALOGUE_URL = 'https://catalogue.getnino.dev/catalogue.json';
+const CATALOGUE_URL = 'https://features.getnino.de/catalogue.json';
 
 const CACHE = { fetched : '2026-09-07 12:00', offers : OFFERS, applications : APPLICATIONS };
 

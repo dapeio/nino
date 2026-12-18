@@ -13,7 +13,7 @@ namespace Nino {
 	/**
 	 *	Nino							A compact filesystembased php framework
 	 *	Catalogue					Where features and themes come from when they are not copied by hand: a catalogue.json that
-	 *										getnino.dev (or a catalogue of your own, see '/nino/catalogue/url') publishes beside the archives it lists, and a
+	 *										features.getnino.de (or a catalogue of your own, see '/nino/catalogue/url') publishes beside the archives it lists, and a
 	 *										detached signature catalogue.json.sig over its exact bytes. A panel loads it when asked - never on its own -,
 	 *										offers what fits the running kernel, and installs an archive: downloaded, checked against the sha256 the signed
 	 *										catalogue names, read in memory by \Nino\Archive, checked by \Nino\Packages and put in place by it.
@@ -70,7 +70,7 @@ namespace Nino {
 
 		// Where Nino's own catalogue is published. '' under '/nino/catalogue/url'
 		// switches the catalogue off altogether
-		public const string DEFAULT_URL = 'https://catalogue.getnino.dev/catalogue.json';
+		public const string DEFAULT_URL = 'https://features.getnino.de/catalogue.json';
 
 		// The public half of the key Nino's catalogue is signed with, PEM.
 		// An empty '/nino/catalogue/key' falls back to this one, so an

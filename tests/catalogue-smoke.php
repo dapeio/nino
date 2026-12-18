@@ -291,7 +291,7 @@ echo "\n";
 echo "Catalogue::url / key - configuration\n";
 
 $config = $appData;
-check( 'the default url is Nino\'s catalogue', \Nino\Catalogue::url( $config ) === \Nino\Catalogue::DEFAULT_URL && \Nino\Catalogue::url( $config ) === 'https://catalogue.getnino.dev/catalogue.json' );
+check( 'the default url is Nino\'s catalogue', \Nino\Catalogue::url( $config ) === \Nino\Catalogue::DEFAULT_URL && \Nino\Catalogue::url( $config ) === 'https://features.getnino.de/catalogue.json' );
 $config['/nino/catalogue/url'] = 'https://example.org/own/catalogue.json';
 check( 'a catalogue of your own replaces it', \Nino\Catalogue::url( $config ) === 'https://example.org/own/catalogue.json' );
 $config['/nino/catalogue/url'] = '';
