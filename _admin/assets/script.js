@@ -376,6 +376,22 @@
 			},
 
 			/**
+			 *	Go to a screen and a state of it the way the address bar does: the address is written into the location, so that the
+			 *	browser's own change of it is what the shell answers - the panel or the tab is shown, and a form that holds unsaved input
+			 *	asks first (see Nino.admin.dirty.guard()). The address is the one href() makes. go() and set() are for a panel that tells
+			 *	the address of the screen it is on (they write nothing for another panel), this is for a place that takes the person
+			 *	elsewhere - the palette
+			 *
+			 *	@param		{string}	screen				The uri of the panel, or of its tab
+			 *	@param		{Array}		[parts]				Words and keys
+			 *
+			 *	@return		void
+			 */
+			open : function( screen, parts ) {
+				wn.location.hash = Nino.admin.router.href( screen, parts );
+			},
+
+			/**
 			 *	Write #panel/part/part/... into the address: replacing the entry
 			 *	the browser is on - or adding one, when the shell flagged the
 			 *	switch in progress as the person's own move (the one-shot _push)
@@ -490,6 +506,8 @@
 
 				router._index = index;
 				router._settled = index;
+
+				Nino.admin.palette.visit( push !== true );
 			},
 
 			/**
@@ -3009,6 +3027,920 @@
 		},
 
 		/**
+		 *	The command palette: Ctrl+K (Cmd+K on a Mac) opens a dialog with a field and a list in groups, which opens an area of the
+		 *	workbench, does an action of the view that is on screen or of the shell, or goes back to an address visited in this session.
+		 *	The field filters every group at once, without regard to case, umlauts and accents, and marks what it found.
+		 *
+		 *	A group is a source: palette.source( name, label, fn ). The shell registers three - "Recently visited", "Actions", "Areas" -
+		 *	in this order, and the groups stand in the order of their sources. fn( query ) answers the entries of the group as
+		 *	[ { label, context, run } ] - label and context are text, never markup, run() is called once the palette is closed and the focus is
+		 *	back where it was. query is the text of the field, trimmed, '' for none: a group that shows only for a search answers [] for it
+		 *	(the areas), a source that has many entries narrows them by it. An entry whose words (label and context) do not hold every word
+		 *	of the query is left out by the palette itself. A panel that offers an action from everywhere registers it so, from its own script,
+		 *	which loads after this one
+		 *
+		 *	It reads what the page holds - the links of the rail, the tabs, the buttons of the bars - and asks no server, so that what the
+		 *	account may not see is not in it. It opens nothing but by the ways a person has: an area by the link of the rail, a tab and an
+		 *	address of the list of the recent ones by Nino.admin.router.open(), an action by the click of its button - so that the question
+		 *	about unsaved input, a disabled button and the state of a button that is working are the ones of the screen itself
+		 */
+		palette : {
+
+			// The addresses that are kept: the one that is open is left out of the list, so one more is kept than is shown
+			RECENT : 8,
+
+			// The words of a query that are read: a longer query is cut, so that a text pasted into the field costs nothing
+			WORDS : 8,
+
+			// The key of the list of recent addresses in the sessionStorage, with the account behind it: a sign-in of another account in the same tab finds none
+			STORAGE_KEY : 'nino-admin-recent:',
+
+			// The groups: { name, label, fn }, in the order they stand in
+			_sources : [],
+
+			// The handle of the dialog while the palette is open
+			_handle : null,
+
+			// The lists of recent addresses where the browser has no sessionStorage: key => list
+			_memory : {},
+
+			/**
+			 *	Offer a group to the palette, or replace the one of that name
+			 *
+			 *	@param		{string}				name		What the group is called in the code, short
+			 *	@param		{string|Function}	label		The name of the group, text - or a function that answers it, for a word that is not known where the script is loaded
+			 *	@param		{Function}			fn			fn( query ) answers [ { label, context, run } ]
+			 *
+			 *	@return		void
+			 */
+			source : function( name, label, fn ) {
+
+				if( typeof name !== 'string' || name === '' || typeof fn !== 'function' || ( typeof label !== 'string' && typeof label !== 'function' ) )
+					throw new TypeError( 'a source of the palette has a name, a label and a function' );
+
+				const sources = Nino.admin.palette._sources;
+				const held = { name : name, label : label, fn : fn };
+				const at = sources.findIndex( function( source ) { return source.name === name } );
+
+				if( at === -1 )
+					sources.push( held );
+				else
+					sources[at] = held;
+			},
+
+			/**
+			 *	A text as the filter compares it: one character after the other, taken apart (NFD), without the marks that were
+			 *	put on (U+0300 to U+036F), in lower case, the sharp s as ss. Every character of the result says which characters of
+			 *	the text it came from, so that a place found in the one is a place in the other
+			 *
+			 *	@param		{string}	text
+			 *
+			 *	@return		{Object}				{ text, from, to } - from[i] and to[i] the start and the end of the character of the original that made character i
+			 */
+			fold : function( text ) {
+
+				const original = String( text ?? '' );
+				const from = [];
+				const to = [];
+				let folded = '';
+				let at = 0;
+
+				for( const character of original ) {
+
+					const next = at + character.length;
+					// The marks are taken off a second time: the lower case of a capital can bring one (I with a dot above gives i and U+0307)
+					const part = character.normalize('NFD').replace( /[\u0300-\u036f]/g, '' ).toLowerCase().replace( /[\u0300-\u036f]/g, '' ).replace( /\u00df/g, 'ss' );
+
+					for( let i = 0; i < part.length; i++ ) {
+						from.push( at );
+						to.push( next );
+					}
+
+					folded += part;
+					at = next;
+				}
+
+				return { text : folded, from : from, to : to };
+			},
+
+			/**
+			 *	The words of a query, folded: the words that are separated by white space, no more than WORDS of them
+			 *
+			 *	@param		{string}	query
+			 *
+			 *	@return		{Array<string>}
+			 */
+			words : function( query ) {
+				return Nino.admin.palette.fold( query ).text.split( /\s+/ ).filter( function( word ) { return word !== '' } ).slice( 0, Nino.admin.palette.WORDS );
+			},
+
+			/**
+			 *	Where a folded word stands in a folded text: the first place at the start of a word of the text, else the first place
+			 *
+			 *	@param		{Object}	folded		fold() of the text
+			 *	@param		{string}	word			A word of words()
+			 *
+			 *	@return		{Object|null}				{ from, to, initial } in the original text, null where the word is not in it
+			 */
+			_locate : function( folded, word ) {
+
+				let found = null;
+				let at = folded.text.indexOf( word );
+
+				while( at !== -1 ) {
+
+					const initial = at === 0 || /[\p{L}\p{N}]/u.test( folded.text.charAt( at - 1 ) ) === false;
+
+					if( initial === true )
+						return { from : folded.from[at], to : folded.to[at + word.length - 1], initial : true };
+
+					if( found === null )
+						found = { from : folded.from[at], to : folded.to[at + word.length - 1], initial : false };
+
+					at = folded.text.indexOf( word, at + 1 );
+				}
+
+				return found;
+			},
+
+			/**
+			 *	Every word of a query in one of the texts - the label and the context of an entry - and where: for each word the
+			 *	text that has it at the start of one of its words, else the first that has it anywhere
+			 *
+			 *	@param		{Array<Object>}		folds		fold() of each of the texts
+			 *	@param		{Array<string>}		words		words() of the query
+			 *
+			 *	@return		{Object|null}						{ ranges, initial } - ranges for each text, [ [ from, to ], ... ] sorted and merged; initial says that every word stands at the start of a word. null where a word is in none of the texts
+			 */
+			_scan : function( folds, words ) {
+
+				const ranges = folds.map( function() { return [] } );
+				let initial = true;
+
+				for( const word of words ) {
+
+					let hit = null;
+
+					folds.forEach( function( folded, at ) {
+
+						const found = Nino.admin.palette._locate( folded, word );
+
+						if( found !== null && ( hit === null || ( hit.found.initial === false && found.initial === true ) ) )
+							hit = { at : at, found : found };
+					} );
+
+					if( hit === null )
+						return null;
+
+					ranges[hit.at].push( [ hit.found.from, hit.found.to ] );
+
+					if( hit.found.initial === false )
+						initial = false;
+				}
+
+				return { ranges : ranges.map( Nino.admin.palette._merge ), initial : initial };
+			},
+
+			/**
+			 *	Ranges in order, the ones that touch or cover each other as one
+			 *
+			 *	@param		{Array}		ranges		[ [ from, to ], ... ]
+			 *
+			 *	@return		{Array}
+			 */
+			_merge : function( ranges ) {
+
+				const merged = [];
+
+				ranges.slice().sort( function( a, b ) { return a[0] - b[0] } ).forEach( function( range ) {
+
+					const last = merged[merged.length - 1];
+
+					if( last !== undefined && range[0] <= last[1] )
+						last[1] = Math.max( last[1], range[1] );
+					else
+						merged.push( [ range[0], range[1] ] );
+				} );
+
+				return merged;
+			},
+
+			/**
+			 *	The filter: whether a text holds every word of a query, and where. A pure function of two strings
+			 *
+			 *	@param		{string}	text
+			 *	@param		{string}	query
+			 *
+			 *	@return		{Object|null}				{ ranges, initial } - the places of the words in the original text as [ [ from, to ], ... ] (to is the end, not in the range), sorted and merged, and whether every word stands at the start of a word of the text. null for a query that has no word and for a text that lacks one
+			 */
+			match : function( text, query ) {
+
+				const words = Nino.admin.palette.words( query );
+
+				if( words.length === 0 )
+					return null;
+
+				const found = Nino.admin.palette._scan( [ Nino.admin.palette.fold( text ) ], words );
+
+				return found === null ? null : { ranges : found.ranges[0], initial : found.initial };
+			},
+
+			/**
+			 *	Put a text into an element as text nodes and <mark> elements, split at the ranges - never as markup
+			 *
+			 *	@param		{Element}	parent
+			 *	@param		{string}	text
+			 *	@param		{Array}		ranges		[ [ from, to ], ... ] of match()
+			 *
+			 *	@return		void
+			 */
+			_fill : function( parent, text, ranges ) {
+
+				let at = 0;
+
+				ranges.forEach( function( range ) {
+
+					if( range[0] > at )
+						parent.appendChild( dc.createTextNode( text.slice( at, range[0] ) ) );
+
+					const mark = dc.createElement('mark');
+					mark.appendChild( dc.createTextNode( text.slice( range[0], range[1] ) ) );
+					parent.appendChild( mark );
+					at = range[1];
+				} );
+
+				if( at < text.length )
+					parent.appendChild( dc.createTextNode( text.slice( at ) ) );
+			},
+
+			/**
+			 *	The entries the groups answer for a query, those that hold every word of it, the ones that have the words at the start of a word first
+			 *
+			 *	@param		{string}	query
+			 *
+			 *	@return		{Array}				[ { name, label, entries : [ { label, context, run, ranges : [ label, context ] } ] } ] - a group with no entry is left out
+			 */
+			_collect : function( query ) {
+
+				const palette = Nino.admin.palette;
+				const asked = String( query ?? '' ).trim();
+				const words = palette.words( asked );
+				const groups = [];
+
+				palette._sources.forEach( function( source ) {
+
+					let items = [];
+
+					// A source of a panel that fails does not take the others with it
+					try {
+						items = source.fn( asked );
+					} catch( thrown ) {
+						wn.console.error( thrown );
+					}
+
+					const entries = [];
+
+					( Array.isArray( items ) === true ? items : [] ).forEach( function( item ) {
+
+						if( item === null || typeof item !== 'object' || typeof item.label !== 'string' || item.label === '' || typeof item.run !== 'function' )
+							return;
+
+						const context = typeof item.context === 'string' ? item.context : '';
+						const found = words.length === 0 ? { ranges : [ [], [] ], initial : true } : palette._scan( [ palette.fold( item.label ), palette.fold( context ) ], words );
+
+						if( found !== null )
+							entries.push( { label : item.label, context : context, run : item.run, ranges : found.ranges, initial : found.initial } );
+					} );
+
+					if( entries.length === 0 )
+						return;
+
+					if( words.length > 0 )
+						entries.sort( function( a, b ) { return ( a.initial === true ? 0 : 1 ) - ( b.initial === true ? 0 : 1 ) } );
+
+					groups.push( { name : source.name, label : typeof source.label === 'function' ? source.label() : source.label, entries : entries } );
+				} );
+
+				return groups;
+			},
+
+			/**
+			 *	The key of the keyboard: Ctrl+K, Cmd+K. Not Alt, not Shift, not a held key, not a composition (an IME). The key is taken from
+			 *	the browser wherever it is pressed - a field too - because the browser would put the focus in its own search field with it.
+			 *	It opens the palette, and closes it where it is open, but opens nothing over another dialog (the record of an entry
+			 *	included, a question, the sheet of properties, the session dialog): what stands over the page is answered first
+			 *
+			 *	@param		{KeyboardEvent}	ev
+			 *
+			 *	@return		void
+			 */
+			shortcut : function( ev ) {
+
+				if( ( ev.ctrlKey !== true && ev.metaKey !== true ) || ev.altKey === true || ev.shiftKey === true || String( ev.key ).toLowerCase() !== 'k' )
+					return;
+
+				if( ev.isComposing === true || ev.keyCode === 229 )
+					return;
+
+				ev.preventDefault();
+
+				if( ev.repeat === true )
+					return;
+
+				const palette = Nino.admin.palette;
+
+				if( palette._handle !== null ) {
+					palette._handle.close( 'cancel' );
+					return;
+				}
+
+				// The question of Ctrl+S: any dialog that is open, whatever it is (the sheet of properties is one). open() asks for the
+				// dialogs of the blocks that are on their way as well
+				if( typeof dc.querySelectorAll === 'function' && dc.querySelectorAll('dialog[open]').length > 0 )
+					return;
+
+				palette.open();
+			},
+
+			/**
+			 *	Open the palette
+			 *
+			 *	@return		{boolean}		false where it, or another dialog, is open
+			 */
+			open : function() {
+
+				const palette = Nino.admin.palette;
+				const text = function( key ) { return Nino.content.getText( key ) };
+
+				if( palette._handle !== null || Nino.adminUi._choiceOpen === true || Nino.adminUi._sheet !== null )
+					return false;
+
+				// A browser that has no <dialog> has no palette: the dialog of the blocks would ask its question with confirm()
+				if( typeof dc.createElement('dialog').showModal !== 'function' )
+					return false;
+
+				const root = Nino.adminUi.el( 'div', 'nino-admin-palette' );
+				const list = Nino.adminUi.el( 'div', 'nino-admin-palette-list' );
+				const empty = Nino.adminUi.el( 'p', 'nino-admin-palette-empty', text('/_admin/palette/nomatch') );
+				const field = dc.createElement('input');
+				let options = [];
+				let active = -1;
+				let picked = null;
+				let handle = null;
+
+				list.id = 'nino-admin-palette-list';
+				list.setAttribute( 'role', 'listbox' );
+				list.setAttribute( 'aria-label', text('/_admin/palette/title') );
+
+				empty.setAttribute( 'role', 'status' );
+				empty.hidden = true;
+
+				field.type = 'text';
+				field.className = 'nino-admin-input nino-admin-palette-field';
+				field.autocomplete = 'off';
+				field.spellcheck = false;
+				field.placeholder = text('/_admin/palette/search');
+				field.setAttribute( 'role', 'combobox' );
+				field.setAttribute( 'aria-label', text('/_admin/palette/search') );
+				field.setAttribute( 'aria-autocomplete', 'list' );
+				field.setAttribute( 'aria-controls', list.id );
+				field.setAttribute( 'aria-expanded', 'false' );
+
+				// The option that is chosen: said by the field (the focus stays in it), shown by the list
+				const choose = function( at, scroll ) {
+
+					active = at;
+
+					options.forEach( function( option, index ) { option.el.setAttribute( 'aria-selected', index === at ? 'true' : 'false' ) } );
+
+					if( at < 0 || at >= options.length ) {
+						field.removeAttribute('aria-activedescendant');
+						return;
+					}
+
+					field.setAttribute( 'aria-activedescendant', options[at].el.id );
+
+					if( scroll === true && typeof options[at].el.scrollIntoView === 'function' )
+						options[at].el.scrollIntoView( { block : 'nearest' } );
+				};
+
+				// An answer: the dialog closes with it, and the entry runs once the focus is back (see onClose)
+				const answer = function( at ) {
+
+					if( picked !== null || at < 0 || at >= options.length )
+						return;
+
+					picked = options[at].entry;
+
+					// A held Enter went down for the field: its repeats must not reach the control that gets the focus back, or do twice what the entry does
+					Nino.adminUi._fenceEnter();
+					handle.close( 'cancel' );
+				};
+
+				const render = function() {
+
+					const groups = palette._collect( field.value );
+
+					while( list.firstChild !== null )
+						list.removeChild( list.firstChild );
+
+					options = [];
+
+					groups.forEach( function( group, index ) {
+
+						const box = Nino.adminUi.el( 'div', 'nino-admin-palette-group' );
+						const title = Nino.adminUi.el( 'div', 'nino-admin-palette-group-title', group.label );
+
+						title.id = 'nino-admin-palette-group-'+ index;
+						title.setAttribute( 'role', 'presentation' );
+						box.setAttribute( 'role', 'group' );
+						box.setAttribute( 'aria-labelledby', title.id );
+						box.appendChild( title );
+
+						group.entries.forEach( function( entry ) {
+
+							const at = options.length;
+							const row = Nino.adminUi.el( 'div', 'nino-admin-palette-option' );
+							const name = Nino.adminUi.el( 'span', 'nino-admin-palette-label' );
+
+							row.id = 'nino-admin-palette-option-'+ at;
+							row.setAttribute( 'role', 'option' );
+							row.setAttribute( 'aria-selected', 'false' );
+							palette._fill( name, entry.label, entry.ranges[0] );
+							row.appendChild( name );
+
+							if( entry.context !== '' ) {
+								const context = Nino.adminUi.el( 'span', 'nino-admin-palette-context' );
+								palette._fill( context, entry.context, entry.ranges[1] );
+								const sep = Nino.adminUi.el( 'span', 'nino-admin-palette-sep', '\u00B7' );
+								sep.setAttribute( 'aria-hidden', 'true' );
+								row.appendChild( sep );
+								row.appendChild( context );
+							}
+
+							// A press must not take the focus out of the field
+							row.addEventListener( 'mousedown', function( event ) { event.preventDefault() } );
+							row.addEventListener( 'mousemove', function() { if( active !== at ) choose( at ) } );
+							row.addEventListener( 'click', function() { answer( at ) } );
+							box.appendChild( row );
+							options.push( { el : row, entry : entry } );
+						} );
+
+						list.appendChild( box );
+					} );
+
+					empty.hidden = options.length > 0;
+					field.setAttribute( 'aria-expanded', options.length > 0 ? 'true' : 'false' );
+					choose( options.length > 0 ? 0 : -1, true );
+				};
+
+				field.addEventListener( 'input', render );
+
+				// The arrows walk the options over the groups and round the ends; Home and End are the field's. Enter does what the option does
+				field.addEventListener( 'keydown', function( event ) {
+
+					if( event.isComposing === true || event.keyCode === 229 )
+						return;
+
+					if( event.key === 'ArrowDown' || event.key === 'ArrowUp' ) {
+
+						event.preventDefault();
+
+						if( options.length > 0 )
+							choose( event.key === 'ArrowDown' ? ( active + 1 ) % options.length : ( active <= 0 ? options.length - 1 : active - 1 ), true );
+
+						return;
+					}
+
+					if( event.key !== 'Enter' || event.ctrlKey === true || event.metaKey === true || event.altKey === true )
+						return;
+
+					event.preventDefault();
+
+					// A held Enter does what it did once
+					if( event.repeat !== true )
+						answer( active );
+				} );
+
+				root.appendChild( field );
+				root.appendChild( list );
+				root.appendChild( empty );
+				render();
+
+				// No row of buttons: the dialog is left by Escape, by a press on the surface behind it, and by the key that opened it
+				const bar = dc.createElement('div');
+				bar.hidden = true;
+
+				return Nino.adminUi.choiceDialog( {
+					title			: text('/_admin/palette/title'),
+					message		: text('/_admin/palette/title'),
+					content		: root,
+					bar				: bar,
+					size			: 'form',
+					className	: 'nino-admin-palette-dialog',
+					dismiss		: true,
+					focus			: field,
+					choices		: [ { value : 'cancel', label : text('/_admin/common/label/close'), kind : 'secondary' } ],
+					onOpen		: function( opened ) {
+						handle = opened;
+						palette._handle = opened;
+					},
+					onChoose	: function() {},
+					onClose		: function() {
+
+						palette._handle = null;
+
+						const entry = picked;
+						picked = null;
+
+						if( entry !== null )
+							entry.run();
+					},
+				} );
+			},
+
+			// --- the addresses visited in this session ---------------------------------------------------
+
+			/**
+			 *	The key of the list of this account: where there is no account on the page, none
+			 *
+			 *	@return		{string}
+			 */
+			_key : function() {
+
+				const mail = dc.getElementById('admin-user-email');
+				const account = mail === null || mail === undefined ? '' : String( mail.textContent ).trim();
+
+				return account === '' ? '' : Nino.admin.palette.STORAGE_KEY+ account;
+			},
+
+			/**
+			 *	The recent addresses of this account, newest first: [ { hash, screen, parts, name, context } ]. What the storage holds that
+			 *	is not of this form is left out
+			 *
+			 *	@return		{Array}
+			 */
+			_recent : function() {
+
+				const palette = Nino.admin.palette;
+				const key = palette._key();
+
+				if( key === '' )
+					return [];
+
+				let raw;
+				let held = [];
+
+				// Where the browser has no storage to give, the page has kept the list itself
+				try {
+					raw = wn.sessionStorage.getItem( key );
+				} catch( thrown ) {
+					raw = JSON.stringify( palette._memory[key] ?? [] );
+				}
+
+				try {
+					held = JSON.parse( raw ?? '[]' );
+				} catch( thrown ) {
+					// What is in the storage is not a list: there is none
+				}
+
+				const part = function( one ) { return typeof one === 'string' || ( one !== null && typeof one === 'object' && typeof one.word === 'string' ) };
+
+				return ( Array.isArray( held ) === true ? held : [] ).filter( function( item ) {
+					return item !== null && typeof item === 'object' && typeof item.hash === 'string' && typeof item.screen === 'string' && typeof item.name === 'string'
+						&& typeof item.context === 'string' && Array.isArray( item.parts ) === true && item.parts.every( part );
+				} ).slice( 0, palette.RECENT + 1 );
+			},
+
+			/**
+			 *	Keep the list of this account
+			 *
+			 *	@param		{Array}		list
+			 *
+			 *	@return		void
+			 */
+			_keep : function( list ) {
+
+				const palette = Nino.admin.palette;
+				const key = palette._key();
+
+				if( key === '' )
+					return;
+
+				palette._memory[key] = list;
+
+				try {
+					wn.sessionStorage.setItem( key, JSON.stringify( list ) );
+				} catch( thrown ) {
+					// No sessionStorage, or no room in it: the list lives as long as the page does
+				}
+			},
+
+			/**
+			 *	Forget what was visited: every account's list - at the log out, where the next sign-in is not to find the names of this one
+			 *
+			 *	@return		void
+			 */
+			forget : function() {
+
+				const palette = Nino.admin.palette;
+
+				palette._memory = {};
+
+				try {
+					Object.keys( wn.sessionStorage ).filter( function( key ) { return key.indexOf( palette.STORAGE_KEY ) === 0 } ).forEach( function( key ) { wn.sessionStorage.removeItem( key ) } );
+				} catch( thrown ) {
+					// No sessionStorage: nothing was kept there
+				}
+			},
+
+			/**
+			 *	The name of a screen as a person reads it: its panel, and behind it the tab where it is a tab - "Design · Fonts" - as the
+			 *	title of the document says it. The name of the link of the rail and of the button of the tab, as retitle() reads them
+			 *
+			 *	@param		{string}	screen		A panel's or a tab's uri
+			 *
+			 *	@return		{string}					'' for a screen the page has not
+			 */
+			_nameOf : function( screen ) {
+
+				const at = Nino.admin.router._locate( screen );
+
+				if( at === null )
+					return '';
+
+				const link = Array.from( dc.querySelectorAll('#admin-nav-wrap a[data-panel]') ).find( function( one ) { return one.dataset.panel === at.panel } );
+				const label = link === undefined ? null : link.querySelector('.nino-admin-nav-label');
+				const names = [ label === null ? '' : String( label.textContent ).trim() ];
+
+				if( screen !== at.panel )
+					names.push( Nino.admin.palette._tabName( at.panel, screen ) );
+
+				return names.filter( function( name ) { return name !== '' } ).join(' \u00B7 ');
+			},
+
+			/**
+			 *	The name of a tab: the first thing of its button, a count behind it is no part of the name (as retitle() reads it)
+			 *
+			 *	@param		{string}	panel
+			 *	@param		{string}	screen		The uri of the tab
+			 *
+			 *	@return		{string}
+			 */
+			_tabName : function( panel, screen ) {
+
+				const pane = dc.getElementById( 'admin-content-'+ panel );
+
+				if( pane === null || pane === undefined )
+					return '';
+
+				const button = Array.from( pane.querySelectorAll(':scope > .admin-panel-head > .admin-panel-tabs > button[data-tab]') ).find( function( one ) { return one.dataset.tab === screen } );
+
+				return button === undefined || button.firstChild === null ? '' : String( button.firstChild.textContent ).trim();
+			},
+
+			/**
+			 *	The title of the record that is open, '' where none is
+			 *
+			 *	@return		{string}
+			 */
+			_recordTitle : function() {
+
+				const title = dc.querySelector('dialog.nino-admin-record[open] .nino-admin-dialog-title');
+
+				return title === null || title === undefined ? '' : String( title.textContent ).trim();
+			},
+
+			/**
+			 *	The screen the address names has been reached: remember the address, as the newest of the list. Called at the two places that
+			 *	see every move - the end of a switch of panel or tab, and the shell's write of an address - so that the address a question
+			 *	about unsaved input kept the person from is not in it. Its name is the title of the screen, "Panel · Tab", or the title of the
+			 *	record that is open; a record that opens a moment after the address was written gives its title later (see _watch())
+			 *
+			 *	@param		{boolean}	[replace]		The address replaced the entry the browser is on (a panel writing its own level over the shell's): it takes the place of the newest address of the list and is no second one
+			 *
+			 *	@return		void
+			 */
+			visit : function( replace ) {
+
+				const palette = Nino.admin.palette;
+				const at = Nino.admin.router.current();
+
+				if( at.known !== true || at.panel === '' || palette._key() === '' )
+					return;
+
+				const screen = palette._nameOf( at.panel );
+				const record = palette._recordTitle();
+				const hash = wn.location.hash;
+				const parts = at.parts.map( function( part, index ) { return at.parts.words !== undefined && at.parts.words[index] === true ? { word : part } : part } );
+				const entry = { hash : hash, screen : at.panel, parts : parts, name : ( record === '' ? screen : record ).slice( 0, 200 ), context : record === '' ? '' : screen };
+				const list = palette._recent();
+
+				if( entry.name === '' )
+					return;
+
+				// The panel's own level over the shell's address of the same screen is one visit. A record that has a name (context) is a visit of its own, which a close or a step to the next one writes over
+				if( replace === true && list.length > 0 && list[0].screen === at.panel && list[0].context === '' )
+					list.shift();
+
+				if( replace !== true && list.length > 0 && JSON.stringify( list[0] ) === JSON.stringify( entry ) )
+					return;
+
+				palette._keep( [ entry ].concat( list.filter( function( held ) { return held.hash !== hash } ) ).slice( 0, palette.RECENT + 1 ) );
+			},
+
+			/**
+			 *	A record opened after its address was written: the newest address is the record's, and it is named by it
+			 *
+			 *	@param		{string}	title
+			 *
+			 *	@return		void
+			 */
+			_rename : function( title ) {
+
+				const palette = Nino.admin.palette;
+				const name = String( title ).trim().slice( 0, 200 );
+				const list = palette._recent();
+
+				if( name === '' || list.length === 0 || list[0].hash !== wn.location.hash || list[0].name === name )
+					return;
+
+				if( list[0].context === '' )
+					list[0].context = list[0].name;
+
+				list[0].name = name;
+				palette._keep( list );
+			},
+
+			/**
+			 *	Follow the records: one that opens is named by its title, and one whose title changes (the next entry in the same dialog)
+			 *	by the new one. The dialogs stand directly in the page wrap, the title is watched for as long as its record is open
+			 *
+			 *	@return		void
+			 */
+			_watch : function() {
+
+				const wrap = dc.getElementById('admin-page-wrap');
+
+				if( typeof wn.MutationObserver !== 'function' || wrap === null || wrap === undefined )
+					return;
+
+				const palette = Nino.admin.palette;
+				let held = null;
+				let inner = null;
+
+				new wn.MutationObserver( function() {
+
+					const title = dc.querySelector('dialog.nino-admin-record[open] .nino-admin-dialog-title');
+
+					if( title === held )
+						return;
+
+					if( inner !== null )
+						inner.disconnect();
+
+					held = title === undefined ? null : title;
+					inner = null;
+
+					if( held === null )
+						return;
+
+					palette._rename( held.textContent );
+					inner = new wn.MutationObserver( function() { palette._rename( held.textContent ) } );
+					inner.observe( held, { childList : true, characterData : true, subtree : true } );
+				} ).observe( wrap, { childList : true } );
+			},
+
+			// --- the groups of the shell -----------------------------------------------------------------
+
+			/**
+			 *	"Recently visited": the addresses of this session, the newest first, without the one that is open
+			 *
+			 *	@return		{Array}
+			 */
+			_recentEntries : function() {
+
+				return Nino.admin.palette._recent().filter( function( item ) { return item.hash !== wn.location.hash } ).slice( 0, Nino.admin.palette.RECENT ).map( function( item ) {
+					return { label : item.name, context : item.context, run : function() { Nino.admin.router.open( item.screen, item.parts ) } };
+				} );
+			},
+
+			/**
+			 *	"Actions": the buttons of the bar of the view that is on screen - the ones that are shown and not locked - named by the view,
+			 *	and the actions of the shell: the website, the appearance, the log out
+			 *
+			 *	@return		{Array}
+			 */
+			_actionEntries : function() {
+
+				const palette = Nino.admin.palette;
+				const text = function( key ) { return Nino.content.getText( key ) };
+				const shown = function( el ) { return typeof el.getClientRects === 'function' ? el.getClientRects().length > 0 : el.hidden !== true };
+				const entries = [];
+				const pane = dc.querySelector('#admin-content-wrap > [data-panel]:not([hidden])');
+				const view = palette._nameOf( Nino.admin.router.current().panel );
+
+				if( pane !== null && pane !== undefined )
+					Array.from( pane.querySelectorAll('.nino-admin-actionbar') ).filter( shown ).forEach( function( bar ) {
+
+						Array.from( bar.querySelectorAll('button') ).filter( shown ).forEach( function( button ) {
+
+							const label = String( button.getAttribute('aria-label') || button.textContent ).trim();
+
+							if( label === '' || button.disabled === true || button.getAttribute('aria-disabled') === 'true' )
+								return;
+
+							entries.push( { label : label, context : view, run : function() { button.click() } } );
+						} );
+					} );
+
+				const follow = dc.getElementById('admin-user-follow');
+
+				if( follow !== null && follow !== undefined )
+					entries.push( { label : text('/_admin/follow/label/view'), context : '', run : function() { follow.click() } } );
+
+				const appearance = {
+					light : text('/_admin/user/appearance/light'),
+					dark : text('/_admin/user/appearance/dark'),
+					system : text('/_admin/user/appearance/system'),
+				};
+
+				Array.from( dc.querySelectorAll('#admin-appearance button[data-appearance]') ).forEach( function( chip ) {
+
+					if( appearance[chip.dataset.appearance] !== undefined )
+						entries.push( { label : appearance[chip.dataset.appearance], context : text('/_admin/user/appearance'), run : function() { chip.click() } } );
+				} );
+
+				const logout = dc.getElementById('admin-user-logout');
+
+				if( logout !== null && logout !== undefined )
+					entries.push( { label : text('/_admin/user/logout'), context : '', run : function() { logout.click() } } );
+
+				return entries;
+			},
+
+			/**
+			 *	"Areas": every panel of the rail and every tab of a panel - "Design · Fonts" -, found by a search only. The links are read
+			 *	as they stand in the page, whether their group is folded or not: the rail holds what the account may see
+			 *
+			 *	@param		{string}	query
+			 *
+			 *	@return		{Array}
+			 */
+			_areaEntries : function( query ) {
+
+				const palette = Nino.admin.palette;
+
+				if( palette.words( query ).length === 0 )
+					return [];
+
+				const entries = [];
+
+				dc.querySelectorAll('#admin-nav-wrap a[data-panel]').forEach( function( link ) {
+
+					const label = link.querySelector('.nino-admin-nav-label');
+					const name = label === null ? '' : String( label.textContent ).trim();
+
+					if( name === '' )
+						return;
+
+					entries.push( { label : name, context : '', run : function() { link.click() } } );
+
+					const pane = dc.getElementById( 'admin-content-'+ link.dataset.panel );
+
+					if( pane === null || pane === undefined )
+						return;
+
+					pane.querySelectorAll(':scope > .admin-panel-head > .admin-panel-tabs > button[data-tab]').forEach( function( button ) {
+
+						const tab = button.firstChild === null ? '' : String( button.firstChild.textContent ).trim();
+
+						// The first tab of a pane is the panel itself
+						if( tab === '' || button.dataset.tab === link.dataset.panel )
+							return;
+
+						entries.push( { label : name+ ' \u00B7 '+ tab, context : '', run : function() { Nino.admin.router.open( button.dataset.tab, [] ) } } );
+					} );
+				} );
+
+				return entries;
+			},
+
+			/**
+			 *	Wire the page: the key, and the records that name the addresses
+			 *
+			 *	@return		void
+			 */
+			init : function() {
+
+				if( typeof dc.addEventListener === 'function' )
+					dc.addEventListener( 'keydown', Nino.admin.palette.shortcut );
+
+				Nino.admin.palette._watch();
+			},
+		},
+
+		/**
 		 *	Wire up the workbench shell: logout button, and the nav that
 		 *	switches between the panels the registry rendered
 		 *
@@ -3332,6 +4264,7 @@
 					retitle( panel );
 					show( panel );
 					Nino.admin.router.settle( panel );
+					Nino.admin.palette.visit();
 					return;
 				}
 
@@ -3353,6 +4286,7 @@
 				retitle( panel, current );
 				show( current );
 				Nino.admin.router.settle( current );
+				Nino.admin.palette.visit();
 			}
 
 			/**
@@ -3387,6 +4321,8 @@
 			el.userLogout.addEventListener( 'click', function() {
 				// A page older than the last sign-in holds a token the logout is refused for: it asks for the current one once, as every other request of the workbench does
 				Nino.admin.dirty.guard( null, function() {
+					// The names of the places this account visited are not for the next sign-in of this tab
+					Nino.admin.palette.forget();
 					Nino.auth.logout( '[[/nino/dir]]/_admin', function( done ) {
 						Nino.adminUi.api.renew( function( info ) { done( info !== null && info.user !== '' ) } );
 					} );
@@ -3490,6 +4426,8 @@
 				Nino.admin.router._index = Nino.admin.router._stateIndex() ?? Nino.admin.router._index;
 			} );
 
+			Nino.admin.palette.init();
+
 			// A form that failed to save is brought on screen by the name of
 			// its panel or tab - a tab first, since 'elements' is both
 			Nino.admin.dirty.init( function( name ) {
@@ -3507,6 +4445,11 @@
 
 		},
 	};
+
+	// The groups of the palette that the shell offers, in the order they stand in: the sources of the panels come after them
+	Nino.admin.palette.source( 'recent', function() { return Nino.content.getText('/_admin/palette/group/recent') }, Nino.admin.palette._recentEntries );
+	Nino.admin.palette.source( 'actions', function() { return Nino.content.getText('/_admin/palette/group/actions') }, Nino.admin.palette._actionEntries );
+	Nino.admin.palette.source( 'areas', function() { return Nino.content.getText('/_admin/palette/group/areas') }, Nino.admin.palette._areaEntries );
 
 	Nino.events.bindCallback( 'ready', Nino.admin.onReady );
 

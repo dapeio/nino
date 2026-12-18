@@ -24,6 +24,13 @@ return [
 	'[[/_admin/user/settings]]'			=> 'Einstellungen',
 	'[[/_admin/user/rail]]'					=> 'Navigation ein- oder ausklappen',
 
+	'[[/_admin/palette/title]]'			=> 'Befehle',
+	'[[/_admin/palette/search]]'			=> 'Bereich oder Aktion suchen …',
+	'[[/_admin/palette/group/recent]]'	=> 'Zuletzt besucht',
+	'[[/_admin/palette/group/actions]]'	=> 'Aktionen',
+	'[[/_admin/palette/group/areas]]'	=> 'Bereiche',
+	'[[/_admin/palette/nomatch]]'		=> 'Keine Befehle gefunden.',
+
 	'[[/_admin/follow/label/back]]'	=> 'Workbench',
 	'[[/_admin/follow/label/path]]'	=> 'Angezeigte Seite',
 	'[[/_admin/follow/label/reload]]'	=> 'Neu laden',

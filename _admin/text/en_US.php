@@ -23,6 +23,13 @@ return [
 	'[[/_admin/user/settings]]'			=> 'Settings',
 	'[[/_admin/user/rail]]'					=> 'Collapse or expand navigation',
 
+	'[[/_admin/palette/title]]'			=> 'Commands',
+	'[[/_admin/palette/search]]'			=> 'Search areas or actions …',
+	'[[/_admin/palette/group/recent]]'	=> 'Recently visited',
+	'[[/_admin/palette/group/actions]]'	=> 'Actions',
+	'[[/_admin/palette/group/areas]]'	=> 'Areas',
+	'[[/_admin/palette/nomatch]]'		=> 'No commands found.',
+
 	'[[/_admin/follow/label/back]]'	=> 'Workbench',
 	'[[/_admin/follow/label/path]]'	=> 'Page shown',
 	'[[/_admin/follow/label/reload]]'	=> 'Reload',

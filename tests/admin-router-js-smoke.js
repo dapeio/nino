@@ -53,6 +53,17 @@ console.log( 'Router' );
 	router.set( 'users', [] );
 	check( 'a panel that is not on screen writes nothing, by either way', entries.length === 3 && box.location.hash === '#images/images/team' );
 
+	// open() takes the person to a screen the way the address bar does: it writes the location and leaves the entry and the screen to the browser's hashchange
+	router.open( 'users', [ 'ada@example.com' ] );
+	check( 'open() writes the address href() makes into the location - for a panel that is not on screen, where go() and set() write nothing -, and leaves the history to the browser', box.location.hash === router.href( 'users', [ 'ada@example.com' ] ) && entries.length === 3 && at() === 2 );
+	router.open( 'roles', [ router.word('new') ] );
+	check( '...a word is written as a word and a key as one segment: the address is never built from strings by the caller', box.location.hash === '#users/roles/@new' );
+	router.open( 'images', [ 'a b', 'c/d', { word : '@x' } ] );
+	check( '...a screen and its parts as the router writes them everywhere else', box.location.hash === router.href( 'images', [ 'a b', 'c/d', { word : '@x' } ] ) && box.location.hash === '#images/images/a%20b/c%2Fd/@x' );
+	router.open( 'images' );
+	check( '...and no parts is the screen as it starts', box.location.hash === '#images' );
+	box.location.hash = '#images/images/team';
+
 	router.go( 'images', [ 'a b', 'c/d' ] );
 	check( 'the parts are encoded, a key as one segment whatever it holds', box.location.hash === '#images/images/a%20b/c%2Fd' );
 	check( 'href() is that address, for a link that opens the level: what go() writes', router.href( 'images', [ 'a b', 'c/d' ] ) === box.location.hash && router.href( 'users', [ 'ada@example.com' ] ) === '#users/users/ada%40example.com' && router.href( 'users' ) === '#users' );

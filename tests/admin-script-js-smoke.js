@@ -519,6 +519,7 @@ const shellNodes = {
 	'admin-nav-wrap' : railNav,
 	'admin-bar-wrap' : node( 'admin-bar-wrap', {} ),
 	'admin-user-logout' : menuLogout,
+	'admin-user-email' : Object.assign( node( 'admin-user-email', {} ), { textContent : 'ada@example.com' } ),
 	'admin-content-dashboard' : dashboardPane,
 	'admin-content-users' : usersPane,
 	'admin-tab-roles' : rolesPane,
@@ -540,6 +541,12 @@ shellNodes['admin-localepicker'] = picker;
 // the entries and the position back
 const browser = { entries : [ '#users' ], states : [ null ], at : 0, traversals : [], timers : [] };
 const storage = {};
+// What the palette keeps of the addresses visited: the sessionStorage, whose entries are its own properties
+const visits = Object.defineProperties( {}, {
+	getItem : { value : function( key ) { return Object.prototype.hasOwnProperty.call( visits, key ) ? visits[key] : null } },
+	setItem : { value : function( key, value ) { visits[key] = String( value ) } },
+	removeItem : { value : function( key ) { delete visits[key] } },
+} );
 const windowListeners = {};
 const docKeydown = [];
 const shell = {
@@ -553,6 +560,7 @@ const shell = {
 		// A traversal is asynchronous: it is queued, and browser.arrive() lets it happen
 		go : function( delta ) { browser.traversals.push( delta ) },
 	},
+	sessionStorage : visits,
 	localStorage : {
 		getItem : function( key ) { return storage[key] ?? null },
 		setItem : function( key, value ) { storage[key] = String( value ) },
@@ -567,6 +575,8 @@ const shell = {
 		title : 'Admin | Site',
 		get activeElement() { return focusedNode },
 		getElementById : function( id ) { return shellNodes[id] ?? null },
+		// No record is open in this page: the palette asks for the title of one when it names an address
+		querySelector : function() { return null },
 		createElement : function( tag ) { return fakeElement( tag ) },
 		// The keydown listeners of the page, kept to send them the Escape of a dialog
 		addEventListener : function( type, fn ) { if( type === 'keydown' ) docKeydown.push( fn ) },
@@ -584,7 +594,8 @@ const shell = {
 	},
 };
 shell.window = shell;
-shell.Nino = { events : { bindCallback : function() {} } };
+// The words are the keys themselves: the palette asks for its own when it is drawn
+shell.Nino = { events : { bindCallback : function() {} }, content : { getText : function( key ) { return key } } };
 
 /**
  *	The browser moves `delta` entries - the Back or Forward button, or a go() it was asked for -
@@ -618,6 +629,17 @@ shell.Nino.admin.onReady();
 
 check( 'the shell asks the shared block to keep the room of its rail, once: the rail of the page, whose height the stylesheet then keeps clear', kept.length === 1 && kept[0] === shellNodes['admin-bar-wrap'] );
 
+check( 'the palette is on the document: its key is one of the listeners of the page, beside the key of the registry of unsaved input', docKeydown.indexOf( shell.Nino.admin.palette.shortcut ) !== -1 );
+check( 'Ctrl+K on the document, as the shell wired it, asks the palette to open - once - and takes the key from the browser', ( function() {
+	const palette = shell.Nino.admin.palette;
+	const open = palette.open;
+	let asked = 0;
+	let prevented = 0;
+	palette.open = function() { asked++; return true };
+	docKeydown.forEach( function( fn ) { fn( { key : 'k', ctrlKey : true, metaKey : false, altKey : false, shiftKey : false, repeat : false, preventDefault : function() { prevented++ } } ) } );
+	palette.open = open;
+	return asked === 1 && prevented === 1;
+} )() );
 check( 'the page load selects the panel the hash names without adding an entry - the address is only made true to the screen', browser.entries.join() === '#users' && browser.at === 0 );
 check( 'the rail says which panel is open rather than only painting it', railLinks.users.getAttribute('aria-current') === 'page' );
 check( '...and no other link claims to be the current page', railLinks.dashboard.getAttribute('aria-current') === null );
@@ -634,6 +656,10 @@ check( 'a panel without a head to name it leaves the focus where the click put i
 	and a reload went back to Images. The shell writes the bare name after
 	every switch the panel's own script did not settle	*/
 check( 'a panel opened from the rail writes its name into the address', shell.location.hash === '#dashboard' );
+check( 'a screen the shell has shown is an address visited, whichever way it came - the page load, a click on the rail - newest first, kept for the session under the account', ( function() {
+	const held = JSON.parse( visits['nino-admin-recent:ada@example.com'] ?? '[]' );
+	return held.map( function( item ) { return item.hash } ).join() === '#dashboard,#users' && held.every( function( item ) { return item.name !== '' } );
+} )() );
 check( '...and into the title of the document: a panel with no tabs is its name, then the title the page was loaded with', shell.document.title === 'Dashboard | Admin | Site' );
 railLinks.users.listeners.click( { preventDefault : function() {} } );
 check( '...and a pane with tabs writes the tab that is open', shell.location.hash === '#users' );
@@ -783,8 +809,10 @@ check( 'a click with a modifier key, with another button or already handled is l
 browser.step( -1 );
 check( 'Back selects the panel the earlier entry names - a tab of a pane through its owner', railLinks.users.getAttribute('aria-current') === 'page' && rolesPane.hidden === false && lockoutPane.hidden === true );
 check( '...and adds nothing to the history', browser.entries.length === 5 && browser.at === 3 );
+check( '...a step of the browser is a screen shown with no write of the address by the shell: it is an address visited, at the top of the list', JSON.parse( visits['nino-admin-recent:ada@example.com'] )[0].hash === '#users' );
 browser.step( 1 );
 check( 'Forward selects the one after it, again without an entry', railLinks.dashboard.getAttribute('aria-current') === 'page' && browser.entries.length === 5 && browser.at === 4 );
+check( '...and that step is a visit as well: the panel without tabs, which the address of Back did not name', JSON.parse( visits['nino-admin-recent:ada@example.com'] )[0].hash === '#dashboard' );
 
 /*	The rail's group headings and the phone's select. The headings are buttons
 	that fold their links; the fold is the browser's own preference, and the
@@ -2200,14 +2228,18 @@ withDialog.Nino.adminUi.choiceDialog = function( options ) { logoutAsked.push( o
 const logoutDirty = withDialog.Nino.admin.dirty;
 logoutDirty.register( 'probe', { isDirty : function() { return true }, save : function( done ) { done( true ) }, discard : function() {} } );
 
+// The addresses the palette kept for this tab are the account's: they go with the session
+withDialog.sessionStorage = visits;
+visits['nino-admin-list-views'] = 'cards';
 dirtyLog.length = 0;
 fire( sessionLogout, 'click' );
 check( 'logout asks first: its request goes out before the page leaves, so the browser would ask after the session is gone', logoutAsked.length === 1 && dirtyLog.length === 0 );
 logoutAsked[0].onChoose('cancel');
-check( '...a Cancel leaves the session alone', dirtyLog.length === 0 );
+check( '...a Cancel leaves the session alone, and the addresses visited with it', dirtyLog.length === 0 && visits['nino-admin-recent:ada@example.com'] !== undefined );
 fire( sessionLogout, 'click' );
 logoutAsked[1].onChoose('discard');
 check( '...an answer lets it go', dirtyLog.join() === 'logout [[/nino/dir]]/_admin' && logoutDirty._leaving === true );
+check( '...and the addresses the palette kept for the account are forgotten before the page leaves, what else the tab keeps in its storage is not', visits['nino-admin-recent:ada@example.com'] === undefined && visits['nino-admin-list-views'] === 'cards' );
 logoutDirty._entries.probe.isDirty = function() { return false };
 
 // The token of a page that is older than the last sign-in is not the session's, and the sign-out is refused for it: the shell hands the logout the way

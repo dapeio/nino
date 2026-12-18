@@ -1567,6 +1567,110 @@ a {
 	color: var(--editor-text-secondary);
 }
 
+/* The command palette (Nino.admin.palette): a dialog of the form size with a field and a list in groups, and no row of buttons. It stands at the top and not
+   in the middle, so that it does not move up and down while the list grows and shrinks with what is typed; the field stays in view while the rows scroll
+   under it. The option that is chosen is the one the field names (aria-activedescendant) - the focus never leaves the field - and is shown by its ground and
+   a ring, not by the colour alone. What was found is marked by the weight and a line under it */
+:where(.nino-admin) .nino-admin-palette-dialog {
+	margin-top: var(--nino-admin-space-8);
+	margin-bottom: auto;
+	max-height: 80vh;
+	max-height: 80dvh;
+}
+
+:where(.nino-admin) .nino-admin-palette {
+	display: grid;
+	gap: var(--nino-admin-space-3);
+	align-content: start;
+}
+
+:where(.nino-admin) .nino-admin-palette-field {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	width: 100%;
+}
+
+:where(.nino-admin) .nino-admin-palette-list {
+	display: grid;
+	gap: var(--nino-admin-space-3);
+}
+
+:where(.nino-admin) .nino-admin-palette-group {
+	display: grid;
+}
+
+:where(.nino-admin) .nino-admin-palette-group-title {
+	margin: var(--nino-admin-space-4) 0 var(--nino-admin-space-1);
+	padding: 0 var(--nino-admin-space-4);
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-xs);
+	font-weight: var(--nino-admin-weight-strong);
+	letter-spacing: .04em;
+	text-transform: uppercase;
+}
+
+:where(.nino-admin) .nino-admin-palette-list > .nino-admin-palette-group:first-child > .nino-admin-palette-group-title {
+	margin-top: 0;
+}
+
+:where(.nino-admin) .nino-admin-palette-option {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: var(--nino-admin-space-3);
+	min-height: var(--nino-admin-control-height);
+	padding: var(--nino-admin-space-3) var(--nino-admin-space-4);
+	border-radius: var(--editor-radius-sm);
+	color: var(--editor-text);
+	cursor: pointer;
+	scroll-margin-top: calc( var(--nino-admin-control-height) + var(--nino-admin-space-4) );
+}
+
+:where(.nino-admin) .nino-admin-palette-option:hover {
+	background: var(--editor-blue-soft);
+}
+
+:where(.nino-admin) .nino-admin-palette-option[aria-selected="true"] {
+	outline: 2px solid var(--editor-blue);
+	outline-offset: -2px;
+	background: var(--editor-blue-soft);
+}
+
+:where(.nino-admin) .nino-admin-palette-label {
+	font-weight: var(--nino-admin-weight-medium);
+	overflow-wrap: anywhere;
+}
+
+:where(.nino-admin) :is(.nino-admin-palette-context, .nino-admin-palette-sep) {
+	color: var(--editor-text-secondary);
+	font-size: var(--nino-admin-text-sm);
+	font-weight: var(--nino-admin-weight-normal);
+	overflow-wrap: anywhere;
+}
+
+:where(.nino-admin) .nino-admin-palette-option mark {
+	background: transparent;
+	color: inherit;
+	font-weight: var(--nino-admin-weight-heavy);
+	text-decoration: underline;
+	text-underline-offset: .15em;
+}
+
+:where(.nino-admin) .nino-admin-palette-empty {
+	margin: 0;
+	padding: var(--nino-admin-space-3) var(--nino-admin-space-4);
+	color: var(--editor-text-secondary);
+}
+
+@media (max-width: 38rem) {
+	:where(.nino-admin) .nino-admin-palette-dialog {
+		margin-top: var(--nino-admin-space-4);
+		max-height: 70vh;
+		max-height: 70dvh;
+	}
+}
+
 /* The properties of one part (Nino.adminUi.propertiesDialog()): a sheet at
    the right over the whole height. From 38 rem on it is no modal dialog: the
    surface it is about stays in view and in use at its left - the root carries

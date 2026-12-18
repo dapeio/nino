@@ -735,6 +735,7 @@ $targets = [
 $small = array_keys( array_filter( $targets, static fn( array $target ): bool => $reads( $target[0], $target[1], $target[2] ) === false || $px( $target[2] ) < 24 ) );
 
 check( 'the targets of the blocks of the kernel and of the Dashboard are sized by a token of the controls, and that token is 24 px or more'. ( $small === [] ? '' : ' - not '. implode( ', ', $small ) ), $small === [] );
+check( 'an option of the command palette is at least as high as a control, by the token and by no number of its own', preg_match( '/\.nino-admin-palette-option\s*\{[^}]*(?:^|[;\s])min-height:\s*var\(--nino-admin-control-height\)/', $style ) === 1 && $px( '--nino-admin-control-height' ) >= 24 );
 
 // --- a save that went well is said by the toast and the badge, in no line --------------------------------------
 
