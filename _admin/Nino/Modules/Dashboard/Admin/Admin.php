@@ -116,8 +116,8 @@ namespace Nino\Modules\Dashboard {
 		/**
 		 *	Gather the overview numbers. Being reachable by any authenticated
 		 *	admin (\Nino\Admin\Admin::guard(), not guardPerm()) only covers the panel
-		 *	itself - the element counts are basic operational info nobody's
-		 *	gated behind a specific permission, but every tile a panel
+		 *	itself - the element counts name and number every type of elements, so they
+		 *	are sent only to an account that may manage elements, and every tile a panel
 		 *	contributes (see summary() in the panel contract) surfaces that
 		 *	panel's own data and is included only for an admin who actually
 		 *	holds its permission, same as opening the panel directly would
@@ -143,7 +143,7 @@ namespace Nino\Modules\Dashboard {
 		 *
 		 *	'views' are the tabs of the dashboard, [ { name, label } ] in their order: the view a feature gives
 		 *	first (a callback of VIEWS, see _views()), then Operations ('betrieb', see operations()), which is
-		 *	all of the data above - tiles, notices, elements, recentActivity. An account that does
+		 *	all of the data above - tiles, notices, elements (only for an account that may manage elements), recentActivity. An account that does
 		 *	not have Operations is sent none of them, so its answer holds 'head', 'views' and 'viewData'
 		 *	only. 'state' is the row at the top of Operations, [ { key, label, value, state, address } ] (see _state()), in the answer
 		 *	of an account that has Operations and may open the target of at least one cell. 'viewData' is name => data of the view a feature gave, and is not in the answer where the
@@ -208,7 +208,8 @@ namespace Nino\Modules\Dashboard {
 			if( $views !== [] )
 				$body['viewData'] = array_map( static fn( array $view ): array => $view['data'], $views );
 
-			if( $operations === true && class_exists( '\\Nino\\Modules\\Elements\\Admin' ) === true )
+			if( $operations === true && class_exists( '\\Nino\\Modules\\Elements\\Admin' ) === true
+				&& \Nino\Admin\Admin::permitted( $appData, \Nino\Modules\Elements\Admin::MANAGE_PERM ) === true )
 				$body['elements'] = \Nino\Modules\Elements\Admin::typeCounts( $appData );
 
 			foreach( $operations === true ? \Nino\Admin\Admin::allPanels( $appData ) : [] as $panel ) {
@@ -255,7 +256,7 @@ namespace Nino\Modules\Dashboard {
 		}
 
 		/**
-		 *	The tiles the signed-in account may see, as offer() makes them: { tiles: [ { name, label, kind, options }, ... ] }.
+		 *	The tiles the signed-in account may see, as offer() makes them: { tiles: [ { name, label, kind, options, perm, replaces }, ... ] }.
 		 *	Like dashboard/summary it is open to every account that is signed in (\Nino\Admin\Admin::guard()): the right of each tile is
 		 *	the collector's. The module has no log(), so reading the offer is no line in the log, and nothing is cached
 		 *
@@ -547,11 +548,14 @@ namespace Nino\Modules\Dashboard {
 		 *	allPanels() - of a panel the account may use, as its summary() offers them (see answerTiles()), each that names
 		 *	a perm only with that right - then the declarations of the callbacks of TILES in the order they were registered,
 		 *	each only with its right. The right is \Nino\Admin\Admin::permitted(), the check guardPerm() makes. Reads no data
-		 *	of a declared tile: a panel's summary() is what a panel offers and holds its tiles
+		 *	of a declared tile: a panel's summary() is what a panel offers and holds its tiles.
+		 *
+		 *	Each entry names the right the tile asks, 'perm' - the perm of a declared tile, the perm of a tile of a panel, else
+		 *	the perm of the panel ('' where it has none) - and the tile it stands in for, 'replaces' ('' for none)
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *
-		 *	@return 	array										[ { name, label, kind, options }, ... ], name being '<source>:<key>'
+		 *	@return 	array										[ { name, label, kind, options, perm, replaces }, ... ], name being '<source>:<key>'
 		 */
 		public static function offer( array &$appData ): array {
 
@@ -563,16 +567,85 @@ namespace Nino\Modules\Dashboard {
 				if( self::_panelOffers( $appData, $panel ) === true )
 					foreach( self::_panelTiles( $appData, $panel, $cache ) as $tile )
 						if( $tile['perm'] === '' || \Nino\Admin\Admin::permitted( $appData, $tile['perm'] ) === true )
-							$offered[] = [ 'name' => $panel['uri']. ':'. $tile['key'], 'label' => $tile['label'], 'kind' => $tile['kind'], 'options' => $tile['options'] ];
+							$offered[] = self::_entry( $panel['uri']. ':'. $tile['key'], $tile, $tile['perm'] !== '' ? $tile['perm'] : $panel['perm'], '' );
 
 			$declared	= self::_declared( $appData, $panels );
 			$replaced	= self::_replaced( $appData, $declared );
 
 			foreach( $declared as $name => $declaration )
 				if( array_key_exists( $name, $replaced ) === false && \Nino\Admin\Admin::permitted( $appData, $declaration['perm'] ) === true )
-					$offered[] = [ 'name' => $name, 'label' => $declaration['label'], 'kind' => $declaration['kind'], 'options' => $declaration['options'] ];
+					$offered[] = self::_entry( $name, $declaration, $declaration['perm'], $declaration['replaces'] );
 
 			return $offered;
+		}
+
+		/**
+		 *	Every tile this website has, whatever the signed-in account may see - a list for a feature that lets an
+		 *	administrator choose the tiles of another account, which asks it behind a right of its own: there is no
+		 *	action of the Dashboard for it, since an account with no right of the tiles would be sent the title of all
+		 *	of them. The order of offer(): the tiles of the panels in the order of allPanels() that have a summary(), then
+		 *	the declarations, the ones that are replaced among them. Each is { name, label, kind, options, perm, panel,
+		 *	replaces }: 'perm' as offer() names it, 'panel' the uri of the screen whose use the tile asks ('' for a declared
+		 *	tile, which asks only its perm), 'replaces' the tile it stands in for ('' for none).
+		 *
+		 *	The tiles of a panel are those its summary() gives the signed-in account, whether or not the account may use the panel; a
+		 *	panel whose summary() offers nothing to this account (Users, for an account that may not manage accounts) has no tile
+		 *	in the answer, so the catalogue may leave out tiles of such a panel, and a caller deals with a stored tile it does not
+		 *	know. The declarations are all there, with no filter by right. The account is never changed. No data of a declared tile is
+		 *	read. summary() runs once for each call, as it does in offer() - for the panels the account may use there, for every
+		 *	panel here - and nothing is cached. With every feature of the catalogue on (19 panels that have a summary(), 35 tiles) a call took 19 ms on the
+		 *	command line, offer() 20 ms. A summary() that throws offers none, named in a warning
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										[ { name, label, kind, options, perm, panel, replaces }, ... ]
+		 */
+		public static function catalogue( array &$appData ): array {
+
+			$panels	= \Nino\Admin\Admin::allPanels( $appData );
+			$cache	= [];
+			$all		= [];
+
+			foreach( $panels as $panel )
+				if( method_exists( $panel['class'], 'summary' ) === true )
+					foreach( self::_panelTiles( $appData, $panel, $cache ) as $tile )
+						$all[] = self::_entry( $panel['uri']. ':'. $tile['key'], $tile, $tile['perm'] !== '' ? $tile['perm'] : $panel['perm'], '', $panel['uri'] );
+
+			foreach( self::_declared( $appData, $panels ) as $name => $declaration )
+				$all[] = self::_entry( $name, $declaration, $declaration['perm'], $declaration['replaces'], '' );
+
+			return $all;
+		}
+
+		/**
+		 *	Which tile stands in for which: the name of a tile that is replaced => the name of the tile that replaces it, for
+		 *	every declaration that names one and whatever the account may see (offer() and tiles() leave out a replaced
+		 *	tile only for an account that holds the right of the replacing one). Only the declarations are asked, so no summary()
+		 *	of a panel runs: 0.2 ms on the site of catalogue(), for a call on every page
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array										[ replaced name => replacing name ]
+		 */
+		public static function replacements( array &$appData ): array {
+
+			$replacements = [];
+
+			foreach( self::_declared( $appData, \Nino\Admin\Admin::allPanels( $appData ) ) as $name => $declaration )
+				if( $declaration['replaces'] !== '' )
+					$replacements[$declaration['replaces']] = (string) $name;
+
+			return $replacements;
+		}
+
+		/**
+		 *	One entry of offer() and catalogue(): the tile as a person chooses it, with the right it asks and the tile it
+		 *	replaces; $panel, where there is one, the uri of the screen it asks, which stands before 'replaces'
+		 */
+		private static function _entry( string $name, array $tile, string $perm, string $replaces, ?string $panel = null ): array {
+
+			return [ 'name' => $name, 'label' => $tile['label'], 'kind' => $tile['kind'], 'options' => $tile['options'], 'perm' => $perm ]
+				+ ( $panel === null ? [] : [ 'panel' => $panel ] ) + [ 'replaces' => $replaces ];
 		}
 
 		/**

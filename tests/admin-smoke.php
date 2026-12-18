@@ -2353,7 +2353,8 @@ check( '...nor text/fills, nor keys/fills', callAdminPost( $appData, 'text/fills
 // Elements::MANAGE_PERM here
 [ $status, $body ] = callAdminPost( $appData, 'dashboard/summary' );
 check( 'dashboard/summary needs no specific perm, just to be logged in', $status === 200 );
-check( 'the element counts are not module-specific and stay in the body regardless', array_key_exists( 'elements', $body ) === true );
+check( 'the element counts are in the body of an account that holds Elements::MANAGE_PERM', array_key_exists( 'elements', $body ) === true && count( $body['elements'] ) > 0 );
+$withElements = $body['elements'];
 // A panel's tile is contributed by the panel itself (summary() in the
 // panel contract) and only for an admin holding that panel's perm - so the
 // tile list is where a withheld number shows as absent
@@ -2361,6 +2362,19 @@ $tilePanels = array_column( $body['tiles'] ?? [], 'panel' );
 check( 'the submissions tile is withheld without Submissions::VIEW_PERM', in_array( 'submissions', $tilePanels, true ) === false );
 check( 'the features tile is withheld without Features::MANAGE_PERM', in_array( 'features', $tilePanels, true ) === false );
 check( 'recentActivity is withheld without Logs::VIEW_PERM - the exact leak the field-level gate closes', array_key_exists( 'recentActivity', $body ) === false );
+
+// The element counts name and number every type: an account with a right that has nothing to do with elements is sent none of them
+// (elements/list and types/list refuse it as well), and the script of the Dashboard draws what it is sent
+ninoUser( $appData, 'logreader@example.com', [ \Nino\Modules\Logs\Admin::VIEW_PERM ], 'logreader password' );
+[ $status, $body ] = callAdminPost( $appData, 'dashboard/summary' );
+check( 'an account with the right to read the log and none of elements is sent no element counts', $status === 200 && array_key_exists( 'elements', $body ) === false && array_key_exists( 'recentActivity', $body ) === true );
+check( '...nor an account with no right at all, and the elements it may not list stay refused', ( function() use ( &$appData ): bool {
+	ninoUser( $appData, 'norights@example.com', [], 'norights password' );
+	[ $none, $summary ] = callAdminPost( $appData, 'dashboard/summary' );
+	return $none === 200 && array_key_exists( 'elements', $summary ) === false && callAdminPost( $appData, 'elements/types' )[0] === 403;
+} )() === true );
+\Nino\Auth::loginUser( $appData, 'contenteditor@example.com', 'editor password' );
+check( '...and the counts the account of Elements is sent are those of every type it can list', array_column( callAdminPost( $appData, 'dashboard/summary' )[1]['elements'] ?? [], 'count', 'type' ) === array_column( $withElements, 'count', 'type' ) );
 
 $getRequest = [ '/nino/http/response' => [ 'statusCode' => 200, 'body' => '[template /_admin/templates/page-index]' ] ];
 \Nino\Admin\Admin::handleGet( $appData, $getRequest );

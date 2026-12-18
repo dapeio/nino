@@ -550,13 +550,19 @@
 		 *	a row are the text they are, whatever they start with. An address is written by the router and by nothing else (see
 		 *	_href()): one the router does not read draws no link, and an action or a more without a link is not drawn
 		 *
+		 *	With { big : true } the action is the main button of the card, across its whole width: a button of the design system,
+		 *	kind primary (Nino.adminUi.button() - a link with the class of that button gets its colour and no shape), that follows the
+		 *	address as a link does. The more stays a link under it. Without the option the action is a link as it is for every tile
+		 *
 		 *	@param		{Object}		data
+		 *	@param		{Object}		[options]					{ big : true }
 		 *
 		 *	@return		{Element}										div.nino-admin-card.admin-dashboard-tile[data-tile][data-kind]
 		 */
-		tile : function( data ) {
+		tile : function( data, options ) {
 
 			const dash = Nino.admin.dashboard;
+			const big = options !== null && typeof options === 'object' && options.big === true;
 			data = data !== null && typeof data === 'object' ? data : {};
 
 			const todo = data.kind === 'todo';
@@ -649,6 +655,13 @@
 				if( href === null )
 					return;
 
+				if( big === true && part[0] === 'action' ) {
+
+					const button = Nino.adminUi.button( Nino.adminUi.text( link.label ), function() { dash._follow( href ) }, { kind : 'primary', className : part[1]+ ' admin-dashboard-tile-action-big' } );
+					links.appendChild( button );
+					return;
+				}
+
 				const a = Nino.adminUi.el( 'a', 'nino-admin-linkbutton '+ part[1], Nino.adminUi.text( link.label ) );
 				a.href = href;
 				links.appendChild( a );
@@ -658,6 +671,21 @@
 				card.appendChild( links );
 
 			return card;
+		},
+
+		/**
+		 *	Go where the address of a button leads, as a link to it is followed: the location takes the address and the shell
+		 *	answers the change of it (a form that holds unsaved input asks first). The address is one _href() made
+		 *
+		 *	@param		{string}	href
+		 *
+		 *	@return		{void}
+		 */
+		_follow : function( href ) {
+
+			const link = dc.createElement('a');
+			link.href = href;
+			link.click();
 		},
 
 		/**

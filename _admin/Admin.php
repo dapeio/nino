@@ -914,7 +914,8 @@ namespace Nino\Admin {
 		 *	(see isScoped()). An account without the tab's right and without the
 		 *	door gets nothing, and one that was described in the area keeps what
 		 *	it was given. The one place the shell, the dashboard tiles and
-		 *	guardPerm() ask a screen's right
+		 *	guardPerm() ask a screen's right. The rule is mayUseWith()'s, asked of the
+		 *	permissions of the account
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		array 		$panel				A registry entry, see Panels::collect()
@@ -923,19 +924,51 @@ namespace Nino\Admin {
 		 */
 		public static function mayUse( array &$appData, array $panel ): bool {
 
+			return self::mayUseWith( $appData, self::_held( $appData ), $panel );
+		}
+
+		/**
+		 *	Whether a set of permissions may use a panel or a tab of the registry: the rule of mayUse(), asked
+		 *	of a list - the permissions a role holds, say - and not of the signed-in account, so the two cannot
+		 *	differ. A permission holds as \Nino\Auth::holds() says (a '/*' of any ancestor); the door of a tab
+		 *	with a scope() opens it for a list that holds the door and does not describe the scope's area
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$perms				Permission strings
+		 *	@param		array 		$panel				A registry entry, see Panels::collect()
+		 *
+		 *	@return 	bool
+		 */
+		public static function mayUseWith( array &$appData, array $perms, array $panel ): bool {
+
 			if( $panel['perm'] === '' )
 				return true;
 
-			if( \Nino\Auth::checkPermission( $appData, $panel['perm'] ) === true )
+			if( \Nino\Auth::holds( $perms, $panel['perm'] ) === true )
 				return true;
 
 			$scope = (string) ( $panel['scope'] ?? '' );
 			$door	 = (string) ( $panel['door'] ?? '' );
 
 			return $scope !== '' && $door !== ''
-				&& \Nino\Auth::checkPermission( $appData, $door ) === true
-				&& self::isScoped( $appData, $scope ) === false
+				&& \Nino\Auth::holds( $perms, $door ) === true
+				&& self::isDescribed( $perms, $scope ) === false
 				&& self::_soleScope( $appData, $panel ) === true;
+		}
+
+		/**
+		 *	The permissions the signed-in account holds, its own and its role's (\Nino\Auth::permissions()); none
+		 *	for a visitor who is not signed in
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *
+		 *	@return 	array
+		 */
+		private static function _held( array &$appData ): array {
+
+			$user = \Nino\Auth::getCurrentUser( $appData );
+
+			return $user === false ? [] : \Nino\Auth::permissions( $appData, $user );
 		}
 
 		/**
@@ -970,7 +1003,8 @@ namespace Nino\Admin {
 		 *	permission no screen names is a plain checkPermission(). So a string
 		 *	that a tab with a scope() names as its perm() is checked with the rule of
 		 *	that tab, the door without a description included: a fine right is
-		 *	checked behind the door of its own, or with scoped()
+		 *	checked behind the door of its own, or with scoped(). The rule is
+		 *	permittedWith()'s, asked of the permissions of the account
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		string		$perm					The permission an action asks for
@@ -979,11 +1013,28 @@ namespace Nino\Admin {
 		 */
 		public static function permitted( array &$appData, string $perm ): bool {
 
+			return self::permittedWith( $appData, self::_held( $appData ), $perm );
+		}
+
+		/**
+		 *	Whether a set of permissions holds a permission as an action of the registry's screens asks for
+		 *	it: the rule of permitted(), asked of a list - the permissions a role holds, say - and not of
+		 *	the signed-in account. The screen that names the permission answers with its own rule
+		 *	(mayUseWith()); a permission no screen names is a plain \Nino\Auth::holds()
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$perms				Permission strings
+		 *	@param		string		$perm					The permission an action asks for
+		 *
+		 *	@return 	bool
+		 */
+		public static function permittedWith( array &$appData, array $perms, string $perm ): bool {
+
 			foreach( $perm === '' ? [] : self::allPanels( $appData ) as $panel )
 				if( $panel['perm'] === $perm )
-					return self::mayUse( $appData, $panel );
+					return self::mayUseWith( $appData, $perms, $panel );
 
-			return \Nino\Auth::checkPermission( $appData, $perm ) === true;
+			return \Nino\Auth::holds( $perms, $perm ) === true;
 		}
 
 		/**

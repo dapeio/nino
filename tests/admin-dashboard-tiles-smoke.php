@@ -519,7 +519,15 @@ check( '...the tiles of the panels in the order of allPanels(), the tiles of one
 	&& array_search( 'tilescounted:b', $full, true ) < array_search( 'tilescounted:c', $full, true ) );
 
 $offer = Dashboard::offer( $work );
-check( '...each entry is { name, label, kind, options } and no more: no data of a tile, no perm', array_reduce( $offer, static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options' ], true ) );
+check( '...each entry is { name, label, kind, options, perm, replaces } and no more: no data of a tile', array_reduce( $offer, static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options', 'perm', 'replaces' ], true ) );
+$permOf = static fn( array $entries ): array => array_column( $entries, 'perm', 'name' );
+$permsOffered = $permOf( $offer );
+check( '...the perm of a declared tile is the one it declares, the perm of a tile of a panel is its own, else the perm of the panel, and \'\' where neither names one',
+	$permsOffered['hook:seen'] === '/_admin/hook/seen' && $permsOffered['hook:secret'] === '/_admin/hook/secret' && $permsOffered['tilesguarded:inner'] === '/_admin/tilesguarded/inner'
+	&& $permsOffered['tilesguarded:open'] === TilesSmokeGuardedPanel::perm() && $permsOffered['tilescounted:a'] === '' && $permsOffered['tilescounted:b'] === ''
+	&& $permsOffered['tilesdoortab:summary'] === TilesSmokeDoorTab::perm() && $permsOffered['tilesdoortab:gated'] === '/_admin/tilesdoor/part' );
+check( '...none of them replaces a tile', array_unique( array_column( $offer, 'replaces' ) ) === [ '' ] );
+check( '...the perm of an entry is the right the offer checked: an account that holds it is offered the tile', array_reduce( array_keys( $permsOffered ), static fn( bool $all, string $name ): bool => $all && ( $permsOffered[$name] === '' || \Nino\Admin\Admin::permitted( $work, $permsOffered[$name] ) === true ), true ) );
 $seenEntry = array_values( array_filter( $offer, static fn( array $entry ): bool => $entry['name'] === 'hook:seen' ) )[0] ?? [];
 check( '...a declared tile has the label, the kind and the options as tile() keeps them', ( $seenEntry['label'] ?? '' ) === 'Seen' && ( $seenEntry['kind'] ?? '' ) === 'todo' && array_keys( $seenEntry['options'] ?? [] ) === [ 'rows', 'names' ] );
 check( 'offer() reads no data of a declared tile', $calls['seen'] === [] && $calls['secret'] === 0 && $calls['links'] === 0 );
@@ -597,6 +605,186 @@ check( 'the summary() of a panel the account may not use is not asked, whatever 
 
 [ $answer, $warnings ] = tilesAs( $work, 'seer@example.com', [ 'tilesguarded:nosuch', 'hook:secret' ] );
 check( 'a name that does not exist in a panel the account may use and one it may not see give the same answer too', $answer === [] && $warnings === [] );
+
+echo "\nthe catalogue - every tile the website has, whatever the account may see\n";
+
+/** What the workbench asked of a panel before the permissions were a list: the account's own, as it was */
+function oldMayUse( array &$appData, array $panel ): bool {
+
+	if( $panel['perm'] === '' )
+		return true;
+
+	if( \Nino\Auth::checkPermission( $appData, $panel['perm'] ) === true )
+		return true;
+
+	$scope = (string) ( $panel['scope'] ?? '' );
+	$door = (string) ( $panel['door'] ?? '' );
+
+	if( $scope === '' || $door === '' )
+		return false;
+
+	$sole = true;
+
+	foreach( \Nino\Admin\Admin::allPanels( $appData ) as $other )
+		if( $other['perm'] === $panel['perm'] && ( (string) ( $other['scope'] ?? '' ) !== (string) $panel['scope'] || $other['parent'] !== $panel['parent'] ) )
+			$sole = false;
+
+	return \Nino\Auth::checkPermission( $appData, $door ) === true && \Nino\Auth::isScoped( $appData, $scope ) === false && $sole === true;
+}
+
+function oldPermitted( array &$appData, string $perm ): bool {
+
+	foreach( $perm === '' ? [] : \Nino\Admin\Admin::allPanels( $appData ) as $panel )
+		if( $panel['perm'] === $perm )
+			return oldMayUse( $appData, $panel );
+
+	return \Nino\Auth::checkPermission( $appData, $perm ) === true;
+}
+
+ninoUser( $work, 'described@example.com', [ '/_admin/tilesdoor/manage', '/_admin/tilesdoor/other/insert' ] );
+
+$calls = [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ];
+$asked = [ 'counted' => TilesSmokeCountedPanel::$asked, 'guarded' => TilesSmokeGuardedPanel::$asked ];
+$catalogues = [];
+
+foreach( [ 'full', 'seer', 'blind', 'door' ] as $who ) {
+	\Nino\Auth::loginUser( $work, $who. '@example.com', $password );
+	ninoWarnings();
+	$catalogues[$who] = Dashboard::catalogue( $work );
+	ninoWarnings();
+}
+\Nino\Auth::logoutUser( $work );
+$catalogues['visitor'] = Dashboard::catalogue( $work );
+ninoWarnings();
+$asks = [ 'counted' => TilesSmokeCountedPanel::$asked - $asked['counted'], 'guarded' => TilesSmokeGuardedPanel::$asked - $asked['guarded'] ];
+
+$noUsers = static fn( array $list ): array => array_values( array_filter( $list, static fn( array $entry ): bool => str_starts_with( $entry['name'], 'users:' ) === false ) );
+$declaredOnly = static fn( array $list ): array => array_values( array_filter( $list, static fn( array $entry ): bool => $entry['panel'] === '' ) );
+check( 'the tiles of a panel are those its summary() gives the account: users:* is there for the account that may manage accounts and missing for one that may not, a visitor included',
+	in_array( 'users:summary', array_column( $catalogues['full'], 'name' ), true ) === true && array_reduce( [ 'seer', 'blind', 'door', 'visitor' ], static fn( bool $all, string $who ): bool => $all && in_array( 'users:summary', array_column( $catalogues[$who], 'name' ), true ) === false, true ) );
+check( '...everything else, the declared tiles with no filter by right among it, is the same for every account and for one that is not signed in', count( array_unique( array_map( static fn( array $list ): string => json_encode( $noUsers( $list ) ), $catalogues ) ) ) === 1
+	&& count( $declaredOnly( $catalogues['blind'] ) ) >= 5 && json_encode( $declaredOnly( $catalogues['blind'] ) ) === json_encode( $declaredOnly( $catalogues['full'] ) ) );
+$catalogue = $catalogues['blind'];
+$names = array_column( $catalogue, 'name' );
+check( 'each entry is { name, label, kind, options, perm, panel, replaces } and no more', count( $catalogue ) > 5 && array_reduce( $catalogue, static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options', 'perm', 'panel', 'replaces' ], true ) );
+check( '...an account that holds no right of the tiles is given the title of the tiles of a panel it may not use and of a tile whose right it lacks: the offer leaves them out', in_array( 'tilesguarded:inner', $names, true ) === true
+	&& in_array( 'hook:secret', $names, true ) === true && in_array( 'hook:door', $names, true ) === true && in_array( 'tilesguarded:inner', offerAs( $work, 'blind@example.com' ), true ) === false );
+check( '...and every tile any account is offered is in it, in the order of the offer: the panels as allPanels() has them, then the declarations', array_values( array_intersect( array_column( $catalogues['full'], 'name' ), offerAs( $work, 'full@example.com' ) ) ) === offerAs( $work, 'full@example.com' ) );
+check( '...a tile of a panel names the uri of its panel and a declared tile none', array_column( $catalogue, 'panel', 'name' )['tilescounted:b'] === 'tilescounted' && array_column( $catalogue, 'panel', 'name' )['tilesdoortab:gated'] === 'tilesdoortab'
+	&& array_column( $catalogue, 'panel', 'name' )['hook:seen'] === '' && array_column( $catalogue, 'panel', 'name' )['hook:door'] === '' );
+check( '...the perm is the offer\'s: a declared tile\'s own, a panel tile\'s own else its panel\'s', array_column( $catalogue, 'perm', 'name' )['hook:secret'] === '/_admin/hook/secret' && array_column( $catalogue, 'perm', 'name' )['tilesguarded:inner'] === '/_admin/tilesguarded/inner'
+	&& array_column( $catalogue, 'perm', 'name' )['tilesguarded:open'] === TilesSmokeGuardedPanel::perm() && array_column( $catalogue, 'perm', 'name' )['tilescounted:a'] === '' );
+$catalogue = $catalogues['full'];
+check( '...and the label, the kind and the options are those of the offer', array_reduce( ( offerAs( $work, 'full@example.com' ) !== [] ? Dashboard::offer( $work ) : [] ), static fn( bool $all, array $entry ): bool => $all && ( function() use ( $entry, $catalogue ): bool {
+	$found = array_values( array_filter( $catalogue, static fn( array $one ): bool => $one['name'] === $entry['name'] ) )[0] ?? [];
+	return ( $found['label'] ?? null ) === $entry['label'] && ( $found['kind'] ?? null ) === $entry['kind'] && ( $found['options'] ?? null ) === $entry['options'];
+} )(), true ) );
+check( '...no data of a declared tile is read', $calls === [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ] );
+check( 'the summary() of a panel is asked once for each call of the catalogue, of a panel an account may not use as well: five calls, five asks', $asks === [ 'counted' => 5, 'guarded' => 5 ] );
+check( '...a panel without a summary() has no tile in it, a summary() that throws offers none and is named in a warning', count( array_filter( $names, static fn( string $name ): bool => str_starts_with( $name, 'tilesthrowing:' ) ) ) === 0 && ( function() use ( &$work ): bool {
+	ninoWarnings();
+	Dashboard::catalogue( $work );
+	$warnings = ninoWarnings();
+	return count( array_filter( $warnings, static fn( string $line ): bool => str_contains( $line, 'tilesthrowing' ) ) ) === 1;
+} )() === true );
+
+// The catalogue asks every panel as the signed-in account and changes nothing of it: the account is the same afterwards, a visitor stays a visitor
+\Nino\Auth::loginUser( $work, 'seer@example.com', $password );
+$before = $work['./nino/auth/current'] ?? null;
+Dashboard::catalogue( $work );
+ninoWarnings();
+check( 'the signed-in account is the same after the catalogue, and its rights are not those the catalogue asked with', ( $work['./nino/auth/current'] ?? null ) === $before && \Nino\Auth::checkPermission( $work, '/_admin/hook/secret' ) === false && \Nino\Auth::checkPermission( $work, '/_admin/hook/seen' ) === true );
+\Nino\Auth::logoutUser( $work );
+$kept = array_key_exists( './nino/auth/current', $work );
+Dashboard::catalogue( $work );
+ninoWarnings();
+check( '...a visitor is a visitor after it: no account is left in the session', array_key_exists( './nino/auth/current', $work ) === $kept && \Nino\Auth::getCurrentUser( $work ) === false );
+$ending = $work;
+$ending['/nino/modules'] = [ 'TilesSmokeOfferModule', 'TilesSmokeFailModule' ];
+\Nino\Auth::loginUser( $ending, 'seer@example.com', $password );
+$before = $ending['./nino/auth/current'] ?? null;
+$failure = null;
+ninoErrors( static function() use ( &$ending ): void { Dashboard::catalogue( $ending ); }, $failure );
+check( '...and so is one after a summary() that ends the request: the Failure comes through and the account is back', $failure instanceof \Nino\Failure && ( $ending['./nino/auth/current'] ?? null ) === $before );
+
+echo "\nthe permissions of a role are asked as the permissions of an account are\n";
+
+$panelsNow = \Nino\Admin\Admin::allPanels( $work );
+$roles = [
+	'everything'		=> [ '/*' ],
+	'workbench'			=> [ '/_admin/*' ],
+	'editor'				=> [ '/_admin/tilesguarded/view', '/_admin/hook/seen' ],
+	'nothing'				=> [ '/_admin/something/else' ],
+	'empty'					=> [],
+	'door'					=> [ '/_admin/tilesdoor/manage' ],
+	'door described'	=> [ '/_admin/tilesdoor/manage', '/_admin/tilesdoor/other/insert' ],
+	'the tab itself'	=> [ '/_admin/tilesdoor/part' ],
+	'the area'			=> [ '/_admin/tilesdoor/*' ],
+	'a different one'	=> [ '/_admin/hook/*' ],
+];
+$expect = static fn( array $granted ): array => $granted;
+$mayUse = static fn( string $role, string $uri ): bool => \Nino\Admin\Admin::mayUseWith( $work, $roles[$role], $panelsNow[$uri] );
+
+check( 'a role with /* may use every panel, a role with /_admin/* every panel of the workbench', array_reduce( array_keys( $panelsNow ), static fn( bool $all, string $uri ): bool => $all && $mayUse( 'everything', $uri ) === true && $mayUse( 'workbench', $uri ) === true, true ) );
+check( 'a role that holds the right of a panel may use it, one that holds another may not, and a panel with no right is everybody\'s, an empty list of rights included',
+	$mayUse( 'editor', 'tilesguarded' ) === true && $mayUse( 'nothing', 'tilesguarded' ) === false && $mayUse( 'empty', 'tilesguarded' ) === false
+	&& $mayUse( 'empty', 'tilescounted' ) === true && $mayUse( 'nothing', 'tilescounted' ) === true && $mayUse( 'a different one', 'tilesguarded' ) === false );
+check( 'a tab with a scope opens for the role that holds the door and was not described in the area, as it does for an account', $mayUse( 'door', 'tilesdoortab' ) === true && $mayUse( 'the tab itself', 'tilesdoortab' ) === true && $mayUse( 'the area', 'tilesdoortab' ) === true );
+check( '...and not for the role that was described in the area without the right of the tab, nor for one with neither', $mayUse( 'door described', 'tilesdoortab' ) === false && $mayUse( 'nothing', 'tilesdoortab' ) === false && $mayUse( 'empty', 'tilesdoortab' ) === false && $mayUse( 'editor', 'tilesdoortab' ) === false );
+check( '...the door itself is the right of the panel the tab sits on', $mayUse( 'door', 'tilesdoor' ) === true && $mayUse( 'the tab itself', 'tilesdoor' ) === false );
+
+$permitted = static fn( string $role, string $perm ): bool => \Nino\Admin\Admin::permittedWith( $work, $roles[$role], $perm );
+check( 'a permission that a screen names is asked as the screen asks it: a perm of a tab opens for the door, and not for a role described in the area', $permitted( 'door', '/_admin/tilesdoor/part' ) === true && $permitted( 'door described', '/_admin/tilesdoor/part' ) === false
+	&& $permitted( 'editor', '/_admin/tilesguarded/view' ) === true && $permitted( 'nothing', '/_admin/tilesguarded/view' ) === false );
+check( '...one that no screen names is held as holds() says: the exact string, or a /* of any ancestor', $permitted( 'editor', '/_admin/hook/seen' ) === true && $permitted( 'a different one', '/_admin/hook/seen' ) === true && $permitted( 'workbench', '/_admin/hook/seen' ) === true
+	&& $permitted( 'everything', '/_admin/hook/seen' ) === true && $permitted( 'nothing', '/_admin/hook/seen' ) === false && $permitted( 'empty', '/_admin/hook/seen' ) === false );
+check( '...and no permission at all is nobody\'s', array_reduce( array_keys( $roles ), static fn( bool $none, string $role ): bool => $none && $permitted( $role, '' ) === false, true ) );
+
+// The two questions about the signed-in account are the ones about its permissions, and answer as they did for every account and every panel
+$perms = [];
+
+foreach( $panelsNow as $panel )
+	$perms[] = $panel['perm'];
+
+$perms = array_values( array_unique( array_merge( $perms, [ '', '/_admin/hook/seen', '/_admin/hook/nothing', '/_admin/tilesdoor/part', '/_admin/tilesdoor/manage', '/_admin/tilesguarded/inner', '/_nowhere' ] ) ) );
+$differ = [];
+
+foreach( [ 'full', 'seer', 'inner', 'blind', 'door', 'described' ] as $who ) {
+
+	\Nino\Auth::loginUser( $work, $who. '@example.com', $password );
+	$held = \Nino\Auth::permissions( $work, \Nino\Auth::getCurrentUser( $work ) );
+
+	foreach( $panelsNow as $uri => $panel ) {
+
+		if( \Nino\Admin\Admin::mayUse( $work, $panel ) !== oldMayUse( $work, $panel ) || \Nino\Admin\Admin::mayUse( $work, $panel ) !== \Nino\Admin\Admin::mayUseWith( $work, $held, $panel ) )
+			$differ[] = $who. ' mayUse '. $uri;
+	}
+
+	foreach( $perms as $perm )
+		if( \Nino\Admin\Admin::permitted( $work, $perm ) !== oldPermitted( $work, $perm ) || \Nino\Admin\Admin::permitted( $work, $perm ) !== \Nino\Admin\Admin::permittedWith( $work, $held, $perm ) )
+			$differ[] = $who. ' permitted '. $perm;
+}
+
+\Nino\Auth::logoutUser( $work );
+
+foreach( $panelsNow as $uri => $panel )
+	if( \Nino\Admin\Admin::mayUse( $work, $panel ) !== oldMayUse( $work, $panel ) || \Nino\Admin\Admin::mayUse( $work, $panel ) !== \Nino\Admin\Admin::mayUseWith( $work, [], $panel ) )
+		$differ[] = 'visitor mayUse '. $uri;
+
+foreach( $perms as $perm )
+	if( \Nino\Admin\Admin::permitted( $work, $perm ) !== oldPermitted( $work, $perm ) || \Nino\Admin\Admin::permitted( $work, $perm ) !== \Nino\Admin\Admin::permittedWith( $work, [], $perm ) )
+		$differ[] = 'visitor permitted '. $perm;
+
+check( 'mayUse() and permitted() answer for each of six accounts and for a visitor, for every panel and every permission, as the rule that asked the account did, and as the question of the list of its permissions: '. count( $panelsNow ). ' panels, '. count( $perms ). ' permissions',
+	$differ === [] && count( $panelsNow ) > 6 );
+$mayDoor = [];
+
+foreach( [ 'door', 'described', 'blind' ] as $who ) {
+	\Nino\Auth::loginUser( $work, $who. '@example.com', $password );
+	$mayDoor[$who] = \Nino\Admin\Admin::mayUse( $work, $panelsNow['tilesdoortab'] );
+}
+
+check( '...and the tab with a scope: the account with the door only is let in, the one described in the area and the one with no right are not', $mayDoor === [ 'door' => true, 'described' => false, 'blind' => false ] );
 
 echo "\noptions\n";
 
@@ -877,8 +1065,8 @@ actionAs( $work, 'full@example.com', 'dashboard/offer' );
 
 [ $status, $body ] = actionAs( $work, 'full@example.com', 'dashboard/offer' );
 check( 'dashboard/offer answers 200 with { tiles } and nothing else', $status === 200 && is_array( $body ) === true && array_keys( $body ) === [ 'tiles' ] && array_is_list( $body['tiles'] ) === true );
-check( '...the tiles are what offer() answers for the account, as { name, label, kind, options }', json_encode( $body['tiles'] ) === json_encode( Dashboard::offer( $work ) ) && count( $body['tiles'] ) > 5
-	&& array_reduce( $body['tiles'], static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options' ], true ) );
+check( '...the tiles are what offer() answers for the account, as { name, label, kind, options, perm, replaces }', json_encode( $body['tiles'] ) === json_encode( Dashboard::offer( $work ) ) && count( $body['tiles'] ) > 5
+	&& array_reduce( $body['tiles'], static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options', 'perm', 'replaces' ], true ) );
 check( '...with no data of a tile read: the panels are asked for what they offer, the declarations are not asked for data', $calls === [ 'seen' => [], 'secret' => 0, 'links' => 0, 'door' => 0 ] );
 
 $seerOffer = namesOf( actionAs( $work, 'seer@example.com', 'dashboard/offer' )[1] );
@@ -1333,7 +1521,10 @@ $replacing( [ [ 'rep:events' => $declaration( 'rep' ) ] ] );
 $offered = kernelOffer( $kernel, 'both' );
 check( 'an account that sees both the replacing tile and the tile of the kernel is offered the replacing one and not the tile it replaces', in_array( 'elements:events', $offered, true ) === false && in_array( 'elements:posts', $offered, true ) === true
 	&& in_array( 'rep:events', array_column( Dashboard::offer( $kernel ), 'name' ), true ) === true );
-check( '...and its offer entries keep the keys name, label, kind and options', array_reduce( Dashboard::offer( $kernel ), static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options' ], true ) );
+check( '...and its offer entries have the keys name, label, kind, options, perm and replaces', array_reduce( Dashboard::offer( $kernel ), static fn( bool $all, array $entry ): bool => $all && array_keys( $entry ) === [ 'name', 'label', 'kind', 'options', 'perm', 'replaces' ], true ) );
+$replacingEntries = array_column( Dashboard::offer( $kernel ), 'replaces', 'name' );
+check( '...the replacing tile names the tile it replaces and the tiles of the kernel name none', ( $replacingEntries['rep:events'] ?? null ) === 'elements:events' && array_diff_key( array_filter( $replacingEntries, static fn( string $replaces ): bool => $replaces !== '' ), [ 'rep:events' => 1 ] ) === []
+	&& array_column( Dashboard::offer( $kernel ), 'perm', 'name' )['rep:events'] === $replacerPerm && array_column( Dashboard::offer( $kernel ), 'perm', 'name' )['elements:posts'] === \Nino\Modules\Elements\Admin::MANAGE_PERM );
 $reads['rep'] = 0;
 [ $answer, $warnings ] = kernelTiles( $kernel, 'both', [ 'elements:events' => [], 'rep:events' => [], 'elements:posts' => [] ] );
 check( 'tiles() answers the replacing tile, the name that is replaced as one that does not exist, and the rest', array_keys( $answer ) === [ 'rep:events', 'elements:posts' ] && $reads['rep'] === 1 && $warnings === [] );
@@ -1365,6 +1556,46 @@ $names = array_column( Dashboard::offer( $kernel ), 'name' );
 $warnings = ninoWarnings();
 check( 'two tiles that replace the same tile: the first wins, the second is named in a warning and stays as a tile of its own', in_array( 'elements:events', $names, true ) === false && in_array( 'rep:events', $names, true ) === true && in_array( 'second:events', $names, true ) === true
 	&& count( $warnings ) === 1 && str_contains( $warnings[0], 'second:events' ) );
+$replacing( [] );
+
+echo "\nreplacements - which tile stands in for which, asked of no panel\n";
+
+check( 'with no declaration that replaces a tile there is no replacement', Dashboard::replacements( $kernel ) === [] );
+
+$replacing( [ [ 'rep:events' => $declaration( 'rep' ) ], [ 'second:posts' => $declaration( 'second', 'elements:posts' ) ] ] );
+$counting = $kernel;
+$counting['/nino/modules'] = [ '\\Nino\\Modules\\Form', 'TilesSmokeOfferModule' ];
+$summaries = [ TilesSmokeCountedPanel::$asked, TilesSmokeGuardedPanel::$asked ];
+$maps = [];
+
+foreach( [ 'both', 'rep', 'door' ] as $who ) {
+	\Nino\Auth::loginUser( $counting, $who. '@kernel.example.com', $password );
+	$maps[$who] = Dashboard::replacements( $counting );
+}
+\Nino\Auth::logoutUser( $counting );
+$maps['visitor'] = Dashboard::replacements( $counting );
+
+check( 'replacements() answers replaced name => replacing name, for each declaration that names one', $maps['both'] === [ 'elements:events' => 'rep:events', 'elements:posts' => 'second:posts' ] );
+check( '...whatever the account may see: the account that holds the right of the replacing tile, the one that holds only the tile of the kernel and a visitor get the same map', count( array_unique( array_map( 'json_encode', $maps ) ) ) === 1 );
+check( '...and no summary() of a panel is asked for it, of the panels the account may use or of those it may not', [ TilesSmokeCountedPanel::$asked, TilesSmokeGuardedPanel::$asked ] === $summaries );
+Dashboard::offer( $counting );
+check( '...where offer() asks the summary() of the panels it may use', TilesSmokeCountedPanel::$asked > $summaries[0] );
+
+$replacing( [ [ 'rep:events' => $declaration( 'rep' ) ] ] );
+\Nino\Auth::loginUser( $kernel, 'door@kernel.example.com', $password );
+$all = array_column( Dashboard::catalogue( $kernel ), null, 'name' );
+check( 'the catalogue holds the replaced tile as well as the replacing one, whoever may see which, and the replacing one names it', isset( $all['elements:events'], $all['rep:events'] ) === true && $all['rep:events']['replaces'] === 'elements:events'
+	&& $all['elements:events']['replaces'] === '' && $all['rep:events']['panel'] === '' && $all['elements:events']['panel'] === '' && in_array( 'elements:events', array_column( Dashboard::offer( $kernel ), 'name' ), true ) === true
+	&& in_array( 'rep:events', array_column( Dashboard::offer( $kernel ), 'name' ), true ) === false );
+\Nino\Auth::loginUser( $kernel, 'rep@kernel.example.com', $password );
+$all = array_column( Dashboard::catalogue( $kernel ), null, 'name' );
+check( '...and for the account that holds the right of the replacing tile, whose offer leaves the replaced one out', isset( $all['elements:events'], $all['rep:events'] ) === true && $all['rep:events']['replaces'] === 'elements:events'
+	&& in_array( 'elements:events', array_column( Dashboard::offer( $kernel ), 'name' ), true ) === false );
+\Nino\Auth::logoutUser( $kernel );
+
+$replacing( [ [ 'rep:events' => $declaration( 'rep' ) ], [ 'second:events' => $declaration( 'second' ) ], [ 'other:thing' => $declaration( 'second', 'tilescounted:a' ) ] ] );
+ninoWarnings();
+check( 'a replacement that is named twice or names no tile of the kernel is no entry: the first stays, the others are named in a warning and ignored', Dashboard::replacements( $kernel ) === [ 'elements:events' => 'rep:events' ] && count( ninoWarnings() ) === 2 );
 $replacing( [] );
 
 echo "\n";

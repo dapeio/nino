@@ -28,7 +28,7 @@
 'use strict';
 
 const vm 		= require('vm');
-const { check, done, fills, load, documentOf, findAll, element, shellRouter } = require( './harness.js' );
+const { check, done, fills, load, documentOf, findAll, element, shellRouter, fire, source } = require( './harness.js' );
 
 // The links the panel draws are written by the router's own codec
 const codec = shellRouter();
@@ -307,6 +307,11 @@ function byClass( root, name ) {
 	return findAll( root, el => el.classList.contains( name ) );
 }
 
+/** The text of each row of a drawn tile, in order */
+function rows0( root ) {
+	return byClass( root, 'admin-dashboard-tile-row' ).map( row => row.textContent );
+}
+
 /** The text of the first element of a class, or null */
 function textOf( root, name ) {
 	const found = byClass( root, name )[0];
@@ -342,6 +347,39 @@ function pinTile() {
 	check( '...the action and the more are links with the address the router writes, the label of the action a resolved fill key', action !== undefined && more !== undefined && action.tagName === 'A'
 		&& action.href === '#elements/elements/posts/@new' && action.textContent === resolved
 		&& more.tagName === 'A' && more.href === '#elements/elements/posts' && more.textContent === resolvedMore );
+
+	// The big action: the main button across the tile. It is built by the design system's own button, because a link that only
+	// carries the class of that button gets its colour and no shape
+	const followed = [];
+	const makeElement = sandbox.document.createElement;
+	sandbox.document.createElement = function( tag ) {
+		const made = makeElement( tag );
+		if( tag === 'a' )
+			made.click = function() { followed.push( made.href ) };
+		return made;
+	};
+	const bigCard = panel.tile( full, { big : true } );
+	const bigAction = byClass( bigCard, 'admin-dashboard-tile-action' )[0];
+	const bigMore = byClass( bigCard, 'admin-dashboard-tile-more' )[0];
+	check( 'with { big : true } the action is a button of the design system, kind primary, with the label of the action resolved', bigAction !== undefined && byClass( bigCard, 'admin-dashboard-tile-action' ).length === 1
+		&& bigAction.tagName === 'BUTTON' && bigAction.classList.contains( 'nino-admin-btn-primary' ) && bigAction.classList.contains( 'nino-admin-linkbutton' ) === false && bigAction.textContent === resolved );
+	check( '...the button follows the address of the action as a link is followed, and only when it is pressed', followed.length === 0 && ( fire( bigAction, 'click' ), followed.join() === '#elements/elements/posts/@new' ) );
+	check( '...the more stays the link it is, after the button in the same row', bigMore !== undefined && bigMore.tagName === 'A' && bigMore.href === '#elements/elements/posts' && bigMore.parentNode === bigAction.parentNode
+		&& bigAction.parentNode.classList.contains( 'admin-dashboard-tile-links' ) && bigAction.parentNode.children.indexOf( bigAction ) < bigAction.parentNode.children.indexOf( bigMore ) );
+	check( '...the rest of the card is drawn as without the option', JSON.stringify( byClass( bigCard, 'admin-dashboard-tile-row' ).map( row => row.textContent ) ) === JSON.stringify( rows0( card ) )
+		&& byClass( bigCard, 'admin-dashboard-tile-figure' ).length === 2 && textOf( bigCard, 'admin-dashboard-tile-count' ) === '12' );
+	[ [ 'no options', undefined ], [ 'an empty object', {} ], [ 'big false', { big : false } ], [ 'big that is no bool', { big : 'yes' } ], [ 'big 1', { big : 1 } ], [ 'options that are no object', 'big' ], [ 'null', null ] ].forEach( function( [ kind, given ] ) {
+		const plainAction = byClass( panel.tile( full, given ), 'admin-dashboard-tile-action' )[0];
+		check( 'with '+ kind+ ' the action is the link it is for every tile', plainAction !== undefined && plainAction.tagName === 'A' && plainAction.classList.contains( 'nino-admin-linkbutton' ) && plainAction.href === '#elements/elements/posts/@new' );
+	} );
+	check( 'a big action whose address the router does not write draws no button, and the more is still drawn', byClass( panel.tile( Object.assign( {}, full, { action : { label : 'A', address : '#nopanel' } } ), { big : true } ), 'admin-dashboard-tile-action' ).length === 0
+		&& byClass( panel.tile( Object.assign( {}, full, { action : { label : 'A', address : '#nopanel' } } ), { big : true } ), 'admin-dashboard-tile-more' ).length === 1 );
+	check( '...and a tile with no action draws none, big or not', byClass( panel.tile( { name : 'a:b', label : 'T' }, { big : true } ), 'admin-dashboard-tile-action' ).length === 0 && findAll( panel.tile( { name : 'a:b', label : 'T' }, { big : true } ), el => el.tagName === 'BUTTON' ).length === 0 );
+	check( '...the label of a big action is text: markup in it stays text', byClass( panel.tile( Object.assign( {}, full, { action : { label : '<img src=x onerror=alert(1)>', address : '#elements' } } ), { big : true } ), 'admin-dashboard-tile-action' )[0].textContent === '<img src=x onerror=alert(1)>'
+		&& findAll( panel.tile( Object.assign( {}, full, { action : { label : '<img src=x onerror=alert(1)>', address : '#elements' } } ), { big : true } ), el => el.tagName === 'IMG' ).length === 0 );
+	sandbox.document.createElement = makeElement;
+	check( 'the stylesheet of the module arranges the big action: a rule for the class the script sets', /(^|\n)[^{}\n]*\.admin-dashboard-tile-action-big[^{}]*\{[^}]+\}/.test( source( '_admin/Nino/Modules/Dashboard/assets/admin.css' ) ) === true
+		&& bigAction.classList.contains( 'admin-dashboard-tile-action-big' ) === true );
 
 	const figures = byClass( card, 'admin-dashboard-tile-figure' );
 	check( 'a figure is a value and a label: the label a resolved fill key, the value the text it is', figures.length === 2 && textOf( figures[0], 'admin-dashboard-tile-figure-value' ) === '3' && textOf( figures[0], 'admin-dashboard-tile-figure-label' ) === 'Open'

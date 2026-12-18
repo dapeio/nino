@@ -238,6 +238,10 @@
 	flex-wrap: wrap;
 	gap: var(--nino-admin-space-3) var(--nino-admin-space-6);
 }
+/* The action of a tile drawn big is the main button of the card: it takes the whole line, the more wraps under it */
+#admin-content-dashboard .admin-dashboard-tile-action-big {
+	flex: 1 1 100%;
+}
 #admin-content-dashboard .admin-dashboard-tile-links .nino-admin-linkbutton {
 	display: inline-flex;
 	align-items: center;

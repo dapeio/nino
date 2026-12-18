@@ -295,10 +295,29 @@
 				if( named === undefined )
 					return { panel : screens[0].screen, parts : noParts(), known : false };
 
+				const { parts, words } = Nino.admin.router._decode( segments.slice(2) );
+
+				Object.defineProperty( parts, 'words', { value : words, enumerable : false } );
+
+				return { panel : named.screen, parts : parts, known : true };
+			},
+
+			/**
+			 *	The parts of an address as the segments behind the name of the tab are read (see current()): a segment written @word is
+			 *	a word and keeps its at sign, every other is a key and is decoded. A segment that is no part - empty, a control character,
+			 *	a stray % - ends the parts there; `whole` says whether none did
+			 *
+			 *	@param		{Array}		segments			The segments behind the name of the tab, as written
+			 *
+			 *	@return		{Object}									{ parts, words, whole }
+			 */
+			_decode : function( segments ) {
+
 				const parts = [];
 				const words = [];
+				let whole = true;
 
-				for( const segment of segments.slice(2) ) {
+				for( const segment of segments ) {
 
 					let part;
 
@@ -310,20 +329,82 @@
 						} catch(e) {
 							// A hand-edited hash with a stray '%' must not abort all editor
 							// initialization with decodeURIComponent()'s URIError.
+							whole = false;
 							break;
 						}
 					}
 
-					if( part === '' || /[\u0000-\u001f\u007f]/.test( part ) === true )
+					if( part === '' || /[\u0000-\u001f\u007f]/.test( part ) === true ) {
+						whole = false;
 						break;
+					}
 
 					parts.push( part );
 					words.push( part === segment && WORD.test( segment ) === true );
 				}
 
-				Object.defineProperty( parts, 'words', { value : words, enumerable : false } );
+				return { parts : parts, words : words, whole : whole };
+			},
 
-				return { panel : named.screen, parts : parts, known : true };
+			/**
+			 *	Read an address that is given - one that was pasted - as current() reads the hash of the bar, and say where it leads: the
+			 *	panel, the tab and the parts. It takes the hash (#elements/types), the whole address of the workbench with its hash
+			 *	(https://example.com/_admin/#elements/types) and the address without the hash (elements/types). It changes nothing and
+			 *	asks no one: the bar, the screen and the history stay as they are. The panel and the tab are those the page has (see
+			 *	_screens()), so an account is told what it may see, not what a role may
+			 *
+			 *	A word of an address (@new) stays a word, words[i] says so, and a key that reads like one is written %40new and is a key. The
+			 *	tab is null for the screen a panel opens on, whether the address names it or not. Anything that is not an address of this
+			 *	workbench is none, null: a panel or a tab the page has not, a part that cannot be read (an empty segment, a control
+			 *	character, a stray %), an address longer than MAX, an address of another place, javascript: and what is no string
+			 *
+			 *	@param		{string}	address
+			 *
+			 *	@return		{Object|null}						{ panel, tab, parts, words }
+			 */
+			read : function( address ) {
+
+				if( typeof address !== 'string' )
+					return null;
+
+				const typed = address.trim();
+				const hash = typed.indexOf('#');
+
+				// What stands before the hash is nothing, or the path of the workbench - with the address of this website in front, where it
+				// has one: a link to another page, or to another website, is no address of this workbench. A query (?locale=en_US, which the bar shows after a change of language) is dropped: the address is what stands behind the hash
+				if( hash > 0 ) {
+
+					const front = /^(?:(https?:\/\/[^\/#?]+)\/(?:[^#?]*\/)?|(?!\/\/)\/?(?:[^#?:]*\/)?)_admin\/?(?:\?[^#]*)?$/i.exec( typed.slice( 0, hash ) );
+
+					if( front === null || ( front[1] !== undefined && typeof wn.location.origin === 'string' && front[1].toLowerCase() !== wn.location.origin.toLowerCase() ) )
+						return null;
+				}
+
+				const raw = hash === -1 ? typed : typed.slice( hash + 1 );
+
+				if( raw === '' || raw.length > MAX )
+					return null;
+
+				const segments = raw.split('/');
+				const screens = Nino.admin.router._screens()[segments[0]];
+
+				if( screens === undefined )
+					return null;
+
+				if( segments.length === 1 )
+					return { panel : segments[0], tab : null, parts : [], words : [] };
+
+				const at = screens.findIndex( function( entry ) { return entry.tab === segments[1] } );
+
+				if( at === -1 )
+					return null;
+
+				const decoded = Nino.admin.router._decode( segments.slice(2) );
+
+				if( decoded.whole === false )
+					return null;
+
+				return { panel : segments[0], tab : at === 0 ? null : segments[1], parts : decoded.parts, words : decoded.words };
 			},
 
 			/**
