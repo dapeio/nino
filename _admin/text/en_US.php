@@ -24,11 +24,15 @@ return [
 	'[[/_admin/user/rail]]'					=> 'Collapse or expand navigation',
 
 	'[[/_admin/palette/title]]'			=> 'Commands',
-	'[[/_admin/palette/search]]'			=> 'Search areas or actions …',
+	'[[/_admin/palette/search]]'			=> 'Search areas, actions or contents …',
 	'[[/_admin/palette/group/recent]]'	=> 'Recently visited',
 	'[[/_admin/palette/group/actions]]'	=> 'Actions',
 	'[[/_admin/palette/group/areas]]'	=> 'Areas',
 	'[[/_admin/palette/nomatch]]'		=> 'No commands found.',
+	'[[/_admin/palette/group/contents]]'	=> 'Contents',
+	'[[/_admin/palette/contents/searching]]'	=> 'Searching …',
+	'[[/_admin/palette/contents/none]]'	=> 'Nothing found.',
+	'[[/_admin/palette/more]]'	=> 'More in %s …',
 
 	'[[/_admin/keys/title]]'		=> 'Keyboard shortcuts',
 	'[[/_admin/keys/search]]'		=> 'Search in this view',

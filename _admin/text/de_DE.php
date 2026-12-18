@@ -25,11 +25,15 @@ return [
 	'[[/_admin/user/rail]]'					=> 'Navigation ein- oder ausklappen',
 
 	'[[/_admin/palette/title]]'			=> 'Befehle',
-	'[[/_admin/palette/search]]'			=> 'Bereich oder Aktion suchen …',
+	'[[/_admin/palette/search]]'			=> 'Bereich, Aktion oder Inhalt suchen …',
 	'[[/_admin/palette/group/recent]]'	=> 'Zuletzt besucht',
 	'[[/_admin/palette/group/actions]]'	=> 'Aktionen',
 	'[[/_admin/palette/group/areas]]'	=> 'Bereiche',
 	'[[/_admin/palette/nomatch]]'		=> 'Keine Befehle gefunden.',
+	'[[/_admin/palette/group/contents]]'	=> 'Inhalte',
+	'[[/_admin/palette/contents/searching]]'	=> 'Wird gesucht …',
+	'[[/_admin/palette/contents/none]]'	=> 'Nichts gefunden.',
+	'[[/_admin/palette/more]]'	=> 'Mehr in %s …',
 
 	'[[/_admin/keys/title]]'		=> 'Tastenkürzel',
 	'[[/_admin/keys/search]]'		=> 'Suchfeld der Ansicht',

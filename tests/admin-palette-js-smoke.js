@@ -242,7 +242,8 @@ function parts( world ) {
 		dialog, field, list,
 		groups : findAll( dialog, function( node ) { return node.attributes.role === 'group' } ),
 		options : findAll( dialog, function( node ) { return node.attributes.role === 'option' } ),
-		empty : findAll( dialog, function( node ) { return node.className === 'nino-admin-palette-empty' } )[0],
+		// The line at the end of the list; the group "Contents" has lines of its own, under its title
+		empty : findAll( dialog, function( node ) { return node.className === 'nino-admin-palette-empty' && node.attributes.role === 'status' } )[0],
 	};
 }
 
@@ -312,7 +313,7 @@ console.log( 'Sources' );
 	const { palette } = world;
 	const named = function( groups ) { return groups.map( function( group ) { return group.name } ).join() };
 
-	check( 'the shell offers three groups, in this order: the addresses visited, the actions, the areas', palette._sources.map( function( source ) { return source.name } ).join() === 'recent,actions,areas' );
+	check( 'the shell offers three sources, in this order: the addresses visited, the actions, the areas - the group "Contents" is none of them, it belongs to the dialog', palette._sources.map( function( source ) { return source.name } ).join() === 'recent,actions,areas' );
 	check( 'the label of a group is asked when the palette is drawn, where it is a function: the words are not known when the script loads', palette._collect( 'a' ).every( function( group ) { return /^\/_admin\/palette\/group\//.test( group.label ) === true } ) && palette._collect( 'a' ).length === 2 );
 
 	// A source of a panel: the group stands behind the shell's, and takes nothing of theirs
@@ -562,11 +563,11 @@ console.log( 'The dialog' );
 	// Typing filters every group, and the mark is in the label
 	const type = function( value ) { shown.field.value = value; fire( shown.field, 'input' ); shown = parts( world ) };
 	type( 'conf' );
-	check( 'typing filters every group at once: the first option is the active one, a group with nothing left is gone, and the areas are there for a search', words( world ).join() === '*Configuration,Configuration' && shown.groups.length === 2 && named( shown.groups[1] ) === '/_admin/palette/group/areas' && shown.field.attributes['aria-activedescendant'] === shown.options[0].id );
+	check( 'typing filters every group at once: the first option is the active one, a group with nothing left is gone, and the areas are there for a search - the group "Contents" stands before them, waiting for the server', words( world ).join() === '*Configuration,Configuration' && shown.groups.length === 3 && named( shown.groups[0] ) === '/_admin/palette/group/contents' && named( shown.groups[2] ) === '/_admin/palette/group/areas' && shown.field.attributes['aria-activedescendant'] === shown.options[0].id );
 	check( '...what was found is marked in the label by a <mark> that holds a text node, the rest is a text node', shown.options[0].children[0].children[0].tagName === 'MARK' && shown.options[0].children[0].children[0].children[0].textContent === 'Conf' && shown.options[0].children[0].children[1].textContent === 'iguration' );
 	type( 'routes create' );
 	check( 'the context is a word of the search, and is marked in its own text', words( world ).join() === '*Create thing | Routes' && shown.options[0].children.length === 3 && shown.options[0].children[1].attributes['aria-hidden'] === 'true' && shown.options[0].children[2].children[0].tagName === 'MARK' );
-	type( '<b>' );
+	type( '<b' );
 	check( 'a query nothing has is a sentence in a line that says it - the field says that no list is shown and names no option - and the line is gone with the next hit', words( world ).length === 0 && shown.empty.hidden === false && shown.empty.attributes.role === 'status' && shown.empty.textContent === '/_admin/palette/nomatch' && shown.field.attributes['aria-expanded'] === 'false' && shown.field.attributes['aria-activedescendant'] === undefined );
 	check( '...Enter and the arrows on a list that is empty take the key and do nothing', send( shown.field, { key : 'Enter', ctrlKey : false } ) === 1 && send( shown.field, { key : 'ArrowDown', ctrlKey : false } ) === 1 && send( shown.field, { key : 'ArrowUp', ctrlKey : false } ) === 1 && ran.length === 0 && clicks.length === 0 && palette._handle !== null );
 	type( '' );
@@ -630,14 +631,342 @@ console.log( 'The dialog' );
 	fire( shown.options[0], 'click' );
 	check( '...and a second press on what has gone runs nothing more', clicks.length === 1 );
 
-	// Every word of the dialog is a word of both languages
+	// Every word of the dialog is a word of both languages: the words of the group "Contents" are asked by a search that is answered with a hit that has more
+	const found = [ { screen : 'routes', label : 'Routes', hits : [ { label : 'x', hint : '', tab : 'routes', parts : [], locale : '' } ], more : true }, null ];
+	world.ui.api.call = function( action, payload, callback ) { callback( 200, { groups : found.splice( 0, 1 ).filter( function( one ) { return one !== null } ) } ) };
+	[ 'abc', 'abd' ].forEach( function( query ) {
+		palette.open();
+		shown = parts( world );
+		shown.field.value = query;
+		fire( shown.field, 'input' );
+		world.page.runTimers();
+		shown.dialog.close();
+	} );
 	palette.open();
 	shown = parts( world );
 	palette._collect( 'a' );
 	shown.dialog.close();
 	const all = Object.keys( de ).filter( function( key ) { return key.indexOf( '/_admin/palette/' ) === 0 } );
-	check( 'the palette asks for every word of its own, in the keys of the text files: each in both languages, with a text of its own in each, and no word of the text files that it does not ask for', all.length === 6 && all.every( function( key ) { return world.asked.has( key ) && typeof en[key] === 'string' && en[key] !== '' && de[key] !== '' && de[key] !== en[key] } ) && Array.from( world.asked ).filter( function( key ) { return key.indexOf( '/_admin/palette/' ) === 0 } ).every( function( key ) { return all.indexOf( key ) !== -1 } ) );
+	check( 'the palette asks for every word of its own, in the keys of the text files: each in both languages, with a text of its own in each, and no word of the text files that it does not ask for', all.length === 10 && all.every( function( key ) { return world.asked.has( key ) && typeof en[key] === 'string' && en[key] !== '' && de[key] !== '' && de[key] !== en[key] } ) && Array.from( world.asked ).filter( function( key ) { return key.indexOf( '/_admin/palette/' ) === 0 } ).every( function( key ) { return all.indexOf( key ) !== -1 } ) );
 	check( 'the words of the shell the palette uses - the website, the appearances, the log out - are words of both languages', [ '/_admin/follow/label/view', '/_admin/user/appearance', '/_admin/user/appearance/light', '/_admin/user/appearance/dark', '/_admin/user/appearance/system', '/_admin/user/logout', '/_admin/common/label/close' ].every( function( key ) { return world.asked.has( key ) && de[key] !== undefined && de[key] !== '' && en[key] !== undefined && en[key] !== '' } ) );
+}
+
+// --- the group "Contents" ---------------------------------------------------------------------------------------------
+
+console.log( 'The group "Contents"' );
+{
+	const world = shell();
+	const { palette, ui } = world;
+	const Nino = world.page.Nino;
+
+	// The words as the text files have them, so that the lines of the group are read from there; the work language the page is in
+	const wordsOf = Nino.content.getText;
+	Nino.content.getText = function( key ) { const base = wordsOf( key ); return de[key] ?? base };
+	world.page.admin.workLocale.current = 'en_US';
+
+	// The requests: held, and answered by the suite in the order it wants
+	const calls = [];
+	ui.api.call = function( action, payload, callback ) { calls.push( { action, payload, callback } ) };
+
+	// The router: what the palette opens is the screen and the parts it was given
+	const opened = [];
+	world.router.open = function( screen, given ) { opened.push( { screen, parts : given } ) };
+
+	const hit = function( label, hint, tab, partsOf, locale ) { return { label, hint, tab : tab ?? 'routes', parts : partsOf ?? [ label ], locale : locale ?? '' } };
+	const group = function( screen, label, hits, more ) { return { screen, label, hits, more : more === true } };
+	const answer = function( at, status, body ) { calls[at].callback( status, body ) };
+	const ok = function( at, groups ) { answer( at, 200, { groups } ) };
+	const contentsLabel = de['/_admin/palette/group/contents'];
+
+	let shown;
+	const open = function() { palette.open(); shown = parts( world ); };
+	const type = function( value ) { shown.field.value = value; fire( shown.field, 'input' ); shown = parts( world ) };
+	const named = function( one ) { const label = findAll( shown.dialog, function( node ) { return node.id === one.attributes['aria-labelledby'] } )[0]; return label === undefined ? null : label.textContent };
+	const lines = function() { return findAll( shown.dialog, function( node ) { return node.className === 'nino-admin-palette-empty' } ).map( function( node ) { return node.textContent } ) };
+	const contents = function() { return shown.groups.filter( function( one ) { return named( one ) === contentsLabel } ) };
+	const active = function() { return shown.options.findIndex( function( option ) { return option.attributes['aria-selected'] === 'true' } ) };
+	const described = function() { return shown.options.findIndex( function( option ) { return option.id === shown.field.attributes['aria-activedescendant'] } ) };
+	const arrow = function( key ) { send( shown.field, { key : key, ctrlKey : false } ) };
+
+	// Under three characters nothing is asked and there is no group; three, and there is a group at once, and a request after the pause
+	open();
+	type( 'ko' );
+	world.page.runTimers();
+	check( 'a query of two characters asks nothing and has no group "Contents"', calls.length === 0 && contents().length === 0 );
+	type( 'k o' );
+	check( '...the characters are those of the words, one space between them, as the server counts: two words of one letter are three', contents().length === 1 && calls.length === 0 );
+	type( ' ko ' );
+	check( '...white space around the words is no character', contents().length === 0 );
+
+	// The pause: several keys, one question
+	type( 'k' );
+	type( 'ko' );
+	type( 'kon' );
+	check( 'a query of three characters has the group at once, as the first of the groups, and says that it searches - and has asked nothing yet', calls.length === 0 && contents().length === 1 && shown.groups[0] === contents()[0] && lines().indexOf( de['/_admin/palette/contents/searching'] ) !== -1 );
+	type( 'kont' );
+	world.page.runTimers();
+	check( 'after the pause the server is asked once, for what was typed last, in the work language: admin/find with q and locale', calls.length === 1 && calls[0].action === 'admin/find' && calls[0].payload.q === 'kont' && calls[0].payload.locale === 'en_US' && Object.keys( calls[0].payload ).sort().join() === 'locale,q' );
+
+	// The answer: the hit comes first and is the one that is chosen
+	ok( 0, [ group( 'panel-of-group', 'Routes', [ hit( 'Kontakt', '/contact', 'routes', [ '/contact' ], '' ), hit( 'Kontaktformular', '/form', 'routes', [ '/form' ], 'en' ) ], false ) ] );
+	shown = parts( world );
+	check( 'the answer is drawn as the group "Contents", first: its hits are options, the first of them is the chosen one and the field names it', contents().length === 1 && shown.groups[0] === contents()[0] && labelOf( shown.options[0] ).indexOf( 'Kontakt' ) === 0 && active() === 0 && described() === 0 && lines().indexOf( de['/_admin/palette/contents/searching'] ) === -1 );
+	check( '...a hit says its label, and behind it the panel and the hint as context, and the code of its language in capitals where it has one', labelOf( shown.options[0] ) === 'Kontakt | Routes \u00B7 /contact' && labelOf( shown.options[1] ) === 'Kontaktformular | Routes \u00B7 /form | EN' );
+	check( '...what was found is marked in the label, and in the hint', shown.options[0].children[0].children[0].tagName === 'MARK' && shown.options[0].children[0].children[0].children[0].textContent === 'Kont' );
+
+	// Enter opens by the router with the parts as they came
+	shown.options[1].listeners.mousemove.forEach( function( fn ) { fn() } );
+	check( 'the pointer chooses a hit as it chooses any option', active() === 1 );
+	ui._enterDown = false;
+	send( shown.field, { key : 'Enter', ctrlKey : false } );
+	check( 'Enter opens the chosen hit by Nino.admin.router.open( tab, parts ), once the palette is closed, with the parts as the server gave them', opened.length === 1 && opened[0].screen === 'routes' && JSON.stringify( opened[0].parts ) === '["/form"]' && palette._handle === null );
+	ui._enterFenced = false;
+
+	// A part is one key, whatever characters it has
+	open();
+	type( 'zeta' );
+	world.page.runTimers();
+	const odd = [ 'a/b c', '#x?y', '%2F', '' ];
+	ok( calls.length - 1, [ group( 'panel-of-group', 'Routes', [ hit( 'Zeta', '', 'routes', odd ) ], false ) ] );
+	shown = parts( world );
+	send( shown.field, { key : 'Enter', ctrlKey : false } );
+	check( 'the parts of a hit are given to the router as they are: a key with a slash, a hash, a percent sign or nothing is one part and is not cut or decoded', opened.length === 2 && JSON.stringify( opened[1].parts ) === JSON.stringify( odd ) );
+	ui._enterFenced = false;
+
+	// Only the answer to the last question counts
+	open();
+	type( 'alpha' );
+	world.page.runTimers();
+	const first = calls.length - 1;
+	type( 'alphab' );
+	world.page.runTimers();
+	const second = calls.length - 1;
+	check( 'every pause with a changed query asks once more', second === first + 1 && calls[second].payload.q === 'alphab' );
+	ok( first, [ group( 'routes', 'Routes', [ hit( 'Old alpha' ) ], false ) ] );
+	shown = parts( world );
+	check( 'the answer to a question that is not the last is not drawn - the group goes on saying that it searches', words( world ).join().indexOf( 'Old alpha' ) === -1 && lines().indexOf( de['/_admin/palette/contents/searching'] ) !== -1 );
+	ok( second, [ group( 'routes', 'Routes', [ hit( 'Newer alphab' ) ], false ) ] );
+	shown = parts( world );
+	ok( first, [ group( 'routes', 'Routes', [ hit( 'Late alpha' ) ], false ) ] );
+	shown = parts( world );
+	check( '...and an older answer that comes late does not overwrite the younger', words( world ).join().indexOf( 'Newer alphab' ) !== -1 && words( world ).join().indexOf( 'Late alpha' ) === -1 && words( world ).join().indexOf( 'Old alpha' ) === -1 );
+	type( 'alphabe' );
+	ok( second, [ group( 'routes', 'Routes', [ hit( 'Newer alphab' ) ], false ) ] );
+	shown = parts( world );
+	check( 'a key typed after the question voids it, though the next question has not been asked yet', contents().length === 1 && lines().indexOf( de['/_admin/palette/contents/searching'] ) !== -1 && words( world ).join().indexOf( 'Newer alphab' ) === -1 );
+	shown.dialog.close();
+
+	// After the palette is closed
+	open();
+	type( 'closing' );
+	world.page.runTimers();
+	const late = calls.length - 1;
+	const dialog = shown.dialog;
+	const before = findAll( dialog, function( node ) { return node.attributes.role === 'option' } ).length;
+	dialog.close();
+	let thrown = null;
+	try {
+		ok( late, [ group( 'routes', 'Routes', [ hit( 'Too late' ) ], false ) ] );
+	} catch( error ) {
+		thrown = error;
+	}
+	check( 'an answer after the palette was closed draws nothing and throws nothing', thrown === null && findAll( dialog, function( node ) { return node.attributes.role === 'option' } ).length === before && JSON.stringify( findAll( dialog, function( node ) { return node.attributes.role === 'option' } ).map( labelOf ) ).indexOf( 'Too late' ) === -1 );
+	open();
+	type( 'pending' );
+	const asked = calls.length;
+	shown.dialog.close();
+	world.page.runTimers();
+	check( '...and a question that waits for its pause is not asked when the palette is closed', calls.length === asked );
+	open();
+	check( '...a palette that is opened has no group "Contents" until something is typed: the state belongs to the dialog', contents().length === 0 );
+	shown.dialog.close();
+
+	// A failed answer is no group, and never "Nothing found"
+	[ [ 500, {} ], [ 403, { code : 'csrf' } ], [ 0, null ], [ 200, null ], [ 200, { groups : 'x' } ], [ 200, {} ] ].forEach( function( failed ) {
+		open();
+		type( 'failing' );
+		world.page.runTimers();
+		answer( calls.length - 1, failed[0], failed[1] );
+		shown = parts( world );
+		check( 'an answer with status '+ failed[0]+ ' and '+ JSON.stringify( failed[1] )+ ' shows no group "Contents" and does not say that nothing was found', contents().length === 0 && lines().indexOf( de['/_admin/palette/contents/none'] ) === -1 && lines().indexOf( de['/_admin/palette/contents/searching'] ) === -1 );
+		shown.dialog.close();
+	} );
+
+	// An answer without a group says it
+	open();
+	type( 'nothing' );
+	world.page.runTimers();
+	ok( calls.length - 1, [] );
+	shown = parts( world );
+	check( 'an answer with no group is a group "Contents" that says that nothing was found, under its title - and the line that says that no command was found is not said twice', contents().length === 1 && contents()[0].children.some( function( node ) { return node.className === 'nino-admin-palette-empty' && node.textContent === de['/_admin/palette/contents/none'] } ) && shown.options.length === 0 && shown.empty.hidden === true && lines().indexOf( de['/_admin/palette/contents/searching'] ) === -1 );
+	check( '...the field says that no list is shown', shown.field.attributes['aria-expanded'] === 'false' && shown.field.attributes['aria-activedescendant'] === undefined );
+	shown.dialog.close();
+
+	// A hit the server found in a value is kept, though the query is in neither its label nor its hint
+	open();
+	type( 'kontakt' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'routes', 'Routes', [ hit( 'Startseite', '/home' ) ], false ) ] );
+	shown = parts( world );
+	check( 'a hit that has the query in neither label nor hint is kept - the server found it in a value', shown.options.length === 1 );
+	check( '...and is drawn without a mark', shown.options.length === 1 && labelOf( shown.options[0] ) === 'Startseite | Routes \u00B7 /home' && findAll( shown.options[0], function( node ) { return node.tagName === 'MARK' } ).length === 0 );
+	type( 'kontakt hom' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'routes', 'Routes', [ hit( 'Startseite', '/home' ) ], false ) ] );
+	shown = parts( world );
+	check( '...a word that stands in the hint is marked there, one that stands nowhere is not, and the hit stays', findAll( shown.options[0], function( node ) { return node.tagName === 'MARK' } ).map( function( node ) { return node.children[0].textContent } ).join() === 'hom' && labelOf( shown.options[0] ) === 'Startseite | Routes \u00B7 /home' );
+	shown.dialog.close();
+
+	// What the server sends is text
+	open();
+	const before2 = markupWrites.length;
+	type( 'img' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( '<b>routes</b>', '<i>Routes</i>', [ hit( '<img src=x onerror=alert(1)>', '<b>img</b> [[/key]]', 'routes', [ 'x' ], '<u>' ) ], false ) ] );
+	shown = parts( world );
+	check( 'label, hint, panel and language of a hit are text: markup in them stays the characters it is, in text nodes, and nothing is written as markup', labelOf( shown.options[0] ) === '<img src=x onerror=alert(1)> | <i>Routes</i> \u00B7 <b>img</b> [[/key]] | <U>' && markupWrites.length === before2 && findAll( shown.options[0], function( node ) { return node.tagName === 'IMG' || node.tagName === 'B' } ).length === 0 );
+	shown.dialog.close();
+
+	// The language
+	open();
+	type( 'lang' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'texts', 'Texts', [ hit( 'Lang one', 'a', 'texts', [ 'k' ], 'de' ), hit( 'Lang two', 'b', 'texts', [ 'k' ], '' ) ], false ) ] );
+	shown = parts( world );
+	const mark = function( option ) { return option.children.filter( function( child ) { return child.attributes['aria-hidden'] !== 'true' } ).length };
+	check( 'a hit that has a language shows its code in capitals after the context; one that has none shows no code', labelOf( shown.options[0] ).slice( -5 ) === ' | DE' && mark( shown.options[0] ) === 3 && mark( shown.options[1] ) === 2 );
+	shown.dialog.close();
+
+	// The code is short: the part before the underscore; where it is the working language's, the whole code
+	open();
+	type( 'lang' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'texts', 'Texts', [ hit( 'Lang a', '', 'texts', [ 'k' ], 'de_DE' ), hit( 'Lang b', '', 'texts', [ 'k' ], 'en_US' ), hit( 'Lang c', '', 'texts', [ 'k' ], 'en_GB' ), hit( 'Lang d', '', 'texts', [ 'k' ], 'de' ) ], false ) ] );
+	shown = parts( world );
+	check( 'the language of a hit is the part of its code before the underscore, in capitals: de_DE is DE', labelOf( shown.options[0] ) === 'Lang a | Texts | DE' && labelOf( shown.options[3] ) === 'Lang d | Texts | DE' );
+	check( '...a code with the part of the working language (en_US) and another region is told apart by the whole code: en_GB is EN-GB, en_US is EN', labelOf( shown.options[1] ) === 'Lang b | Texts | EN' && labelOf( shown.options[2] ) === 'Lang c | Texts | EN-GB' );
+	shown.dialog.close();
+
+	// More in a panel
+	open();
+	type( 'more' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'texts', 'Texts', [ hit( 'More one', '', 'texts', [ 'k' ] ) ], true ), group( 'routes', 'Routes', [ hit( 'More two', '', 'routes', [ 'r' ] ) ], false ) ] );
+	shown = parts( world );
+	const moreOf = function( name ) { return de['/_admin/palette/more'].replace( '%s', name ) };
+	check( 'a panel that has more has an entry "More in <panel> \u2026" behind its hits, and the panel that has not has none', shown.options.map( labelOf ).join( ';' ) === 'More one | Texts;'+ moreOf( 'Texts' )+ ';More two | Routes' );
+	arrow( 'ArrowDown' );
+	check( '...it is an option like the others: the arrows reach it, the field names it', active() === 1 && described() === 1 );
+	send( shown.field, { key : 'Enter', ctrlKey : false } );
+	check( '...Enter opens the panel, with no parts', opened.length === 3 && opened[2].screen === 'texts' && JSON.stringify( opened[2].parts ) === '[]' );
+	ui._enterFenced = false;
+
+	// A panel that has more and no hit of its own in the answer
+	open();
+	type( 'only more' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'texts', 'Texts', [], true ) ] );
+	shown = parts( world );
+	check( 'a panel with more and no hit shows the entry alone, and the group does not say that nothing was found', shown.options.map( labelOf ).join() === moreOf( 'Texts' ) && lines().indexOf( de['/_admin/palette/contents/none'] ) === -1 );
+	shown.dialog.close();
+
+	// What is not the shape of an answer is left out, the rest stays
+	open();
+	type( 'shape' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ null, 'x', group( 'texts', '', [ hit( 'No name' ) ], false ), { screen : 'texts', label : 'Texts', hits : 'x' }, group( 'texts', 'Texts', [ null, 'x', { label : 'No tab', parts : [] }, { label : 'No parts', tab : 'texts' }, { label : '', tab : 'texts', parts : [] }, hit( 'Shape fine', 5, 'texts', [ 'k' ], 7 ) ], false ) ] );
+	shown = parts( world );
+	check( 'a group or a hit that has not the shape is left out and the others are drawn', shown.options.map( labelOf ).join() === 'Shape fine | Texts' );
+	shown.dialog.close();
+
+	// The chosen option: the hit is the chosen one; the one the person chose stays chosen when the answer comes
+	open();
+	type( 'conf' );
+	world.page.runTimers();
+	const waiting = words( world );
+	check( 'the groups of the page answer at once, before the server has answered: the first of them is the chosen one', waiting.length === 1 && waiting[0] === '*Configuration' && contents().length === 1 && shown.groups[0] === contents()[0] );
+	ok( calls.length - 1, [ group( 'config', 'Configuration', [ hit( 'Config one', '', 'config', [ 'a' ] ), hit( 'Config two', '', 'config', [ 'b' ] ) ], false ) ] );
+	shown = parts( world );
+	check( 'when nobody has chosen, the option of the page stays the chosen one though the hits come in above it: the answer takes nothing from the person who types a command', words( world ).join() === 'Config one | Configuration,Config two | Configuration,*Configuration' && described() === 2 );
+	shown.dialog.close();
+	open();
+	type( 'conf' );
+	world.page.runTimers();
+	arrow( 'ArrowDown' );
+	const chosen = words( world ).find( function( word ) { return word.charAt( 0 ) === '*' } );
+	ok( calls.length - 1, [ group( 'config', 'Configuration', [ hit( 'Config one', '', 'config', [ 'a' ] ), hit( 'Config two', '', 'config', [ 'b' ] ) ], false ) ] );
+	shown = parts( world );
+	check( 'when the person has chosen an option below, it stays the chosen one though rows come in above it: the field names it, one only is selected', shown.options.length === 3 && labelOf( shown.options[active()] ) === chosen.slice( 1 ) && active() === 2 && described() === 2 && shown.options.filter( function( option ) { return option.attributes['aria-selected'] === 'true' } ).length === 1 );
+	shown.dialog.close();
+
+	// Two options of the page: the one the person chose stays the chosen one when the answer comes, whatever rows come in above it
+	const answered = [ group( 'config', 'Configuration', [ hit( 'Design one', '', 'config', [ 'a' ] ), hit( 'Design two', '', 'config', [ 'b' ] ) ], false ) ];
+	const chosenOf = function() { return shown.options.map( function( option, at ) { return option.attributes['aria-selected'] === 'true' ? labelOf( option ) : null } ).filter( function( one ) { return one !== null } ).join() };
+	open();
+	type( 'design' );
+	world.page.runTimers();
+	const page2 = shown.options.length === 2 && active() === 0;
+	arrow( 'ArrowDown' );
+	ok( calls.length - 1, answered );
+	shown = parts( world );
+	check( 'where the page has two options and the person chose the second with the arrow, it stays the chosen one when the hits come in above it', page2 === true && shown.options.length === 4 && chosenOf() === 'Design \u00B7 Fonts' && described() === 3 );
+	shown.dialog.close();
+	open();
+	type( 'design' );
+	world.page.runTimers();
+	ok( calls.length - 1, answered );
+	shown = parts( world );
+	check( '...and with no choice made it is the first option of the page that is chosen, not the one that was second', chosenOf() === 'Design' && described() === 2 );
+	shown.dialog.close();
+	open();
+	type( 'design' );
+	world.page.runTimers();
+	arrow( 'ArrowDown' );
+	type( 'desig' );
+	world.page.runTimers();
+	ok( calls.length - 1, answered );
+	shown = parts( world );
+	check( '...and a key typed after the choice is a new start: the first option of the page is chosen when the answer to the new query comes', chosenOf() === 'Design' && described() === 2 );
+	shown.dialog.close();
+	open();
+	type( 'design' );
+	world.page.runTimers();
+	fire( shown.options[1], 'mousemove' );
+	ok( calls.length - 1, answered );
+	shown = parts( world );
+	check( '...the pointer chooses as the arrow does: the option it is over stays the chosen one', chosenOf() === 'Design \u00B7 Fonts' && described() === 3 );
+	shown.dialog.close();
+
+	// A command typed: the answer does not take Enter from it
+	open();
+	type( de['/_admin/user/logout'].slice( 0, 6 ) );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'config', 'Configuration', [ hit( 'Abmeldung', '', 'config', [ 'a' ] ) ], false ) ] );
+	shown = parts( world );
+	const before3 = world.clicks.length;
+	check( 'a query that an action of the page matches keeps that action the chosen one when the answer comes with hits: the group "Contents" stands first, the first option of the other groups is chosen', shown.options.length === 2 && labelOf( shown.options[0] ).indexOf( 'Abmeldung' ) === 0 && active() === 1 && described() === 1 );
+	send( shown.field, { key : 'Enter', ctrlKey : false } );
+	check( '...and Enter runs the action, as it did before the answer came', world.clicks.slice( before3 ).join() === 'logout' && opened.length === 3 );
+	ui._enterFenced = false;
+
+	// A query that only contents match: the first hit is the chosen one
+	open();
+	type( 'zzzz' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'config', 'Configuration', [ hit( 'Zzzz one', '', 'config', [ 'a' ] ), hit( 'Zzzz two', '', 'config', [ 'b' ] ) ], false ) ] );
+	shown = parts( world );
+	check( 'a query that no other group matches has the first hit as the chosen one when the answer comes', shown.options.length === 2 && active() === 0 && described() === 0 );
+	shown.dialog.close();
+
+	// The keys of the page are those of every option: Enter on an option below opens it as before
+	open();
+	type( 'conf' );
+	world.page.runTimers();
+	ok( calls.length - 1, [ group( 'config', 'Configuration', [ hit( 'Config one' ) ], false ) ] );
+	shown = parts( world );
+	arrow( 'ArrowUp' );
+	check( 'the arrows go over the group "Contents" too: Up from the option of the page is the hit above it, and Up from the first hit is the last option', active() === 0 && ( arrow( 'ArrowUp' ), active() === shown.options.length - 1 ) );
+	shown.dialog.close();
 }
 
 // --- the key ----------------------------------------------------------------------------------------------------------

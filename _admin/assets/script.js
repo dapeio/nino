@@ -3141,15 +3141,21 @@
 		 *	The field filters every group at once, without regard to case, umlauts and accents, and marks what it found.
 		 *
 		 *	A group is a source: palette.source( name, label, fn ). The shell registers three - "Recently visited", "Actions", "Areas" -
-		 *	in this order, and the groups stand in the order of their sources. fn( query ) answers the entries of the group as
+		 *	in this order, and the groups stand in the order of their sources. The group "Contents" is none of them: it stands before them,
+		 *	belongs to the dialog that is open and is asked of the server (see below). fn( query ) answers the entries of the group as
 		 *	[ { label, context, run } ] - label and context are text, never markup, run() is called once the palette is closed and the focus is
 		 *	back where it was. query is the text of the field, trimmed, '' for none: a group that shows only for a search answers [] for it
 		 *	(the areas), a source that has many entries narrows them by it. An entry whose words (label and context) do not hold every word
 		 *	of the query is left out by the palette itself. A panel that offers an action from everywhere registers it so, from its own script,
 		 *	which loads after this one
 		 *
-		 *	It reads what the page holds - the links of the rail, the tabs, the buttons of the bars - and asks no server, so that what the
-		 *	account may not see is not in it. It opens nothing but by the ways a person has: an area by the link of the rail, a tab and an
+		 *	The sources read what the page holds - the links of the rail, the tabs, the buttons of the bars - and ask no server, so that what
+		 *	the account may not see is not in them. The group "Contents" is the one answer of the server to admin/find: the contents that
+		 *	match the query - what the panels find, by the rights of the account -, asked FIND_DELAY milliseconds after the last key once the
+		 *	query has FIND_MIN characters, and only the answer to the last question is drawn (a request cannot be called back). An answer that
+		 *	fails or comes after the dialog was closed draws nothing; it is no group, and "Nothing found" is only said for an answer with no
+		 *	hit. A hit is not filtered by the palette - the server found it, maybe in a value that is no part of what is drawn - and opens by
+		 *	Nino.admin.router.open(), as does the entry "More in <panel>" of a panel that has more. It opens nothing but by the ways a person has: an area by the link of the rail, a tab and an
 		 *	address of the list of the recent ones by Nino.admin.router.open(), an action by the click of its button - so that the question
 		 *	about unsaved input, a disabled button and the state of a button that is working are the ones of the screen itself
 		 */
@@ -3160,6 +3166,10 @@
 
 			// The words of a query that are read: a longer query is cut, so that a text pasted into the field costs nothing
 			WORDS : 8,
+
+			// The characters a query needs before the server is asked for contents, and the milliseconds after the last key it is asked
+			FIND_MIN : 3,
+			FIND_DELAY : 200,
 
 			// The key of the list of recent addresses in the sessionStorage, with the account behind it: a sign-in of another account in the same tab finds none
 			STORAGE_KEY : 'nino-admin-recent:',
@@ -3434,6 +3444,92 @@
 			},
 
 			/**
+			 *	The language of a hit, short: the part of the code before the underscore in capitals ("en_US" is "EN"). Where that part is the one of the
+			 *	working language and the code is another (de_CH beside de_DE), the whole code, "DE-CH", so that the two are told apart
+			 *
+			 *	@param		{string}	code			The locale of the hit, '' for none
+			 *
+			 *	@return		{string}
+			 */
+			_languageMark : function( code ) {
+
+				if( code === '' )
+					return '';
+
+				const work = String( Nino.admin.workLocale.current ?? '' );
+				const short = code.split('_')[0].toUpperCase();
+
+				return code !== work && short === work.split('_')[0].toUpperCase() && code.indexOf('_') !== -1 ? code.replace( '_', '-' ).toUpperCase() : short;
+			},
+
+			/**
+			 *	The entries of the group "Contents" from the answer of admin/find: the hits of each panel in the order of the answer, and behind
+			 *	them, for a panel that has more, the entry that opens the panel. Nothing is filtered: the server found the hit, and a word that
+			 *	stands only in a value is in neither label nor hint. What is marked is every word of the query that stands in the label or the
+			 *	hint. What does not have the shape of an answer is left out
+			 *
+			 *	@param		{Array}		groups		body.groups of the answer: [ { screen, label, hits : [ { label, hint, tab, parts, locale } ], more } ]
+			 *	@param		{string}	query			What was typed
+			 *
+			 *	@return		{Array}						[ { label, context, run, ranges : [ label, context ], mark } ] - mark the code of the language of the hit, '' for none
+			 */
+			_contentEntries : function( groups, query ) {
+
+				const palette = Nino.admin.palette;
+				const words = palette.words( query );
+				const entries = [];
+				const textOf = function( value ) { return typeof value === 'string' ? value : '' };
+
+				( Array.isArray( groups ) === true ? groups : [] ).forEach( function( group ) {
+
+					if( group === null || typeof group !== 'object' || typeof group.screen !== 'string' || textOf( group.label ) === '' )
+						return;
+
+					const name = group.label;
+
+					( Array.isArray( group.hits ) === true ? group.hits : [] ).forEach( function( hit ) {
+
+						if( hit === null || typeof hit !== 'object' || textOf( hit.label ) === '' || typeof hit.tab !== 'string' || Array.isArray( hit.parts ) === false )
+							return;
+
+						const hint = textOf( hit.hint );
+						const prefix = name+ ' \u00B7 ';
+						const ranges = [ [], [] ];
+
+						// Every word is marked where it stands in the label or the hint, a word that is in neither is not marked and the hit stays
+						words.forEach( function( word ) {
+
+							const found = palette._scan( [ palette.fold( hit.label ), palette.fold( hint ) ], [ word ] );
+
+							if( found !== null ) {
+								found.ranges[0].forEach( function( range ) { ranges[0].push( range ) } );
+								found.ranges[1].forEach( function( range ) { ranges[1].push( [ range[0] + prefix.length, range[1] + prefix.length ] ) } );
+							}
+						} );
+
+						entries.push( {
+							label		: hit.label,
+							context	: hint === '' ? name : prefix+ hint,
+							run			: function() { Nino.admin.router.open( hit.tab, hit.parts ) },
+							ranges	: [ palette._merge( ranges[0] ), palette._merge( ranges[1] ) ],
+							mark		: palette._languageMark( textOf( hit.locale ) ),
+						} );
+					} );
+
+					if( group.more === true )
+						entries.push( {
+							label		: Nino.adminUi.format( Nino.adminUi.text('/_admin/palette/more'), name ),
+							context	: '',
+							run			: function() { Nino.admin.router.open( group.screen, [] ) },
+							ranges	: [ [], [] ],
+							mark		: '',
+						} );
+				} );
+
+				return entries;
+			},
+
+			/**
 			 *	The key of the keyboard: Ctrl+K, Cmd+K. Not Alt, not Shift, not a held key, not a composition (an IME). The key is taken from
 			 *	the browser wherever it is pressed - a field too - because the browser would put the focus in its own search field with it.
 			 *	It opens the palette, and closes it where it is open, but opens nothing over another dialog (the record of an entry
@@ -3497,6 +3593,12 @@
 				let picked = null;
 				let handle = null;
 
+				// The group "Contents", which belongs to this dialog: state is null (no group), 'wait' (asked, not answered) or 'done'; seq numbers the
+				// questions, so that only the answer to the last one is drawn; moved says that the person chose an option since the last key
+				const found = { state : null, groups : [], seq : 0, timer : null };
+				let moved = false;
+				let closed = false;
+
 				list.id = 'nino-admin-palette-list';
 				list.setAttribute( 'role', 'listbox' );
 				list.setAttribute( 'aria-label', text('/_admin/palette/title') );
@@ -3546,14 +3648,63 @@
 					handle.close( 'cancel' );
 				};
 
-				const render = function() {
+				// The server is asked for contents once the person has paused: every key makes the questions before it void
+				const ask = function() {
+
+					found.seq++;
+					wn.clearTimeout( found.timer );
+					found.timer = null;
+					found.groups = [];
+
+					const query = field.value.trim();
+
+					if( Array.from( palette.words( query ).join(' ') ).length < palette.FIND_MIN ) {
+						found.state = null;
+						return;
+					}
+
+					const seq = found.seq;
+					found.state = 'wait';
+					found.timer = wn.setTimeout( function() {
+
+						found.timer = null;
+
+						Nino.adminUi.api.call( 'admin/find', { q : query, locale : Nino.admin.workLocale.current }, function( status, body ) {
+
+							if( closed === true || seq !== found.seq )
+								return;
+
+							const ok = status === 200 && body !== null && typeof body === 'object' && Array.isArray( body.groups ) === true;
+
+							found.state = ok === true ? 'done' : null;
+							found.groups = ok === true ? body.groups : [];
+							render( true );
+						} );
+					}, palette.FIND_DELAY );
+				};
+
+				// keep: an option the person chose stays the chosen one when the answer comes and the rows move
+				const render = function( keep ) {
 
 					const groups = palette._collect( field.value );
+					const kept = keep === true && moved === true && options[active] !== undefined ? options[active].key : null;
 
 					while( list.firstChild !== null )
 						list.removeChild( list.firstChild );
 
 					options = [];
+
+					if( found.state !== null ) {
+
+						const entries = found.state === 'done' ? palette._contentEntries( found.groups, field.value.trim() ) : [];
+
+						groups.unshift( {
+							name		: 'contents',
+							label		: text('/_admin/palette/group/contents'),
+							status	: found.state === 'wait' ? text('/_admin/palette/contents/searching') : ( entries.length === 0 ? text('/_admin/palette/contents/none') : '' ),
+							entries	: entries,
+						} );
+					}
 
 					groups.forEach( function( group, index ) {
 
@@ -3565,6 +3716,9 @@
 						box.setAttribute( 'role', 'group' );
 						box.setAttribute( 'aria-labelledby', title.id );
 						box.appendChild( title );
+
+						if( typeof group.status === 'string' && group.status !== '' )
+							box.appendChild( Nino.adminUi.el( 'p', 'nino-admin-palette-empty', group.status ) );
 
 						group.entries.forEach( function( entry ) {
 
@@ -3587,23 +3741,40 @@
 								row.appendChild( context );
 							}
 
+							// The language of a hit, the code in capitals
+							if( typeof entry.mark === 'string' && entry.mark !== '' )
+								row.appendChild( Nino.adminUi.el( 'span', 'nino-admin-palette-context', entry.mark ) );
+
 							// A press must not take the focus out of the field
 							row.addEventListener( 'mousedown', function( event ) { event.preventDefault() } );
-							row.addEventListener( 'mousemove', function() { if( active !== at ) choose( at ) } );
+							row.addEventListener( 'mousemove', function() { if( active !== at ) { moved = true; choose( at ) } } );
 							row.addEventListener( 'click', function() { answer( at ) } );
 							box.appendChild( row );
-							options.push( { el : row, entry : entry } );
+							options.push( { el : row, entry : entry, group : group.name, key : [ group.name, entry.label, entry.context, entry.mark ?? '' ].join('\n') } );
 						} );
 
 						list.appendChild( box );
 					} );
 
-					empty.hidden = options.length > 0;
+					// The group "Contents" says by itself that it found nothing
+					empty.hidden = options.length > 0 || found.state !== null;
 					field.setAttribute( 'aria-expanded', options.length > 0 ? 'true' : 'false' );
-					choose( options.length > 0 ? 0 : -1, true );
+
+					// The chosen one: the one the person chose, else the first option of a group of the page - a command typed and answered with Enter
+					// runs, whatever the server has found - and only where there is none, the first hit
+					let at = kept === null ? -1 : options.findIndex( function( option ) { return option.key === kept } );
+
+					if( at === -1 )
+						at = Math.max( options.findIndex( function( option ) { return option.group !== 'contents' } ), 0 );
+
+					choose( options.length > 0 ? at : -1, true );
 				};
 
-				field.addEventListener( 'input', render );
+				field.addEventListener( 'input', function() {
+					moved = false;
+					ask();
+					render();
+				} );
 
 				// The arrows walk the options over the groups and round the ends; Home and End are the field's. Enter does what the option does
 				field.addEventListener( 'keydown', function( event ) {
@@ -3615,8 +3786,10 @@
 
 						event.preventDefault();
 
-						if( options.length > 0 )
+						if( options.length > 0 ) {
+							moved = true;
 							choose( event.key === 'ArrowDown' ? ( active + 1 ) % options.length : ( active <= 0 ? options.length - 1 : active - 1 ), true );
+						}
 
 						return;
 					}
@@ -3658,6 +3831,12 @@
 					onClose		: function() {
 
 						palette._handle = null;
+
+						// An answer that comes after this draws nothing
+						closed = true;
+						found.seq++;
+						wn.clearTimeout( found.timer );
+						found.timer = null;
 
 						const entry = picked;
 						picked = null;
