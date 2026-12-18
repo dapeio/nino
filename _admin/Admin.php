@@ -63,6 +63,25 @@ namespace Nino\Admin {
 		public const string PLACEHOLDER_NAME = 'Your Company';
 		public const string PRODUCT_NAME = 'Nino';
 
+		// What the search of the workbench holds to (apiFind()): the hits a
+		// panel gives for its group, the time a panel has and the time the
+		// whole request has, in milliseconds, the shortest query it answers,
+		// the words and the bytes of a query it reads
+		public const int FIND_MOST = 8;
+		public const int FIND_PANEL_MS = 150;
+		public const int FIND_TOTAL_MS = 400;
+		public const int FIND_MIN = 3;
+		public const int FIND_WORDS = 8;
+		public const int FIND_BYTES = 200;
+
+		// The marks fold() takes off a character: the combining marks of Unicode's first block
+		private const string FOLD_MARKS = '/[\x{0300}-\x{036f}]/u';
+
+		// While a search runs: the moment the panel being asked has to be done by (hrtime, ns) and the work language of the
+		// request. Neither is anything outside apiFind(): both are null when it ends, by every way it can end
+		private static ?int $_findDeadline = null;
+		private static ?string $_findLocale = null;
+
 		/*	The language switchers, the fragments this class renders itself -
 			declared once rather than concatenated inside _localePickerHtml().
 			Being a property is the point: a project that wants a different
@@ -486,7 +505,7 @@ namespace Nino\Admin {
 		 *	Panels::collect()). A panel is a class
 		 *	with actions() and nav(), and optionally perm(), panes(), template(),
 		 *	layout(), head(), icon(), tab(), tabs(), assets(), text(), summary(),
-		 *	log() and scopes() (see Panels, and docs/recipes/admin-panel.md, "The
+		 *	log(), scopes() and find() (see Panels, and docs/recipes/admin-panel.md, "The
 		 *	panel contract").
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
@@ -514,7 +533,7 @@ namespace Nino\Admin {
 		 */
 		public static function actions( array &$appData ): array {
 
-			$actions = [ 'admin/locale' => [ Admin::class, 'apiSetLocale' ], 'admin/manual' => [ Admin::class, 'apiManual' ] ];
+			$actions = [ 'admin/locale' => [ Admin::class, 'apiSetLocale' ], 'admin/manual' => [ Admin::class, 'apiManual' ], 'admin/find' => [ Admin::class, 'apiFind' ] ];
 			$panels	 = self::allPanels( $appData );
 			$core		 = array_filter( $panels, static fn( array $panel ): bool => $panel['core'] === true );
 
@@ -691,6 +710,11 @@ namespace Nino\Admin {
 			foreach( [ 'pw', 'current', 'currentPassword' ] as $secret )
 				if( array_key_exists( $secret, $data ) === true )
 					$data[$secret] = '';
+
+			// ...and what a person typed into the search of the workbench:
+			// nothing may keep the words somebody looked for (see apiFind())
+			if( $action === 'admin/find' && array_key_exists( 'q', $data ) === true )
+				$data['q'] = '';
 
 			// ...and a feature's secret setting, which travels under the name
 			// its manifest gives it, inside the fields of features/settings:
@@ -1406,6 +1430,393 @@ namespace Nino\Admin {
 		}
 
 		/**
+		 *	What the panels find for a query, by the rights of the account: the one answer behind the search of the
+		 *	command palette. Every screen of the registry, in the order of the rail with a panel's tabs behind it, whose
+		 *	class has a find() (see Panels) and which the account may use - mayUse(), the question the rail, the tiles
+		 *	and every action ask - is asked for at most FIND_MOST hits; a class that is the panel and a tab at once is
+		 *	asked once, under the first screen the account may use. A panel checks beyond that what its own list checks.
+		 *
+		 *	Posted: q, what was typed, and locale, the working language of the browser - one of the languages of the
+		 *	workbench, else the session's (see findLocale()). A query is cut to FIND_BYTES bytes and FIND_WORDS words and,
+		 *	folded, shorter than FIND_MIN characters is answered with no group and no panel asked. A panel has
+		 *	FIND_PANEL_MS milliseconds (findExpired()) and the whole request FIND_TOTAL_MS: after that no panel is asked.
+		 *	A panel that throws, answers no list or gives a hit that does not have the shape, or whose tab the account may not use, is left out - the hit, or
+		 *	the group - and takes none of the others along.
+		 *
+		 *	It writes nothing of its own: no line of the activity log (the shell has no log()), and a listener of
+		 *	'/nino/admin/action' sees q blank (see _announce()). It holds no lock and waits for none. What every
+		 *	answered action of the workbench does happens here too: guard() may make the daily backup, and the
+		 *	cache of the site is dropped (\Nino\Modules\Cache::callbackOutput())
+		 *
+		 *	The answer is { groups : [ { screen, label, hits : [ { label, hint, tab, parts, locale } ], more } ] }:
+		 *	the uri of the screen, its name as the rail says it (text), at most FIND_MOST hits and whether there are more
+		 *	or the time of the panel ran out. A group with no hits and nothing more is not in it
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		&$request			(reference) Current server request
+		 *
+		 *	@return 	void
+		 */
+		public static function apiFind( array &$appData, array &$request ): void {
+
+			if( self::guard( $appData, $request ) === false )
+				return;
+
+			$data		= self::postData();
+			$query	= self::_findQuery( self::postString( $data, 'q' ) );
+
+			if( mb_strlen( implode( ' ', self::words( $query ) ), 'UTF-8' ) < self::FIND_MIN ) {
+				\Nino\Http::ok( $request, [ 'groups' => [] ] );
+				return;
+			}
+
+			// The language the browser works in, and not the one the session holds: another tab may have moved that one
+			// since. Only a language of the workbench counts, as for admin/locale
+			$locale = self::postString( $data, 'locale' );
+
+			self::$_findLocale = $locale !== '' && ( \Nino\Locales::verifyLocale( $appData, $locale ) === true || in_array( $locale, \Nino\Locales::getTextLocales( $appData ), true ) === true ) ? $locale : null;
+
+			try {
+				$groups = self::_find( $appData, $query );
+			}
+			finally {
+				self::$_findLocale	 = null;
+				self::$_findDeadline = null;
+			}
+
+			\Nino\Http::ok( $request, [ 'groups' => $groups ] );
+		}
+
+		/**
+		 *	Ask the panels, in the order of the rail, within the time they have
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		string		$query				The query, as _findQuery() leaves it
+		 *
+		 *	@return 	array										[ { screen, label, hits, more } ]
+		 */
+		private static function _find( array &$appData, string $query ): array {
+
+			$groups		= [];
+			$asked		= [];
+			$screens	= self::allPanels( $appData );
+			$total		= hrtime( true ) + self::FIND_TOTAL_MS * 1000000;
+
+			foreach( $screens as $uri => $panel ) {
+
+				$class = $panel['class'];
+
+				// A class is asked once, under the first screen of it the account may use: a panel and its tab can be
+				// one class, and the same hits under both names would be the same list twice
+				if( isset( $asked[$class] ) === true || method_exists( $class, 'find' ) === false || is_callable( [ $class, 'find' ] ) === false || self::mayUse( $appData, $panel ) === false )
+					continue;
+
+				// PHP does not interrupt a panel: after the time of the whole request none is asked, and the one asked has
+				// until its own time or the end of the whole, whichever comes first (findExpired())
+				if( hrtime( true ) >= $total )
+					break;
+
+				$asked[$class]			 = true;
+				$until							 = min( hrtime( true ) + self::FIND_PANEL_MS * 1000000, $total );
+				self::$_findDeadline = $until;
+
+				// One more than is shown, which is how it is told that there are more
+				try {
+					$answer = $class::find( $appData, $query, self::FIND_MOST + 1 );
+				}
+				catch( \Throwable $error ) {
+					trigger_error( 'Panel '. $class. ' find() failed: '. $error->getMessage(), E_USER_WARNING );
+					continue;
+				}
+				finally {
+					self::$_findDeadline = null;
+				}
+
+				if( is_array( $answer ) === false )
+					continue;
+
+				$hits = [];
+
+				foreach( $answer as $hit ) {
+
+					$hit = self::_findHit( $appData, $hit, $screens );
+
+					if( $hit !== null )
+						$hits[] = $hit;
+				}
+
+				$more = count( $answer ) > self::FIND_MOST || hrtime( true ) >= $until;
+				$hits = array_slice( $hits, 0, self::FIND_MOST );
+
+				if( $hits === [] && $more === false )
+					continue;
+
+				$groups[] = [ 'screen' => $uri, 'label' => self::_findName( $appData, $panel ), 'hits' => $hits, 'more' => $more ];
+			}
+
+			return $groups;
+		}
+
+		/**
+		 *	A query as the panels are asked: trimmed, valid UTF-8, at most FIND_BYTES bytes (never half a character),
+		 *	at most FIND_WORDS words, the words one space apart
+		 *
+		 *	@param		string		$query				What was typed
+		 *
+		 *	@return 	string
+		 */
+		private static function _findQuery( string $query ): string {
+
+			$query = trim( mb_scrub( $query, 'UTF-8' ) );
+
+			if( strlen( $query ) > self::FIND_BYTES )
+				$query = mb_strcut( $query, 0, self::FIND_BYTES, 'UTF-8' );
+
+			return implode( ' ', array_slice( preg_split( '/\s+/u', $query, -1, PREG_SPLIT_NO_EMPTY ) ?: [], 0, self::FIND_WORDS ) );
+		}
+
+		/**
+		 *	One hit of a panel in the shape the search answers, or null for what is none: label, hint, tab and locale are
+		 *	text (valid UTF-8, the label and the tab not empty), tab is a screen of the registry that the account may
+		 *	use (a hit that leads where the account may not go is none, whatever the panel that gave it may do) and
+		 *	parts a list of text. Nothing else a panel put into it is passed on
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		mixed			$hit					What a find() gave
+		 *	@param		array			$screens			The registry, see allPanels()
+		 *
+		 *	@return 	array|null								{ label, hint, tab, parts, locale }
+		 */
+		private static function _findHit( array &$appData, mixed $hit, array $screens ): ?array {
+
+			if( is_array( $hit ) === false || is_array( $hit['parts'] ?? null ) === false )
+				return null;
+
+			$texts = [];
+
+			foreach( [ 'label', 'hint', 'tab', 'locale' ] as $field ) {
+
+				if( is_string( $hit[$field] ?? null ) === false || mb_check_encoding( $hit[$field], 'UTF-8' ) === false )
+					return null;
+
+				$texts[$field] = $hit[$field];
+			}
+
+			if( $texts['label'] === '' || isset( $screens[$texts['tab']] ) === false || self::mayUse( $appData, $screens[$texts['tab']] ) === false )
+				return null;
+
+			foreach( $hit['parts'] as $part )
+				if( is_string( $part ) === false || mb_check_encoding( $part, 'UTF-8' ) === false )
+					return null;
+
+			return [ 'label' => $texts['label'], 'hint' => $texts['hint'], 'tab' => $texts['tab'], 'parts' => array_values( $hit['parts'] ), 'locale' => $texts['locale'] ];
+		}
+
+		/**
+		 *	The name of a screen as the rail says it, as text: a fill key is what the fill says, plain, and a name that
+		 *	is none is the text itself
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		array 		$panel				A registry entry, see Panels::collect()
+		 *
+		 *	@return 	string
+		 */
+		private static function _findName( array &$appData, array $panel ): string {
+
+			$label = (string) $panel['label'];
+
+			if( str_starts_with( $label, '/' ) === true )
+				$label = self::plain( \Nino\Html::renderTextfill( $appData, $label ) );
+
+			return $label !== '' ? $label : (string) $panel['uri'];
+		}
+
+		/**
+		 *	Whether the time of the panel being asked has run out - for the find() of a panel to ask in its loop and,
+		 *	when it is true, give back what it has: PHP does not interrupt it, and the answer is marked as having more.
+		 *	Always false outside a search
+		 *
+		 *	@return 	bool
+		 */
+		public static function findExpired(): bool {
+
+			return self::$_findDeadline !== null && hrtime( true ) >= self::$_findDeadline;
+		}
+
+		/**
+		 *	The language a find() reads content in: the working language the browser posted with the search, where it
+		 *	is one of the languages of the workbench - and, for a panel that offers the languages the site serves only
+		 *	($activeOnly), where the site serves it -, else contentLocale(), which is also the answer outside a search
+		 *
+		 *	@param		array 		&$appData			(reference) Array with current app data
+		 *	@param		bool			$activeOnly		Whether a language the site does not serve counts as none
+		 *
+		 *	@return 	string
+		 */
+		public static function findLocale( array &$appData, bool $activeOnly = false ): string {
+
+			if( self::$_findLocale === null )
+				return self::contentLocale( $appData, $activeOnly );
+
+			if( $activeOnly === true && \Nino\Locales::verifyLocale( $appData, self::$_findLocale ) === false )
+				return \Nino\Locales::getNativeLocale( $appData );
+
+			return self::$_findLocale;
+		}
+
+		/**
+		 *	A text as the search compares it, the same as Nino.admin.palette.fold() makes of it in the browser, so that
+		 *	what the palette filters and what a panel finds are one: one character after the other taken apart (NFD),
+		 *	without the marks that were put on (U+0300 to U+036F), in lower case - and the marks the lower case brought
+		 *	taken off once more (I with a dot above) -, the sharp s as ss. Without the php extension intl the
+		 *	characters are not taken apart, and an accent stays
+		 *
+		 *	@param		string		$text
+		 *
+		 *	@return 	string
+		 */
+		public static function fold( string $text ): string {
+
+			$text = mb_scrub( $text, 'UTF-8' );
+
+			if( preg_match( '/[^\x00-\x7f]/', $text ) !== 1 )
+				return strtolower( $text );
+
+			// Only the characters beyond ASCII are worked on one by one: the rest is lower case by byte
+			return strtolower( (string) preg_replace_callback( '/[^\x00-\x7f]/u', static function( array $match ): string {
+
+				$character = $match[0];
+
+				if( class_exists( 'Normalizer' ) === true && is_string( $taken = \Normalizer::normalize( $character, \Normalizer::FORM_D ) ) === true )
+					$character = $taken;
+
+				$character = (string) preg_replace( self::FOLD_MARKS, '', mb_strtolower( (string) preg_replace( self::FOLD_MARKS, '', $character ), 'UTF-8' ) );
+
+				return str_replace( "\u{df}", 'ss', $character );
+			}, $text ) );
+		}
+
+		/**
+		 *	The words of a query, folded: what white space separates, no more than FIND_WORDS of them - as
+		 *	Nino.admin.palette.words() has them
+		 *
+		 *	@param		string		$query
+		 *
+		 *	@return 	array										[ string ]
+		 */
+		public static function words( string $query ): array {
+
+			return array_slice( preg_split( '/\s+/u', self::fold( $query ), -1, PREG_SPLIT_NO_EMPTY ) ?: [], 0, self::FIND_WORDS );
+		}
+
+		/**
+		 *	Whether every word is in the text - or, given several texts, in them together: each word in one of them, not
+		 *	one word across two. Folded on both sides (fold())
+		 *
+		 *	@param		array 		$words				See words(); none is no match
+		 *	@param		string		...$texts			What is looked in, as it is written
+		 *
+		 *	@return 	bool
+		 */
+		public static function containsWords( array $words, string ...$texts ): bool {
+
+			if( $words === [] )
+				return false;
+
+			$folded = self::fold( implode( "\n", $texts ) );
+
+			foreach( $words as $word )
+				if( is_string( $word ) === false || $word === '' || str_contains( $folded, self::fold( $word ) ) === false )
+					return false;
+
+			return true;
+		}
+
+		/**
+		 *	A value that may hold html as the plain text it reads as: the breaks become newlines, the tags go, the
+		 *	entities are text, white space is one space and the ends are trimmed (the way \Nino\Text reads a fill).
+		 *	Text, never markup: what a hit shows is set as text, and this is what it is made of
+		 *
+		 *	@param		string		$html
+		 *
+		 *	@return 	string
+		 */
+		public static function plain( string $html ): string {
+
+			return trim( (string) preg_replace( '/\s+/u', ' ', html_entity_decode( strip_tags( \Nino\Html::breaksToNewlines( $html ) ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
+		}
+
+		/**
+		 *	A piece of a text, at most $length characters long, around the first place a word is found (folded, as
+		 *	containsWords() asks): a quarter of it before the find. A character is what a person reads as one - a letter
+		 *	with its marks, an emoji with its joiners - so a cut is never in the middle of one (intl graphemes, else code
+		 *	points). An end that was cut is marked with an ellipsis; a text that is short enough is itself
+		 *
+		 *	@param		string		$text					Plain text, see plain()
+		 *	@param		array 		$words				See words(); none or none found: the beginning of the text
+		 *	@param		int				$length				Characters of the piece, the ellipses not counted
+		 *
+		 *	@return 	string
+		 */
+		public static function excerpt( string $text, array $words, int $length ): string {
+
+			$text = trim( mb_scrub( $text, 'UTF-8' ) );
+			$grapheme = function_exists( 'grapheme_strlen' ) === true;
+			$count = static fn( string $part ): int => $grapheme === true ? (int) grapheme_strlen( $part ) : mb_strlen( $part, 'UTF-8' );
+			$total = $count( $text );
+
+			if( $length < 1 || $text === '' )
+				return '';
+
+			if( $total <= $length )
+				return $text;
+
+			$start = max( 0, min( $count( substr( $text, 0, self::_found( $text, $words ) ) ) - intdiv( $length, 4 ), $total - $length ) );
+			$piece = $grapheme === true ? grapheme_substr( $text, $start, $length ) : mb_substr( $text, $start, $length, 'UTF-8' );
+
+			return ( $start > 0 ? '…' : '' ). trim( (string) $piece ). ( $start + $length < $total ? '…' : '' );
+		}
+
+		/**
+		 *	Where the first of the words is in a text, as the byte of the text it starts at (what fold() takes apart
+		 *	character by character is followed back to the character it came from)
+		 *
+		 *	@param		string		$text
+		 *	@param		array 		$words				Folded words
+		 *
+		 *	@return 	int												0 where none is found
+		 */
+		private static function _found( string $text, array $words ): int {
+
+			$folded		= '';
+			$ends			= [];
+			$starts		= [];
+			$byte			= 0;
+
+			foreach( preg_split( '//u', $text, -1, PREG_SPLIT_NO_EMPTY ) ?: [] as $character ) {
+				$starts[]	= $byte;
+				$byte			+= strlen( $character );
+				$folded		.= self::fold( $character );
+				$ends[]		= strlen( $folded );
+			}
+
+			$at = null;
+
+			foreach( $words as $word )
+				if( is_string( $word ) === true && $word !== '' && ( $found = strpos( $folded, self::fold( $word ) ) ) !== false && ( $at === null || $found < $at ) )
+					$at = $found;
+
+			if( $at === null )
+				return 0;
+
+			foreach( $ends as $index => $end )
+				if( $end > $at )
+					return $starts[$index];
+
+			return 0;
+		}
+
+		/**
 		 *	Read the "data" post field as a json object
 		 *
 		 *	@return 	array
@@ -1656,6 +2067,11 @@ namespace Nino\Admin {
 	 *											  log( $action, $data ): string  the activity-log line, '' for none
 	 *											  scopes( &$appData ): array  the scoped permissions the roles tab offers,
 	 *											                            [ { scope, door, label, areas } ]
+	 *											  find( &$appData, string $query, int $most ): array
+	 *											                            what the panel finds for a query of the search
+	 *											                            (Admin::apiFind()), at most $most hits: a list
+	 *											                            of { label, hint, tab, parts, locale } - see
+	 *											                            below
 	 *
 	 *											A rich tile of summary() is { key, label, count, kind, action, more,
 	 *											figures, rows, series, options, perm }, and an answer may offer
@@ -1667,6 +2083,25 @@ namespace Nino\Admin {
 	 *											is literal text, whatever it starts with. An address is one that
 	 *											\Nino\AdminAddress::of() builds. The limits and the shape the
 	 *											Dashboard keeps are those of \Nino\Modules\Dashboard\Admin::tile()
+	 *
+	 *											A find() answers a hit as { label, hint, tab, parts, locale }, every
+	 *											one of them text and never markup: label the name or the piece of text
+	 *											found, hint the quiet second line (a key, an address, a type), tab the
+	 *											uri of the screen the hit opens - a panel or a tab of the registry, as
+	 *											Nino.admin.router.open( screen, parts ) takes it -, parts the parts of the
+	 *											address in it (a key is one part, never split at a slash) and locale ''
+	 *											for a hit in the working language or in none, else the code of the other
+	 *											language it was found in. The shell asks a panel the account may use
+	 *											(Admin::mayUse(), the question of the rail), once for a class, in the
+	 *											order of the rail, for $most + 1 hits at most FIND_MOST of which it shows
+	 *											(more says that there were more); the panel checks what its own list checks
+	 *											beyond that. It has FIND_PANEL_MS milliseconds, the whole search FIND_TOTAL_MS,
+	 *											and PHP does not interrupt it: its loop asks Admin::findExpired()
+	 *											and gives back what it has. What it needs of a query it takes from
+	 *											Admin::words(), Admin::containsWords(), Admin::plain() and Admin::excerpt(), the
+	 *											language it works in from Admin::findLocale(). It reads and writes nothing;
+	 *											one that throws, or answers what is no list, is left out alone, and
+	 *											a hit whose tab the account may not use is left out
 	 *
 	 *											The navigation has four groups, in this order: 'content'
 	 *											(what editors work in), 'structure' (the shape of the

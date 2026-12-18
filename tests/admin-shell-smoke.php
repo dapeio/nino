@@ -214,6 +214,44 @@ class AdminSmokeManualModule {
 	public static function adminPanels( array &$appData ): array { return [ 'AdminSmokeManualPanel' ]; }
 }
 
+/** A panel with a find(): what it answers, and what it is asked, is the check's to say - the base of the panels the search is checked with, each with a uri, a weight and a permission of its own */
+class AdminSmokeFindBase {
+	public static string $uri = 'findbase';
+	public static int $weight = 60;
+	public static string $perm = '';
+	/** The name in the rail, a fill key or text; '' is the uri with a capital */
+	public static string $label = '';
+	/** The answer: a closure ( &$appData, $query, $most ) or a list of hits */
+	public static mixed $answer = [];
+	/** What it was asked: [ query, most, work language, work language of the active ones ] each time */
+	public static array $asked = [];
+	public static function actions(): array { return [ static::$uri. '/list' => [ self::class, 'apiList' ] ]; }
+	public static function nav(): array { return [ static::$uri, static::$label !== '' ? static::$label : ucfirst( static::$uri ), static::$weight ]; }
+	public static function perm(): string { return static::$perm; }
+	public static function find( array &$appData, string $query, int $most ): array {
+		static::$asked[] = [ $query, $most, \Nino\Admin\Admin::findLocale( $appData ), \Nino\Admin\Admin::findLocale( $appData, true ) ];
+		return static::$answer instanceof \Closure ? ( static::$answer )( $appData, $query, $most ) : static::$answer;
+	}
+	public static function apiList( array &$appData, array &$request ): void { \Nino\Http::ok( $request ); }
+}
+
+class AdminSmokeFindA extends AdminSmokeFindBase { public static string $uri = 'finda'; public static int $weight = 60; public static string $perm = '/_admin/finda/manage'; public static string $label = ''; public static mixed $answer = []; public static array $asked = []; }
+class AdminSmokeFindB extends AdminSmokeFindBase { public static string $uri = 'findb'; public static int $weight = 61; public static string $perm = ''; public static string $label = '/_admin/findb/name'; public static mixed $answer = []; public static array $asked = []; }
+class AdminSmokeFindC extends AdminSmokeFindBase { public static string $uri = 'findc'; public static int $weight = 59; public static string $perm = ''; public static string $label = ''; public static mixed $answer = []; public static array $asked = []; }
+class AdminSmokeFindD extends AdminSmokeFindBase { public static string $uri = 'findd'; public static int $weight = 62; public static string $perm = ''; public static string $label = ''; public static mixed $answer = []; public static array $asked = []; }
+class AdminSmokeFindSlow1 extends AdminSmokeFindBase { public static string $uri = 'findslowone'; public static int $weight = 70; public static string $perm = ''; public static string $label = ''; public static mixed $answer = []; public static array $asked = []; }
+class AdminSmokeFindSlow2 extends AdminSmokeFindBase { public static string $uri = 'findslowtwo'; public static int $weight = 71; public static string $perm = ''; public static string $label = ''; public static mixed $answer = []; public static array $asked = []; }
+class AdminSmokeFindSlow3 extends AdminSmokeFindBase { public static string $uri = 'findslowthree'; public static int $weight = 72; public static string $perm = ''; public static string $label = ''; public static mixed $answer = []; public static array $asked = []; }
+class AdminSmokeFindSlow4 extends AdminSmokeFindBase { public static string $uri = 'findslowfour'; public static int $weight = 73; public static string $perm = ''; public static string $label = ''; public static mixed $answer = []; public static array $asked = []; }
+
+class AdminSmokeFindModule {
+	public static function adminPanels( array &$appData ): array { return [ 'AdminSmokeFindD', 'AdminSmokeFindB', 'AdminSmokeFindA', 'AdminSmokeFindC' ]; }
+}
+
+class AdminSmokeFindSlowModule {
+	public static function adminPanels( array &$appData ): array { return [ 'AdminSmokeFindSlow4', 'AdminSmokeFindSlow3', 'AdminSmokeFindSlow2', 'AdminSmokeFindSlow1' ]; }
+}
+
 /** A panel a project brings: every optional method answered, a few of them badly - which is what the registry has to cope with */
 class AdminSmokeProjectPanel {
 	public const string PERM = '/_admin/project/manage';
@@ -318,6 +356,297 @@ check( 'whoever may not see the pane cannot read its manual either - the registr
 \Nino\Auth::logoutUser( $ownManualPanel );
 [ $status, $body ] = callDev( $ownManualPanel, \Nino\Admin\Admin::class, 'apiManual', [ 'panel' => 'manualpanel' ] );
 check( '...and nobody logged in gets the answer every action gives, a session that is gone', $status === 401 && ( $body['code'] ?? '' ) === 'session' );
+
+/*	The search: one action of the shell asks every panel that has a find() what it finds for a query, by the rights of the
+	account, in the order of the rail, within the time a panel has and the whole request has, and answers one list of
+	groups. It reads and keeps nothing	*/
+echo "\nadmin/find - what the panels find for a query\n";
+
+$hit = static fn( string $label, string $tab, array $parts = [], string $hint = '', string $locale = '' ): array => [ 'label' => $label, 'hint' => $hint, 'tab' => $tab, 'parts' => $parts, 'locale' => $locale ];
+$find = static function( array &$app, array $data ): array {
+	[ $status, $body, $request ] = ninoCall( $app, [ \Nino\Admin\Admin::class, 'handlePost' ], $data, 'admin/find' );
+	return [ $status, $body ];
+};
+$forget = static function() {
+	foreach( [ 'A', 'B', 'C', 'D', 'Slow1', 'Slow2', 'Slow3', 'Slow4' ] as $name ) {
+		$class = 'AdminSmokeFind'. $name;
+		$class::$asked	= [];
+		$class::$answer	= [];
+	}
+};
+
+$withFind = $appData;
+$withFind['/nino/modules'] = [ 'AdminSmokeFindModule' ];
+unset( $withFind['./_admin/panels'] );
+\Nino\Html::addFills( $withFind, [ '[[/_admin/findb/name]]' => '<b>Beta &amp; Co</b>' ], '*' );
+$forget();
+
+check( 'one action of the shell claims it before any panel, and it is no action of a panel', ( \Nino\Admin\Admin::actions( $withFind )['admin/find'] ?? [] ) === [ \Nino\Admin\Admin::class, 'apiFind' ] );
+
+AdminSmokeFindA::$answer = [ $hit( 'Alpha one', 'finda', [ 'one' ], 'key a' ), $hit( 'Alpha two', 'finda', [ '/a/b', 'two' ] ) ];
+AdminSmokeFindB::$answer = [ $hit( 'Beta', 'findb', [], '', 'en_US' ) ];
+AdminSmokeFindC::$answer = [ $hit( 'Gamma', 'findc' ) ];
+AdminSmokeFindD::$answer = [];
+
+[ $status, $body ] = $find( $withFind, [ 'q' => 'alp', 'locale' => 'de_DE' ] );
+check( 'an account with every right gets a group of each panel that found something, in the order of the rail and not of the module list (weights 59, 60, 61)', $status === 200
+	&& array_column( $body['groups'], 'screen' ) === [ 'findc', 'finda', 'findb' ] );
+check( '...a group says its name as the rail says it, its hits in the shape the palette draws, and no more', $body['groups'][1]['label'] === 'Finda' && $body['groups'][1]['more'] === false
+	&& $body['groups'][1]['hits'] === [ $hit( 'Alpha one', 'finda', [ 'one' ], 'key a' ), $hit( 'Alpha two', 'finda', [ '/a/b', 'two' ] ) ]
+	&& $body['groups'][2]['hits'][0]['locale'] === 'en_US' );
+check( '...the name of a fill key is the plain text of what the fill says, and the one of a name that is text is the text', $body['groups'][2]['label'] === 'Beta & Co' && $body['groups'][0]['label'] === 'Findc' );
+check( '...a key is one part: a slash in it stays in it', $body['groups'][1]['hits'][1]['parts'] === [ '/a/b', 'two' ] );
+check( '...a panel without a hit has no group', in_array( 'findd', array_column( $body['groups'], 'screen' ), true ) === false && count( AdminSmokeFindD::$asked ) === 1 );
+check( '...every panel is asked once, for one hit more than the search shows, with the query', array_map( static fn( array $asked ): array => array_slice( $asked, 0, 2 ), AdminSmokeFindA::$asked ) === [ [ 'alp', \Nino\Admin\Admin::FIND_MOST + 1 ] ] && AdminSmokeFindB::$asked[0][0] === 'alp' );
+
+// Rights: the question of the rail
+$narrow = $withFind;
+\Nino\Auth::logoutUser( $narrow );
+ninoUser( $narrow, 'finder@example.com', [ '/_admin/elements/manage' ] );
+$forget();
+AdminSmokeFindA::$answer = [ $hit( 'Alpha one', 'finda' ) ];
+AdminSmokeFindB::$answer = [ $hit( 'Beta', 'findb' ) ];
+[ $status, $body ] = $find( $narrow, [ 'q' => 'alp' ] );
+check( 'an account without the right of a panel gets no group of it, and the panel is not even asked; the panel that is everyone\'s is', $status === 200
+	&& array_column( $body['groups'], 'screen' ) === [ 'findb' ] && AdminSmokeFindA::$asked === [] && count( AdminSmokeFindB::$asked ) === 1 );
+$holding = $withFind;
+\Nino\Auth::logoutUser( $holding );
+ninoUser( $holding, 'holder@example.com', [ AdminSmokeFindA::$perm ] );
+[ $status, $body ] = $find( $holding, [ 'q' => 'alp' ] );
+check( '...an account with it gets the group', array_column( $body['groups'], 'screen' ) === [ 'finda', 'findb' ] );
+
+// A hit leads to a screen of the registry the account may use, whatever the panel that gave it may do
+$forget();
+AdminSmokeFindB::$answer = [ $hit( 'Own', 'findb' ), $hit( 'Foreign', 'finda' ) ];
+[ , $body ] = $find( $narrow, [ 'q' => 'own' ] );
+check( 'a hit whose tab the account may not use is dropped, one of its own screen stays', array_column( array_column( $body['groups'], 'hits' )[0] ?? [], 'label' ) === [ 'Own' ] );
+[ , $body ] = $find( $holding, [ 'q' => 'own' ] );
+check( '...and the account that may use the tab gets it', array_column( array_column( $body['groups'], null, 'screen' )['findb']['hits'] ?? [], 'label' ) === [ 'Own', 'Foreign' ] );
+
+// Limits: eight hits, and one more is how "more" is known
+$nine = [];
+for( $i = 1; $i <= 9; $i++ )
+	$nine[] = $hit( 'Hit '. $i, 'finda', [ (string) $i ] );
+$forget();
+AdminSmokeFindA::$answer = $nine;
+AdminSmokeFindB::$answer = array_slice( $nine, 0, \Nino\Admin\Admin::FIND_MOST );
+[ $status, $body ] = $find( $withFind, [ 'q' => 'hit' ] );
+$byScreen = array_column( $body['groups'], null, 'screen' );
+check( 'a panel that gave more than the most has the most and "more"', count( $byScreen['finda']['hits'] ) === \Nino\Admin\Admin::FIND_MOST && $byScreen['finda']['more'] === true && $byScreen['finda']['hits'][7]['label'] === 'Hit 8' );
+check( '...one that gave exactly the most has them all and no "more"', count( $byScreen['findb']['hits'] ) === \Nino\Admin\Admin::FIND_MOST && $byScreen['findb']['more'] === false );
+
+// A group without hits but with more is kept: it says that there is more to find where the panel's own list is
+$forget();
+AdminSmokeFindA::$answer = static function( array &$appData, string $query, int $most ): array {
+	$all = [];
+	for( $i = 0; $i < $most; $i++ )
+		$all[] = [ 'label' => '', 'hint' => '', 'tab' => 'finda', 'parts' => [], 'locale' => '' ];
+	return $all;
+};
+[ $status, $body ] = $find( $withFind, [ 'q' => 'hit' ] );
+check( 'a group whose hits all failed the shape but whose panel gave more than the most stays, with none and "more"', array_column( $body['groups'], null, 'screen' )['finda']['hits'] === [] && array_column( $body['groups'], null, 'screen' )['finda']['more'] === true );
+
+// A panel that throws, answers no list or answers hits of no shape takes no other along
+$forget();
+AdminSmokeFindC::$answer = static function(): array { throw new RuntimeException( 'boom' ); };
+AdminSmokeFindA::$answer = 'not a list';
+AdminSmokeFindD::$answer = [
+	'not a hit',
+	[ 'label' => 'No parts', 'hint' => '', 'tab' => 'findd', 'locale' => '' ],
+	[ 'label' => 'Number', 'hint' => 5, 'tab' => 'findd', 'parts' => [], 'locale' => '' ],
+	[ 'label' => 'Unknown screen', 'hint' => '', 'tab' => 'nothere', 'parts' => [], 'locale' => '' ],
+	[ 'label' => 'Part that is none', 'hint' => '', 'tab' => 'findd', 'parts' => [ 'a', 7 ], 'locale' => '' ],
+	[ 'label' => "Broken \xC3", 'hint' => '', 'tab' => 'findd', 'parts' => [], 'locale' => '' ],
+	[ 'label' => '', 'hint' => '', 'tab' => 'findd', 'parts' => [], 'locale' => '' ],
+	[ 'label' => '<script>alert(1)</script> & "quotes"', 'hint' => '<b>hint</b>', 'tab' => 'findd', 'parts' => [ '<i>' ], 'locale' => '', 'extra' => 'dropped' ],
+];
+AdminSmokeFindB::$answer = [ $hit( 'Beta', 'findb' ) ];
+ninoWarnings();
+$leaked = null;
+try {
+	[ $status, $body ] = $find( $withFind, [ 'q' => 'bet' ] );
+}
+catch( \Throwable $leaked ) {
+	$status = 0;
+	$body = [ 'groups' => [] ];
+}
+$warned = ninoWarnings();
+check( 'a panel that throws is named in a warning and is no group; the others are', $leaked === null && $status === 200 && array_column( $body['groups'], 'screen' ) === [ 'findb', 'findd' ]
+	&& count( array_filter( $warned, static fn( string $m ): bool => str_contains( $m, 'AdminSmokeFindC' ) && str_contains( $m, 'boom' ) ) ) === 1 );
+check( '...a panel that answers no list is no group either', in_array( 'finda', array_column( $body['groups'], 'screen' ), true ) === false );
+check( '...a hit that does not have the shape falls away alone; one that has it stays, with the five fields and no other', count( $body['groups'][1]['hits'] ) === 1
+	&& array_keys( $body['groups'][1]['hits'][0] ) === [ 'label', 'hint', 'tab', 'parts', 'locale' ] );
+check( '...and markup in a hit stays the text it is: it is not escaped, not stripped and not cut - the browser sets text', $body['groups'][1]['hits'][0]['label'] === '<script>alert(1)</script> & "quotes"'
+	&& $body['groups'][1]['hits'][0]['hint'] === '<b>hint</b>' && $body['groups'][1]['hits'][0]['parts'] === [ '<i>' ] );
+check( '...and the answer is json whatever a panel put into it', json_encode( $body ) !== false );
+
+// The query: short ones are answered without a panel, long ones are cut
+$forget();
+AdminSmokeFindB::$answer = [ $hit( 'Beta', 'findb' ) ];
+$shortOk = true;
+foreach( [ '', ' ', 'ab', '  ab  ', "\u{df}", "\u{c4}\u{e9}" ] as $short )
+	$shortOk = $shortOk && $find( $withFind, [ 'q' => $short ] ) === [ 200, [ 'groups' => [] ] ];
+check( 'a query shorter than three characters is answered with no group and no panel asked - blank, trimmed and folded (the sharp s is two characters)', $shortOk === true
+	&& AdminSmokeFindB::$asked === [] && AdminSmokeFindA::$asked === [] );
+check( '...a query that is not text, or none, is the same', $find( $withFind, [ 'q' => [ 'abc' ] ] )[1] === [ 'groups' => [] ] && $find( $withFind, [] )[1] === [ 'groups' => [] ] && AdminSmokeFindB::$asked === [] );
+[ $status, $body ] = $find( $withFind, [ 'q' => "\u{df}a" ] );
+check( '...three after the folding is enough, and the panels are asked with the query as it was typed', count( AdminSmokeFindB::$asked ) === 1 && AdminSmokeFindB::$asked[0][0] === "\u{df}a" );
+
+$forget();
+$find( $withFind, [ 'q' => "  one two\tthree   four five six seven eight nine ten  " ] );
+check( 'a query is read up to eight words, one space apart', AdminSmokeFindB::$asked[0][0] === 'one two three four five six seven eight' );
+$forget();
+$find( $withFind, [ 'q' => str_repeat( "\u{20ac}", 100 ) ] );
+$cut = AdminSmokeFindB::$asked[0][0] ?? '';
+check( 'and up to as many bytes as the shell allows, never in the middle of a character', strlen( $cut ) === intdiv( \Nino\Admin\Admin::FIND_BYTES, 3 ) * 3 && mb_check_encoding( $cut, 'UTF-8' ) === true && strlen( $cut ) <= \Nino\Admin\Admin::FIND_BYTES );
+
+// The working language: the one the browser posts when it is a language of the workbench, else the session's
+$forget();
+$session = \Nino\Admin\Admin::contentLocale( $withFind );
+$other = null;
+foreach( \Nino\Locales::getAvailableLocales( $withFind ) as $candidate )
+	if( $candidate !== $session )
+		$other = $candidate;
+check( 'the sandbox has a second language to post', $other !== null );
+$find( $withFind, [ 'q' => 'abc', 'locale' => $other ] );
+$find( $withFind, [ 'q' => 'abc', 'locale' => 'xx_XX' ] );
+$find( $withFind, [ 'q' => 'abc', 'locale' => [ $other ] ] );
+$find( $withFind, [ 'q' => 'abc' ] );
+check( 'a posted language of the workbench is the one a panel reads, and an unknown one, none or a value that is no text is the session\'s', array_column( AdminSmokeFindB::$asked, 2 ) === [ $other, $session, $session, $session ] );
+// A language that has a text file and is not served: the Text panel offers it, a panel that offers the languages of the site does not
+$textDir = \Nino\Filesystem::path( $withFind, '/text' );
+is_dir( $textDir ) === true || mkdir( $textDir, 0777, true );
+file_put_contents( $textDir. '/fr_FR.php', '<?php return [];' );
+unset( $withFind['./nino/locales/text'] );
+$forget();
+$find( $withFind, [ 'q' => 'abc', 'locale' => 'fr_FR' ] );
+check( 'a language that only has a text file is the working language of a panel that takes any, and for one that takes the languages of the site only it is the native one', ( AdminSmokeFindB::$asked[0][2] ?? '' ) === 'fr_FR' && ( AdminSmokeFindB::$asked[0][3] ?? '' ) === \Nino\Locales::getNativeLocale( $withFind ) );
+unlink( $textDir. '/fr_FR.php' );
+unset( $withFind['./nino/locales/text'] );
+$find( $withFind, [ 'q' => 'abc', 'locale' => $other ] );
+check( '...and once a search that posted a language is answered, the helper is contentLocale(): nothing of the search is left', \Nino\Admin\Admin::findLocale( $withFind ) === $session && \Nino\Admin\Admin::findLocale( $withFind, true ) === \Nino\Admin\Admin::contentLocale( $withFind, true ) && \Nino\Admin\Admin::findExpired() === false );
+
+// Nothing is kept: no line of the log, and a listener of the action sees what was done and not what was looked for
+$forget();
+AdminSmokeFindB::$answer = [ $hit( 'Beta', 'findb' ) ];
+$seenFind = [];
+\Nino\Callbacks::registerCallback( $withFind, '/nino/admin/action', function( array &$appData, array &$event ) use ( &$seenFind ): void { $seenFind[] = $event; } );
+$logged = count( \Nino\Modules\Logs\Admin::recentLines( $withFind, 50 ) );
+$find( $withFind, [ 'q' => 'a secret name', 'locale' => 'de_DE' ] );
+check( 'a search writes no line to the activity log', count( \Nino\Modules\Logs\Admin::recentLines( $withFind, 50 ) ) === $logged );
+check( '...and a listener is told that it was asked, by whom, with the query blank and the rest as posted', count( $seenFind ) === 1 && $seenFind[0]['action'] === 'admin/find' && $seenFind[0]['status'] === 200
+	&& $seenFind[0]['data'] === [ 'q' => '', 'locale' => 'de_DE' ] && str_contains( json_encode( $seenFind ), 'secret' ) === false );
+$find( $withFind, [ 'q' => 'a secret name' ] );
+check( '...and a request that posted no language gets none invented', count( $seenFind ) === 2 && $seenFind[1]['data'] === [ 'q' => '' ] );
+unset( $withFind['./nino/callbacks']['/nino/admin/action'] );
+
+// Nobody signed in: the answer every action gives, and no panel is asked
+$forget();
+AdminSmokeFindB::$answer = [ $hit( 'Beta', 'findb' ) ];
+$signedOut = $withFind;
+\Nino\Auth::logoutUser( $signedOut );
+[ $status, $body ] = $find( $signedOut, [ 'q' => 'bet' ] );
+check( 'nobody signed in gets the refusal of every action - 401, code session - and not an empty list', $status === 401 && ( $body['code'] ?? '' ) === 'session' && AdminSmokeFindB::$asked === [] );
+
+// guard(): a request an earlier callback refused is not answered with a list, and a direct call without a session is refused as every action is
+[ $status, $body ] = ninoCall( $withFind, [ \Nino\Admin\Admin::class, 'apiFind' ], [ 'q' => 'bet' ], null, 403 );
+check( 'the action asks the guard of the shell first: a request already refused stays refused and has no answer', $status === 403 && $body === null && AdminSmokeFindB::$asked === [] );
+[ $status, $body ] = ninoCall( $signedOut, [ \Nino\Admin\Admin::class, 'apiFind' ], [ 'q' => 'bet' ] );
+check( '...and nobody signed in is refused by it', $status === 401 && ( $body['code'] ?? '' ) === 'session' && AdminSmokeFindB::$asked === [] );
+
+// A class that two screens of the registry are is asked once, under the first screen the account may use
+$forget();
+AdminSmokeFindA::$answer = [ $hit( 'Alpha', 'finda' ) ];
+$twice = $withFind;
+\Nino\Admin\Admin::panels( $twice );
+$cacheKey = array_key_first( $twice['./_admin/panels'] );
+$twice['./_admin/panels'][$cacheKey]['finda']['tabs']['finda-tab'] = [ 'uri' => 'finda-tab', 'parent' => 'finda', 'perm' => '' ] + $twice['./_admin/panels'][$cacheKey]['finda'];
+$twice['./_admin/panels'][$cacheKey]['finda']['tabs']['finda-tab']['tabs'] = [];
+[ $status, $body ] = $find( $twice, [ 'q' => 'alp' ] );
+check( 'a class that is a panel and a tab is asked once, and its group is under the first of them', count( AdminSmokeFindA::$asked ) === 1 && array_column( $body['groups'], 'screen' ) === [ 'finda' ] );
+$forget();
+AdminSmokeFindA::$answer = [ $hit( 'Alpha', 'finda' ) ];
+$twiceNarrow = $twice;
+\Nino\Auth::logoutUser( $twiceNarrow );
+ninoUser( $twiceNarrow, 'twice@example.com', [ '/_admin/elements/manage' ] );
+AdminSmokeFindA::$answer = [ $hit( 'Alpha', 'finda-tab' ) ];
+[ $status, $body ] = $find( $twiceNarrow, [ 'q' => 'alp' ] );
+check( '...and the first the account may use: the tab with no right of its own when the panel\'s is missing', count( AdminSmokeFindA::$asked ) === 1 && array_column( $body['groups'], 'screen' ) === [ 'finda-tab' ] );
+
+// Time: a panel has its own, the whole request has one, and PHP interrupts nobody - the panel asks and gives back what it has
+$spans = [];
+$busy = static function( array &$appData, string $query, int $most ) use ( &$spans ): array {
+	$spins = 0;
+	$began = hrtime( true );
+	while( \Nino\Admin\Admin::findExpired() === false && $spins++ < 100000000 );
+	$spans[] = [ $began, hrtime( true ) ];
+	return [ [ 'label' => 'Slow', 'hint' => (string) $spins, 'tab' => 'findslowone', 'parts' => [], 'locale' => '' ] ];
+};
+$forget();
+$withSlow = $appData;
+$withSlow['/nino/modules'] = [ 'AdminSmokeFindSlowModule' ];
+unset( $withSlow['./_admin/panels'] );
+foreach( [ 'Slow1', 'Slow2', 'Slow3', 'Slow4' ] as $name ) {
+	$class = 'AdminSmokeFind'. $name;
+	$class::$answer = $busy;
+}
+$begun = hrtime( true );
+[ $status, $body ] = $find( $withSlow, [ 'q' => 'slow' ] );
+$took = ( hrtime( true ) - $begun ) / 1000000;
+$groups = array_column( $body['groups'], null, 'screen' );
+check( 'a panel that runs until its time is up ends there - findExpired() says so - and its group says there is more', $status === 200 && isset( $groups['findslowone'] ) === true && $groups['findslowone']['more'] === true
+	&& $groups['findslowone']['hits'][0]['hint'] !== '100000000' );
+check( '...the whole request has its own time: the panels that follow are asked until it is up, and none after it', count( AdminSmokeFindSlow1::$asked ) === 1 && count( AdminSmokeFindSlow2::$asked ) === 1 && count( AdminSmokeFindSlow3::$asked ) === 1
+	&& AdminSmokeFindSlow4::$asked === [] && isset( $groups['findslowfour'] ) === false );
+// The third panel starts after the time of two others, so what is left of the whole request is less than a panel's own time: it ends there
+check( '...and the panel that starts when less is left than its own time ends with the whole request, not after its own', count( $spans ) === 3 && ( $spans[2][1] - $spans[2][0] ) / 1000000 < \Nino\Admin\Admin::FIND_PANEL_MS - 10 );
+check( '...and the loops end by the clock of the whole request: not before its time is up', $took >= \Nino\Admin\Admin::FIND_TOTAL_MS );
+check( '...and the time of a search is nothing once it is answered', \Nino\Admin\Admin::findExpired() === false );
+
+// The words of a query and what is looked in
+check( 'the words of a query are folded and at most eight', \Nino\Admin\Admin::words( "  Word  \u{df}  X " ) === [ 'word', 'ss', 'x' ] && count( \Nino\Admin\Admin::words( 'a b c d e f g h i j' ) ) === \Nino\Admin\Admin::FIND_WORDS && \Nino\Admin\Admin::words( '   ' ) === [] );
+check( 'a text holds every word - folded on both sides - or it does not', \Nino\Admin\Admin::containsWords( \Nino\Admin\Admin::words( "caf\u{e9} STRASSE" ), "Das Caf\u{e9}", "in der Stra\u{df}e" ) === true
+	&& \Nino\Admin\Admin::containsWords( [ 'caf' ], "CAFE\u{301}" ) === true && \Nino\Admin\Admin::containsWords( [ 'cafe', 'tea' ], 'Cafe au lait' ) === false && \Nino\Admin\Admin::containsWords( [], 'anything' ) === false );
+check( '...and a word is in one text, not across the end of one and the start of the next', \Nino\Admin\Admin::containsWords( [ 'ab' ], 'a', 'b' ) === false );
+
+if( extension_loaded( 'intl' ) === true )
+	check( '...a letter with a mark is the letter, where the extension intl takes it apart', \Nino\Admin\Admin::words( "\u{c4}rger" ) === [ 'arger' ] );
+else
+	echo "  --  the marks of a letter are not taken off without the extension intl (words, the cut of an excerpt at a letter and its mark, the table of fold()): those cases did not run\n";
+
+// Html as the text it reads as
+check( 'html is the plain text it reads as: breaks are lines, tags are gone, entities are text, white space is one', \Nino\Admin\Admin::plain( "<p>Hello&nbsp;<b>wor</b>ld</p><p>Tom &amp; Jerry</p>\n  end<br>of line" ) === 'Hello world Tom & Jerry end of line'
+	&& \Nino\Admin\Admin::plain( '' ) === '' );
+
+// An excerpt: around the first find, never in the middle of a character
+$long = str_repeat( 'lorem ipsum ', 20 ). 'NEEDLE here '. str_repeat( 'dolor sit ', 20 );
+$piece = \Nino\Admin\Admin::excerpt( $long, [ 'needle' ], 40 );
+check( 'an excerpt holds the first find, is cut at both ends with an ellipsis, and is at most the length asked', str_contains( $piece, 'NEEDLE' ) === true && str_starts_with( $piece, '…' ) === true && str_ends_with( $piece, '…' ) === true
+	&& mb_strlen( $piece, 'UTF-8' ) <= 42 );
+check( '...with no find it is the beginning, a short text is itself, nothing asked is nothing', \Nino\Admin\Admin::excerpt( $long, [ 'zzz' ], 10 ) === 'lorem ipsu…' && \Nino\Admin\Admin::excerpt( 'short', [ 'short' ], 40 ) === 'short'
+	&& \Nino\Admin\Admin::excerpt( $long, [ 'needle' ], 0 ) === '' && \Nino\Admin\Admin::excerpt( '', [], 5 ) === '' );
+check( '...the find of a folded word is found in the text as it is written (a mark, the sharp s), and the cut is at a character\'s end', str_contains( \Nino\Admin\Admin::excerpt( str_repeat( 'x', 80 ). ' Stra'. "\u{df}". 'e '. str_repeat( 'y', 80 ), \Nino\Admin\Admin::words( 'strasse' ), 20 ), "Stra\u{df}e" ) === true );
+$family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+$emoji = \Nino\Admin\Admin::excerpt( str_repeat( $family, 10 ), [], 4 );
+if( extension_loaded( 'intl' ) === true )
+	check( '...a cut never splits what is one character to a reader: an emoji with its joiners, a letter with its marks', mb_check_encoding( $emoji, 'UTF-8' ) === true && $emoji === str_repeat( $family, 4 ). '…'
+		&& \Nino\Admin\Admin::excerpt( str_repeat( "e\u{301}", 10 ), [], 3 ) === str_repeat( "e\u{301}", 3 ). '…' );
+// The find is looked for in the folded text and found in the text as it is written, after characters that fold to more, fewer or other characters
+$before = str_repeat( "\u{e4}\u{130}e\u{301}\u{df}", 12 );
+$behind = \Nino\Admin\Admin::excerpt( $before. 'NEEDLE'. str_repeat( ' end', 30 ), [ 'needle' ], 30 );
+check( '...the find after umlauts, a capital I with a dot, a letter with a mark apart and a sharp s is in the excerpt', str_contains( $behind, 'NEEDLE' ) === true );
+
+// fold(): the same table the palette's fold() is checked with (tests/admin-palette-js-smoke.js)
+$cases = json_decode( (string) file_get_contents( __DIR__. '/fixtures/admin/fold-cases.json' ), true );
+$mismatch = [];
+foreach( (array) $cases as [ $text, $expected ] )
+	if( \Nino\Admin\Admin::fold( $text ) !== $expected )
+		$mismatch[] = $text;
+if( extension_loaded( 'intl' ) === true )
+	check( 'fold() makes of a text what Nino.admin.palette.fold() makes of it: umlaut, sharp s, accent, a capital I with a dot, marks that are apart', is_array( $cases ) === true && count( $cases ) > 8 && $mismatch === [] );
+check( '...a text that is no UTF-8 is folded for what is valid in it: a broken byte is one character, the rest is as it would be', \Nino\Admin\Admin::fold( "Caf\xC3 X" ) === 'caf? x' && \Nino\Admin\Admin::fold( "\xFF\xFEAB" ) === '??ab' );
+
+echo "\n";
 
 /*	The registry is built once per request and reused. Building it is a glob
 	over the module directories, a ReflectionClass per panel class to tell a

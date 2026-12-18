@@ -17,6 +17,7 @@
 'use strict';
 
 const { check, done, element, findAll, fire, fills, adminPage, markupWrites } = require( './harness.js' );
+const foldCases = JSON.parse( require( 'fs' ).readFileSync( require( 'path' ).join( __dirname, 'fixtures', 'admin', 'fold-cases.json' ), 'utf8' ) );
 
 const de = fills( '_admin/text/de_DE.php' );
 const en = fills( '_admin/text/en_US.php' );
@@ -282,6 +283,7 @@ console.log( 'The filter' );
 	check( 'no more words are read than WORDS says: a text pasted into the field is cut, and the words that were cut ask nothing', wordsOf( 'a b c d e f g h i j k' ).length === world.palette.WORDS && match( 'a b c d e f g h', 'a b c d e f g h zzz' ) !== null );
 	check( 'fold() says for each character it makes where it came from, and drops the marks that were put on', ( function() { const folded = fold( 'Üß' ); return folded.text === 'uss' && JSON.stringify( folded.from ) === '[0,1,1]' && JSON.stringify( folded.to ) === '[1,2,2]' } )() );
 	check( '...whatever it is given: a number, nothing', fold( 42 ).text === '42' && fold( undefined ).text === '' && fold( null ).text === '' );
+	check( 'fold() makes of every text of the table the shell\'s search folds with (tests/fixtures/admin/fold-cases.json, read by admin-shell-smoke.php as well): umlaut, sharp s, accent, a capital I with a dot, marks that are apart', foldCases.length > 8 && foldCases.every( function( entry ) { return fold( entry[0] ).text === entry[1] } ) );
 	const asked = JSON.stringify( match( 'Design', 'des' ) );
 	check( 'match() is pure: the same two strings, the same answer, and nothing in the page is touched', asked === JSON.stringify( match( 'Design', 'des' ) ) && asked !== 'null' && world.clicks.length === 0 && world.page.dialogs.length === 0 );
 
