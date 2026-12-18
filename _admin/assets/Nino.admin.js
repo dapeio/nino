@@ -4432,6 +4432,58 @@
 		},
 
 		/**
+		 *	The name of a key or a combination, as it is written on the keyboard of this computer and as aria-keyshortcuts has it: a Mac
+		 *	shows the symbols of its keys (⌘ ⌥ ⇧), anywhere else the words of the interface language (Ctrl, Alt, Shift). The platform is read
+		 *	from navigator.userAgentData.platform, and from navigator.platform where a browser has none
+		 *
+		 *	A combination is written with '+': the modifiers 'mod' (Cmd on a Mac, Ctrl elsewhere), 'ctrl', 'alt', 'shift', and one key
+		 *	last - a letter, a sign ('/', '?'), 'esc', 'left', 'right', 'up', 'down'. A letter is written upper case
+		 *
+		 *	@param		{string}		combo		eg. 'mod+s', 'alt+shift+left', '?'
+		 *
+		 *	@return		{{label: string, aria: string}}
+		 */
+		keys : function( combo ) {
+
+			const nav = wn.navigator ?? {};
+			const platform = String( ( nav.userAgentData && nav.userAgentData.platform ) || nav.platform || '' );
+			const mac = /^(mac|iphone|ipad|ipod)/i.test( platform );
+			const symbols = { ctrl : '\u2303', alt : '\u2325', shift : '\u21E7', meta : '\u2318' };
+			const arrows = { left : [ '\u2190', 'ArrowLeft' ], right : [ '\u2192', 'ArrowRight' ], up : [ '\u2191', 'ArrowUp' ], down : [ '\u2193', 'ArrowDown' ] };
+			const names = { ctrl : 'Control', alt : 'Alt', shift : 'Shift', meta : 'Meta' };
+
+			const label = [];
+			const aria = [];
+
+			String( combo ).split('+').forEach( function( part, at, parts ) {
+
+				const last = at === parts.length - 1;
+				const key = last === false && part === 'mod' ? ( mac ? 'meta' : 'ctrl' ) : part;
+
+				if( last === false ) {
+					label.push( mac ? symbols[key] : Nino.adminUi.text( '/_admin/keys/'+ key ) );
+					aria.push( names[key] );
+					return;
+				}
+
+				if( arrows[key] !== undefined ) {
+					label.push( arrows[key][0] );
+					aria.push( arrows[key][1] );
+				}
+				else if( key === 'esc' ) {
+					label.push( Nino.adminUi.text('/_admin/keys/esc') );
+					aria.push('Escape');
+				}
+				else {
+					label.push( key.toUpperCase() );
+					aria.push( key.toUpperCase() );
+				}
+			} );
+
+			return { label : label.join( mac ? '' : '+' ), aria : aria.join('+') };
+		},
+
+		/**
 		 *	What a text key is made of, read from its form alone - the one
 		 *	function the Text panel, its Keys tab and the Images panel share.
 		 *	A key is one of

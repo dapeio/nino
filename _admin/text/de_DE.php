@@ -31,6 +31,16 @@ return [
 	'[[/_admin/palette/group/areas]]'	=> 'Bereiche',
 	'[[/_admin/palette/nomatch]]'		=> 'Keine Befehle gefunden.',
 
+	'[[/_admin/keys/title]]'		=> 'Tastenkürzel',
+	'[[/_admin/keys/search]]'		=> 'Suchfeld der Ansicht',
+	'[[/_admin/keys/list]]'		=> 'Diese Liste',
+	'[[/_admin/keys/record]]'		=> 'Vorheriger und nächster Eintrag im Datensatz',
+	'[[/_admin/keys/preview]]'		=> 'Im Vorschaufenster gelten die Tasten nicht.',
+	'[[/_admin/keys/ctrl]]'		=> 'Strg',
+	'[[/_admin/keys/alt]]'		=> 'Alt',
+	'[[/_admin/keys/shift]]'		=> 'Umschalt',
+	'[[/_admin/keys/esc]]'		=> 'Esc',
+
 	'[[/_admin/follow/label/back]]'	=> 'Workbench',
 	'[[/_admin/follow/label/path]]'	=> 'Angezeigte Seite',
 	'[[/_admin/follow/label/reload]]'	=> 'Neu laden',

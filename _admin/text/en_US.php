@@ -30,6 +30,16 @@ return [
 	'[[/_admin/palette/group/areas]]'	=> 'Areas',
 	'[[/_admin/palette/nomatch]]'		=> 'No commands found.',
 
+	'[[/_admin/keys/title]]'		=> 'Keyboard shortcuts',
+	'[[/_admin/keys/search]]'		=> 'Search in this view',
+	'[[/_admin/keys/list]]'		=> 'This list',
+	'[[/_admin/keys/record]]'		=> 'Previous and next entry in a record',
+	'[[/_admin/keys/preview]]'		=> 'The keys don\'t work in the preview window.',
+	'[[/_admin/keys/ctrl]]'		=> 'Ctrl',
+	'[[/_admin/keys/alt]]'		=> 'Alt',
+	'[[/_admin/keys/shift]]'		=> 'Shift',
+	'[[/_admin/keys/esc]]'		=> 'Esc',
+
 	'[[/_admin/follow/label/back]]'	=> 'Workbench',
 	'[[/_admin/follow/label/path]]'	=> 'Page shown',
 	'[[/_admin/follow/label/reload]]'	=> 'Reload',

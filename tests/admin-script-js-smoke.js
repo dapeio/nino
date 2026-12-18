@@ -640,6 +640,19 @@ check( 'Ctrl+K on the document, as the shell wired it, asks the palette to open 
 	palette.open = open;
 	return asked === 1 && prevented === 1;
 } )() );
+check( 'the keys without a modifier are on the document: their key is one of the listeners of the page, beside the palette\'s', docKeydown.indexOf( shell.Nino.admin.keysOfShell.shortcut ) !== -1 );
+check( 'the key "?" on the document, as the shell wired it, asks for the list of the keys - once - and takes the key; Ctrl+? does not', ( function() {
+	const keys = shell.Nino.admin.keysOfShell;
+	const open = keys.open;
+	let asked = 0;
+	let prevented = 0;
+	keys.open = function() { asked++; return true };
+	docKeydown.forEach( function( fn ) { fn( { key : '?', ctrlKey : false, metaKey : false, altKey : false, shiftKey : true, repeat : false, preventDefault : function() { prevented++ } } ) } );
+	const once = asked === 1 && prevented === 1;
+	docKeydown.forEach( function( fn ) { fn( { key : '?', ctrlKey : true, metaKey : false, altKey : false, shiftKey : true, repeat : false, preventDefault : function() {} } ) } );
+	keys.open = open;
+	return once && asked === 1;
+} )() );
 check( 'the page load selects the panel the hash names without adding an entry - the address is only made true to the screen', browser.entries.join() === '#users' && browser.at === 0 );
 check( 'the rail says which panel is open rather than only painting it', railLinks.users.getAttribute('aria-current') === 'page' );
 check( '...and no other link claims to be the current page', railLinks.dashboard.getAttribute('aria-current') === null );

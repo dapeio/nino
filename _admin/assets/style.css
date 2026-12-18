@@ -1671,6 +1671,64 @@ a {
 	}
 }
 
+/* The list of the keys (Nino.admin.keysOfShell.open()): the keys in a column of their own, what they do beside them, and one sentence under the list. A key
+   is drawn as a key - a ground and a frame - so that it is told from the words around it by more than the face */
+:where(.nino-admin) .nino-admin-keys {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	align-items: baseline;
+	gap: var(--nino-admin-space-3) var(--nino-admin-space-5);
+	margin: 0;
+}
+
+:where(.nino-admin) .nino-admin-keys > dt {
+	margin: 0;
+}
+
+:where(.nino-admin) .nino-admin-keys > dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+:where(.nino-admin) .nino-admin-keys kbd {
+	display: inline-block;
+	padding: var(--nino-admin-space-1) var(--nino-admin-space-2);
+	border: 1px solid var(--editor-border);
+	border-radius: var(--editor-radius-sm);
+	background: var(--editor-blue-soft);
+	color: var(--editor-text);
+	font: inherit;
+	font-size: var(--nino-admin-text-sm);
+	font-weight: var(--nino-admin-weight-medium);
+	white-space: nowrap;
+}
+
+/* In a narrow window the key stands over what it does: a row of two keys (Alt+Shift+Left / Right) would take the whole width of the first column
+   and leave the words a few pixels */
+@media (max-width: 38rem) {
+	:where(.nino-admin) .nino-admin-keys {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: 0;
+	}
+
+	:where(.nino-admin) .nino-admin-keys > dt {
+		margin-top: var(--nino-admin-space-4);
+	}
+
+	:where(.nino-admin) .nino-admin-keys > dt:first-child {
+		margin-top: 0;
+	}
+
+	:where(.nino-admin) .nino-admin-keys > dt kbd {
+		margin-bottom: var(--nino-admin-space-1);
+	}
+}
+
+:where(.nino-admin) .nino-admin-keys-note {
+	margin: var(--nino-admin-space-4) 0 0;
+	color: var(--editor-text-secondary);
+}
+
 /* The properties of one part (Nino.adminUi.propertiesDialog()): a sheet at
    the right over the whole height. From 38 rem on it is no modal dialog: the
    surface it is about stays in view and in use at its left - the root carries

@@ -3941,6 +3941,192 @@
 		},
 
 		/**
+		 *	The keys that need no modifier: "/" puts the focus in the search field of the view that is open, "?" lists the keys of the
+		 *	workbench in a dialog. The characters are read from event.key - on a German keyboard they are Shift+7 and Shift+ss, so Shift is
+		 *	no reason to pass and code is never read. Neither does anything while a person is typing (a field, a select, a rich text, an
+		 *	IME composition), while a menu has the focus, or over a dialog; a key that does nothing is left to the browser
+		 */
+		keysOfShell : {
+
+			// The shortcuts the list names: [ the combinations of one row, the text key of what they do ]
+			ROWS : [
+				[ [ 'mod+k' ], '/_admin/palette/title' ],
+				[ [ '/' ], '/_admin/keys/search' ],
+				[ [ '?' ], '/_admin/keys/list' ],
+				[ [ 'mod+s' ], '/_admin/common/label/save' ],
+				[ [ 'esc' ], '/_admin/common/label/close' ],
+				[ [ 'alt+shift+left', 'alt+shift+right' ], '/_admin/keys/record' ],
+			],
+
+			/**
+			 *	The key "/" or "?" on the document
+			 *
+			 *	@param		{KeyboardEvent}	ev
+			 *
+			 *	@return		void
+			 */
+			shortcut : function( ev ) {
+
+				if( ( ev.key !== '/' && ev.key !== '?' ) || ev.ctrlKey === true || ev.altKey === true || ev.metaKey === true )
+					return;
+
+				if( ev.repeat === true || ev.isComposing === true || ev.keyCode === 229 || ev.defaultPrevented === true )
+					return;
+
+				const keys = Nino.admin.keysOfShell;
+
+				if( keys._typing() === true || keys._covered() === true )
+					return;
+
+				if( ev.key === '/' ) {
+
+					if( keys.focusSearch() === true )
+						ev.preventDefault();
+
+					return;
+				}
+
+				if( keys.open() === true )
+					ev.preventDefault();
+			},
+
+			/**
+			 *	Whether the focus is where text is typed: a field, a select, an editable element
+			 *
+			 *	@return		{boolean}
+			 */
+			_typing : function() {
+
+				const held = dc.activeElement;
+
+				return held !== null && held !== undefined && ( held.isContentEditable === true || /^(INPUT|TEXTAREA|SELECT)$/.test( String( held.tagName ).toUpperCase() ) === true );
+			},
+
+			/**
+			 *	Whether something stands over the view: a dialog, or a menu that is open - the menu of a menu button (Nino.adminUi._menuClose is
+			 *	set while one is open), the focus on a button with aria-haspopup that is expanded or inside a role=menu, the account menu by its
+			 *	toggle while the focus is on the toggle or inside the menu. The heads of accordions and the groups of the rail fold content and open nothing over the
+			 *	page: they are no menu
+			 *
+			 *	@return		{boolean}
+			 */
+			_covered : function() {
+
+				if( Nino.adminUi._choiceOpen === true || Nino.adminUi._sheet !== null )
+					return true;
+
+				if( typeof dc.querySelectorAll === 'function' && dc.querySelectorAll('dialog[open]').length > 0 )
+					return true;
+
+				const held = dc.activeElement;
+
+				if( held === null || held === undefined || typeof held.getAttribute !== 'function' )
+					return false;
+
+				// A menu: its button says aria-haspopup (a head of an accordion or a group of the rail says aria-expanded alone and is no menu), and
+				// the focus of an open menu stands on its items
+				if( held.getAttribute('aria-expanded') === 'true' && held.hasAttribute('aria-haspopup') === true && held.getAttribute('aria-haspopup') !== 'false' )
+					return true;
+
+				if( typeof held.closest === 'function' && held.closest('[role="menu"]') !== null )
+					return true;
+
+				if( typeof Nino.adminUi._menuClose === 'function' )
+					return true;
+
+				const toggle = dc.getElementById('admin-nav-ui-toggle');
+				const menu = dc.getElementById('admin-nav-ui-menu');
+
+				return toggle !== null && toggle !== undefined && menu !== null && menu !== undefined && toggle.getAttribute('aria-expanded') === 'true' && ( held === toggle || menu.contains( held ) === true );
+			},
+
+			/**
+			 *	Put the focus in the first search field of the open view that can be seen, and select its text. A view with none is left as it
+			 *	is. Fields that sit in a dialog are not looked at: no dialog is open here, and the one in the pane is a record's own
+			 *
+			 *	@return		{boolean}		Whether a field has the focus
+			 */
+			focusSearch : function() {
+
+				const pane = dc.querySelector('#admin-content-wrap > [data-panel]:not([hidden])');
+
+				if( pane === null || pane === undefined )
+					return false;
+
+				const field = Array.from( pane.querySelectorAll('input[type=search]') ).find( function( input ) {
+					return input.disabled !== true && input.getClientRects().length > 0 && ( typeof input.closest !== 'function' || input.closest('dialog') === null );
+				} );
+
+				if( field === undefined )
+					return false;
+
+				field.focus();
+				field.select();
+
+				return true;
+			},
+
+			/**
+			 *	Open the list of the keys. The sentence under it says where they do not work: a frame of the preview takes every key
+			 *	for itself, and none of them reaches the shell
+			 *
+			 *	@return		{boolean}		Whether the dialog opened
+			 */
+			open : function() {
+
+				const text = function( key ) { return Nino.content.getText( key ) };
+				const keys = Nino.admin.keysOfShell;
+				const list = dc.createElement('dl');
+				list.className = 'nino-admin-keys';
+
+				keys.ROWS.forEach( function( row ) {
+
+					const term = dc.createElement('dt');
+
+					row[0].forEach( function( combo, at ) {
+
+						if( at > 0 )
+							term.appendChild( dc.createTextNode(' / ') );
+
+						const kbd = dc.createElement('kbd');
+						kbd.textContent = Nino.adminUi.keys( combo ).label;
+						term.appendChild( kbd );
+					} );
+
+					const what = dc.createElement('dd');
+					what.textContent = text( row[1] );
+
+					list.appendChild( term );
+					list.appendChild( what );
+				} );
+
+				const content = dc.createElement('div');
+				content.appendChild( list );
+				content.appendChild( Nino.adminUi.el( 'p', 'nino-admin-keys-note', text('/_admin/keys/preview') ) );
+
+				return Nino.adminUi.choiceDialog( {
+					title			: text('/_admin/keys/title'),
+					message		: text('/_admin/keys/title'),
+					content		: content,
+					size			: 'form',
+					choices		: [ { value : 'close', label : text('/_admin/common/label/close'), kind : 'secondary' } ],
+					onChoose	: function() {},
+				} );
+			},
+
+			/**
+			 *	Wire the page: the key
+			 *
+			 *	@return		void
+			 */
+			init : function() {
+
+				if( typeof dc.addEventListener === 'function' )
+					dc.addEventListener( 'keydown', Nino.admin.keysOfShell.shortcut );
+			},
+		},
+
+		/**
 		 *	Wire up the workbench shell: logout button, and the nav that
 		 *	switches between the panels the registry rendered
 		 *
@@ -4427,6 +4613,7 @@
 			} );
 
 			Nino.admin.palette.init();
+			Nino.admin.keysOfShell.init();
 
 			// A form that failed to save is brought on screen by the name of
 			// its panel or tab - a tab first, since 'elements' is both
