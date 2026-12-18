@@ -165,7 +165,7 @@ if( $role === 'writer' ) {
 	if( tidyWait( $sig. '.go' ) === false )
 		exit( 1 );
 
-	file_put_contents( $sig. '.done', rename( $temp, $file ) === true ? 'renamed' : 'failed' );
+	tidyPut( $sig. '.done', rename( $temp, $file ) === true ? 'renamed' : 'failed' );
 	exit( 0 );
 }
 
@@ -176,7 +176,7 @@ if( $role === 'lock' ) {
 
 	$got = \Nino\Filesystem::lockFile( $appData, $set['path'], $set['wait'] === true );
 
-	file_put_contents( $sig. '.result', $got === true ? 'HELD' : 'REFUSED' );
+	tidyPut( $sig. '.result', $got === true ? 'HELD' : 'REFUSED' );
 
 	if( tidyWait( $sig. '.release' ) === false )
 		exit( 1 );
@@ -193,6 +193,14 @@ if( $role === 'restore' ) {
 
 	echo "\nRESULT ". json_encode( [ $result, file_get_contents( $set['sandbox']. '/private/assets/a.css' ) ] ). "\n";
 	exit( 0 );
+}
+
+// An answer the test reads as soon as the file is there: written beside it and renamed, so it is never read half written (with
+// file_put_contents() the parent read an empty file in about 1 of 30 runs when the child was held 3 ms between open and write)
+function tidyPut( string $file, string $answer ): void {
+
+	file_put_contents( $file. '.tmp', $answer );
+	rename( $file. '.tmp', $file );
 }
 
 function tidyWait( string $file ): bool {
