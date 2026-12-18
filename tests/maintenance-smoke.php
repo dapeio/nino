@@ -80,13 +80,12 @@ check( 'status on: an anonymous GET of / is answered here', \Nino\Modules\Mainte
 check( '...with statusCode 503', $home['/nino/http/response']['statusCode'] === 503 );
 check( '...Retry-After from the configured seconds', $home['/nino/http/response']['header']['Retry-After'] === '120' );
 check( '...Cache-Control: no-store', $home['/nino/http/response']['header']['Cache-Control'] === 'no-store' );
-/*	The sandbox has neither a page-maintenance.tpl nor the module's directory: the page is the module's built-in one, and its two words are the
-	built-in ones of Maintenance.php, which no text file holds - so what is held is the page they stand in: one document, its title the heading,
-	a heading and a text that say something, and no fill or placeholder left	*/
+/*	The sandbox has neither a page-maintenance.tpl nor the module's directory: no template and no text file can be read, and the module holds no
+	wording in its code - the page is its built-in body, the status 503 as the heading and the title, no paragraph, and no fill or placeholder left	*/
 $fallbackPage = (string) $home['/nino/http/response']['body'];
-$fallbackHeading = preg_match( '~<h1>([^<]*)</h1>\s*<p>([^<]*)</p>~', $fallbackPage, $fallbackFound ) === 1 ? $fallbackFound : [ '', '', '' ];
-check( '...the built-in fallback body, no /templates/page-maintenance.tpl on this sandbox: one document whose title is its heading, a heading and a text that say something, and nothing left unfilled',
-	trim( $fallbackHeading[1] ) !== '' && trim( $fallbackHeading[2] ) !== '' && str_contains( $fallbackPage, '<title>'. $fallbackHeading[1]. '</title>' ) === true
+$fallbackHeading = preg_match( '~<h1>([^<]*)</h1>~', $fallbackPage, $fallbackFound ) === 1 ? $fallbackFound[1] : '';
+check( '...the built-in fallback body, no template and no text file on this sandbox: one document whose title is its heading, the status as that heading, no paragraph, and nothing left unfilled',
+	$fallbackHeading === (string) $home['/nino/http/response']['statusCode'] && str_contains( $fallbackPage, '<title>'. $fallbackHeading. '</title>' ) === true && str_contains( $fallbackPage, '<p>' ) === false
 	&& substr_count( $fallbackPage, '<html lang="en">' ) === 1 && substr_count( $fallbackPage, '</html>' ) === 1 && preg_match( '/\[\[|%\d\$s/', $fallbackPage ) !== 1 );
 
 // /_admin and everything below it keeps working, so an operator can still
@@ -178,11 +177,45 @@ check( 'native en_US: the English page', str_contains( $english['/nino/http/resp
 $moduleApp['/nino/locales/native'] = 'fr_FR';
 $french = maintenanceRequest( '/' );
 \Nino\Modules\Maintenance::_prepare( $moduleApp, $french );
-/*	The template is the English one; its words are the module's for the language of the page, and for fr_FR there are none - the page has the
-	built-in words of Maintenance.php then, which no text file holds: held is that a heading stands there, and that it is not the German one	*/
-$frenchHeading = preg_match( '~<h1>([^<]*)</h1>~', (string) $french['/nino/http/response']['body'], $frenchFound ) === 1 ? $frenchFound[1] : '';
-check( 'a native language the module has no page for gets the English one, in that locale', str_contains( $french['/nino/http/response']['body'], '<html lang="en">' ) === true
-	&& trim( $frenchHeading ) !== '' && $frenchHeading !== $pageTitle( 'de_DE' ) && str_contains( $french['/nino/http/response']['body'], '[[' ) === false && $french['/nino/http/response']['locale'] === 'fr_FR' );
+/*	The template is the English one; its words are the module's for the language of the page, and for fr_FR there is no file - they are the
+	English file's, read from it	*/
+$frenchBody = (string) $french['/nino/http/response']['body'];
+check( 'a native language the module has no page for gets the English one, in that locale', str_contains( $frenchBody, '<html lang="en">' ) === true
+	&& str_contains( $frenchBody, '<h1>'. $pageTitle( 'en_US' ). '</h1>' ) === true && str_contains( $frenchBody, '<p>'. $pageText( 'en_US' ). '</p>' ) === true
+	&& $pageTitle( 'en_US' ) !== $pageTitle( 'de_DE' ) && str_contains( $frenchBody, '[[' ) === false && $french['/nino/http/response']['locale'] === 'fr_FR' );
+
+/*	A copy of the module whose English file gives nothing - a file with no value, then one that is no array, then none at all: the page still
+	answers, with the status as its heading and no paragraph, no placeholder and no PHP notice. The language of the page has no file here either	*/
+$bareDir = $sandbox. '/bare';
+mkdir( $bareDir. '/_nino/Nino/Modules/Maintenance/install/text', 0777, true );
+mkdir( $bareDir. '/_nino/Nino/Modules/Maintenance/templates', 0777, true );
+foreach( [ 'en_US', 'de_DE' ] as $templateLocale )
+	copy( __DIR__. '/../_nino/Nino/Modules/Maintenance/templates/page-maintenance.'. $templateLocale. '.tpl', $bareDir. '/_nino/Nino/Modules/Maintenance/templates/page-maintenance.'. $templateLocale. '.tpl' );
+$bareFile = $bareDir. '/_nino/Nino/Modules/Maintenance/install/text/en_US.php';
+$bareApp = $moduleApp;
+$bareApp['./nino/filesystem/path'] = $bareDir;
+$bareApp['/nino/locales/native'] = 'fr_FR';
+$bareChecks = [];
+foreach( [
+	'a file with no value'	=> "<?php return [ '[[/module/maintenance/page/title]]' => '', '[[/module/maintenance/page/text]]' => '' ];",
+	'a file that is no array'	=> '<?php return 1;',
+	'no file'								=> null,
+] as $bareName => $bareSource ) {
+	if( $bareSource === null )
+		is_file( $bareFile ) === true && unlink( $bareFile );
+	else
+		file_put_contents( $bareFile, $bareSource );
+	unset( $bareApp['./nino/filesystem/cache'] );
+	$bare = maintenanceRequest( '/' );
+	$bareWarnings = ninoErrors( function() use ( &$bareApp, &$bare ) {
+		\Nino\Modules\Maintenance::_prepare( $bareApp, $bare );
+	}, $bareFailure );
+	$bareBody = (string) $bare['/nino/http/response']['body'];
+	$bareChecks[$bareName] = $bare['/nino/http/response']['statusCode'] === 503 && $bareWarnings === [] && $bareFailure === null
+		&& preg_match( '~<h1>([^<]*)</h1>~', $bareBody, $bareFound ) === 1 && $bareFound[1] === '503' && str_contains( $bareBody, '<p>' ) === false
+		&& str_contains( $bareBody, '[[' ) === false && str_contains( $bareBody, '<html lang="en">' ) === true;
+}
+check( 'the module\'s English file gives no value, is no array, or is missing: the page is the 503 with the status as its heading, no paragraph, no placeholder and no notice', $bareChecks === [ 'a file with no value' => true, 'a file that is no array' => true, 'no file' => true ] );
 
 // What becomes a path is checked first
 $moduleApp['/nino/locales/native'] = '../../x';

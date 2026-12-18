@@ -89,15 +89,9 @@ namespace Nino\Modules {
 		// empty. A pattern may end in '/*' (see \Nino\Http::matchesPath())
 		private const string PLAIN = '#^(?:/[A-Za-z0-9._~-]+)+$#D';
 
-		// Used only where the project defines neither
-		// /module/maintenance/page/title nor /module/maintenance/page/text
-		// anywhere (no text file, no runtime fill) and the module has no
-		// default in the language of the page (install/text/<locale>.php) -
-		// the page always has something to show. English only, same reasoning
-		// as the recovery page and the setup wizard (see
-		// docs/recipes/admin-panel.md, "Designing an admin frontend")
-		private const string DEFAULT_TITLE = 'Under maintenance';
-		private const string DEFAULT_TEXT	= 'We will be back shortly.';
+		// The paragraph of the text on the module's own page (see _body()):
+		// one line with [[text]], left out where the text is empty
+		private static string $textHtml = '<p>[[text]]</p>';
 
 		// The link of the banner a signed-in account sees (see
 		// callbackOutput()): one line with [[href]] and [[label]], filled
@@ -131,7 +125,7 @@ namespace Nino\Modules {
 				<body style="display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:2rem;box-sizing:border-box;font-family:system-ui,sans-serif;text-align:center">
 					<main>
 						<h1>%1$s</h1>
-						<p>%2$s</p>
+						%2$s
 						%3$s
 					</main>
 				</body>
@@ -441,13 +435,15 @@ namespace Nino\Modules {
 		 *	there is none for it) with the same two fills
 		 *	(/module/maintenance/page/title, /module/maintenance/page/text) and
 		 *	the links to the imprint and the privacy policy (see _legal())
-		 *	resolved directly rather than through the shortcode pipeline, and
-		 *	this module's default in that language (install/text/<locale>.php)
-		 *	or a hardcoded one
-		 *	wherever the project defines neither - so the switch always
+		 *	resolved directly rather than through the shortcode pipeline. A
+		 *	text the project does not define comes from this module's file in
+		 *	the language of the page (install/text/<locale>.php), and where
+		 *	that has none, from install/text/en_US.php - so the switch always
 		 *	answers something, on a project that never applied any install
-		 *	content at all. The constant is what is left when no template can
-		 *	be read.
+		 *	content at all. Where not even that file gives a value, the page
+		 *	has the status 503 as its title and no paragraph: no wording
+		 *	stands in the code. The constant is what is left when no template
+		 *	can be read.
 		 *
 		 *	@param		array 		&$appData			(reference) Array with current app data
 		 *	@param		bool			$own					Whether the project has a page-maintenance.tpl
@@ -461,23 +457,30 @@ namespace Nino\Modules {
 
 			$locale = self::_locale( $appData );
 			$fills 	= \Nino\Html::getFills( $appData );
-			$stock 	= \Nino\Filesystem::getFileContent( $appData, self::DIR. '/install/text/'. $locale. '.php', [] );
-			$stock 	= is_array( $stock ) === true ? $stock : [];
 
 			$title = $fills['[[/module/maintenance/page/title]]'] ?? null;
 			$text	 = $fills['[[/module/maintenance/page/text]]'] ?? null;
 
-			if( is_string( $title ) === false || $title === '' )
-				$title = $stock['[[/module/maintenance/page/title]]'] ?? null;
+			foreach( array_unique( [ $locale, self::LOCALE_FALLBACK ] ) as $name ) {
 
-			if( is_string( $text ) === false || $text === '' )
-				$text = $stock['[[/module/maintenance/page/text]]'] ?? null;
+				if( ( is_string( $title ) === true && $title !== '' ) && ( is_string( $text ) === true && $text !== '' ) )
+					break;
 
-			$title = is_string( $title ) === true && $title !== '' ? $title : self::DEFAULT_TITLE;
-			$text	 = is_string( $text ) === true && $text !== '' ? $text : self::DEFAULT_TEXT;
+				$stock = \Nino\Filesystem::getFileContent( $appData, self::DIR. '/install/text/'. $name. '.php', [] );
+				$stock = is_array( $stock ) === true ? $stock : [];
+
+				if( is_string( $title ) === false || $title === '' )
+					$title = $stock['[[/module/maintenance/page/title]]'] ?? null;
+
+				if( is_string( $text ) === false || $text === '' )
+					$text = $stock['[[/module/maintenance/page/text]]'] ?? null;
+			}
+
+			$title = is_string( $title ) === true && $title !== '' ? $title : '503';
+			$text	 = is_string( $text ) === true && $text !== '' ? $text : '';
 
 			$title = htmlspecialchars( $title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' );
-			$text	 = nl2br( htmlspecialchars( $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ) );
+			$text	 = $text === '' ? '' : str_replace( '[[text]]', nl2br( htmlspecialchars( $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8' ) ), self::$textHtml );
 			$legal = self::_legal( $appData );
 
 			foreach( array_unique( [ $locale, self::LOCALE_FALLBACK ] ) as $name ) {
