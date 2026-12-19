@@ -1747,8 +1747,10 @@ check( '...a token that names none has no key hint, and no entry of the kernel h
 $tokenOf = static fn( array $changed ): array => array_replace( $plainToken, $changed );
 $many = [];
 
-foreach( [ 'ta', 'tb', 'tc', 'td', 'te', 'tf', 'tg', 'th', 'ti' ] as $name )
-	$many[$name] = $plainToken;
+// One token more than the limit: the last one is left out
+for( $i = 0; $i <= \Nino\Components::PAGE_MAX; $i++ )
+	$many['t'. chr( 97 + $i )] = $plainToken;
+$last = array_key_last( $many );
 
 $kernelCases = [];
 
@@ -1759,7 +1761,7 @@ foreach( \Nino\Components::PAGE_NAMES as $property )
 $cases = [
 	'Pkind'		=> [ [ 'tone' => $tokenOf( [ 'kind' => 'colour', 'value' => 'var(--brand-ink)' ] ), 'face' => $tokenOf( [ 'kind' => 'font', 'value' => 'var(--brand-font-text)' ] ), 'wash' => $tokenOf( [ 'kind' => 'gradient', 'value' => 'none' ] ), 'odd' => $tokenOf( [ 'kind' => 'blink' ] ), 'ok' => $plainToken ],
 		[ 'tone' => '"kind" is one of '. implode( ', ', \Nino\Components::PAGE_KINDS ), 'face' => '"kind" is one of', 'wash' => '"kind" is one of', 'odd' => '"kind" is one of' ] ],
-	'Pmany'		=> [ $many, [ 'ti' => 'at most '. \Nino\Components::PAGE_MAX ] ],
+	'Pmany'		=> [ $many, [ $last => 'at most '. \Nino\Components::PAGE_MAX ] ],
 	'Pslug'		=> [ [ 'Big' => $plainToken, '1st' => $plainToken, 'a_b' => $plainToken, 'a--b' => $plainToken, 'ok' => $plainToken ], [ 'Big' => 'a name is a slug', '1st' => 'a name is a slug', 'a_b' => 'a name is a slug', 'a--b' => 'a name is a slug' ] ],
 	'Plong'		=> [ [ str_repeat( 'a', 34 ) => $plainToken, str_repeat( 'a', 35 ) => $plainToken ], [ str_repeat( 'a', 35 ) => 'at most '. \Nino\Components::NAME_LENGTH ] ],
 	'Plabel'	=> [ [ 'lt' => $tokenOf( [ 'label' => 'a<b' ] ), 'long' => $tokenOf( [ 'label' => str_repeat( 'x', 81 ) ] ), 'nl' => $tokenOf( [ 'label' => "a\nb" ] ), 'map' => $tokenOf( [ 'label' => [ 'de_DE' => 'ok', 'en_US' => '<i>' ] ] ),
@@ -1826,10 +1828,10 @@ foreach( $cases as $dir => $case ) {
 
 check( 'a token that is refused is said once with the reason and left out of page(), and the Features panel has one sentence for it: a kind that is none of PAGE_KINDS, a ninth, a name that is no slug or a hyphen too many, a name of the kernel, a label, a hint or a word with "<", a control character or more than 80 characters, a hint that is empty or no text, a value the kind does not take'
 	. ( $wrong === [] ? '' : ' - '. implode( '; ', $wrong ) ), $wrong === [] && count( $kernelCases ) >= 4 );
-check( '...the tokens that are right stay, even where their neighbours are refused: the eighth of nine, a name that is 40 characters with its key, a label of 80 characters, a token beside a name that is no slug',
+check( '...the tokens that are right stay, even where their neighbours are refused: the last of PAGE_MAX + 1, a name that is 40 characters with its key, a label of 80 characters, a token beside a name that is no slug',
 	array_keys( array_filter( $badList, static fn( array $token ): bool => in_array( $token['feature'] ?? '', [ 'pmany', 'plong', 'pslug', 'plabel', 'phint', 'pvalue', 'pshape', 'pkind', 'pmixed' ], true ) ) )
-	=== [ '--page-pkind-ok', '--page-pmany-ta', '--page-pmany-tb', '--page-pmany-tc', '--page-pmany-td', '--page-pmany-te', '--page-pmany-tf', '--page-pmany-tg', '--page-pmany-th',
-		'--page-pslug-ok', '--page-plong-'. str_repeat( 'a', 34 ), '--page-plabel-ok', '--page-phint-ok', '--page-pvalue-ok', '--page-pshape-ok', '--page-pmixed-ok' ] && array_keys( $badList ) === array_merge( $pageKeys, array_keys( array_diff_key( $badList, \Nino\Components::PAGE ) ) ) );
+	=== array_merge( [ '--page-pkind-ok' ], array_map( static fn( string $name ): string => '--page-pmany-'. $name, array_slice( array_keys( $many ), 0, -1 ) ),
+		[ '--page-pslug-ok', '--page-plong-'. str_repeat( 'a', 34 ), '--page-plabel-ok', '--page-phint-ok', '--page-pvalue-ok', '--page-pshape-ok', '--page-pmixed-ok' ] ) && array_keys( $badList ) === array_merge( $pageKeys, array_keys( array_diff_key( $badList, \Nino\Components::PAGE ) ) ) );
 check( '...a feature that has components says the sentences of its page beside those of its folders',
 	count( \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ) === 2 && str_contains( implode( ' ', \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ), 'frobnicate' ) === true
 	&& str_contains( implode( ' ', \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ), 'page token "Bad"' ) === true );

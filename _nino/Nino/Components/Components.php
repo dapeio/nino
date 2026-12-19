@@ -225,7 +225,7 @@ namespace Nino {
 		// The tokens of the page a feature names in its manifest under 'page', see page(): at most PAGE_MAX of one feature; the kinds they may have (a colour, a font and a
 		// gradient are not among them: the rule of the defaults sets a token on :root alone, so that a colour would keep the colour of :root under a ground, see GROUNDED); the
 		// longest label and the longest word of a choice, in characters
-		public const int PAGE_MAX = 8;
+		public const int PAGE_MAX = 12;
 		public const array PAGE_KINDS = [ 'space', 'text', 'length', 'number', 'time', 'choice' ];
 		public const int PAGE_WORDS = 80;
 
