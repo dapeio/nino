@@ -352,15 +352,28 @@ if( in_array( $role, [ 'writer', 'reader', 'holder', 'trylock', 'restores', 'big
 		// A writer that takes no lock: it replaces a file of the project by a file of the same size, over and over, by a rename - php suite rogue <sandbox> <stop file>
 		[ , , , $stop ] = $argv;
 
-		$garbage	= str_repeat( 'Z', 8 * 1048576 );
+		$garbage	= $sandbox. '/rogue.garbage';
 		$target		= $sandbox. '/private/assets/rogue.bin';
+
+		// The bytes are written once, and every round renames a second name of that one file over the target: a round is two calls of the system and writes nothing.
+		// The restore opens the file it put back once it has read the staged one (see _whole()) - 40 ms after its rename, measured - and a replacement after that is
+		// not seen. A round that writes its 8 MiB is as slow as the disk: with 0.4 s a round five restores in a row went through (measured, three runs of three),
+		// which is what a run of the CI on another cloud showed. A rename over a name of the same file does nothing, so the rounds between two restores leave the
+		// file alone; the first one is made before the suite is told, so that the restore finds the file of the writer and not the one of the archive
+		file_put_contents( $garbage, str_repeat( 'Z', 8 * 1048576 ) );
+		link( $garbage, $sandbox. '/rogue.tmp' );
+		rename( $sandbox. '/rogue.tmp', $target );
 
 		echo "ready\n";
 		fflush( STDOUT );
 
-		while( file_exists( $stop ) === false ) {
-			file_put_contents( $sandbox. '/rogue.tmp', $garbage );
-			rename( $sandbox. '/rogue.tmp', $target );
+		for( $round = 0; ; $round++ ) {
+
+			@link( $garbage, $sandbox. '/rogue.tmp' );
+			@rename( $sandbox. '/rogue.tmp', $target );
+
+			if( $round % 256 === 0 && file_exists( $stop ) === true )
+				break;
 		}
 
 		exit( 0 );

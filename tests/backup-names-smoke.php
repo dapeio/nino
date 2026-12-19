@@ -801,7 +801,7 @@ echo "\nA name that the tar cuts and the rule does not know\n";
 $appData	= namesProject( 'backup-names-cut', [ 'private/assets/cut.css' => 'cut' ] );
 $sandbox	= ninoSandboxDir( $appData );
 
-/** The files a plain tar.gz holds: name => bytes, and the stamp of it */
+/** The files a plain tar.gz holds: name => bytes, in the order of the names, and the stamp of it */
 function namesOpened( string $gz ): array {
 
 	static $count = 0;
@@ -817,6 +817,10 @@ function namesOpened( string $gz ): array {
 
 	foreach( new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $into, \FilesystemIterator::SKIP_DOTS ), \RecursiveIteratorIterator::LEAVES_ONLY ) as $file )
 		$files[str_replace( DIRECTORY_SEPARATOR, '/', substr( $file->getPathname(), strlen( $into ) + 1 ) )] = (string) file_get_contents( $file->getPathname() );
+
+	// By name: a file system lists a folder in an order of its own - 'assets/' before 'nino.php' on ext4, 'nino.php' first on tmpfs (measured, 3000 folders each) -,
+	// and what is asked of the list is which files the archive holds
+	ksort( $files, SORT_STRING );
 
 	return [ $files, namesStamp( $files ) ];
 }
