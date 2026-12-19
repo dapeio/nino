@@ -655,13 +655,13 @@ namespace Nino {
 		 *
 		 *	@param		string		$where				The start of every sentence
 		 *	@param		mixed			$token				What the group or the manifest says of it
-		 *	@param		array			$own					The keys every kind has: token, label and kind of a group, kind, label and value of the page
+		 *	@param		array			$own					The keys every kind has: token, label and kind of a group, kind, label and value of the page (which may say a 'hint' too)
 		 *	@param		string|null	$property			The custom property a group's 'token' must say; null for the page, which has no such key
 		 *	@param		bool			$signed				Whether a length may say 'signed'
 		 *	@param		array			$kinds				The kinds that are allowed
 		 *	@param		bool			$strict				Whether a text is held to PAGE_WORDS characters with no "<" and no control character at all
 		 *
-		 *	@return 	array|string						The token with the keys that are checked here ('token' and 'label' and 'kind', the page's with no 'token'; no 'value'), or what is wrong
+		 *	@return 	array|string						The token with the keys that are checked here ('token' and 'label' and 'kind', the page's with no 'token' and with a 'hint' if it has one; no 'value'), or what is wrong
 		 */
 		private static function _token( string $where, mixed $token, array $own, ?string $property, bool $signed, array $kinds, bool $strict ): array|string {
 
@@ -674,6 +674,10 @@ namespace Nino {
 				return $where. '"kind" is one of '. implode( ', ', $kinds );
 
 			$keys = $own;
+
+			// Only a token of the page can say where or when its value shows: the tokens of a group have no hint
+			if( $property === null )
+				$keys[] = 'hint';
 
 			if( $kind === 'number' )
 				array_push( $keys, 'min', 'max', 'step' );
@@ -698,6 +702,14 @@ namespace Nino {
 				return $where. '"label" must be a string or a locale => string map, with no empty text'. $limits;
 
 			$one = $property !== null ? [ 'token' => $token['token'], 'label' => $words, 'kind' => $kind ] : [ 'kind' => $kind, 'label' => $words ];
+
+			if( array_key_exists( 'hint', $token ) === true ) {
+
+				if( self::_label( $token['hint'], $strict ) === false )
+					return $where. '"hint" must be a string or a locale => string map, with no empty text'. $limits;
+
+				$one['hint'] = $token['hint'];
+			}
 
 			if( $kind === 'number' ) {
 
@@ -762,7 +774,7 @@ namespace Nino {
 		}
 
 		/**
-		 *	The tokens of the page a feature names in its manifest under 'page': name => [ 'kind', 'label', 'value', and 'min', 'max' and 'step' of a number or 'options'
+		 *	The tokens of the page a feature names in its manifest under 'page': name => [ 'kind', 'label', 'value', 'hint' where the manifest has one, and 'min', 'max' and 'step' of a number or 'options'
 		 *	of a choice ]. The kind is one of PAGE_KINDS and the value one the kind has as a default (_defaultProblem()); the property of a token is --page-<feature>-<name>,
 		 *	which is a name (NAME) of at most NAME_LENGTH characters and none of PAGE_NAMES, and a feature has PAGE_MAX of them at most - the ones that stand after the
 		 *	eighth are refused. A token that is refused leaves the others as they are

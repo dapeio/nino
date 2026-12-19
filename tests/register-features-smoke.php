@@ -1186,6 +1186,7 @@ $refused = [
 	'a token of another name'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'token' => '--tidy-gap' ] ) ],
 	'a token that is a property of the page'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'token' => '--page-space-1' ] ) ],
 	'a key of a token that is none'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'default' => 1 ] ) ],
+	'a hint on a token of a group'	=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'hint' => 'Where it shows' ] ) ],
 	'a token that is no array'	=> [ 'label' => 'T', 'tokens' => [ 'tidy.space' => 'x' ] ],
 	'no kind'									=> [ 'label' => 'T', 'tokens' => [ 'tidy.space' => [ 'token' => '--tidy-space', 'label' => 'T' ] ] ],
 	'a kind that is none'			=> [ 'label' => 'T', 'tokens' => $tokenOf( [ 'kind' => 'size' ] ) ],
@@ -1731,6 +1732,17 @@ $pageGone = registerBoot( $pageGone );
 check( '...and a feature that is removed while its class is still listed has none either', \Nino\Components::page( $pageGone ) === \Nino\Components::PAGE );
 registerFeature( 'Reveal', [ 'page' => [ 'image' => $imageToken, 'pace' => $paceToken, 'gap' => $gapToken ] ] );
 
+// A hint: a string or a map comes out of page() as the manifest says it; a token with none has no key hint, and a token of the kernel has none
+registerFeature( 'Hinted', [ 'page' => [ 'str' => $plainToken + [ 'hint' => 'Shows while the preview rolls' ], 'map' => $paceToken + [ 'hint' => [ 'de_DE' => 'Beim Rollen', 'en_US' => 'While rolling' ] ], 'bare' => $gapToken ] ] );
+ninoWarnings();
+$hintedApp = registerBoot( registerProject( 'register-page-hinted', [ '\\Nino\\Modules\\Hinted' ] ) );
+$hinted = \Nino\Components::page( $hintedApp );
+check( 'a hint that is a string or a locale => string map comes out of page() as the manifest says it, beside the other keys of the entry',
+	( $hinted['--page-hinted-str']['hint'] ?? null ) === 'Shows while the preview rolls' && ( $hinted['--page-hinted-map']['hint'] ?? null ) === [ 'de_DE' => 'Beim Rollen', 'en_US' => 'While rolling' ]
+	&& array_keys( $hinted['--page-hinted-str'] ) === [ 'kind', 'label', 'value', 'hint', 'feature' ] && ( $hinted['--page-hinted-map']['value'] ?? null ) === '1' && ninoWarnings() === [] );
+check( '...a token that names none has no key hint, and no entry of the kernel has one',
+	array_key_exists( 'hint', $hinted['--page-hinted-bare'] ?? [ 'hint' => 1 ] ) === false && array_filter( \Nino\Components::PAGE, static fn( array $token ): bool => array_key_exists( 'hint', $token ) === true ) === [] );
+
 // What is refused: a token that is wrong leaves the others of its feature as they are, and the Features panel says why, for a feature with no folder components/ as well
 $tokenOf = static fn( array $changed ): array => array_replace( $plainToken, $changed );
 $many = [];
@@ -1754,6 +1766,9 @@ $cases = [
 			'opt' => $tokenOf( [ 'kind' => 'choice', 'value' => 'a', 'options' => [ 'a' => 'A', 'b' => '<b>' ] ] ), 'optlong' => $tokenOf( [ 'kind' => 'choice', 'value' => 'a', 'options' => [ 'a' => 'A', 'b' => str_repeat( 'x', 81 ) ] ] ),
 			'optword' => $tokenOf( [ 'kind' => 'choice', 'value' => 'a', 'options' => [ 'a' => 'A', str_repeat( 'b', 81 ) => 'B' ] ] ), 'ok' => $tokenOf( [ 'label' => str_repeat( 'x', 80 ) ] ) ],
 		[ 'lt' => '"label"', 'long' => '"label"', 'nl' => '"label"', 'map' => '"label"', 'opt' => 'an option', 'optlong' => 'an option', 'optword' => 'an option' ] ],
+	'Phint'		=> [ [ 'empty' => $tokenOf( [ 'hint' => '' ] ), 'lt' => $tokenOf( [ 'hint' => 'a<b' ] ), 'long' => $tokenOf( [ 'hint' => str_repeat( 'x', 81 ) ] ), 'int' => $tokenOf( [ 'hint' => 5 ] ),
+			'emptymap' => $tokenOf( [ 'hint' => [ 'de_DE' => '' ] ] ), 'map' => $tokenOf( [ 'hint' => [ 'de_DE' => 'ok', 'en_US' => '<i>' ] ] ), 'ok' => $tokenOf( [ 'hint' => str_repeat( 'x', 80 ) ] ) ],
+		[ 'empty' => '"hint"', 'lt' => '"hint"', 'long' => '"hint"', 'int' => '"hint"', 'emptymap' => '"hint"', 'map' => '"hint"' ] ],
 	'Pvalue'	=> [ [ 'nounit' => $tokenOf( [ 'value' => '12' ] ), 'notopt' => $imageToken + [ 'x' => 1 ], 'outside' => $tokenOf( [ 'kind' => 'number', 'value' => '9', 'min' => 1, 'max' => 8, 'step' => 1 ] ), 'int' => $tokenOf( [ 'value' => 1 ] ), 'none' => [ 'kind' => 'length', 'label' => 'None' ],
 			'inject' => $tokenOf( [ 'kind' => 'time', 'value' => '1s; color: red' ] ), 'word' => $tokenOf( [ 'kind' => 'choice', 'value' => 'zoom', 'options' => [ 'a' => 'A', 'b' => 'B' ] ] ), 'ok' => $plainToken ],
 		[ 'nounit' => 'no unit', 'notopt' => 'no key of a token', 'outside' => 'no number from min to max', 'int' => '"value" is a string', 'none' => '"value" is a string', 'inject' => 'no value a default is', 'word' => 'none of the options' ] ],
@@ -1809,12 +1824,12 @@ foreach( $cases as $dir => $case ) {
 		$wrong[] = $key. ' is not said once for each token';
 }
 
-check( 'a token that is refused is said once with the reason and left out of page(), and the Features panel has one sentence for it: a kind that is none of PAGE_KINDS, a ninth, a name that is no slug or a hyphen too many, a name of the kernel, a label or a word with "<", a control character or more than 80 characters, a value the kind does not take'
+check( 'a token that is refused is said once with the reason and left out of page(), and the Features panel has one sentence for it: a kind that is none of PAGE_KINDS, a ninth, a name that is no slug or a hyphen too many, a name of the kernel, a label, a hint or a word with "<", a control character or more than 80 characters, a hint that is empty or no text, a value the kind does not take'
 	. ( $wrong === [] ? '' : ' - '. implode( '; ', $wrong ) ), $wrong === [] && count( $kernelCases ) >= 4 );
 check( '...the tokens that are right stay, even where their neighbours are refused: the eighth of nine, a name that is 40 characters with its key, a label of 80 characters, a token beside a name that is no slug',
-	array_keys( array_filter( $badList, static fn( array $token ): bool => in_array( $token['feature'] ?? '', [ 'pmany', 'plong', 'pslug', 'plabel', 'pvalue', 'pshape', 'pkind', 'pmixed' ], true ) ) )
+	array_keys( array_filter( $badList, static fn( array $token ): bool => in_array( $token['feature'] ?? '', [ 'pmany', 'plong', 'pslug', 'plabel', 'phint', 'pvalue', 'pshape', 'pkind', 'pmixed' ], true ) ) )
 	=== [ '--page-pkind-ok', '--page-pmany-ta', '--page-pmany-tb', '--page-pmany-tc', '--page-pmany-td', '--page-pmany-te', '--page-pmany-tf', '--page-pmany-tg', '--page-pmany-th',
-		'--page-pslug-ok', '--page-plong-'. str_repeat( 'a', 34 ), '--page-plabel-ok', '--page-pvalue-ok', '--page-pshape-ok', '--page-pmixed-ok' ] && array_keys( $badList ) === array_merge( $pageKeys, array_keys( array_diff_key( $badList, \Nino\Components::PAGE ) ) ) );
+		'--page-pslug-ok', '--page-plong-'. str_repeat( 'a', 34 ), '--page-plabel-ok', '--page-phint-ok', '--page-pvalue-ok', '--page-pshape-ok', '--page-pmixed-ok' ] && array_keys( $badList ) === array_merge( $pageKeys, array_keys( array_diff_key( $badList, \Nino\Components::PAGE ) ) ) );
 check( '...a feature that has components says the sentences of its page beside those of its folders',
 	count( \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ) === 2 && str_contains( implode( ' ', \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ), 'frobnicate' ) === true
 	&& str_contains( implode( ' ', \Nino\Features::componentProblems( $pageBad, 'pmixed' ) ), 'page token "Bad"' ) === true );

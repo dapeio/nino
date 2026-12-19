@@ -213,11 +213,12 @@ in the manifest under `page`:
 ```
 
 A token has the keys of a token of a group (`kind`, `label`, `min`, `max` and `step` of a
-`number`, `options` of a `choice`; no `token`, no `signed`) and `value`, what it is without a theme. The kind is `space`,
+`number`, `options` of a `choice`; no `token`, no `signed`), `value`, what it is without a theme, and
+an optional `hint`: one short text that says where or when the value shows, held to the same shape as a `label`. The kind is `space`,
 `text`, `length`, `number`, `time` or `choice`: not a colour, a font or a gradient, because a rule on `:root` alone
 keeps its colour under a ground. The `value` is held to the shape of the default of a token of a group (at
 most 120 characters of letters, digits, spaces and `. , % ( ) + * / # -`, no `url()`, no comment, closed brackets,
-and what its kind takes). A label and a word of the options are at most 80 characters and have no `<` and no control
+and what its kind takes). A label, a `hint` and a word of the options are at most 80 characters and have no `<` and no control
 character.
 A token of the kind `time` is a duration of its own: it stands as the theme sets it when a visitor asked for
 less motion. A duration that is to follow that wish is a `number` that a rule multiplies with `--page-motion`
@@ -235,7 +236,8 @@ While the feature is on, `\Nino\Features::registerPage()` puts its tokens into t
 `\Nino\Components::page( $appData )` answers them behind the tokens of the kernel: `\Nino\Components::PAGE`
 and then, in the order of `\Nino\Features::ordered()` and of each manifest, one entry for each token, with the
 key `--page-<key>-<name>` and the shape of an entry of `PAGE` (`kind`, `label`, `value`, the keys of its kind) and
-`feature`, the key of the feature. The `label` of an entry of `PAGE` is no text but a path of the texts of the workbench (`/_admin/common/page/<name>`,
+`feature`, the key of the feature. The `hint` is in the entry as the manifest says it, and an entry
+whose token has none has no key `hint`; the entries of `PAGE` have none. The `label` of an entry of `PAGE` is no text but a path of the texts of the workbench (`/_admin/common/page/<name>`,
 and `/_admin/common/page/<name>/<word>` for the word of an option, in `_admin/text/<locale>.php`); the `label` of an entry of a feature is a text or a map as
 above. `\Nino\Features::localized()` reads both, so that a tool that shows the labels asks it for each. `\Nino\Components::written()` and `validValue()` take such an entry as they take one
 of `PAGE`. A feature that is off or removed has none, and without a feature that names a page `page()` is `PAGE`.
