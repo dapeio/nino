@@ -21,8 +21,8 @@ namespace Nino {
 	 *										never writes html. A template names a formatter and never
 	 *										a callable: only what add() registered is ever called.
 	 *										No code of the kernel calls it, options() included: it is
-	 *										the API of the feature collections of the catalogue, whose
-	 *										components format a field by "as".
+	 *										the API of the feature basis of the catalogue, whose
+	 *										collection components format a field by "as".
 	 *
 	 *										The seven built in write a number or a date in the
 	 *										conventions of the language of the page - German for a

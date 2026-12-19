@@ -1278,7 +1278,7 @@ namespace Nino {
 
 			// A group of a feature that is installed and switched off rests: the feature brings its components, the register holds none of them, and a stylesheet of the
 			// part may meet a sister of the component it styles (the look table-price styles .table-cell, the look slider-cards styles .slide, measured
-			// with the lab of a project whose collections or slider feature is switched off: the download of the pool was refused, a save and a restore answered
+			// with the lab of a project whose slider feature is switched off: the download of the pool was refused, a save and a restore answered
 			// theme_fault). So the components the feature's folder brings stand beside the ones the part names, but for the ones the register holds for a group that is
 			// declared - a class of those is still foreign. A feature that is removed rests the same way: \Nino\Features::remove() keeps the names of its components in
 			// its record (the way \Nino\Blocks::_absent() reads them), and those stand beside the ones the part names. A feature the project never had has no
@@ -1303,7 +1303,7 @@ namespace Nino {
 			// A group of a feature the project has not installed - or has removed - rests, and the compiler of the theme feature skips it as absent, so no page meets
 			// it while the feature is missing. Its styles meet the sisters of the component they style (the look slider-cards styles .slide, the look tabs-vertical reads
 			// --tab-radius, the look table-boxed styles .table-cell), and the part names only the components it styles: a theme with such a look was refused
-			// by the check and the pool of the lab could not be downloaded (measured on a project with no slider, tabs or collections: theme_fault on the upload check,
+			// by the check and the pool of the lab could not be downloaded (measured on a project with no slider or tabs: theme_fault on the upload check,
 			// 400 on the download of the pool). A part that names components therefore rests when the css finds a class or a token that no component of the register
 			// holds, and that is no class or token of the page or of the brand either; every other finding, a class or token that a component of the register holds
 			// among them, and the check of the claims above, stands. A part that names no component keeps the rule above. The feature may come later, and the group
