@@ -1314,8 +1314,11 @@ a {
 	display: none;
 }
 
-/* The answers: one row at the right, never the full width. The one that goes
-   on is the last of the row, at the far right, Cancel at its left. */
+/* The answers: one row, never the full width, in two parts. What goes back
+   stands at the left, the answer that Escape is outermost; the button that ends
+   that part takes the free room of the row, so the rest - the way on, the main
+   answer last at the far right - stands at the right, and wraps there. A row
+   that has only the left part stands left. */
 :where(.nino-admin) .nino-admin-dialog-actions {
 	display: flex;
 	flex: none;
@@ -1326,6 +1329,10 @@ a {
 
 :where(.nino-admin) .nino-admin-dialog-actions > button {
 	width: auto;
+}
+
+:where(.nino-admin) .nino-admin-dialog-actions > [data-back] {
+	margin-inline-end: auto;
 }
 
 /* The fields of a form in a dialog: the label at the left of the control where

@@ -742,10 +742,10 @@ console.log('Admin Users');
 
 		check( 'a save of an account sends the stamp of the account the form was drawn from', sent.action === 'users/save' && sent.payload.stamp === 'stamp/b@example.com' && sent.payload.username === 'b@example.com' && sent.payload.name === 'Bea' );
 
-		// The refusal is the question of the workbench, asked on the record: the sentence of the code names the account, and the answers are Reload, Cancel and Overwrite
-		check( 'a conflict is the question of the workbench, asked on the record: the sentence of the code names the account, and the answers are Reload, Cancel and Overwrite',
+		// The refusal is the question of the workbench, asked on the record: the sentence of the code names the account, and the answers are Cancel, Reload and Overwrite
+		check( 'a conflict is the question of the workbench, asked on the record: the sentence of the code names the account, and the answers are Cancel, Reload and Overwrite',
 			question !== null && w.titleOf( question ) === text( CONFLICT+ 'title' ) && asked.length === 1 && asked[0].message === w.h.ui.format( text('/_admin/error/users_conflict'), 'b@example.com' ) && asked[0].nested === true && text('/_admin/error/users_conflict') !== ''
-			&& tag( question, 'button' ).map( b => b.textContent ).join() === [ text( RELOAD ), text( CANCEL ), text( OVERWRITE ) ].join() );
+			&& tag( question, 'button' ).map( b => b.textContent ).join() === [ text( CANCEL ), text( RELOAD ), text( OVERWRITE ) ].join() );
 		check( '...the form keeps what was typed, is unsaved input, and shows no error: the line says what is true of unsaved input', w.dialog() === question && w.lineOf( d ).dataset.state !== 'error' && errorsOf( d ).length === 0 && w.field( d, 'name' ).value === 'Bea' && w.h.dirty.isDirty( [ 'users' ] ) === true );
 
 		// Cancel: nothing is sent, the form is as it was, and the same save asks the same question

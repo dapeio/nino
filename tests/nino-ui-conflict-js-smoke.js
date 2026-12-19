@@ -38,7 +38,7 @@ const adminUi = sandbox.Nino.adminUi;
 const buttons = dialog => findAll( dialog, el => el.tagName === 'BUTTON' );
 // A word of the workbench, as its text file has it
 const text = key => fills( '_admin/text/en_US.php' )[key] ?? '';
-const answers = [ '/_admin/common/conflict/reload', '/_admin/common/label/cancel', '/_admin/common/conflict/overwrite' ].map( text );
+const answers = [ '/_admin/common/label/cancel', '/_admin/common/conflict/reload', '/_admin/common/conflict/overwrite' ].map( text );
 
 function ask( extra ) {
 	const calls = [];
@@ -56,10 +56,10 @@ console.log( 'Nino.adminUi.conflict - a save that was refused\n' );
 
 {
 	const a = ask();
-	check( 'the question has the message of the refusal and three answers in the order of every dialog: reload, cancel, and at the far right overwrite - the dangerous one', a.opened === true && a.dialog.open === true
+	check( 'the question has the message of the refusal and three answers in the order of every dialog: cancel at the left, then reload, and at the far right overwrite - the dangerous one', a.opened === true && a.dialog.open === true
 		&& findAll( a.dialog, el => el.tagName === 'P' )[0].textContent === 'Somebody saved it meanwhile.'
-		&& answers.every( word => word !== '' ) && new Set( answers ).size === 3 && buttons( a.dialog ).map( b => b.textContent ).join() === answers.join() && buttons( a.dialog ).map( b => b.className ).join() === 'nino-admin-btn-secondary,nino-admin-btn-secondary,nino-admin-btn-danger' );
-	check( '...the focus does not open on the dangerous answer, but on Cancel, which is what Escape is', buttons( a.dialog )[1].autofocus === true && buttons( a.dialog )[2].autofocus !== true && buttons( a.dialog )[1].focused === true );
+		&& answers.every( word => word !== '' ) && new Set( answers ).size === 3 && buttons( a.dialog ).map( b => b.textContent ).join() === answers.join() && buttons( a.dialog ).map( b => b.className.split(' ')[0] ).join() === 'nino-admin-btn-secondary,nino-admin-btn-secondary,nino-admin-btn-danger' );
+	check( '...the focus does not open on the dangerous answer, but on Cancel, which is what Escape is', buttons( a.dialog )[0].autofocus === true && buttons( a.dialog )[2].autofocus !== true && buttons( a.dialog )[0].focused === true );
 	check( '...the dialog is named by a heading, and nothing has been done yet', a.dialog.attributes['aria-labelledby'] === 'nino-admin-choice-title' && a.calls.length === 0 );
 	fire( buttons( a.dialog )[2], 'click' );
 	check( 'Overwrite calls back once, and only for overwrite', a.calls.join() === 'overwrite' );
@@ -67,7 +67,7 @@ console.log( 'Nino.adminUi.conflict - a save that was refused\n' );
 
 {
 	const a = ask();
-	fire( buttons( a.dialog )[1], 'click' );
+	fire( buttons( a.dialog )[0], 'click' );
 	check( 'Cancel calls onCancel and nothing else', a.calls.join() === 'cancel' );
 
 	const b = ask();
@@ -78,7 +78,7 @@ console.log( 'Nino.adminUi.conflict - a save that was refused\n' );
 {
 	const a = ask();
 	const before = dialogs.length;
-	fire( buttons( a.dialog )[0], 'click' );
+	fire( buttons( a.dialog )[1], 'click' );
 	check( 'Reload is asked once: the question that has it says what it drops, a press calls onReload at once, and no second dialog is opened', findAll( a.dialog, el => el.tagName === 'P' ).length === 2
 		&& a.calls.join() === 'reload' && dialogs.length === before );
 }
@@ -87,15 +87,15 @@ console.log( 'Nino.adminUi.conflict - a save that was refused\n' );
 	const a = ask();
 	const again = adminUi.conflict( { message : 'x' } );
 	check( 'while a question is open a second one is not asked', again === false && dialogs[dialogs.length - 1] === a.dialog );
-	fire( buttons( a.dialog )[1], 'click' );
+	fire( buttons( a.dialog )[0], 'click' );
 
 	const b = ask( { text : { title : 'Elsewhere', overwrite : 'Force', reload : 'Load', cancel : 'Leave' } } );
-	check( 'the words are the caller\'s where it gives them', findAll( b.dialog, el => el.tagName === 'H2' )[0].textContent === 'Elsewhere' && buttons( b.dialog ).map( x => x.textContent ).join() === 'Load,Leave,Force' );
-	fire( buttons( b.dialog )[1], 'click' );
+	check( 'the words are the caller\'s where it gives them', findAll( b.dialog, el => el.tagName === 'H2' )[0].textContent === 'Elsewhere' && buttons( b.dialog ).map( x => x.textContent ).join() === 'Leave,Load,Force' );
+	fire( buttons( b.dialog )[0], 'click' );
 
 	// Only what is called is asked for: a caller that has no way to reload is not made to have one
 	const c = adminUi.conflict( { message : 'x' } );
-	fire( buttons( dialogs[dialogs.length - 1] )[1], 'click' );
+	fire( buttons( dialogs[dialogs.length - 1] )[0], 'click' );
 	check( 'a caller that gives no callback is called nothing', c === true );
 }
 

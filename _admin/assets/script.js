@@ -1389,9 +1389,9 @@
 				};
 
 				// An entry that cannot save offers nothing to save
-				// Discard, Cancel, and at the far right Save - the order of every dialog of the workbench
+				// Cancel, Discard (both go back: `back`) at the left and at the far right Save - the order of every dialog of the workbench
 				const choices = [
-					{ value : 'discard', label : Nino.content.getText('/_admin/common/label/discard'), kind : 'danger' },
+					{ value : 'discard', label : Nino.content.getText('/_admin/common/label/discard'), kind : 'danger', back : true },
 					{ value : 'cancel', label : Nino.content.getText('/_admin/common/label/cancel'), kind : 'secondary' },
 				];
 				if( open.every( function( name ) { return typeof Nino.admin.dirty._entries[name].save === 'function' } ) === true )
@@ -2178,7 +2178,7 @@
 					// Escape is an answer of its own, 'stay', which no button shows: it closes the dialog where nothing waits and does nothing where a login can still bring the requests back
 					escape	: 'stay',
 					choices	: [
-						{ value : 'close', label : text('/_admin/common/session/close'), kind : 'secondary' },
+						{ value : 'close', label : text('/_admin/common/session/close'), kind : 'secondary', back : true },
 						{ value : 'stay', label : text('/_admin/common/session/close'), kind : 'secondary' },
 						// Where the session ended the page can also be loaded again, as before: a second way out that asks for nothing, beside the login
 						{ value : 'reload', label : text('/_admin/common/session/reload'), kind : other ? 'primary' : 'secondary' },

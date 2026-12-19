@@ -7,7 +7,7 @@ The words **MUST**, **MUST NOT** and **SHOULD** are normative, as in the [agent 
 ## Principles
 
 1. **One task, one block.** What the kernel has as a block (`Nino.adminUi.*`, a `.nino-admin-*` class) a panel does not build itself, not even "nearly the same". Where a block is missing it is added to the kernel, not to the panel.
-2. **Every view has the same build:** head, context bar, content, bar - or, for a work surface, head or context bar, surface, bar. Each part has one place for each thing - the way back at the top left, the main button at the bottom right, delete at the bottom left ([Anatomy](#anatomy-of-a-view)).
+2. **Every view has the same build:** head, context bar, content, bar - or, for a work surface, head or context bar, surface, bar. Each part has one place for each thing - the way back at the top left, the main button at the bottom right, delete at the bottom left; in a dialog what goes back stands at the left of its row and the main answer at the far right ([Anatomy](#anatomy-of-a-view), [Dialogs](#dialogs)).
 3. **One way of saving per view:** a form with Save in the bar, a work surface with its save bar, or an immediate action with its answer as a toast - never mixed ([Saving](#saving)).
 4. **Words from the list.** The same thing has the same name everywhere; a button says what it does; no raw key stands without a word before it ([Words](#words)).
 5. **Nothing is lost silently, nothing is asked twice.** Unsaved input reports to the shell; a question is asked by the table of levels; where there is an undo, it replaces the question ([Dialogs](#dialogs)).
@@ -36,7 +36,7 @@ surface          [outline] [settings] [preview]                         ┤  spl
 bar ──────────── [● Changed] line   [Undo] [Redo] [Save]               ┘  saveBar()
 ```
 
-The bar at the foot of a form ends its buttons where the form ends: from 64 rem on, in a view whose form is at its widest (62 rem), the ground of the bar still runs across the whole width, but the main button stands at the right edge of the cards, not at the edge of the screen; where the form fills its column and on a phone the bar is as it is. A bar is a child of its form, so a panel does nothing for it.
+The bar at the foot of a form ends its buttons where the form ends: from 64 rem on, in a view whose form is at its widest (62 rem), the ground of the bar still runs across the whole width, but the main button stands at the right edge of the cards, not at the edge of the screen; where the form fills its column and on a phone the bar is as it is. A bar is a child of its form, so a panel does nothing for it. The row of a dialog has two parts: what goes back at the left, the further answers and the main answer at the right ([Dialogs](#dialogs)).
 
 The bars lie over the edge of what scrolls: the context bar at the head of the pane, the bar at the foot, and - below 64 rem, in the setup wizard too, where from 64 rem on the rail is a column at the side - the rail as a bar over the whole width at the head of the page. A field that the Tab key, `focus()` or a refused save brings into view is scrolled clear of them: the scroller keeps free the height of the rail where it sticks to the head and of the highest bar fixed to the foot, which the page measures (`Nino.adminUi.keepClear()`), and a view sets no padding of its own for it.
 
@@ -473,7 +473,7 @@ Nino.adminUi.say( t('/_admin/common/msg/saved') );
 - **Block:** every dialog is `choiceDialog()` or a block on it. No `window.confirm()`, `alert()`, `prompt()`, no `<dialog>` of its own - not in the wizard and not on the recovery page either.
 - **Details:** a question that is about things names them in `details`: lines of text, and groups `{ title, lines }` where the lines have a heading each ("Deleted", "Kept"). They are drawn as a list under the message, every line as text and never as markup. The caller cuts a long list short with a line of its own - "and 3 more" - so that the dialog stays a question and no report.
 - **Title:** always. Verb and thing as a statement, without punctuation and without "...": "Delete element", "Duplicate theme". It is not a question. The text under it is the question in one sentence and - where something is lost - a second that says what.
-- **Buttons:** one row at the right. In every dialog the order is: further answers, Cancel, and the main answer at the far right. The answer that goes on is worded like the title ("Delete element"), never "Yes" or "OK". Exactly one button is `primary` or `danger`.
+- **Buttons:** one row in two parts. In every dialog at the left stands the answer that Escape is (Cancel, Close), outermost, then the choices with `back : true` in the order given (Back, Discard), and at the right the rest in the order given, the main answer last (a destructive main answer, "Delete element", too). A dialog with only Close or only Cancel has it at the left, as `secondary`. The cross of a record stays at the right of its head, which is no row of buttons. The answer that goes on is worded like the title ("Delete element"), never "Yes" or "OK". Exactly one button is `primary` or `danger`.
 - **Danger:** `danger` and the focus never on the destroying button: it opens on Cancel. Otherwise the focus opens on the first field or the first button.
 - **Keyboard:** a modal dialog keeps the Tab key in itself: the rest of the page is inert while it is open, Tab at the last control goes to the first and Shift+Tab at the first to the last.
 - **Closing:** Esc is the answer that does nothing. No "x", no closing by a click beside the dialog. The focus returns to what opened it: the `opener` of a dialog is an element, anything that has a `focus()`, or a function that answers one of them when the dialog closes - the row of a list that was drawn again while the dialog was open. What is no longer in the page gets no focus; it goes to the name of the panel the dialog was opened in, as after any change of view. `onClose( value )` is called once the dialog is gone and the focus is back, on every way out - an answer, Esc, the cross - with the answer (`submit` or `cancel` of a form, `true` or `false` of a question). The one exception is the dialog of a [record](#the-record), which is a view of its own: it closes by the cross in its head and by Esc, and has no Cancel in its bar.
@@ -717,7 +717,7 @@ For every review of a view. A line marked **[T]** can be held as a structural te
 - [ ] After saving the view stays; the badge says "Saved", the toast says it, the line is empty. [T]
 
 **Dialogs**
-- [ ] A block; a title; the button is worded like the action; Cancel at the left of the main answer; the level by the table; a dangerous one opens on Cancel. [T]
+- [ ] A block; a title; the button is worded like the action; what goes back at the left, Cancel outermost, and the main answer at the far right; the level by the table; a dangerous one opens on Cancel. [T]
 - [ ] No dialog for a form of more than four fields.
 
 **Words**

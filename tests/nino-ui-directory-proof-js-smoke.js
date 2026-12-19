@@ -104,7 +104,7 @@ console.log('The directory and the record carry a panel of images\n');
 		check( 'a file that is chosen is unsaved input, and in no row yet', p.h.dirty.isDirty( [ 'images' ] ) === true && p.drawn.rows[0].file === 'slot-0.jpg' );
 	}
 	p.h.dirty.guard( [ 'images' ], function() {}, function() {} );
-	fire( tag( p.dialog(), 'button' )[0], 'click' );
+	fire( tag( p.dialog(), 'button' ).find( b => b.textContent === '/_admin/common/label/discard' ), 'click' );
 	check( 'Discard gives the choice up', p.h.dirty.isDirty( [ 'images' ] ) === false && p.dialog() === null );
 }
 

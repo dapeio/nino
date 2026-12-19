@@ -1628,6 +1628,8 @@ check( '...under its title, with the sentence and the two fields of a login, in 
 check( '...the answers stand in the order of every dialog: Close, the reload, and at the right the main one, which logs in, and the focus opens on the first field', answer('close') !== undefined && answer('log in').className.includes('nino-admin-btn-primary')
 	&& answer('reload').className.includes('nino-admin-btn-primary') === false
 	&& inside( el => el.tagName === 'BUTTON' && el.hidden !== true ).map( el => el.textContent ).join() === 'close,reload,log in' && field('admin-session-user').focused === true );
+// Close goes back: it ends the left part of the row (after the answer Escape is, which no one sees) and takes the room that pushes the others right
+check( '...Close ends the left part of the row and no other answer does, so the reload and the login stand at the right', inside( el => el.tagName === 'BUTTON' && el.hidden !== true && el.getAttribute('data-back') !== null ).map( el => el.textContent ).join() === 'close' );
 const reloadedBefore = reloaded;
 fire( answer('reload'), 'click' );
 check( '...and the page can be loaded again from where the session has ended, as before: the reload answer reloads it', reloaded === reloadedBefore + 1 && sessionDialog().open === true );
@@ -1853,9 +1855,9 @@ check( 'the entry of a name is handed out as it was registered, and a name nobod
 let cancelled = 0;
 proceeded = 0;
 dirty.guard( [ 'keys' ], function() { proceeded++ }, function() { cancelled++ } );
-check( 'unsaved input is asked about: Discard, Cancel and at the far right Save, in the interface language',
+check( 'unsaved input is asked about: Cancel and Discard at the left (Discard goes back) and at the far right Save, in the interface language',
 	dirtyAsked.length === 1 && dirtyAsked[0].message === '/_admin/common/confirm/unsaved' && dirtyAsked[0].title === '/_admin/common/dirty/title'
-	&& dirtyAsked[0].choices.map( function( c ) { return c.value+ ':'+ c.kind+ ':'+ c.label } ).join() === 'discard:danger:/_admin/common/label/discard,cancel:secondary:/_admin/common/label/cancel,save:primary:/_admin/common/label/save' );
+	&& dirtyAsked[0].choices.map( function( c ) { return c.value+ ':'+ c.kind+ ':'+ c.label+ ( c.back === true ? ':back' : '' ) } ).join() === 'discard:danger:/_admin/common/label/discard:back,cancel:secondary:/_admin/common/label/cancel,save:primary:/_admin/common/label/save' );
 dirty.guard( [ 'keys' ], function() { proceeded += 10 } );
 check( 'while a question stands a second call is ignored - it is the same click arriving twice', dirtyAsked.length === 1 && proceeded === 0 );
 answer('cancel');
@@ -2402,9 +2404,10 @@ const box = world.dialogs[0];
 const buttons = box.children[0].children[box.children[0].children.length - 1].children;
 check( 'the question is a native dialog in the workbench root, opened modally - not in the body, where the design system\'s rules do not reach', opened === true && box.open === true && world.root.children[0] === box && box.className === 'nino-admin-dialog nino-admin-dialog--narrow' );
 check( '...its words are text, never markup', findAll( box, function( c ) { return c.tagName === 'p' && c.textContent === '<b>Question</b>' } ).length === 1 && findAll( box, function( c ) { return c.tagName === 'h2' && c.textContent === 'Title' } ).length === 1 );
-check( '...it has one button per choice, in the three button kinds', buttons.map( function( b ) { return b.className+ ':'+ b.textContent } ).join() === 'nino-admin-btn-primary:Save,nino-admin-btn-danger:Discard,nino-admin-btn-secondary:Cancel' && buttons.every( function( b ) { return b.type === 'button' } ) );
+// The Escape answer stands outermost at the left (its button ends the left part and carries the mark), the rest follows in the order given
+check( '...it has one button per choice, in the three button kinds, the answer that Escape is first', buttons.map( function( b ) { return b.className.split(' ')[0]+ ':'+ b.textContent } ).join() === 'nino-admin-btn-secondary:Cancel,nino-admin-btn-primary:Save,nino-admin-btn-danger:Discard' && buttons.every( function( b ) { return b.type === 'button' } ) );
 check( 'a second question while one stands is refused', world.ctx.Nino.adminUi.choiceDialog( { message : 'again', choices : choices, onChoose : function() { chosen.push('second') } } ) === false && world.dialogs.length === 1 );
-buttons[1].listeners.click();
+buttons.find( function( b ) { return b.textContent === 'Discard' } ).listeners.click();
 check( 'a click answers once with its value, removes the dialog and gives the focus back', chosen.join() === 'discard' && box.removed === true && world.opener.focused === true );
 world.ctx.Nino.adminUi.choiceDialog( { message : 'next', choices : choices, onChoose : function( value ) { chosen.push( value ) } } );
 world.dialogs[1].close();

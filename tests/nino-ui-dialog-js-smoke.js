@@ -655,10 +655,10 @@ function keyed() {
 
 {
 	const w = world();
-	// The shapes of the shell's own questions: unsaved input with and without a save, a refused save
+	// The shapes of the shell's own questions as their callers give them: unsaved input with and without a save, a refused save
 	const shapes = [
-		[ { value : 'discard', label : 'D', kind : 'danger' }, { value : 'cancel', label : 'C', kind : 'secondary' }, { value : 'save', label : 'S', kind : 'primary' } ],
-		[ { value : 'discard', label : 'D', kind : 'danger' }, { value : 'cancel', label : 'C', kind : 'secondary' } ],
+		[ { value : 'discard', label : 'D', kind : 'danger', back : true }, { value : 'cancel', label : 'C', kind : 'secondary' }, { value : 'save', label : 'S', kind : 'primary' } ],
+		[ { value : 'discard', label : 'D', kind : 'danger', back : true }, { value : 'cancel', label : 'C', kind : 'secondary' } ],
 		[ { value : 'reload', label : 'R', kind : 'secondary' }, { value : 'cancel', label : 'C', kind : 'secondary' }, { value : 'overwrite', label : 'O', kind : 'danger' } ],
 	];
 	shapes.forEach( ( choices, at ) => {
@@ -671,6 +671,44 @@ function keyed() {
 			check( '...and the way on is at the far right', kinds[kinds.length - 1] !== 'secondary' );
 		last( w ).close();
 	} );
+
+	// The two parts of the row, in one flat list: the answer that Escape is outermost at the left, then every choice with `back`, then the
+	// rest as given. The marked button is the last of the left part
+	const row = options => {
+		w.ui.choiceDialog( Object.assign( { message : 'x', onChoose : function() {} }, options ) );
+		const dialog = last( w );
+		const list = buttons( dialog );
+		const shown = { order : list.map( b => b.textContent ).join(), marked : list.filter( b => b.getAttribute('data-back') !== null ).map( b => b.textContent ).join(), focus : list.filter( b => b.autofocus === true ).map( b => b.textContent ).join(), flat : findAll( dialog, el => el.className === 'nino-admin-dialog-actions' )[0].children.every( el => el.tagName === 'BUTTON' ) };
+		dialog.close();
+		return shown;
+	};
+	const give = ( value, kind, back ) => Object.assign( { value : value, label : value, kind : kind }, back === true ? { back : true } : {} );
+
+	let shown = row( { escape : 'cancel', choices : [ give( 'discard', 'danger', true ), give( 'reload', 'secondary' ), give( 'cancel', 'secondary' ), give( 'more', 'secondary' ), give( 'save', 'primary' ) ] } );
+	check( 'the Escape answer stands outermost at the left, then the choices that go back, then the rest in the order given - flat, the main answer last', shown.order === 'cancel,discard,reload,more,save' && shown.flat === true );
+	check( '...and the button that ends the left part is the only one marked', shown.marked === 'discard' );
+	shown = row( { choices : [ give( 'close', 'secondary' ) ] } );
+	check( 'a dialog whose only answer is a secondary one has it at the left: marked, so the row keeps the rest of its room behind it', shown.order === 'close' && shown.marked === 'close' );
+	shown = row( { choices : [ give( 'login', 'primary' ) ] } );
+	check( 'a single answer that is the Escape answer only as the last one left (a way on) is not marked: it stays at the right', shown.order === 'login' && shown.marked === '' );
+	shown = row( { choices : [ give( 'discard', 'danger', true ), give( 'cancel', 'secondary' ), give( 'save', 'primary' ) ] } );
+	check( 'focus is by value and not by place: Save on the question of unsaved input', shown.focus === 'save' );
+	shown = row( { escape : 'cancel', choices : [ give( 'reload', 'secondary' ), give( 'cancel', 'secondary' ), give( 'overwrite', 'danger' ) ] } );
+	check( '...and Cancel on a refused save', shown.focus === 'cancel' && shown.order === 'cancel,reload,overwrite' );
+
+	// Several choices that go back keep the order they were given in, the last of them ends the left part
+	shown = row( { escape : 'cancel', choices : [ give( 'second', 'secondary', true ), give( 'cancel', 'secondary' ), give( 'first', 'danger', true ), give( 'third', 'secondary', true ), give( 'save', 'primary' ) ] } );
+	check( 'several choices with `back` stand after the Escape answer in the order given, the last of them marked, the rest in order at the right', shown.order === 'cancel,second,first,third,save' && shown.marked === 'third' );
+	// Where no `escape` and no 'secondary' answer names the Escape answer, the choices that go back still stand at the left, marked
+	shown = row( { choices : [ give( 'close', 'primary', true ), give( 'login', 'primary' ) ] } );
+	check( 'a choice with `back` stands at the left and carries the mark also where the Escape answer is only the last choice', shown.order === 'close,login' && shown.marked === 'close' );
+	shown = row( { choices : [ give( 'first', 'danger', true ), give( 'second', 'primary', true ), give( 'login', 'primary' ) ] } );
+	check( '...several of them in the order given, the last marked, and the fallback answer after them', shown.order === 'first,second,login' && shown.marked === 'second' );
+	// An Escape answer that also says `back` is one button, outermost at the left
+	shown = row( { escape : 'cancel', choices : [ give( 'discard', 'danger', true ), give( 'cancel', 'secondary', true ), give( 'save', 'primary' ) ] } );
+	check( 'an Escape answer with `back` is drawn once, outermost at the left, with the other choices that go back after it', shown.order === 'cancel,discard,save' && shown.marked === 'discard' );
+	shown = row( { choices : [ give( 'close', 'secondary', true ) ] } );
+	check( '...and alone it is one marked button', shown.order === 'close' && shown.marked === 'close' );
 }
 
 
@@ -761,8 +799,20 @@ function keyed() {
 		&& full.every( found => values( found.body, 'height' ).join('|') === values( found.body, 'max-height' ).join('|') ) );
 	check( 'the padding of the body of a dialog on a phone, which the large and the full dialog share, names the size full',
 		/@media \(max-width: 40rem\) \{[^@]*:is\(\.nino-admin-dialog--large, \.nino-admin-dialog--full\) > \.nino-admin-dialog-body \{\s*padding: var\(--nino-admin-space-5\);/.test( css.slice( css.indexOf( '.nino-admin-dialog--full {' ) ) ) );
-	check( 'the answers are never the whole width of the dialog: the row ends at the right and its buttons are as wide as their words',
-		/\.nino-admin-dialog-actions \{[^}]*justify-content: flex-end;/.test( css ) && /\.nino-admin-dialog-actions > button \{\s*width: auto;/.test( css ) );
+	// The row: it ends at the right and wraps there, its buttons are as wide as their words, and the button the script marks as the last
+	// of the left part (the class is read from the row the script draws) takes the free room, which pushes the rest to the right
+	const row = world();
+	row.ui.choiceDialog( { message : 'x', choices : [ { value : 'yes', label : 'Go', kind : 'primary' }, { value : 'no', label : 'Back', kind : 'secondary' } ], onChoose : function() {} } );
+	// The mark is a data attribute of the button; its name is read from the row the script draws
+	const marks = buttons( last( row ) ).map( b => Object.keys( b.attributes ).filter( name => name.indexOf('data-') === 0 ) );
+	const marker = marks[0][0];
+	const ofRow = rules.filter( found => found.selector.split(',').some( one => /\.nino-admin-dialog-actions$/.test( one.trim() ) ) );
+	const ofButtons = rules.filter( found => found.selector.split(',').some( one => /\.nino-admin-dialog-actions > button$/.test( one.trim() ) ) );
+	const ofMarked = rules.filter( found => marker !== undefined && found.selector.split(',').some( one => new RegExp( '\\.nino-admin-dialog-actions > \\['+ marker+ '\\]$' ).test( one.trim() ) ) );
+	check( 'the row draws one mark, on the button that ends its left part, and none on the others', marks.map( one => one.length ).join() === '1,0' );
+	check( 'the answers are never the whole width of the dialog: the row ends at the right and wraps there, its buttons are as wide as their words',
+		ofRow.some( found => values( found.body, 'justify-content' ).includes('flex-end') && values( found.body, 'flex-wrap' ).includes('wrap') ) && ofButtons.some( found => values( found.body, 'width' ).includes('auto') ) );
+	check( '...and the marked button has the free room at its end, which puts what follows it at the right', ofMarked.some( found => values( found.body, 'margin-inline-end' ).includes('auto') ) );
 }
 
 
@@ -1244,7 +1294,7 @@ function keyed() {
 		const answers = [];
 		const conflict = () => w.ui.conflict( { message : 'x', onClose : v => answers.push( v ) } );
 		[ 0, 1, 2 ].forEach( at => { conflict(); fire( buttons( last( w ) )[at], 'click' ) } );
-		check( 'conflict() says reload, cancel or overwrite', answers.join() === 'reload,cancel,overwrite' );
+		check( 'conflict() says cancel, reload or overwrite', answers.join() === 'cancel,reload,overwrite' );
 	}
 }
 

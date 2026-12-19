@@ -1204,10 +1204,10 @@ const DELETE = '/_admin/routes/label/delete';
 			return v.requests.at(-1).action === 'routes/save' && 'stamp' in v.requests.at(-1).payload === false;
 		} )() );
 
-		// The refusal is the question of the guide, on the record: the sentence of the code with the page, Reload, Cancel, Overwrite - and no error at a field or in the line
-		check( 'a conflict is the question of the workbench for it, asked on the record: the sentence of the code names the page, and the answers are Reload, Cancel and Overwrite',
+		// The refusal is the question of the guide, on the record: the sentence of the code with the page, Cancel, Reload, Overwrite - and no error at a field or in the line
+		check( 'a conflict is the question of the workbench for it, asked on the record: the sentence of the code names the page, and the answers are Cancel, Reload and Overwrite',
 			asked !== null && w.titleOf( asked ) === text( CONFLICT+ 'title' ) && w.questions.length === 1 && w.questions[0].message === w.h.ui.format( text('/_admin/error/routes_conflict'), '/about' ) && w.questions[0].nested === true && text('/_admin/error/routes_conflict') !== ''
-			&& tag( asked, 'button' ).map( b => b.textContent ).join() === [ text( RELOAD ), text( CANCEL ), text( OVERWRITE ) ].join() );
+			&& tag( asked, 'button' ).map( b => b.textContent ).join() === [ text( CANCEL ), text( RELOAD ), text( OVERWRITE ) ].join() );
 		check( '...the form keeps what was typed, is unsaved input, and shows no error: the line says what is true of unsaved input', w.dialog() === asked && w.lineOf( d ).dataset.state !== 'error' && errorsOf( d ).length === 0 && w.rowControl( d, 'name', 'en_US' ).value === 'About us' && w.h.dirty.isDirty( [ 'routes' ] ) === true && w.touches.length === 0 );
 
 		// Cancel: nothing is sent, the form is as it was, and the same save asks the same question
@@ -1328,7 +1328,7 @@ const DELETE = '/_admin/routes/label/delete';
 		w.answer( 409, { error : 'changed', code : 'routes_conflict', params : [ '/contact' ] } );
 		const asked = w.asking();
 		check( 'a page that was changed meanwhile is the question of the guide, with Delete route as the answer that goes on, and the record stays', asked !== null && w.questions.at(-1).message === w.h.ui.format( text('/_admin/error/routes_conflict'), '/contact' ) && w.dialog() === asked
-			&& tag( asked, 'button' ).map( b => b.textContent ).join() === [ text( RELOAD ), text( CANCEL ), text('/_admin/routes/confirm/delete-title') ].join() && w.toasts().length === 0 );
+			&& tag( asked, 'button' ).map( b => b.textContent ).join() === [ text( CANCEL ), text( RELOAD ), text('/_admin/routes/confirm/delete-title') ].join() && w.toasts().length === 0 );
 		fire( w.button( asked, CANCEL ), 'click' );
 		check( 'Cancel sends nothing, and the record stays as it is', w.requests.at(-1).action === 'routes/delete' && w.asking() === null && w.dialog() === d && w.touches.length === 0 );
 		remove();

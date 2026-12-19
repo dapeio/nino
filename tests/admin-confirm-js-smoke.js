@@ -66,6 +66,7 @@ function world( shell, modal ) {
 }
 
 const buttons = dialog => findAll( dialog, el => el.tagName === 'BUTTON' );
+const labelled = ( list, label ) => list.find( b => b.textContent === label );
 const paragraphs = dialog => findAll( dialog, el => el.tagName === 'P' );
 
 /** The options of a confirm(), and the answers it was called back with */
@@ -223,8 +224,8 @@ console.log('Nino.adminUi.confirm');
 	const chosen = [];
 	w.ui.choiceDialog( { message : 'Save?', note : 'Take care.', choices : [ { value : 'yes', label : 'Yes', kind : 'primary' }, { value : 'no', label : 'No', kind : 'secondary' } ], onChoose : value => chosen.push( value ) } );
 	check( 'choiceDialog() draws a note it is given under its message', paragraphs( w.dialogs[0] ).map( p => p.textContent ).join( '|' ) === 'Save?|Take care.' );
-	fire( buttons( w.dialogs[0] )[0], 'click' );
-	check( '...and answers with the value of the choice, as it did', chosen.join() === 'yes' );
+	fire( labelled( buttons( w.dialogs[0] ), 'Yes' ), 'click' );
+	check( '...and answers with the value of the choice', chosen.join() === 'yes' );
 
 	const content = element('div');
 	content.textContent = 'A manual';
@@ -294,19 +295,19 @@ console.log('Nino.adminUi.confirm');
 	const close = () => w.dialogs[w.dialogs.length - 1].close();
 
 	let btns = choose( [ { value : 'yes', label : 'Delete', kind : 'danger' }, { value : 'no', label : 'Cancel', kind : 'secondary' } ] );
-	check( 'a question whose way on is the dangerous answer opens with the focus on the one that does nothing', btns[0].autofocus !== true && btns[1].autofocus === true );
+	check( 'a question whose way on is the dangerous answer opens with the focus on the one that does nothing', labelled( btns, 'Delete' ).autofocus !== true && labelled( btns, 'Cancel' ).autofocus === true );
 	close();
 
 	btns = choose( [ { value : 'yes', label : 'Delete', kind : 'danger' }, { value : 'maybe', label : 'Later', kind : 'secondary' }, { value : 'no', label : 'Cancel', kind : 'secondary' } ] );
-	check( '...the first of the quiet answers where there are several, the one Escape means', btns.filter( b => b.autofocus === true ).length === 1 && btns[1].autofocus === true );
+	check( '...the first of the quiet answers where there are several, the one Escape means', btns.filter( b => b.autofocus === true ).length === 1 && labelled( btns, 'Later' ).autofocus === true );
 	close();
 
 	btns = choose( [ { value : 'save', label : 'Save', kind : 'primary' }, { value : 'discard', label : 'Discard', kind : 'danger' }, { value : 'cancel', label : 'Cancel', kind : 'secondary' } ] );
-	check( 'a question that has a safe way on beside the dangerous one opens with the focus on the safe way on', btns.filter( b => b.autofocus === true ).length === 1 && btns[0].autofocus === true );
+	check( 'a question that has a safe way on beside the dangerous one opens with the focus on the safe way on', btns.filter( b => b.autofocus === true ).length === 1 && labelled( btns, 'Save' ).autofocus === true );
 	close();
 
 	btns = choose( [ { value : 'yes', label : 'Go', kind : 'primary' }, { value : 'no', label : 'Cancel', kind : 'secondary' } ] );
-	check( '...and so does a question that destroys nothing', btns.filter( b => b.autofocus === true ).length === 1 && btns[0].autofocus === true );
+	check( '...and so does a question that destroys nothing', btns.filter( b => b.autofocus === true ).length === 1 && labelled( btns, 'Go' ).autofocus === true );
 	close();
 
 	const a = ask();

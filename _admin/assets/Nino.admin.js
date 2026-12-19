@@ -2378,10 +2378,14 @@
 		 *	propertiesDialog() and manualDialog() are this dialog with something
 		 *	in it; none of them builds a <dialog> of its own.
 		 *
-		 *	The answers stand in one row at the right, in the order they are given:
+		 *	The answers stand in one row of two parts. At the left what goes back:
+		 *	the answer that Escape is - named by `escape`, else the first
+		 *	'secondary' one - outermost, then every choice with `back : true`, in
+		 *	the order given. At the right the other choices in the order given:
 		 *	the caller puts the one that goes on last, so that it is at the far
-		 *	right and Cancel at its left. Escape is the secondary answer, the one
-		 *	that does nothing; focus goes back to what had it when the question
+		 *	right. A dialog with one 'secondary' answer has it at the left. The
+		 *	row is flat and its order is the order of the Tab key. Escape is the
+		 *	secondary answer, the one that does nothing; focus goes back to what had it when the question
 		 *	was asked. The focus opens on the first control of
 		 *	`focus`, else on the 'primary' answer, unless the question has a
 		 *	'danger' answer and no 'primary' one: then it opens on the secondary
@@ -2430,7 +2434,7 @@
 		 *	@param		{boolean}		[options.dismiss]			A press that starts and ends on the darkened surface behind a modal dialog closes it as its secondary answer does - the guard asked, the focus back where it was. A press that starts inside the dialog and is let go outside it (a selection dragged out of a field) does not, nor does one on a dialog that is not the top one. Default false: a question is closed by an answer
 		 *	@param		{boolean}		[options.modeless]		Not modal: no backdrop, no trap for the focus, the page behind stays in use; Escape closes it where the focus is in it or nobody else is asking. The workbench root carries nino-admin-has-sheet while it is open
 		 *	@param		{boolean}		[options.refuseWithoutDialog]	Where the browser has no <dialog>, the answer is the secondary one without asking (a word that has to be typed cannot be answered by OK)
-		 *	@param		{Array}			options.choices				[ { value, label, kind } ], kind 'primary', 'danger' or 'secondary'
+		 *	@param		{Array}			options.choices				[ { value, label, kind, back } ], kind 'primary', 'danger' or 'secondary'; `back : true` puts the choice in the left part of the row, after the answer that Escape is (Discard, Close)
 		 *	@param		{Function}	[options.guard]				guard( value, handle ) - false keeps the dialog open
 		 *	@param		{Function}	[options.onOpen]			onOpen( handle ) once the dialog is open
 		 *	@param		{Function}	options.onChoose			Called once with the chosen value
@@ -2598,9 +2602,18 @@
 
 			const barred = options.bar !== undefined && options.bar !== null;
 
+			// The row has two parts in one flat list, so that the order of the buttons is the order of the eye and of
+			// the Tab key: at the left what goes back - the answer that Escape is, then every choice with `back` -,
+			// at the right the rest in the order given, the main answer last. The Escape answer stands in the left part
+			// only where `escape` or a 'secondary' kind names it; the last choice that Escape falls back to is a way on
+			// (logging in anew) and stays where it was given
+			const escapes = choices.find( function( choice ) { return choice.value === options.escape } ) ?? choices.find( function( choice ) { return choice.kind === 'secondary' } );
+			const leftPart = ( escapes === undefined ? [] : [ escapes ] ).concat( choices.filter( function( choice ) { return choice !== escapes && choice.back === true } ) );
+			const ordered = leftPart.concat( choices.filter( function( choice ) { return leftPart.indexOf( choice ) === -1 } ) );
+
 			// A dialog with a bar of its own has no row of answers: its buttons are the caller's
 			if( barred === false )
-				choices.forEach( function( choice ) {
+				ordered.forEach( function( choice ) {
 
 					const btn = dc.createElement('button');
 					btn.type = 'button';
@@ -2608,6 +2621,9 @@
 					btn.textContent = choice.label;
 					btn.autofocus = options.focus === undefined && choice === initial;
 					btn.addEventListener( 'click', function() { handle.close( choice.value, true ) } );
+					// The last button of the left part takes the free room of the row, which pushes the right part away
+					if( leftPart.length > 0 && choice === leftPart[leftPart.length - 1] )
+						btn.setAttribute( 'data-back', '' );
 					buttons[choice.value] = btn;
 					actions.appendChild( btn );
 				} );
@@ -3120,8 +3136,8 @@
 		 *	question without a title throws a TypeError, also where the policy
 		 *	would not ask it: the mistake is in the call and shows in development.
 		 *	The note the policy adds is drawn under the message as a paragraph of
-		 *	its own. The answers stand with Cancel at the left of the one that
-		 *	goes on.
+		 *	its own. The answers stand with Cancel at the far left and the one
+		 *	that goes on at the far right.
 		 *
 		 *	`typed` is the highest weight of a question: the way on stays locked
 		 *	until the person has typed that word, which the dialog names under the
@@ -12717,8 +12733,9 @@
 		 *	The question a refused save asks - another tab or another person wrote what this one was about to write: Overwrite
 		 *	does it once more over what is there now, Reload drops the work of this tab and shows what is there - the question says so in a
 		 *	sentence of its own under the message, since it cannot be taken back, and is asked once: a second question after the answer
-		 *	would ask the same thing twice - and Cancel leaves everything as it is. The answers stand as every dialog's do: the other
-		 *	ways on, Cancel, and at the far right the one that goes on, which here is the dangerous one - so Reload, Cancel, Overwrite.
+		 *	would ask the same thing twice - and Cancel leaves everything as it is. The answers stand as every dialog's do: Cancel
+		 *	at the left, then at the right the other ways on and at the far right the one that goes on, which here is the dangerous one - so
+		 *	Cancel, Reload, Overwrite.
 		 *	Escape is Cancel, and the focus goes back to the opener. The words are /_admin/common/conflict/*, and the caller's where it gives them
 		 *
 		 *	@param		{Object}		options					{ message, onOverwrite, onReload, onCancel, opener, text }

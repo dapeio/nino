@@ -1114,9 +1114,11 @@ shape, from the same version of Lucide.
 Every dialog of the workbench is `Nino.adminUi.choiceDialog()`, a native `<dialog>`
 opened with `showModal()`: its title and its answers stand where they are and what is
 between them scrolls, so it is never higher than the screen. The answers are one row
-at the right, never the full width, in one order in every dialog, the shell's own
-questions among them: the other ways on, then Cancel, and at the far right the one that
-goes on (*Discard, Cancel, Save*; *Reload, Cancel, Overwrite*). The focus is never on the
+in two parts, never the full width, in one order in every dialog, the shell's own
+questions among them: at the left what goes back - Cancel outermost, then every choice
+with `back : true` - and at the right the other ways on, the one that goes on at the far
+right (*Cancel, Discard, Save*; *Cancel, Reload, Overwrite*). A dialog with only Close or
+only Cancel (kind `'secondary'`) has it at the left. The focus is never on the
 answer that destroys. Its size is a class, `.nino-admin-dialog--narrow` (a
 question, 26 rem), `--form` (40 rem), `--wide` (60 rem) or `--large` (72 rem, 90 % of the height at the
 most: the dialog of a record, which fills the whole screen at 390 px), each read from a token
@@ -1499,8 +1501,8 @@ is the question; `no` is what the answer that does nothing is called
 yourself where something is switched off or goes back to what the base has, whatever
 the level. A dialog whose way on is `'danger'` opens with the focus on the answer that
 does nothing, so Enter on a dialog that has just appeared is a No; any other opens on its
-primary answer. The answers stand in one row at the right, Cancel at the left of the
-one that goes on. `visitors : false` says that the action does not touch what
+primary answer. The answers stand in one row, Cancel at the far left and the
+one that goes on at the far right. `visitors : false` says that the action does not touch what
 visitors see - an account, a role - and leaves out the line of a `'big'` level that
 the site is live. `onChoose( ok )` is
 called once with `true` or `false`, and **before `confirm()` returns** where

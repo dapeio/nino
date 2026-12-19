@@ -343,7 +343,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	check( '...so does the keyCode 229 of a browser that does not say isComposing', shown() === 1 && s.dialog() === s.first() );
 	escape( s.dialog() );
 	check( '...and the Escape that follows the composition asks, as it does', shown() === 2 );
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
 
 	// A key that is held: the repeats are not presses
 	let taken = false;
@@ -372,25 +372,25 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	// The cross
 	fire( buttonOf( s.dialog(), 'Close' ), 'click' );
 	const question = s.dialog();
-	check( 'the cross asks first, on top of the record: Discard, Cancel and Save, in that order', question !== s.first() && s.h.dialogs.filter( d => d.open ).length === 2
-		&& tag( question, 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/discard,/_admin/common/label/cancel,/_admin/common/label/save' );
-	fire( tag( question, 'button' )[1], 'click' );
+	check( 'the cross asks first, on top of the record: Cancel, Discard and Save, in that order', question !== s.first() && s.h.dialogs.filter( d => d.open ).length === 2
+		&& tag( question, 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/cancel,/_admin/common/label/discard,/_admin/common/label/save' );
+	fire( buttonOf( question, '/_admin/common/label/cancel' ), 'click' );
 	check( 'Cancel leaves the record open, with what was typed and the address it had', s.dialog() === s.first() && tag( s.first(), 'input' )[0].value === 'Changed' && s.h.hash() === '#submissions/submissions/r03' && s.h.went.length === 0 );
 
 	// Stepping
 	fire( buttonOf( s.dialog(), 'Next' ), 'click' );
 	check( 'a step asks as well', s.h.dialogs.filter( d => d.open ).length === 2 );
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( '...and on Cancel stays where it is', titleOf( s.first() ) === 'Item 3' && tag( s.first(), 'input' )[0].value === 'Changed' && s.h.hash() === '#submissions/submissions/r03' );
 	fire( buttonOf( s.dialog(), 'Next' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( 'Discard goes on to the step, with what was typed given up', titleOf( s.first() ) === 'Item 4' && tag( s.first(), 'input' )[0].value === 'Item 4' && s.h.hash() === '#submissions/submissions/r04' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
 
 	// Closing with Discard
 	typeInto( s.dialog(), 'Again' );
 	escape( s.dialog() );
 	check( 'Escape asks as well', s.h.dialogs.filter( d => d.open ).length === 2 );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( 'Discard closes the record, and the address is the directory\'s', s.dialog() === null && s.calls.save.length === 0 && s.h.went.join() === '-1' );
 
 	// Save, as the answer
@@ -398,7 +398,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	t.record.open( 'r03', {} );
 	typeInto( t.dialog(), 'Saved name' );
 	fire( buttonOf( t.dialog(), 'Close' ), 'click' );
-	fire( tag( t.dialog(), 'button' )[2], 'click' );
+	fire( buttonOf( t.dialog(), '/_admin/common/label/save' ), 'click' );
 	check( 'Save saves, and then the record closes', t.calls.save.length === 1 && t.calls.save[0].value === 'Saved name' && t.dialog() === null );
 	check( '...the row in the directory is the one that was changed, drawn anew and fresh', hasClass( rowEl( t, 'r03' ), 'is-fresh' ) && findAll( rowEl( t, 'r03' ), el => el.textContent === 'Saved name' ).length === 1 );
 	check( '...and the focus is on it', rowEl( t, 'r03' ).focused === true );
@@ -409,7 +409,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	u.record.open( 'r03', {} );
 	typeInto( u.dialog(), 'x' );
 	fire( buttonOf( u.dialog(), 'Close' ), 'click' );
-	fire( tag( u.dialog(), 'button' )[2], 'click' );
+	fire( buttonOf( u.dialog(), '/_admin/common/label/save' ), 'click' );
 	check( 'a Save that is refused leaves the record open, as it was, and says why in the line of the bar', u.first() !== null && u.first().open === true && u.record.isOpen() === true && byClass( u.first(), 'nino-admin-status' )[0].textContent === 'The name is taken.' && u.h.dirty.isDirty( [ 'submissions' ] ) === true );
 }
 
@@ -422,7 +422,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	s.h.router.arrive();
 	const answered = s.record.follow();
 	check( 'Back asks before it closes a record that holds input', answered === true && s.first().open === true && s.h.dialogs.filter( d => d.open ).length === 2 );
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( '...Cancel keeps it, and takes the step through the history back', s.first().open === true && s.h.went.join() === '1' && tag( s.first(), 'input' )[0].value === 'Changed' );
 
 	const t = setup( true );
@@ -432,7 +432,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	t.h.router.arrive();
 	t.record.follow();
 	check( 'an address typed that names another entry asks as well', t.h.dialogs.filter( d => d.open ).length === 2 );
-	fire( tag( t.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( t.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( '...and Discard shows it, the dialog staying one', titleOf( t.first() ) === 'Item 9' && t.h.dialogs.filter( d => d.open ).length === 1 );
 
 	// The shell's own Discard - the panel is left by an address - takes the record away
@@ -440,7 +440,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	u.record.open( 'r03', {} );
 	typeInto( u.dialog(), 'Changed' );
 	u.h.dirty.guard( [ 'submissions' ], function() {}, function() {} );
-	fire( tag( u.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( u.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( 'where the shell asks and the answer is Discard - another panel is on its way - the record is gone with what it held', u.record.isOpen() === false && u.first() === null );
 }
 
@@ -457,23 +457,23 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 
 	const s = typed( 'nosuch' );
 	check( 'an address that names an entry that is gone asks first: the record stays under the question, and the panel is not told yet', s.record.follow() === true && s.h.dialogs.filter( d => d.open ).length === 2 && s.first().open === true && s.calls.missing.length === 0 );
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( '...Cancel keeps the record with what was typed, tells the panel nothing and takes the step through the history back', s.record.isOpen() === true && s.dialog() === s.first() && tag( s.first(), 'input' )[0].value === 'Changed' && s.calls.missing.length === 0 && s.h.went.join() === '-1' && s.h.dirty.isDirty( [ 'submissions' ] ) === true );
 
 	const t = typed( 'nosuch' );
 	t.record.follow();
-	fire( tag( t.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( t.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( '...Discard closes the record, tells the panel which entry is gone and writes the address of the directory', t.record.isOpen() === false && t.dialog() === null && t.calls.missing.join() === 'nosuch' && t.h.hash() === '#submissions' && t.h.dirty.isDirty( [ 'submissions' ] ) === false );
 
 	const u = typed( 'nosuch' );
 	u.calls.answer = ( finished ) => finished( false, { error : 'The name is taken.' } );
 	u.record.follow();
-	fire( tag( u.dialog(), 'button' )[2], 'click' );
+	fire( buttonOf( u.dialog(), '/_admin/common/label/save' ), 'click' );
 	check( '...a Save that is refused leaves the record open with what was typed, and the panel is not told', u.record.isOpen() === true && u.first().open === true && tag( u.first(), 'input' )[0].value === 'Changed' && u.calls.save.length === 1 && u.calls.missing.length === 0 );
 
 	const v = typed( 'nosuch' );
 	v.record.follow();
-	fire( tag( v.dialog(), 'button' )[2], 'click' );
+	fire( buttonOf( v.dialog(), '/_admin/common/label/save' ), 'click' );
 	check( '...a Save that works closes the record and tells the panel', v.calls.save.length === 1 && v.record.isOpen() === false && v.calls.missing.join() === 'nosuch' );
 
 	// Cancel of an address that was really typed (no number in its state): the record writes its own address back
@@ -483,7 +483,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	x.h.box.history.pushState( null, '', '#submissions/submissions/nosuch' );
 	x.h.router.arrive();
 	x.record.follow();
-	fire( tag( x.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( x.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( 'Cancel of a typed address keeps the record with its input, and the address is the record\'s', x.record.isOpen() === true && tag( x.first(), 'input' )[0].value === 'Changed' && x.calls.missing.length === 0 && x.h.hash() === '#submissions/submissions/r03' );
 
 	// Nothing typed: no question
@@ -570,18 +570,18 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
 
 	const question = s.dialog();
-	check( 'a save that was refused because another wrote first asks the question of the guide, on the record, with the sentence of the server', question !== s.first() && tag( question, 'button' ).map( b => b.textContent ).join() === '/_admin/common/conflict/reload,/_admin/common/label/cancel,/_admin/common/conflict/overwrite' );
-	fire( tag( question, 'button' )[1], 'click' );
+	check( 'a save that was refused because another wrote first asks the question of the guide, on the record, with the sentence of the server', question !== s.first() && tag( question, 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/cancel,/_admin/common/conflict/reload,/_admin/common/conflict/overwrite' );
+	fire( buttonOf( question, '/_admin/common/label/cancel' ), 'click' );
 	check( 'Cancel leaves it all as it is', s.calls.save.length === 1 && s.first().open === true && tag( s.first(), 'input' )[0].value === 'Mine' );
 
 	fire( buttonOf( s.dialog(), 'Save' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[2], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/conflict/overwrite' ), 'click' );
 	check( 'Overwrite saves again, and says so to the caller', s.calls.save.length === 3 && s.calls.save[2].overwrite === true && titleOf( s.first() ) === 'Mine' );
 
 	s.calls.answer = ( finished, row ) => finished( false, { conflict : true, error : 'Again.' } );
 	typeInto( s.first(), 'Third' );
 	fire( buttonOf( s.first(), 'Save' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/conflict/reload' ), 'click' );
 	check( 'Reload asks the caller for the entry as it is now and shows it', s.calls.reload.join() === 'r03' && tag( s.first(), 'input' )[0].value === 'Item 3' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
 }
 
@@ -736,7 +736,7 @@ console.log('Nino.adminUi.record - the dialog of one entry of a directory\n');
 	u.h.box.location.hash = '#logs';
 	u.h.hashchange();
 	u.h.dirty.guard( [ 'submissions' ], function() {}, function() {} );
-	fire( tag( u.dialog(), 'button' )[2], 'click' );
+	fire( buttonOf( u.dialog(), '/_admin/common/label/save' ), 'click' );
 	check( 'a Save that the shell asked for because the panel is left takes the record away with it', u.calls.save.length === 1 && u.record.isOpen() === false );
 }
 
@@ -1340,12 +1340,12 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 	typeAt( s.dialog(), 0, 'k1' );
 	check( '...and one that was typed in is: the entry of the registry serves the form', s.h.dirty.isDirty( [ 'submissions' ] ) === true );
 	fire( buttonOf( s.dialog(), 'Close' ), 'click' );
-	check( 'the cross asks first: Discard, Cancel and Save', s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/discard,/_admin/common/label/cancel,/_admin/common/label/save' );
-	fire( tag( s.dialog(), 'button' )[1], 'click' );
+	check( 'the cross asks first: Cancel, Discard and Save', s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/cancel,/_admin/common/label/discard,/_admin/common/label/save' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( 'Cancel keeps the form, what was typed and the address', s.first().open === true && tag( s.first(), 'input' )[0].value === 'k1' && s.h.hash() === '#submissions/submissions/@new' && s.h.went.length === 0 && s.record.creating() === true );
 
 	fire( buttonOf( s.first(), 'Close' ), 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( 'Discard closes the form, with the history entry taken back and the focus on the opener', s.dialog() === null && s.made.saves.length === 0 && s.h.went.join() === '-1' && s.opener.focused === true && s.rows().length === 60 );
 
 	// Save, as the answer
@@ -1354,7 +1354,7 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 	typeAt( t.dialog(), 0, 'k2' );
 	typeAt( t.dialog(), 1, 'Made' );
 	fire( buttonOf( t.dialog(), 'Close' ), 'click' );
-	fire( tag( t.dialog(), 'button' )[2], 'click' );
+	fire( buttonOf( t.dialog(), '/_admin/common/label/save' ), 'click' );
 	check( 'Save of the question runs the save that makes, and then leaves as for an entry: the form is closed', t.made.saves.length === 1 && t.made.saves[0].creating === true && t.dialog() === null && t.rows().length === 61 );
 	check( '...and the focus is on the new row', rowEl( t, 'k2' ) !== undefined && rowEl( t, 'k2' ).focused === true && t.h.went.join() === '-1' );
 
@@ -1365,7 +1365,7 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 	u.h.back();
 	u.h.router.arrive();
 	check( 'Back asks when the form holds input', u.record.follow() === true && u.first().open === true && u.h.dialogs.filter( d => d.open ).length === 2 );
-	fire( tag( u.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( u.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( '...Cancel keeps the form and takes the step through the history back', u.first().open === true && u.h.went.join() === '1' && tag( u.first(), 'input' )[0].value === 'x' );
 
 	// open() while it holds input
@@ -1374,10 +1374,10 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 	typeAt( v.dialog(), 0, 'y' );
 	v.record.open( 'r03', {} );
 	check( 'open() of an entry while the form holds input asks first, and shows nothing yet', v.h.dialogs.filter( d => d.open ).length === 2 && v.record.creating() === true );
-	fire( tag( v.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( v.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( '...Cancel leaves the form as it is', v.record.creating() === true && tag( v.first(), 'input' )[0].value === 'y' && v.h.hash() === '#submissions/submissions/@new' );
 	v.record.open( 'r03', {} );
-	fire( tag( v.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( v.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( '...Discard shows the entry, with the title, the steps and the address of an entry, in the dialog that was open', titleOf( v.first() ) === 'Item 3' && v.record.creating() === false && v.record.key() === 'r03' && v.h.hash() === '#submissions/submissions/r03' && v.h.dialogs.filter( d => d.open ).length === 1 && countOf( v.first() ) === '3 of 60' );
 	check( '...with the buttons of an entry', buttonOf( v.first(), 'Delete' ).hidden !== true && buttonOf( v.first(), 'Save and continue' ).hidden !== true && buttonOf( v.first(), 'Save' ) !== undefined && buttonOf( v.first(), 'Create thing' ) === undefined );
 
@@ -1387,7 +1387,7 @@ const toastsOf = h => byClass( h.body, 'nino-admin-toast-text' ).map( el => el.t
 	typeAt( w.dialog(), 0, 'z' );
 	w.record.create( { opener : w.opener } );
 	check( 'create() while an entry holds input asks first', w.h.dialogs.filter( d => d.open ).length === 2 && w.record.key() === 'r03' && w.record.creating() === false );
-	fire( tag( w.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( w.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( '...Discard shows the form: its title, its bar, the word', titleOf( w.first() ) === 'New thing' && w.record.creating() === true && w.h.hash() === '#submissions/submissions/@new' && buttonOf( w.first(), 'Create thing' ) !== undefined && buttonOf( w.first(), 'Delete' ).hidden === true && buttonOf( w.first(), 'Save and continue' ).hidden === true );
 	check( '...with no entry of the history added: the one of the entry stays', w.h.entries.length === 2 && countOf( w.first() ) === '' );
 
@@ -1783,10 +1783,10 @@ const barButtons = d => tag( byClass( d, 'nino-admin-actionbar' )[0], 'button' )
 	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
 
 	const question = s.dialog();
-	check( 'made with conflict asks the question of the guide on the record of the entry', question !== s.first() && s.record.creating() === false && s.record.key() === 'cf' && tag( question, 'button' ).map( b => b.textContent ).join() === '/_admin/common/conflict/reload,/_admin/common/label/cancel,/_admin/common/conflict/overwrite' );
+	check( 'made with conflict asks the question of the guide on the record of the entry', question !== s.first() && s.record.creating() === false && s.record.key() === 'cf' && tag( question, 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/cancel,/_admin/common/conflict/reload,/_admin/common/conflict/overwrite' );
 
 	s.calls.answer = ( finished, row, ctx ) => { s.made.saves.push( { creating : ctx.creating, key : ctx.key, overwrite : ctx.overwrite } ); finished( true, { row : row } ) };
-	fire( tag( question, 'button' )[2], 'click' );
+	fire( buttonOf( question, '/_admin/common/conflict/overwrite' ), 'click' );
 	const last = s.made.saves[s.made.saves.length - 1];
 	check( '...Overwrite saves the entry: ctx.creating false, ctx.overwrite true', last.creating === false && last.key === 'cf' && last.overwrite === true );
 }
@@ -1825,8 +1825,8 @@ const barButtons = d => tag( byClass( d, 'nino-admin-actionbar' )[0], 'button' )
 	typeAt( s.dialog(), 0, 'cr' );
 	fire( buttonOf( s.dialog(), 'Create thing' ), 'click' );
 	fire( buttonOf( s.first(), 'Close' ), 'click' );
-	check( 'the cross asks about what was not saved: Discard, Cancel and Save', s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/discard,/_admin/common/label/cancel,/_admin/common/label/save' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	check( 'the cross asks about what was not saved: Cancel, Discard and Save', s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/cancel,/_admin/common/label/discard,/_admin/common/label/save' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( '...Discard closes the record', s.dialog() === null && s.record.isOpen() === false );
 }
 
@@ -2521,10 +2521,10 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	f.record.open( 'r03', {} );
 	typeInto( f.dialog(), 'Changed' );
 	fire( buttonOf( f.dialog(), 'Close' ), 'click' );
-	fire( tag( f.dialog(), 'button' )[1], 'click' );
+	fire( buttonOf( f.dialog(), '/_admin/common/label/cancel' ), 'click' );
 	check( 'a question about unsaved input that is answered with Cancel keeps the record, and onClose is not called', f.record.isOpen() === true && f.seen.length === 0 );
 	fire( buttonOf( f.dialog(), 'Close' ), 'click' );
-	fire( tag( f.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( f.dialog(), '/_admin/common/label/discard' ), 'click' );
 	check( '...Discard closes it and calls it once', f.record.isOpen() === false && f.seen.join() === 'gone' );
 }
 
@@ -2540,9 +2540,9 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	s.h.box.history.pushState( null, '', '#submissions' );
 	s.h.router.arrive();
 	s.record.follow();
-	fire( tag( s.dialog(), 'button' )[2], 'click' );
-	check( 'a typed address of the directory over a record with input asks, and the Save of it meets a conflict: the question of the conflict stands on the record', s.calls.save.length === 1 && s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/conflict/reload,/_admin/common/label/cancel,/_admin/common/conflict/overwrite' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
+	check( 'a typed address of the directory over a record with input asks, and the Save of it meets a conflict: the question of the conflict stands on the record', s.calls.save.length === 1 && s.h.dialogs.filter( d => d.open ).length === 2 && tag( s.dialog(), 'button' ).map( b => b.textContent ).join() === '/_admin/common/label/cancel,/_admin/common/conflict/reload,/_admin/common/conflict/overwrite' );
+	fire( buttonOf( s.dialog(), '/_admin/common/conflict/reload' ), 'click' );
 	check( 'Reload shows the entry as it is stored, in the record that stays open', s.record.isOpen() === true && s.h.dialogs.filter( d => d.open ).length === 1 && tag( s.first(), 'input' )[0].value === 'Item 3' && s.calls.reload.join() === 'r03' && s.h.dirty.isDirty( [ 'submissions' ] ) === false );
 	check( '...and the question of the shell is over: input typed next is asked about when the record is left', s.h.dirty._asking === false && ( typeInto( s.first(), 'Next' ), escape( s.first() ), s.h.dialogs.filter( d => d.open ).length === 2 && buttonOf( s.dialog(), '/_admin/common/label/save' ) !== undefined ) );
 }
@@ -2556,8 +2556,8 @@ const hiddenGroup = () => { const group = element('div'); group.hidden = true; g
 	s.h.box.history.pushState( null, '', '#submissions' );
 	s.h.router.arrive();
 	s.record.follow();
-	fire( tag( s.dialog(), 'button' )[2], 'click' );
-	fire( tag( s.dialog(), 'button' )[0], 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/label/save' ), 'click' );
+	fire( buttonOf( s.dialog(), '/_admin/common/conflict/reload' ), 'click' );
 	check( 'a Reload that finds nothing leaves the record as it is and ends the question of the shell', s.record.isOpen() === true && tag( s.first(), 'input' )[0].value === 'Mine' && s.h.dirty._asking === false );
 }
 
